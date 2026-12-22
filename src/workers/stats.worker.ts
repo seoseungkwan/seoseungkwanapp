@@ -1,5 +1,6 @@
 import type { StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { createStatsHost } from './stats/jobs'
+import type { DoorPort } from './uispull/door'
 
 // Web Worker 안. 일은 stats/jobs.ts가 하고 여기서는 포트와 잇기만 한다. 환자 자료 구역: 네트워크·console 없음
 
@@ -19,6 +20,9 @@ scope.onmessage = (event) => {
     // 통로 조각은 이 포트로만 온다(lib/bridge/workerSink.ts)
     const [port] = event.ports
     port.onmessage = (portEvent) => host.fromBridge(portEvent.data)
+  } else if (message.type === 'uis-port') {
+    // 의사랑 도우미 통로의 포트(lib/bridge/uisClient)
+    host.uisPort(event.ports[0] as unknown as DoorPort)
   } else if (message.type === 'load') {
     void host.load(message)
   } else if (message.type === 'split') {
@@ -35,5 +39,7 @@ scope.onmessage = (event) => {
     host.uisSettle(message)
   } else if (message.type === 'uis-hapbon') {
     host.uisHapbon(message)
+  } else if (message.type === 'uis-store') {
+    void host.uisLoad(message)
   }
 }

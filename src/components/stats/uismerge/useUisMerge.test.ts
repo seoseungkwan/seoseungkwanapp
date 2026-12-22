@@ -10,6 +10,7 @@ import type { RevenueInput } from '@/components/stats/revenueView'
 import { eachDay, todayInKorea, weekdayOf } from '@/lib/analytics/dates'
 import { uisRevenueCodes } from '@/lib/analytics/uisCaps'
 import { saveUisPlan } from '@/lib/storage/uisarang'
+import type { DateRange } from '@/types/dates'
 import type { SavedRevenueDay } from '@/types/revenue'
 import type { StatsLoaded } from '@/types/stats'
 import type { UisPlan } from '@/types/uisarang'
@@ -275,6 +276,17 @@ describe('보드 덮개를 켤 때 (AC-11109.4 · AC-11110.7)', () => {
     expect(boardCovers(NOV, { from: '2026-10-27', to: '2026-11-25' })).toBe(false)
     expect(boardCovers(NOV, { from: '2026-12-01', to: '2026-12-04' })).toBe(false)
     expect(boardCovers(null, NOV)).toBe(false)
+  })
+
+  it('AC-18113.2: 자료 불러오기로 받은 날(known)이 있으면 그 덩어리 하나가 보는 범위를 다 덮을 때만 답한다', () => {
+    const known = [{ from: '2026-09-01', to: '2026-09-30' }, { from: '2026-11-01', to: '2026-11-30' }]
+    const merged = { from: '2026-09-01', to: '2026-11-30' }
+    expect(boardCovers(merged, NOV, known)).toBe(true)
+    expect(boardCovers(merged, { from: '2026-10-01', to: '2026-10-31' }, known)).toBe(false)
+    expect(boardCovers(merged, { from: '2026-09-20', to: '2026-11-05' }, known)).toBe(false)
+    const held = (days: DateRange[]) => ({ ...numbers(merged), coverage: coverage({ range: merged, known: days }) })
+    expect(uisBoardOf(held(known), { loads: 1, period, lastDay: '2026-12-04' })).not.toBeNull()
+    expect(uisBoardOf(held([known[0], { from: '2026-11-02', to: '2026-11-30' }]), { loads: 1, period, lastDay: '2026-12-04' })).toBeNull()
   })
 
   it('AC-11109.4·AC-11110.7: 합친 자료가 없거나 · 불러온 것이 없거나 · 보는 범위를 덮지 않으면 보드 덮개가 없다(지금 의사랑 글)', () => {

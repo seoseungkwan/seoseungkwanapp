@@ -23,6 +23,7 @@ import { RecallKakao } from './RecallKakao'
 import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { RecallRows } from './rows/RecallRows'
+import type { ListSource } from './useBitList'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 import type { RevisitSettings } from './useRevisitSettings'
 
@@ -34,7 +35,10 @@ import type { RevisitSettings } from './useRevisitSettings'
 // [엑셀로 받기]·[리비짓 캘린더용 엑셀]과 그 칸은 F/U 명단과 같다(spec patients-excel). 정기 주사 보기 모양은 저장을 불러와야만 있어 넣음 표시는 늘 불러온 것이다
 
 const EMPTY = '이 기간에 주사 날짜가 다가온 분이 없어요. 기간을 넓혀 보세요.'
-const STORE_FAILED = '기록을 이 PC에 저장하지 못했어요. 명단은 그대로 볼 수 있어요.'
+const STORE_FAILED: Record<ListSource, string> = {
+  bit: '기록을 이 PC에 저장하지 못했어요. 명단은 그대로 볼 수 있어요.',
+  uis: '보냄 표시를 불러오지 못해 [완료]를 쓸 수 없어요. 명단은 그대로 볼 수 있어요.',
+}
 const TEMPLATES_FAILED = '문자 문구를 불러오지 못해 [문구 복사]를 쓸 수 없어요.'
 const NO_NUMBERS = '복사할 번호가 없어요. 모두 번호 없는 분이에요.'
 const MARK_FAILED = '보냄을 저장하지 못했어요. 다시 눌러 주세요.'
@@ -123,7 +127,7 @@ function useTemplates(active: boolean) {
 
 /** 쌓인 기록 안내(AC-612.2, 목업 .cov). 읽은 기록이 아예 없으면 말할 것이 없다 */
 function Coverage({ coverage }: { coverage: RecallCoverage }) {
-  const { records, from, short, trimmed } = coverage
+  const { records, from, short, trimmed, notes = [] } = coverage
   if (records === 0 && from === null && trimmed === 0) return null
   return (
     <div className="mt-4 space-y-1 rounded-control bg-canvas px-4 py-3 text-small text-ink-2">
@@ -138,11 +142,15 @@ function Coverage({ coverage }: { coverage: RecallCoverage }) {
         </p>
       ))}
       {trimmed > 0 && <p>기록이 많아 오래된 {formatCount(trimmed)}건을 뺐어요.</p>}
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
     </div>
   )
 }
 
 export function RecallTool({
+  source = 'bit',
   view,
   storeCode,
   today,
@@ -155,8 +163,9 @@ export function RecallTool({
   revisit,
   kakao,
 }: {
+  source?: ListSource
   view: RecallView
-  /** 기록 저장 실패 번호(views.codes.store). 명단은 그대로 보인다 */
+  /** 기록 저장 실패 번호(views.codes.store), 의사랑은 보냄 표시를 못 읽은 번호. 명단은 그대로 보인다 */
   storeCode?: string
   /** 이 명단을 읽은 날. 처음 기간·연락한 날·문구 날짜의 기준이다 */
   today: string
@@ -358,7 +367,7 @@ export function RecallTool({
 
       {storeCode && (
         <div className="mt-3">
-          <ErrorLine text={STORE_FAILED} code={storeCode} onReload={reload} />
+          <ErrorLine text={STORE_FAILED[source]} code={storeCode} onReload={reload} />
         </div>
       )}
 

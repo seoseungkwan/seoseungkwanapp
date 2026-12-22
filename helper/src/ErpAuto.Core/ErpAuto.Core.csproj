@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ERP 자동 마감 계약 · 시간표 규칙(spec erp-auto design.md 3 · 4 · 7 · 9 · 10절). 윈도 API 없음 · 리눅스에서도 시험한다(AC-17001.4).
+       다른 ErpAuto · Precheck 프로젝트를 참조하지 않는다(일꾼이 네트워크 DLL을 싣지 않게) -->
+  <Import Project="../../ErpAuto.props" />
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>ErpAuto.Core</RootNamespace>
+    <AssemblyName>ErpAuto.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 의사랑 도우미 창구 명령 표(spec uis-helper design.md 2.1). 웹과 같은 파일 하나 -->
+    <EmbeddedResource Include="../../../src/lib/bridge/uisCommands.json" LogicalName="uisCommands.json" />
+  </ItemGroup>
+</Project>

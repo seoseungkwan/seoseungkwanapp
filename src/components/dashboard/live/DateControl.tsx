@@ -4,6 +4,7 @@ import { Icon } from '@/components/common/Icon'
 import { dateLine } from '@/components/dashboard/briefing/dateLine'
 import { ds } from '@/components/ui/classes'
 import { addDays, compareYmd, isYmd } from '@/lib/analytics/dates'
+import type { DateRange } from '@/types/dates'
 import { LOOKBACK_DAYS } from './readBitDays'
 
 // 날짜 고르기 (bit-dashboard REQ-605, design.md '### 날짜 고르기', 시안 docs/mockups/bit-dashboard/gen.py date_ctl·pick, css_extra.css .dp-*).
@@ -22,13 +23,15 @@ export function inDateRange(day: string, today: string): boolean {
   return isYmd(day) && compareYmd(day, addDays(today, -LOOKBACK_DAYS)) >= 0 && compareYmd(day, today) <= 0
 }
 
-export function DateControl({ today, selected, onChange }: { today: string; selected: string; onChange(day: string): void }) {
-  const earliest = addDays(today, -LOOKBACK_DAYS)
+/** span: 옛 기간을 보는 중(의사랑 자료 불러오기, uis-helper AC-18112.7)이면 그 기간 안에서만 고르고 [오늘로]로 돌아온다 */
+export function DateControl({ today, selected, onChange, span = null }: { today: string; selected: string; onChange(day: string): void; span?: DateRange | null }) {
+  const earliest = span?.from ?? addDays(today, -LOOKBACK_DAYS)
+  const latest = span?.to ?? today
   const { date, note } = dateLine(selected)
 
   // 손으로 넣은 범위 밖 날짜·지운 칸은 고른 날을 바꾸지 않는다(AC-605.5)
   const pick = (day: string) => {
-    if (inDateRange(day, today)) onChange(day)
+    if (span === null ? inDateRange(day, today) : isYmd(day) && compareYmd(day, span.from) >= 0 && compareYmd(day, span.to) <= 0) onChange(day)
   }
 
   return (
@@ -39,9 +42,9 @@ export function DateControl({ today, selected, onChange }: { today: string; sele
       <label className={DATE}>
         <span>{date}</span>
         <Icon name="chev" size={14} className="text-muted" />
-        <input type="date" aria-label="날짜 고르기" className={INPUT} min={earliest} max={today} value={selected} onChange={(e) => pick(e.target.value)} />
+        <input type="date" aria-label="날짜 고르기" className={INPUT} min={earliest} max={latest} value={selected} onChange={(e) => pick(e.target.value)} />
       </label>
-      <button type="button" aria-label="다음 날" className={STEP} disabled={compareYmd(selected, today) >= 0} onClick={() => pick(addDays(selected, 1))}>
+      <button type="button" aria-label="다음 날" className={STEP} disabled={compareYmd(selected, latest) >= 0} onClick={() => pick(addDays(selected, 1))}>
         <Icon name="chev" size={16} className="-rotate-90" />
       </button>
       {selected !== today && (

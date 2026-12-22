@@ -264,7 +264,8 @@ describe('합치기 전 (AC-11111.1 · AC-11102.6 · AC-11116.2 · AC-11101.8)',
     await ready()
     await settle()
     noBox()
-    expect(within(periodLine()).getByText('의사랑 합친 자료')).toBeTruthy()
+    // 보는 중에는 의사랑 PC가 올린 숫자를 본다(uis-helper AC-18113.1): 칸 이름이 '의사랑 자료'다
+    expect(within(periodLine()).getByText('의사랑 자료')).toBeTruthy()
   })
 
   it('AC-11101.8: 데스크 계정이면 합치기 칸이 없다(지금 의사랑 칸과 같음)', async () => {

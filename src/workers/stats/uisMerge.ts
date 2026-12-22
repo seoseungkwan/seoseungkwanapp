@@ -1,4 +1,5 @@
 import { isYmd } from '@/lib/analytics/dates'
+import { rsvViewOf, type UisRsv, type UisRsvView } from '@/lib/analytics/uisRsv'
 import { isHapbon, readHapbon } from '@/lib/parsers/uisarang/hapbon/read'
 import { writeHapbon, type HapbonBytes } from '@/lib/parsers/uisarang/hapbon/write'
 import { settleMergeBatch, type UisMergeFileIn } from '@/lib/parsers/uisarang/merge/batch'
@@ -6,7 +7,7 @@ import type { UisStore } from '@/lib/parsers/uisarang/merge/store'
 import { toStatsRows } from '@/lib/parsers/uisarang/merge/toStatsRows'
 import { readUisFile } from '@/lib/parsers/uisarang/readFile'
 import { planMergeSave } from '@/lib/payload/uisMerge'
-import type { RxPeriod, StatsUisHapbonRequest, StatsUisMergeRequest, UisFileFailure, UisMergedSnapshot, UisMergeReply } from '@/types/uisMerge'
+import type { RxPeriod, StatsUisHapbonRequest, StatsUisMergeRequest, UisCoverage, UisFileFailure, UisMergedSnapshot, UisMergeReply } from '@/types/uisMerge'
 import type { loadJob, BitMemory, StatsMemory } from './jobs'
 
 // 통계 Worker의 의사랑 합치기 일(specs/uis-merge design.md §1 · §9) [환자 자료 구역]. 시험은 이 함수들을 바로 부르고, 입구(createStatsHost)는 jobs.ts에 있다.
@@ -20,8 +21,10 @@ export type UisLoad = typeof loadJob
 
 export type UisMergeAsk = Omit<StatsUisMergeRequest, 'type' | 'streamId'>
 
-/** 합친 결과. loaded = 합친 자료로 만든 통계 메모리(덮은 날이 하나도 없으면 null — 앞 메모리를 그대로 둔다) */
-export type UisMerged = { ok: true; store: UisStore; reply: UisMergeReply; loaded: { memory: StatsMemory; bit: BitMemory } | null }
+type UisDrop = Parameters<UisStore['add']>[0]
+
+/** 합친 결과. drop = 이번에 넣은 것(입구가 손으로 넣은 것만 따로 모은다). loaded = 합친 자료로 만든 통계 메모리(덮은 날이 하나도 없으면 null — 앞 메모리를 그대로 둔다) */
+export type UisMerged = { ok: true; store: UisStore; drop: UisDrop; reply: UisMergeReply; loaded: { memory: StatsMemory; bit: BitMemory } | null }
 /** 실패는 번호뿐(예외 글에는 파일 내용이 섞일 수 있다) */
 export type UisMergeOutcome = UisMerged | { ok: false; code: 'E-UIS-MERGE-BIG' | 'E-ANALYZE-FAILED' }
 
@@ -58,15 +61,26 @@ function codeDaysOf(snapshot: UisMergedSnapshot): UisMergeReply['codeDays'] {
     .sort((a, b) => byText(a[0], b[0]) || byText(a[1], b[1]))
 }
 
-/** 한 번에 넣은 파일들을 앞 창 메모리에 더해 다시 만든다. 넘긴 store는 고치지 않는다 */
-export function uisMergeJob(store: UisStore, ask: UisMergeAsk, load: UisLoad): UisMergeOutcome {
+/** 덮은 날에 의사랑 예약을 아는 날을 더한다(예약이 없으면 그대로 — specs/uis-helper REQ-18119) */
+function withRsv(coverage: UisCoverage, view: UisRsvView | null): UisCoverage {
+  if (view === null) return coverage
+  return { ...coverage, rsv: view.known, ...(view.next === null ? {} : { next: view.next.from }) }
+}
+
+/** 한 번에 넣은 파일들을 앞 창 메모리에 더해 다시 만든다. 넘긴 store는 고치지 않는다. rsv = 이 PC에 둔 의사랑 예약(없으면 null) */
+export const uisMergeJob = (store: UisStore, ask: UisMergeAsk, load: UisLoad, rsv: UisRsv | null = null): UisMergeOutcome =>
+  uisReadsJob(store, () => ask.files.map((slot) => readOne(slot, ask.today)), ask, load, rsv)
+
+/** 읽은 파일들(손으로 넣은 엑셀 · 이 PC에 둔 달 자료)을 앞 창 메모리에 더한다. 저장 계획은 이번에 바뀐 것만이다 */
+export function uisReadsJob(store: UisStore, reads: () => UisMergeFileIn[], ask: Omit<UisMergeAsk, 'files'>, load: UisLoad, rsv: UisRsv | null = null): UisMergeOutcome {
   try {
     const { today, closeToday, groups = [], sunap, monthOnce } = ask
     if (!isYmd(today)) return { ok: false, code: 'E-ANALYZE-FAILED' }
-    const settled = settleMergeBatch(ask.files.map((slot) => readOne(slot, today)))
+    const settled = settleMergeBatch(reads())
     const next = store.add(settled.drop)
     const snapshot = next.snapshot()
-    const rows = toStatsRows(snapshot)
+    const held = next.coverage()
+    const rows = toStatsRows(snapshot, held.came)
     if (rows !== null && !rows.ok) return { ok: false, code: rows.code }
     const loaded =
       rows === null
@@ -80,7 +94,8 @@ export function uisMergeJob(store: UisStore, ask: UisMergeAsk, load: UisLoad): U
             ...(sunap ? { sunap } : {}),
             ...(monthOnce ? { monthOnce } : {}),
           })
-    const coverage = next.coverage()
+    const booked = rsvViewOf(rsv, held)
+    const coverage = withRsv(held, booked)
     const reply: UisMergeReply = {
       files: settled.results,
       notices: next.notices,
@@ -92,7 +107,9 @@ export function uisMergeJob(store: UisStore, ask: UisMergeAsk, load: UisLoad): U
       codeDays: codeDaysOf(snapshot),
       view: loaded?.view ?? null,
     }
-    return { ok: true, store: next, reply, loaded: loaded === null ? null : { memory: loaded.memory, bit: loaded.bit } }
+    // 자료 불러오기로 받은 것이 있으면 받은 날만 답하게 아는 날을 함께 둔다(held.ts)
+    const days = held.known === undefined ? {} : { held: held.known }
+    return { ok: true, store: next, drop: settled.drop, reply, loaded: loaded === null ? null : { memory: { ...loaded.memory, ...days }, bit: { ...loaded.bit, ...days, rsv: booked } } }
   } catch {
     return { ok: false, code: 'E-ANALYZE-FAILED' }
   }

@@ -15,10 +15,11 @@ import { moveBy, moveItem, sortItems } from '@/lib/inventory/order'
 import { deleteItems, itemRecords, lastCountDay, loadInventory, saveOrder, updateItem } from '@/lib/storage/inventory'
 import type { ErrorCode } from '@/types/errors'
 import type { InvCategory, InvDeleteMode, InvInventory, InvItem, InvRecordsRead } from '@/types/inventory'
-import { LeftValue, OutValue, leftFormula, outOf, readBitOuts } from './bitCells'
+import { isUnknown, LeftValue, OutValue, leftFormula, offNote, outOf, readBitOuts } from './bitCells'
 import { CategoryForm } from './CategoryForm'
 import { DeleteItems } from './DeleteItems'
 import { ItemForm } from './ItemForm'
+import { useRxSource } from './rxSource'
 
 // 재고 목록 도구 (spec inventory REQ-7506·REQ-7514 AC-7514.5, design.md 6절, 시안 ?s=list·order·edit·cats·empty).
 // 차례: 챙길 것 자리(받은 alerts) → 머리 줄 단추 → 분류별로 묶은 표 → 숨긴 물품 줄 → (물품이 없으면) 빈 상태.
@@ -158,16 +159,17 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   const fileInput = useRef<HTMLInputElement>(null)
   const helpId = useId()
   const readOnly = useReadOnly()
+  const source = useRxSource()
 
   const load = useCallback(async () => {
     const mine = ++run.current
     const [data, day] = await Promise.all([readOnly ? loadInventory({ seed: false }) : loadInventory(), lastCountDay()])
     if (mine !== run.current) return
     if (data === 'failed') return setLoaded({ kind: 'failed' })
-    const bit = await readBitOuts(data.items, today)
+    const bit = await readBitOuts(data.items, today, source)
     if (mine !== run.current) return
     setLoaded({ kind: 'ready', data, lastDay: day === 'failed' ? null : day, bit })
-  }, [readOnly, today])
+  }, [readOnly, today, source])
 
   useEffect(() => {
     void load()
@@ -414,7 +416,8 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
   const summary = [
     `${visible.length}개`,
     lastDay ? `마지막 세기 ${dayLabel(lastDay)}` : null,
-    bit === null ? '지금 수량 = 마지막 세기 + 그 뒤 들어온 것' : leftFormula(bit.lastUp),
+    bit === null ? '지금 수량 = 마지막 세기 + 그 뒤 들어온 것' : leftFormula(bit.lastUp, source),
+    offNote(source, data.items),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -481,7 +484,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                     순서 바꾸기
                   </button>
                   <button type="button" className={ds.button.secondary} onClick={() => onBitPick?.()}>
-                    비트 코드에서 고르기
+                    {`${source.codeWord}에서 고르기`}
                   </button>
                   <button type="button" className={ds.button.secondary} onClick={() => startPick(new Set())}>
                     물품 지우기
@@ -528,7 +531,7 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                       세기 + 들어옴
                     </th>
                     <th scope="col" className={NUM_HEAD}>
-                      비트 처방
+                      {source.head}
                     </th>
                     <th scope="col" className={NUM_HEAD}>
                       남았을 수량
@@ -606,10 +609,10 @@ export function ItemsTool({ today, reloadKey, onChanged, alerts, onTemplate, onU
                     {bit !== null && (
                       <>
                         <td className={NUM_SOFT}>
-                          <OutValue out={outOf(bit, item)} unit={item.unit} />
+                          <OutValue out={outOf(bit, item)} unit={item.unit} unknown={isUnknown(bit, item, source)} />
                         </td>
                         <td className={ds.table.tdNum}>
-                          <LeftValue qty={item.qty} out={outOf(bit, item)} unit={item.unit} />
+                          <LeftValue qty={item.qty} out={outOf(bit, item)} unit={item.unit} unknown={isUnknown(bit, item, source)} />
                         </td>
                       </>
                     )}
@@ -704,6 +707,7 @@ function EmptyState({
   onBitPick(): void
   onCategories(): void
 }) {
+  const { emr, codeWord } = useRxSource()
   const fields = FIELDS.map((field) => FIELD_LABELS[field]).join(' · ')
   // 시안 .steps: 960px까지, 위아래 선과 단계 사이 선만(네 변 상자 아님). 첫 단계는 왼쪽 여백 없이
   const step = 'flex flex-col items-start border-l border-line px-6 pt-4 pb-5 first:border-l-0 first:pl-0'
@@ -754,9 +758,9 @@ function EmptyState({
           </button>
         </p>
         <p className="mt-1 text-small text-ink-2">
-          비트에서 쓰던 약·재료 코드에서 골라 넣을 수도 있어요.{' '}
+          {emr === 'bit' ? '비트' : '의사랑'}에서 쓰던 약·재료 코드에서 골라 넣을 수도 있어요.{' '}
           <button type="button" className={ds.textButton} onClick={onBitPick}>
-            비트 코드에서 고르기
+            {`${codeWord}에서 고르기`}
           </button>
         </p>
       </WriteOnly>

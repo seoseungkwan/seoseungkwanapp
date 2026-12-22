@@ -186,7 +186,7 @@ describe('AC-12507.2 세 의원씩, 내 의원 먼저 그다음 이름 차례', 
     expect(once()).toBe(true)
   })
 
-  it('AC-12507.2: 의사랑 의원이면 저장본과 처방 줄을 부르지 않는다', async () => {
+  it('AC-12507.2 · AC-18119.6: 의사랑 의원이면 의사랑에 있는 것만(올린 저장본 · 처방량) 부른다', async () => {
     const clinic = testClinic('uis')
     clinics.set(clinic.hospital.id, clinic)
     const hook = await mount({ hospitals: [clinic.hospital], tab: 'rx' })

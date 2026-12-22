@@ -51,5 +51,9 @@ export const DEMO_NAMES_OFF: Readonly<Record<string, string>> = {
   desk_snapshot_marks: '데스크 계정만',
   gcal_set_off_color: '구글 캘린더를 이은 뒤에만(체험은 연결 전, AC-14005.4)',
   uis_periods: '의사랑 의원만(체험은 비트)',
+  uis_spans: '의사랑 의원만(체험은 비트)',
+  save_uis_spans: '의사랑 의원만(체험은 비트)',
+  uis_key_settings: '올리기 열쇠를 가진 의사랑 PC의 조용한 쪽만',
+  uis_key_save: '올리기 열쇠를 가진 의사랑 PC의 조용한 쪽만',
   claim_month_counts: '빈 표로 시작: 비트 PC 밖에서 보는 건수라 체험(비트 PC)에는 없다',
 }

@@ -7,6 +7,7 @@ import { ds } from '@/components/ui/classes'
 import type { HelperGate } from '@/types/erp'
 import type { InjectionsPlan } from '@/types/patients'
 import { InjectionPanel, type InjectionPanelHandle } from './InjectionPanel'
+import type { ListSource } from './useBitList'
 import type { InjectionSettingsHook } from './useInjectionSettings'
 
 // 정기 주사 문자 명단의 머리(spec plan-count REQ-14908 · 14909, 승인 시안 docs/mockups/plan-count ?s=inj): 제목 · 설명 · 요약 자리 · [정기 주사 정하기]와 그 칸.
@@ -24,12 +25,14 @@ export function recallDesc(labels: readonly string[]): string {
 }
 
 export function RecallHead({
+  source = 'bit',
   head,
   summaryRef,
   settings,
   call,
   gate,
 }: {
+  source?: ListSource
   /** 도구 머리. 오른쪽에 놓을 것을 받는다 */
   head(right: ReactNode): ReactNode
   /** 명단 도구가 요약을 그려 넣을 자리 */
@@ -57,7 +60,7 @@ export function RecallHead({
         </div>,
       )}
       {/* 저장한 값이 명단에 쓰이는 길은 usePatientsWorker 하나다(설정이 바뀌면 다시 읽는다). 여기서 또 읽지 않는다 */}
-      {open && <InjectionPanel ref={panel} settings={settings} call={call} gate={gate} onClose={close} />}
+      {open && <InjectionPanel ref={panel} source={source} settings={settings} call={call} gate={gate} onClose={close} />}
     </>
   )
 }

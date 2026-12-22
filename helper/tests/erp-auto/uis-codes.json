@@ -1,0 +1,494 @@
+{
+ "cases": [
+  {
+   "input": {
+    "reads": [
+     {
+      "again": 80,
+      "card": 300000,
+      "cash": 200000,
+      "columns": [],
+      "covered": 1000000,
+      "date": "2026-11-23",
+      "first": 10,
+      "heads": 90,
+      "insurer": 700000,
+      "kind": "income",
+      "noncovered": 234560,
+      "received": 500000,
+      "total": 1234560
+     },
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 97
+     }
+    ]
+   },
+   "name": "no-rx",
+   "output": []
+  },
+  {
+   "input": {
+    "reads": [
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 150000,
+        "code": "MT01",
+        "name": "가짜도수",
+        "qty": 3
+       },
+       {
+        "amount": 100000,
+        "code": "ES01",
+        "name": "가짜충격",
+        "qty": 2
+       },
+       {
+        "amount": 400000,
+        "code": "PT",
+        "name": "가짜물리",
+        "qty": 40
+       },
+       {
+        "amount": 30000,
+        "code": "CA1",
+        "name": null,
+        "qty": 1
+       },
+       {
+        "amount": 60000,
+        "code": "SN1",
+        "name": "가짜소노",
+        "qty": 2
+       }
+      ],
+      "sum": 740000
+     }
+    ]
+   },
+   "name": "one-day",
+   "output": [
+    {
+     "amount": 400000,
+     "code": "PT",
+     "name": "가짜물리",
+     "qty": 40
+    },
+    {
+     "amount": 150000,
+     "code": "MT01",
+     "name": "가짜도수",
+     "qty": 3
+    },
+    {
+     "amount": 100000,
+     "code": "ES01",
+     "name": "가짜충격",
+     "qty": 2
+    },
+    {
+     "amount": 60000,
+     "code": "SN1",
+     "name": "가짜소노",
+     "qty": 2
+    },
+    {
+     "amount": 30000,
+     "code": "CA1",
+     "name": null,
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "input": {
+    "reads": [
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 150000,
+        "code": "MT01",
+        "name": "가짜도수",
+        "qty": 3
+       },
+       {
+        "amount": 100000,
+        "code": "ES01",
+        "name": "가짜충격",
+        "qty": 2
+       },
+       {
+        "amount": 400000,
+        "code": "PT",
+        "name": "가짜물리",
+        "qty": 40
+       },
+       {
+        "amount": 30000,
+        "code": "CA1",
+        "name": null,
+        "qty": 1
+       },
+       {
+        "amount": 60000,
+        "code": "SN1",
+        "name": "가짜소노",
+        "qty": 2
+       }
+      ],
+      "sum": 740000
+     },
+     {
+      "columns": [],
+      "date": "2026-11-24",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 50000,
+        "code": "MT01",
+        "name": null,
+        "qty": 0.1
+       },
+       {
+        "amount": 150000,
+        "code": "ZZ9",
+        "name": "가짜새코드",
+        "qty": 0.2
+       }
+      ],
+      "sum": 740000
+     }
+    ]
+   },
+   "name": "two-days-sum",
+   "output": [
+    {
+     "amount": 400000,
+     "code": "PT",
+     "name": "가짜물리",
+     "qty": 40
+    },
+    {
+     "amount": 200000,
+     "code": "MT01",
+     "name": "가짜도수",
+     "qty": 3.1
+    },
+    {
+     "amount": 150000,
+     "code": "ZZ9",
+     "name": "가짜새코드",
+     "qty": 0.2
+    },
+    {
+     "amount": 100000,
+     "code": "ES01",
+     "name": "가짜충격",
+     "qty": 2
+    },
+    {
+     "amount": 60000,
+     "code": "SN1",
+     "name": "가짜소노",
+     "qty": 2
+    },
+    {
+     "amount": 30000,
+     "code": "CA1",
+     "name": null,
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "input": {
+    "reads": [
+     {
+      "columns": [],
+      "date": "2026-11-25",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 10,
+        "code": "B2",
+        "name": "가짜비",
+        "qty": 1
+       },
+       {
+        "amount": 10,
+        "code": "A1",
+        "name": "가짜에이",
+        "qty": 1
+       }
+      ],
+      "sum": 740000
+     }
+    ]
+   },
+   "name": "tie-by-code",
+   "output": [
+    {
+     "amount": 10,
+     "code": "A1",
+     "name": "가짜에이",
+     "qty": 1
+    },
+    {
+     "amount": 10,
+     "code": "B2",
+     "name": "가짜비",
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "input": {
+    "reads": [
+     {
+      "again": 80,
+      "card": 300000,
+      "cash": 200000,
+      "columns": [],
+      "covered": 1000000,
+      "date": "2026-11-23",
+      "first": 10,
+      "heads": 90,
+      "insurer": 700000,
+      "kind": "income",
+      "noncovered": 234560,
+      "received": 500000,
+      "total": 1234560
+     },
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 150000,
+        "code": "MT01",
+        "name": "가짜도수",
+        "qty": 3
+       },
+       {
+        "amount": 100000,
+        "code": "ES01",
+        "name": "가짜충격",
+        "qty": 2
+       },
+       {
+        "amount": 400000,
+        "code": "PT",
+        "name": "가짜물리",
+        "qty": 40
+       },
+       {
+        "amount": 30000,
+        "code": "CA1",
+        "name": null,
+        "qty": 1
+       },
+       {
+        "amount": 60000,
+        "code": "SN1",
+        "name": "가짜소노",
+        "qty": 2
+       }
+      ],
+      "sum": 740000
+     },
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visits",
+      "people": 97
+     },
+     {
+      "bands": [
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 7,
+        "rest": 89
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 0,
+        "rest": 1
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       },
+       {
+        "fresh": 0,
+        "rest": 0
+       }
+      ],
+      "columns": [],
+      "date": "2026-11-23",
+      "fresh": 7,
+      "kind": "visitPatients",
+      "noAge": 0,
+      "rows": 97
+     },
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "kind": "rsv",
+      "total": 32,
+      "visited": 25
+     },
+     {
+      "columns": [],
+      "date": "2026-11-23",
+      "kind": "rsvPatients",
+      "people": 30,
+      "rows": 32,
+      "visited": 25
+     },
+     {
+      "columns": [],
+      "date": "2026-11-24",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 50000,
+        "code": "MT01",
+        "name": null,
+        "qty": 0.1
+       },
+       {
+        "amount": 150000,
+        "code": "ZZ9",
+        "name": "가짜새코드",
+        "qty": 0.2
+       }
+      ],
+      "sum": 740000
+     },
+     {
+      "columns": [],
+      "date": "2026-11-25",
+      "kind": "rx",
+      "rows": [
+       {
+        "amount": 10,
+        "code": "B2",
+        "name": "가짜비",
+        "qty": 1
+       },
+       {
+        "amount": 10,
+        "code": "A1",
+        "name": "가짜에이",
+        "qty": 1
+       }
+      ],
+      "sum": 740000
+     }
+    ]
+   },
+   "name": "mixed",
+   "output": [
+    {
+     "amount": 400000,
+     "code": "PT",
+     "name": "가짜물리",
+     "qty": 40
+    },
+    {
+     "amount": 200000,
+     "code": "MT01",
+     "name": "가짜도수",
+     "qty": 3.1
+    },
+    {
+     "amount": 150000,
+     "code": "ZZ9",
+     "name": "가짜새코드",
+     "qty": 0.2
+    },
+    {
+     "amount": 100000,
+     "code": "ES01",
+     "name": "가짜충격",
+     "qty": 2
+    },
+    {
+     "amount": 60000,
+     "code": "SN1",
+     "name": "가짜소노",
+     "qty": 2
+    },
+    {
+     "amount": 30000,
+     "code": "CA1",
+     "name": null,
+     "qty": 1
+    },
+    {
+     "amount": 10,
+     "code": "A1",
+     "name": "가짜에이",
+     "qty": 1
+    },
+    {
+     "amount": 10,
+     "code": "B2",
+     "name": "가짜비",
+     "qty": 1
+    }
+   ]
+  }
+ ],
+ "fake": [
+  "홍길동",
+  "김가짜",
+  "이가명",
+  "900101",
+  "1234567",
+  "010-0000-0000",
+  "010-1111-2222",
+  "서울시 가짜동",
+  "880077",
+  "880078",
+  "880079",
+  "건강보험",
+  "제1진료실"
+ ],
+ "made": "helper/tests/erp-auto/make-calc-vectors.ts",
+ "v": 1
+}

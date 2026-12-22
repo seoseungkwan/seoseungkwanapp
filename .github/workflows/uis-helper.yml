@@ -1,0 +1,174 @@
+# 의사랑 도우미(helper/src/ErpAuto.*) 시험·빌드·zip·판 내기 (specs/uis-helper/design.md 8절, REQ-18116)
+# - 비트 도우미(helper.yml, 태그 helper-v*)와 태그·zip·알림 파일이 모두 다르다. 판은 helper/ErpAuto.props 한 곳
+# - 비밀값은 판 내기 서명 열쇠 HELPER_SIGN_KEY 하나뿐이다(비트 도우미와 같은 열쇠). 서명 단계 env에서만 읽는다
+# - 가짜 의사랑 시험(helper/tests의 Fstat 시험)은 돌리지 않는다. 화면이 있어야 하고, 확인은 진짜 의사랑 PC에서 한다(2026-12-21 사용자)
+# - 판을 낸 뒤: uis-helper-latest.json을 public/uis-helper-update/latest.json으로 옮기고 src/lib/bridge/uisVersions.ts의 판을 맞춰 사이트를 배포한다.
+#   사이트에 그 파일이 없으면 도우미는 새 판이 없는 것으로 안다
+name: uis-helper
+
+on:
+  push:
+    # tags만 적으면 브랜치 push에는 돌지 않아서 모든 브랜치를 함께 적는다. 태그 push에는 paths가 걸리지 않는다
+    branches:
+      - '**'
+    paths:
+      - 'helper/ErpAuto.props'
+      - 'helper/src/ErpAuto.*/**'
+      - 'helper/src/Precheck.Core/**'
+      - 'helper/src/Precheck.Windows/**'
+      - 'helper/install-erp-auto/**'
+      - 'helper/tests/ErpAuto.Core.Tests/**'
+      - 'helper/tests/ErpAuto.Uis.Tests/**'
+      - 'helper/tests/ErpAuto.Windows.Tests/**'
+      - 'helper/tests/erp-auto/**'
+      - 'src/lib/bridge/uisCommands.json'
+      - '.github/workflows/uis-helper.yml'
+    tags:
+      - 'uis-helper-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: 시험 (계약 · 시간표)
+        run: dotnet test helper/tests/ErpAuto.Core.Tests -c Release
+
+      - name: 시험 (ERP 숫자 셈)
+        run: dotnet test helper/tests/ErpAuto.Uis.Tests -c Release
+
+      # 일꾼 · 운전기가 x86이라 시험 호스트도 x86으로 띄운다. 끝에서 끝(EndToEnd)은 가짜 의사랑이라 뺀다
+      - name: 시험 (트레이 · 일꾼 · 창구 · 새 판)
+        run: dotnet test helper/tests/ErpAuto.Windows.Tests -c Release --filter "FullyQualifiedName!~EndToEnd" -- RunConfiguration.TargetPlatform=x86
+
+      - name: 빌드
+        run: |
+          foreach ($project in @('helper/src/ErpAuto.Tray', 'helper/src/ErpAuto.Agent')) {
+            dotnet build $project -c Release
+            if ($LASTEXITCODE -ne 0) { throw "dotnet build 실패: $project" }
+          }
+
+      # uis-helper-<Version>.zip = 설치.cmd·install.ps1·uninstall.ps1·README.md·tasks\ + app\(exe 둘·설정·DLL)
+      - name: zip 묶기
+        run: |
+          $version = ([xml](Get-Content -Raw -LiteralPath 'helper/ErpAuto.props')).SelectSingleNode('/Project/PropertyGroup/Version').InnerText.Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "uis-helper-v$version") {
+            throw "태그 $env:GITHUB_REF_NAME 와 ErpAuto.props Version $version 이 다르다"
+          }
+          ./helper/install-erp-auto/make-zip.ps1 -NoBuild
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "UIS_VERSION=$version"
+
+      # 누구나 받을 수 있는 zip이라 서명 앞에 병원 이름·비밀값·주소록 값이 없는지 본다(AC-18116.7). 걸리면 여기서 멈춘다
+      - name: zip 속 글 검사
+        run: ./helper/install-erp-auto/check-zip.ps1 -Zip "dist/uis-helper-$env:UIS_VERSION.zip"
+
+      # 서명·알림 파일: helper.yml과 같은 차례(RSA 3072, RSA-SHA256 PKCS#1 v1.5). 태그 빌드는 비밀값이 없으면 실패한다.
+      # 비밀 열쇠는 RUNNER_TEMP 임시 파일에만 잠깐 쓰고 finally에서 지운다. 서명은 도우미 안 공개 열쇠(UpdateKey.cs)로 다시 확인한다
+      - name: 서명·알림 파일
+        env:
+          HELPER_SIGN_KEY: ${{ secrets.HELPER_SIGN_KEY }}
+        run: |
+          $version = $env:UIS_VERSION
+          $zip = "dist/uis-helper-$version.zip"
+          if (-not (Test-Path -LiteralPath $zip)) { throw "$zip 가 없다" }
+          if ([string]::IsNullOrWhiteSpace($env:HELPER_SIGN_KEY)) {
+            if ($env:GITHUB_REF_TYPE -eq 'tag') { throw '태그 빌드인데 비밀값 HELPER_SIGN_KEY가 비어 있다. 서명 없는 판은 내지 않는다' }
+            Write-Output '비밀값 HELPER_SIGN_KEY가 없어 서명·알림 파일 없이 넘어간다(태그가 아닌 빌드)'
+            exit 0
+          }
+          $opensslCommand = Get-Command openssl -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+          $opensslPath = if ($opensslCommand) { $opensslCommand.Source } else { 'C:\Program Files\Git\usr\bin\openssl.exe' }
+          if (-not (Test-Path -LiteralPath $opensslPath)) { throw 'openssl을 찾지 못했다' }
+          $keyFile = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetRandomFileName())
+          $sigBin = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetRandomFileName())
+          try {
+            [System.IO.File]::WriteAllText($keyFile, $env:HELPER_SIGN_KEY, (New-Object System.Text.UTF8Encoding($false)))
+            & $opensslPath dgst -sha256 -sign $keyFile -out $sigBin $zip
+            if ($LASTEXITCODE -ne 0) { throw "openssl 서명이 실패했다(코드 $LASTEXITCODE)" }
+          }
+          finally {
+            if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile -Force }
+          }
+          $sigBytes = [System.IO.File]::ReadAllBytes($sigBin)
+          Remove-Item -LiteralPath $sigBin -Force
+          if ($sigBytes.Length -ne 384) { throw "서명 길이가 RSA 3072(384바이트)가 아니다: $($sigBytes.Length)" }
+          $keySource = Get-Content -Raw -LiteralPath 'helper/src/Precheck.Core/Update/UpdateKey.cs'
+          $modulus = [regex]::Match($keySource, 'ModulusBase64 =\s*"([A-Za-z0-9+/=]+)"').Groups[1].Value
+          $exponent = [regex]::Match($keySource, 'ExponentBase64 = "([A-Za-z0-9+/=]+)"').Groups[1].Value
+          if (-not $modulus -or -not $exponent) { throw 'UpdateKey.cs에서 공개 열쇠를 읽지 못했다' }
+          $zipBytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $zip).Path)
+          $publicKey = New-Object System.Security.Cryptography.RSAParameters
+          $publicKey.Modulus = [Convert]::FromBase64String($modulus)
+          $publicKey.Exponent = [Convert]::FromBase64String($exponent)
+          $rsa = [System.Security.Cryptography.RSA]::Create()
+          try {
+            $rsa.ImportParameters($publicKey)
+            $ok = $rsa.VerifyData($zipBytes, $sigBytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          }
+          finally {
+            $rsa.Dispose()
+          }
+          if (-not $ok) { throw '서명이 도우미 안 공개 열쇠(UpdateKey.cs)와 맞지 않는다. 비밀값 HELPER_SIGN_KEY가 다른 열쇠다' }
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $dist = (Resolve-Path -LiteralPath 'dist').Path
+          $signature = [Convert]::ToBase64String($sigBytes)
+          [System.IO.File]::WriteAllText((Join-Path $dist "uis-helper-$version.zip.sig"), $signature, $utf8)
+          $latest = [ordered]@{
+            version = $version
+            url = "https://github.com/seoseungkwan/seoseungkwanapp/releases/download/uis-helper-v$version/uis-helper-$version.zip"
+            sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+            signature = $signature
+          }
+          [System.IO.File]::WriteAllText((Join-Path $dist 'uis-helper-latest.json'), (($latest | ConvertTo-Json) + "`n"), $utf8)
+          Write-Output "만든 서명·알림 파일: dist/uis-helper-$version.zip.sig, dist/uis-helper-latest.json (sha256 $($latest.sha256))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uis-helper
+          path: |
+            dist/uis-helper-*.zip
+            dist/uis-helper-*.zip.sig
+            dist/uis-helper-latest.json
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/uis-helper-v')
+    needs: helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # 서명·알림 파일이 없으면 릴리스를 만들지 않는다. '최신 릴리스' 표시는 비트 도우미 것을 그대로 둔다(--latest=false)
+      - name: GitHub 릴리스 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test -f dist/uis-helper-latest.json
+          ls dist/uis-helper-*.zip.sig
+          gh release create "$TAG" dist/uis-helper-*.zip dist/uis-helper-*.zip.sig dist/uis-helper-latest.json --verify-tag --latest=false --title "$TAG" --notes "의사랑 도우미 $TAG. zip을 모두 풀고 설치.cmd를 누릅니다(zip 안 README.md). .zip.sig·uis-helper-latest.json은 도우미가 스스로 새 판을 받을 때 확인하는 서명·알림 파일입니다."

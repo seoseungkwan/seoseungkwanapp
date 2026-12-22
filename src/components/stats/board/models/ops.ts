@@ -36,6 +36,9 @@ const OLD_HELPER: BoardNote = { title: '도우미를 업데이트하면 보여�
 const UISARANG: BoardNote = { title: '의사랑 의원은 셀 수 없어요', text: '이 숫자는 비트 자료로만 셀 수 있어요.' }
 const NO_DATA: BoardNote = { title: '자료 없음', text: '불러온 숫자에 이 기간 자료가 없어요.' }
 const NO_CAL: BoardNote = { title: '예약 탭에 적은 예약이 없어요', text: '예약 탭에 예약을 적으면 보여요.' }
+const NO_UIS_RSV: BoardNote = { title: '', text: '이 기간에 의사랑 예약이 없어요' }
+const NO_UIS_COLUMN = '의사랑에 없어요'
+const UIS_BASIS = '의사랑 예약환자통계로 셌어요.'
 const READ_FAILED: BoardNote = { title: ERRORS['E-STATS-READ-FAILED'].what, text: ERRORS['E-STATS-READ-FAILED'].fix }
 const READING: BoardNote = { title: '', text: '' }
 const NO_HOURS: BoardNote = { title: '병원 정보에 진료시간이 없어요', text: '설정의 병원 정보에서 진료시간을 넣으면 보여요.' }
@@ -427,6 +430,10 @@ function calendarOf(slice: OpsSlice): Exclude<OpsSlice['calendar'], 'reading' | 
 }
 const isNote = (value: object): value is BoardNote => Object.hasOwn(value, 'title')
 
+/** 의사랑 예약으로 셌으면 까닭 · 셈 방법 글이 웹앱 예약 탭과 다르다(specs/uis-helper AC-18119.2) */
+const byUis = (data: BoardData) => data.notes.uisCaps?.rsvGap !== undefined
+const withBasis = (data: BoardData, compare: string | null) => (!byUis(data) ? compare : compare === null ? UIS_BASIS : `${compare}\n${UIS_BASIS}`)
+
 type MonthCounts = { total: number; cancel: number; moved: number; noshow: number }
 /** 93 마지막 다 찬 달 네 칸(예약 · 취소 비율 · 날짜 바꾼 비율 · 안 온 비율, 앞 달과 견줌) — 운영·예약 위 4칸 둘째가 '안 온 비율' 칸을 고른다(AC-10001.7) */
 function lastMonthCells(last: MonthCounts | null, before: MonthCounts | null): Viz | null {
@@ -448,9 +455,43 @@ function lastMonthCells(last: MonthCounts | null, before: MonthCounts | null): V
   }
 }
 
+/** 93 의사랑 예약: 예약 · 안 옴만 숫자다. 다 알지 못하는 달은 비우고, 의사랑에 없는 취소 · 날짜 바꿈은 0으로 적지 않는다 */
+function c93Uis(all: readonly (MonthCounts & { month: string })[], known: readonly string[]): CardModel {
+  if (known.length === 0) return empty({ tone: 'need', title: '한 달 치 예약이 다 있어야 보여요', text: '[자료 불러오기]로 한 달을 통째로 불러오면 그 달부터 보여요.' })
+  const months = all.map((m) => ({ month: m.month, counts: known.includes(m.month) ? m : null }))
+  const last = months.at(-2)?.counts ?? null
+  const before = months.at(-3)?.counts ?? null
+  const cells = lastMonthCells(last, before)
+  return ok({
+    num: last === null ? null : { value: last.total, unit: '건', digits: 0 },
+    delta: last === null || before === null ? null : deltaOf(last.total, before.total, '건', 'up'),
+    viz: { kind: 'bars', labels: months.map((m) => monthName(m.month)), values: months.map((m) => m.counts?.total ?? null), unit: '건', partialLast: true },
+    alt: cells?.kind === 'stat4' ? { ...cells, cells: cells.cells.filter(({ label }) => label === '예약' || label === '안 온 비율') } : null,
+    compare: `${last === null ? '' : `${monthName(all.at(-2)!.month)} 예약 가운데 안 옴 ${pctText(last.noshow, last.total)} · `}취소 · 날짜 바꿈은 의사랑에 없어요`,
+    tags: ['집계 중'],
+    table: {
+      head: MONTH_HEAD,
+      rows: months.map(({ month, counts }) => [
+        monthName(month),
+        counts === null ? null : countText(counts.total),
+        NO_UIS_COLUMN,
+        NO_UIS_COLUMN,
+        counts === null ? null : countText(counts.noshow),
+        NO_UIS_COLUMN,
+        NO_UIS_COLUMN,
+        counts === null ? null : pctText(counts.noshow, counts.total),
+      ]),
+      lefts: [0],
+    },
+  })
+}
+
+const MONTH_HEAD = ['달', '예약', '취소', '날짜 바꿈', '안 옴', '취소 비율', '날짜 바꾼 비율', '안 온 비율']
+
 function c93(data: BoardData): CardModel {
   const calendar = calendarOf(data.slices.ops)
   if (isNote(calendar)) return empty(calendar)
+  if (calendar.uis !== undefined) return c93Uis(calendar.months, calendar.uis)
   const months = calendar.months
   const last = months[months.length - 2] ?? null // 마지막 다 찬 달
   const before = months[months.length - 3] ?? null
@@ -465,7 +506,7 @@ function c93(data: BoardData): CardModel {
         : `${monthName(last.month)} 예약 가운데 취소 ${pctText(last.cancel, last.total)} · 날짜 바꿈 ${pctText(last.moved, last.total)} · 안 옴 ${pctText(last.noshow, last.total)}`,
     tags: ['집계 중'],
     table: {
-      head: ['달', '예약', '취소', '날짜 바꿈', '안 옴', '취소 비율', '날짜 바꾼 비율', '안 온 비율'],
+      head: MONTH_HEAD,
       rows: months.map((m) => [
         monthName(m.month),
         countText(m.total),
@@ -503,7 +544,7 @@ function c94(data: BoardData): CardModel {
 
 function apptNote(data: BoardData, slice: OpsSlice): BoardNote | null {
   if (data.notes.uisarang || !slice.board) return bitNote(data, slice)
-  return slice.appts === null ? NO_CAL : null
+  return slice.appts !== null ? null : byUis(data) ? NO_UIS_RSV : NO_CAL
 }
 
 function c97(data: BoardData, ctx: BoardCtx): CardModel {
@@ -527,7 +568,7 @@ function c97(data: BoardData, ctx: BoardCtx): CardModel {
         { name: '예약 없이 옴', value: walkIn },
       ],
     },
-    compare: yoy ? NO_YOY : prev === null ? null : `${data.period.prevName} ${prev.toFixed(1)}%에서 ${data.period.name} ${cur.toFixed(1)}%로`,
+    compare: withBasis(data, yoy ? NO_YOY : prev === null ? null : `${data.period.prevName} ${prev.toFixed(1)}%에서 ${data.period.name} ${cur.toFixed(1)}%로`),
     table: {
       head: ['구분', '내원 (건)', '비율'],
       rows: [
@@ -554,7 +595,7 @@ function c98(data: BoardData, ctx: BoardCtx): CardModel {
     num: { value: cur, unit: '만원', digits: 0 },
     delta: yoy ? null : deltaOf(cur, prev, '만원', 'down'),
     viz: months === null ? null : { kind: 'spark', values: [...months.values], partialLast: true },
-    compare: yoy ? NO_YOY : `안 온 예약 ${countText(appts.noshow)}에 같은 종류 예약 평균 진료비를 곱해 어림했어요`,
+    compare: withBasis(data, yoy ? NO_YOY : `안 온 예약 ${countText(appts.noshow)}에 ${byUis(data) ? '온' : '같은 종류'} 예약 평균 진료비를 곱해 어림했어요`),
     table: {
       head: ['달', '놓친 매출'],
       rows: months === null ? [[data.period.name, `${formatCount(cur)}만원`]] : months.labels.map((label, i) => [label, months.values[i] === null ? null : `${formatCount(months.values[i]!)}만원`]),

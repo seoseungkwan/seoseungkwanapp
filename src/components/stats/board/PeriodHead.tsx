@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { BoardPeriod } from '@/types/statsBoard'
 import { compareText, rangeText } from './periods'
@@ -16,9 +17,11 @@ type Props = {
   canLoad: boolean
   loading?: boolean
   onLoad?: () => void
+  /** 비트 단추 자리에 놓을 의사랑 [자료 불러오기](spec uis-helper AC-18112.1) */
+  action?: ReactNode
 }
 
-export function PeriodHead({ period, canLoad, loading = false, onLoad }: Props) {
+export function PeriodHead({ period, canLoad, loading = false, onLoad, action = null }: Props) {
   const compare = period.prev === null ? '' : compareText(period)
   return (
     <>
@@ -40,7 +43,9 @@ export function PeriodHead({ period, canLoad, loading = false, onLoad }: Props) 
         >
           {loading ? LOADING : LOAD}
         </button>
-      ) : null}
+      ) : (
+        action
+      )}
     </>
   )
 }

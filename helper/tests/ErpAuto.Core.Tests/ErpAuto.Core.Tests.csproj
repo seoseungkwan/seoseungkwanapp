@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ErpAuto.Core 시험(spec erp-auto TASK-1): 계약 · 설정 · 상태 · 기록 · 관 말 · 시간표. 윈도 없이 net10.0에서 돈다(AC-17001.4). 시험 파일 이름은 *.test.cs -->
+  <Import Project="../../ErpAuto.props" />
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net48</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>ErpAuto.Core.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/ErpAuto.Core/ErpAuto.Core.csproj" />
+  </ItemGroup>
+</Project>

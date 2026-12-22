@@ -107,6 +107,12 @@ export type ErrorCode =
   | 'E-UIS-UNREADABLE' | 'E-UIS-SAVE-FAILED' | 'E-UIS-READ-FAILED'
   // 의사랑 엑셀 합쳐 보기(specs/uis-merge requirements.md '오류 번호'): 파일 받지 않음 셋(합본 판 · 합본 장 · 처방 기록 칸 모양, UisRefuseCode) + 바꿈 알림 · 70만 줄 넘음(번 전체)
   | 'E-UIS-HAP-VERSION' | 'E-UIS-HAP-SHEET' | 'E-UIS-RXLOG-SHAPE' | 'E-UIS-REPLACED' | 'E-UIS-MERGE-BIG'
+  // 의사랑 자료 불러오기(specs/uis-helper design.md 4 · 5 · 6절): 다른 병원 도우미 · 짝짓기 전 · 이 PC 자료 · 불러오기(번호 없는 실패) · 올리기 · 저장본 읽기 · 새 엑셀
+  | 'E-UIS-OTHER-CLINIC' | 'E-UIS-NOT-PAIRED' | 'E-UIS-STORE' | 'E-UIS-PULL' | 'E-UIS-PUBLISH' | 'E-UIS-SPAN' | 'E-UIS-BOOK'
+  // 의사랑 도우미가 주는 번호(helper/src/ErpAuto.Core/Contracts/AutoErrors.cs). 더 긴 번호(…-SCREEN-MENU 등)는 앞 번호로 줄여 쓴다
+  | 'E-AUTO-UIS-LOGIN' | 'E-AUTO-UIS-SCREEN' | 'E-AUTO-UIS-BACKUP' | 'E-AUTO-UIS-WINDOW' | 'E-AUTO-UIS-DATE-SET'
+  | 'E-AUTO-UIS-SAVE' | 'E-AUTO-UIS-READ' | 'E-AUTO-UIS-LEFT' | 'E-AUTO-UIS-SLOW'
+  | 'E-AUTO-BUSY' | 'E-AUTO-FIRST' | 'E-AUTO-LOCKED' | 'E-AUTO-NOT-IDLE' | 'E-AUTO-AGENT'
   // 리비짓 넣기(specs/revisit-sync design.md 3-11): 열쇠 · 인터넷 주소 · 리비짓 번호 · 바쁨 · 닿지 못함 · 늦음 · 끝내지 못함 · 열쇠 없음 · 설정 읽기 · 설정 저장 · 꼬리표 판정
   | 'E-REVISIT-KEY' | 'E-REVISIT-IP' | 'E-REVISIT-HOSPITAL' | 'E-REVISIT-BUSY' | 'E-REVISIT-NET' | 'E-REVISIT-TIMEOUT'
   | 'E-REVISIT-FAILED' | 'E-REVISIT-NOKEY' | 'E-REVISIT-READ' | 'E-REVISIT-SAVE' | 'E-REVISIT-TAGS'

@@ -7,7 +7,8 @@ import { pickSetOf } from '@/components/stats/pickSet'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import type { OnceDoctor } from '@/types/monthOnce'
 import type { DayPayload } from '@/types/payload'
-import type { BoardCtx, BoardItem, GroupPicks, OnGroupPick } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, GroupPicks, ItemId, OnGroupPick } from '@/types/statsBoard'
+import type { UisCaps } from '@/types/uisMerge'
 import { DaysContext, type DaysView } from './days/context'
 import { opsData } from './fixtures/ops'
 import { skipBoard } from './fixtures/skip'
@@ -62,6 +63,34 @@ describe('AC-10025.1 모델 없는 카드 0개', () => {
   it('AC-10025.1: 탭별 카드 수의 합은 registry 항목 수와 같다(카드 수는 registry에서만 읽는다)', () => {
     const sum = BOARD_TABS.reduce((total, tab) => total + itemsOf(tab.id).length, 0)
     expect(sum).toBe(BOARD_ITEMS.length)
+  })
+})
+
+describe('AC-18119.6 의사랑 병원의 [?] 글', () => {
+  const CAPS = { time: false, dx: false, dose: true, stay: false, receivable: false, nextRsv: true, pay: true, rxAmount: true, payNote: '', rxMonths: [] } as const
+  const howOf = (id: ItemId, uisCaps: UisCaps | null) => {
+    const data = uisCaps === null ? DATA : { ...DATA, notes: { helperOld: false, uisarang: false, uisCaps } }
+    const view = render(<>{makeRenderCard(env({ data }))(itemById(id)!, ALL, 'stats', hooks())}</>)
+    const card = document.getElementById(`stats-${id}`)!
+    fireEvent.click(within(card).getByRole('button', { name: '어떻게 세나요?' }))
+    const text = card.textContent!
+    view.unmount()
+    return text
+  }
+
+  it('AC-18119.6: 의사랑 예약으로 센 병원은 의사랑 예약환자통계 글이고, 비트 병원은 지금 글 그대로다', () => {
+    for (const id of ['c23', 'c39', 'c93', 'c97'] as const) {
+      const bit = itemById(id)!.how
+      expect(howOf(id, null), id).toContain(bit)
+      const own = howOf(id, { ...CAPS, rxMonths: [], rsvGap: 0 })
+      expect(own, id).toContain('의사랑 예약환자통계')
+      expect(own, id).not.toContain(bit)
+      expect(own, id).not.toMatch(/수납일지를 마감|예약 탭/)
+    }
+  })
+
+  it('AC-18119.6: 의사랑 예약을 안 쓰는 의사랑 병원은 웹앱 예약 탭으로 세므로 예약 카드 글이 그대로다', () => {
+    for (const id of ['c39', 'c93', 'c97'] as const) expect(howOf(id, { ...CAPS, rxMonths: [], nextRsv: false }), id).toContain(itemById(id)!.how)
   })
 })
 

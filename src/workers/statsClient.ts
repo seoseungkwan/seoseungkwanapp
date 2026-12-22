@@ -24,7 +24,7 @@ import type {
   StatsSunapGroups,
   StatsWorkerMessage,
 } from '@/types/stats'
-import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest, UisFileFailure, UisMergeReply } from '@/types/uisMerge'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest, StatsUisStoreRequest, UisFileFailure, UisMergeReply } from '@/types/uisMerge'
 import { AnalyzeError } from './runAnalysis'
 import { UIS_MAX_FILES, UIS_TIMEOUT_MS, UIS_TIMEOUT_PER_FILE_MS } from './runUisarang'
 
@@ -35,6 +35,8 @@ import { UIS_MAX_FILES, UIS_TIMEOUT_MS, UIS_TIMEOUT_PER_FILE_MS } from './runUis
 export const STATS_TIMEOUT_MS = 120_000
 /** 의사랑 합본 만들기 시간 한도(uis-merge design.md §9). 합치기는 지금 의사랑 칸과 같은 30초 + 파일마다 3초 */
 export const UIS_HAPBON_TIMEOUT_MS = 60_000
+/** 이 PC에 둔 달 자료 읽기(uis-helper AC-18109.4): 열두 달을 통로로 읽고 푸는 시간까지 */
+export const UIS_STORE_TIMEOUT_MS = 180_000
 
 export type WorkerLike = Pick<Worker, 'postMessage' | 'onmessage' | 'onerror' | 'onmessageerror'>
 
@@ -57,7 +59,8 @@ function ask<T>(
     | StatsInjWeekRequest
     | StatsBoardRequest
     | StatsUisMergeRequest
-    | StatsUisHapbonRequest,
+    | StatsUisHapbonRequest
+    | StatsUisStoreRequest,
   answerOf: (message: StatsWorkerMessage) => T | undefined,
   timeoutMs: number = STATS_TIMEOUT_MS,
   transfer?: Transferable[],
@@ -245,8 +248,6 @@ async function fileSlot(file: File): Promise<ArrayBuffer | UisFileFailure> {
 // 의사랑 엑셀 합치기(uis-merge AC-11109.1). 100개 넘으면 읽지 않고 E-UIS-TOO-MANY(AC-11109.6). 파일마다 바이트만 꺼내 transfer로 옮기고
 // 파일 이름은 Worker로 가지 않는다(결과[i]는 넣은 files[i]와 짝 — 이름은 화면이 붙인다). 오늘·오늘 진료 끝과 묶음·수납일지 묶음·고른 처방은
 // requestLoad와 같은 규칙으로 열쇠·코드만 새로 만들어 싣는다. 시간 한도는 30초 + 파일마다 3초(AC-11109.5). 답은 숫자뿐인 UisMergeReply다.
-// 끝나면 답을 받았는지 uis-settle로 Worker에 알린다(AC-11109.5): 시간 한도를 넘겨 포기해도 Worker는 일을 끝내 메모리를 바꾸므로,
-// 받지 못했으면(took false) Worker가 그 앞 상태로 되돌려 화면과 Worker가 같은 '합친 것'을 본다. 알림은 다음 요청보다 먼저 가고 답이 없다
 export async function requestUisMerge(
   worker: WorkerLike,
   req: {
@@ -259,7 +260,7 @@ export async function requestUisMerge(
   },
   opts: { timeoutMs?: number } = {},
 ): Promise<UisMergeReply> {
-  const { files, today, closeToday, groups = [], sunap, monthOnce } = req
+  const { files } = req
   if (files.length > UIS_MAX_FILES) throw new AnalyzeError('E-UIS-TOO-MANY')
   const slots = await Promise.all(files.map(fileSlot))
   lastUisMerge += 1
@@ -267,14 +268,25 @@ export async function requestUisMerge(
     type: 'uis-merge',
     streamId: `uis-merge-${lastUisMerge}`,
     files: slots,
-    today,
-    closeToday,
-    groups: groups.map(copyGroupDef),
-    ...(sunap ? { sunap: { block: copyGroupDef(sunap.block), pt: copyGroupDef(sunap.pt) } } : {}),
-    ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
+    ...copyMergeOpts(req),
   }
   const transfer = [...new Set(slots.filter((slot): slot is ArrayBuffer => typeof slot !== 'string'))]
-  const timeoutMs = opts.timeoutMs ?? UIS_TIMEOUT_MS + UIS_TIMEOUT_PER_FILE_MS * files.length
+  return askMerged(worker, request, opts.timeoutMs ?? UIS_TIMEOUT_MS + UIS_TIMEOUT_PER_FILE_MS * files.length, transfer)
+}
+
+/** 합치기 · 달 자료 넣기에 같이 싣는 칸(열쇠 · 코드만 새로 만든다) */
+type MergeOpts = { today: string; closeToday: boolean; groups?: readonly RxGroupDef[]; sunap?: StatsSunapGroups | null; monthOnce?: MonthOnceAsk }
+const copyMergeOpts = ({ today, closeToday, groups = [], sunap, monthOnce }: MergeOpts) => ({
+  today,
+  closeToday,
+  groups: groups.map(copyGroupDef),
+  ...(sunap ? { sunap: { block: copyGroupDef(sunap.block), pt: copyGroupDef(sunap.pt) } } : {}),
+  ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
+})
+
+// 끝나면 답을 받았는지 uis-settle로 Worker에 알린다(AC-11109.5): 시간 한도를 넘겨 포기해도 Worker는 일을 끝내 메모리를 바꾸므로,
+// 받지 못했으면(took false) Worker가 그 앞 상태로 되돌려 화면과 Worker가 같은 '합친 것'을 본다. 알림은 다음 요청보다 먼저 가고 답이 없다
+async function askMerged(worker: WorkerLike, request: StatsUisMergeRequest | StatsUisStoreRequest, timeoutMs: number, transfer?: Transferable[]): Promise<UisMergeReply> {
   const settle = (took: boolean) => {
     const message: StatsUisSettleRequest = { type: 'uis-settle', streamId: request.streamId, took }
     try {
@@ -292,6 +304,19 @@ export async function requestUisMerge(
   }
   settle(true)
   return reply
+}
+
+let lastUisStore = 0
+
+/**
+ * 이 PC에 둔 달 자료(자료 불러오기)를 통계 Worker에 넣기(uis-helper AC-18109.4). 앞서 의사랑 도우미 통로의 attach(worker)로 포트를 줬어야 한다.
+ * span = 볼 기간(null이면 가진 달 모두). 답 · 되돌리기는 requestUisMerge와 같다. 못 읽으면 E-UIS-STORE, 통로가 없으면 E-BRIDGE-DISCONNECTED로 던진다
+ */
+export function requestUisStore(worker: WorkerLike, req: MergeOpts & { span: DateRange | null }, opts: { timeoutMs?: number } = {}): Promise<UisMergeReply> {
+  lastUisStore += 1
+  const span = req.span === null ? null : { from: req.span.from, to: req.span.to }
+  const request: StatsUisStoreRequest = { type: 'uis-store', streamId: `uis-store-${lastUisStore}`, span, ...copyMergeOpts(req) }
+  return askMerged(worker, request, opts.timeoutMs ?? UIS_STORE_TIMEOUT_MS)
 }
 
 let lastUisHapbon = 0

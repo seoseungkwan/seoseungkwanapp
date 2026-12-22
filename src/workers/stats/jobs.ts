@@ -1,6 +1,6 @@
 import { aggregate } from '@/lib/analytics/aggregate'
 import { buildSummary } from '@/lib/analytics/compare'
-import { addDays, addMonths, compareYmd, isYmd, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, monthRange } from '@/lib/analytics/dates'
 import {
   ANY_CODE,
   formatRxVisitSplit,
@@ -20,6 +20,7 @@ import { onceDoctorOf } from '@/lib/analytics/onceDoctor'
 import { patientMix } from '@/lib/analytics/patientMix'
 import { monthValues, periodValue, type ValuePay } from '@/lib/analytics/patientValue'
 import { sunapDoctors, sunapRates } from '@/lib/analytics/sunapRates'
+import type { UisRsv, UisRsvView } from '@/lib/analytics/uisRsv'
 import { visitHours } from '@/lib/analytics/visitHours'
 import { createPatientIds } from '@/lib/parsers/bit'
 import { emptyUisStore, type UisStore } from '@/lib/parsers/uisarang/merge/store'
@@ -52,7 +53,8 @@ import type {
   StatsWorkerMessage,
 } from '@/types/stats'
 import type { DoctorBreakdown } from '@/types/sunap'
-import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest } from '@/types/uisMerge'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest, StatsUisStoreRequest } from '@/types/uisMerge'
+import { createDoor, DoorError, type Door, type DoorPort } from '../uispull/door'
 import { createAssembler, StatsDataError } from './assemble'
 import { boardJob } from './board'
 import {
@@ -71,7 +73,9 @@ import {
   type StatsSummary,
   type VisitRow,
 } from './helperData'
-import { uisHapbonJob, uisMergeJob } from './uisMerge'
+import { bitIn, isInside, runOf, runsOf } from './held'
+import { uisHapbonJob, uisMergeJob, uisReadsJob, type UisMergeOutcome } from './uisMerge'
+import { readUisStore } from './uisStore'
 
 // 통계 Worker의 일 [환자 자료 구역]. 시험은 이 함수들을 바로 부른다(stats.worker.ts는 포트와 잇기만 한다).
 // 화면에는 StatsLoaded(숫자·처방코드·처방 이름·날짜)만 가고, 진료 줄은 memory로 Worker 안에만 남는다. 접수 줄은 세는 데만 쓰고 남기지 않는다.
@@ -84,6 +88,8 @@ export type StatsMemory = {
   summary: StatsSummary // 불러온 범위 전체의 도우미 합계. 머리 글은 이것이 아니라 days의 합이다
   days: { date: string; visits: number; patients: number; newPatients: number }[]
   names: ReadonlyMap<string, string>
+  /** 아는 날 덩어리(자료 불러오기로 받은 의사랑, held.ts). 없으면 range 하나 */
+  held?: readonly DateRange[]
 }
 
 // 비트 전용 세 칸(sections 일)이 쓰는 값. Worker 밖으로 나가지 않고 저장하지 않는다. 다음 load가 memory와 함께 덮어쓴다.
@@ -108,6 +114,10 @@ export type BitMemory = {
   pays: readonly ValuePay[] | null
   doses: readonly DoseLine[] | null
   data: StatsRowsData
+  /** 이 PC에 둔 의사랑 예약(specs/uis-helper REQ-18119). 비트 · 의사랑 예약 없음이면 없거나 null — 그때는 예약 탭 예약으로 센다 */
+  rsv?: UisRsvView | null
+  /** 아는 날 덩어리(자료 불러오기로 받은 의사랑, held.ts). 없으면 range 하나 */
+  held?: readonly DateRange[]
 }
 
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
@@ -283,15 +293,9 @@ function periodTotals(days: readonly RxSplitDayTotals[]): RxSplitTotals {
 const isPrescription = (line: RxSplitLine) => line.code !== ANY_CODE
 const biggestFirst = (a: RxSplitLine, b: RxSplitLine) => b.total - a.total || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
 
-// 기간이 맞는 날짜이고 불러온 범위 안에 다 들어가는지
-function isInside(range: DateRange, { from, to }: DateRange): boolean {
-  if (!isYmd(from) || !isYmd(to)) return false
-  return compareYmd(from, to) <= 0 && compareYmd(from, range.from) >= 0 && compareYmd(to, range.to) <= 0
-}
-
 // 화면이 기간을 주면 메모리의 진료 줄로 처방별 결과를 낸다. 결과에는 처방마다 수와 이름만 있다(AC-509.4)
 export function splitJob(memory: StatsMemory | null, { from, to }: { from: string; to: string }): RxSplitView {
-  if (memory === null || !isInside(memory.range, { from, to })) return { kind: 'none' }
+  if (memory === null || runOf(memory, { from, to }) === null) return { kind: 'none' }
 
   const within = (day: string) => compareYmd(day, from) >= 0 && compareYmd(day, to) <= 0
   // 대소문자만 다른 코드는 한 줄로 센다(misread-fix AC-14703.2)
@@ -334,11 +338,12 @@ export function splitJob(memory: StatsMemory | null, { from, to }: { from: strin
 // 불러올 때 묶음을 실었으면 원장님별 진료(doctorRx)도 싣는다(room-rx AC-9903.3): 고른 기간, 끝 날 = 불러온 끝, 메모리의 진료 줄·접수 줄·접수 날·원장님·묶음·양
 // (v6 답만, 아니면 null)과 묻기에 실린 만든 줄(없거나 null이면 빈 줄). 묶음이 없으면 열쇠가 없다. 결과에는 원장님 이름·묶음 열쇠·처방 코드·달·숫자만 있다
 export function sectionsJob(
-  bit: BitMemory | null,
+  whole: BitMemory | null,
   request: { from: string; to: string; previous?: DateRange | null; sunap?: StatsSunapGroups; lines?: DoctorLines | null },
 ): BitSectionsView {
   const { from, to } = request
-  if (bit === null || !isInside(bit.range, { from, to })) return { kind: 'none' }
+  const bit = whole === null ? null : bitIn(whole, { from, to })
+  if (bit === null) return { kind: 'none' }
   const { extra, first } = bit
   if (extra === null) return { kind: 'old-helper' }
 
@@ -346,7 +351,7 @@ export function sectionsJob(
   const input = {
     from,
     to,
-    previous: previous !== null && isInside(bit.range, previous) ? { from: previous.from, to: previous.to } : null,
+    previous: previous !== null && runOf(bit, previous) !== null ? { from: previous.from, to: previous.to } : null,
     visits: extra.visits,
     people: extra.people,
     first,
@@ -395,27 +400,33 @@ export function sectionsJob(
 // 결과에는 원장님 이름·달·날짜 칸·숫자만 있다(AC-8401.5)
 export function injWeekJob(bit: BitMemory | null, request: { months: readonly string[]; group: string }): InjWeekView {
   if (bit === null) return { kind: 'none' }
-  const { extra, range } = bit
-  if (extra === null) return { kind: 'old-helper' }
+  const { range } = bit
+  if (bit.extra === null) return { kind: 'old-helper' }
   const group = bit.groups.find((def) => def.id === request.group)
   if (group === undefined) return { kind: 'no-group' }
 
-  const same = { range, rows: bit.consumption, visits: extra.visits, days: bit.patientDays, doctors: extra.doctors, group }
-  const countMonth = (month: string) => injWeekMonth({ ...same, month, doctorDays: extra.doctorDays })
-  const { available, fallback } = injWeekMonths(range)
+  // 고를 수 있는 달은 아는 날 덩어리마다 센다(덩어리가 하나면 불러온 범위 그대로)
+  const choices = runsOf(bit).map(injWeekMonths)
+  const available = choices.flatMap((one) => one.available)
+  const fallback = choices.findLast((one) => one.fallback !== null)?.fallback ?? null
   const asked = request.months.length > 0 ? request.months : fallback === null ? [] : [fallback]
-  const pages: InjWeekPage[] = asked
-    .filter((month) => available.includes(month))
-    .map((month) => {
-      const before = addMonths(month, -1)
-      const counted = countMonth(month)
-      const order = counted.doctors.map((doctor) => doctor.name)
-      return {
+  const pages: InjWeekPage[] = asked.flatMap((month): InjWeekPage[] => {
+    const own = available.includes(month) ? bitIn(bit, { from: `${month}-01`, to: `${month}-01` }) : null
+    if (own === null || own.extra === null) return []
+    const { extra } = own
+    const same = { range: own.range, rows: own.consumption, visits: extra.visits, days: own.patientDays, doctors: extra.doctors, group }
+    const countMonth = (one: string) => injWeekMonth({ ...same, month: one, doctorDays: extra.doctorDays })
+    const before = addMonths(month, -1)
+    const counted = countMonth(month)
+    const order = counted.doctors.map((doctor) => doctor.name)
+    return [
+      {
         month: counted,
-        previous: isInside(range, monthRange(before)) ? countMonth(before) : null,
-        ...injWeekMore({ ...same, month, pays: bit.pays, order }),
-      }
-    })
+        previous: isInside(own.range, monthRange(before)) ? countMonth(before) : null,
+        ...injWeekMore({ ...same, month, pays: own.pays, order }),
+      },
+    ]
+  })
   return { kind: 'ready', range: { from: range.from, to: range.to }, available, pages }
 }
 
@@ -454,6 +465,10 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   uisMerge(request: StatsUisMergeRequest): void
   uisSettle(request: StatsUisSettleRequest): void
   uisHapbon(request: StatsUisHapbonRequest): void
+  /** 의사랑 도우미 통로가 준 포트(비트 통로의 포트와 다르다) */
+  uisPort(port: DoorPort): void
+  /** 이 PC에 둔 달 자료 넣기 */
+  uisLoad(request: StatsUisStoreRequest): Promise<void>
   memory(): StatsMemory | null
   uisStore(): UisStore
 } {
@@ -463,8 +478,14 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   let bit: BitMemory | null = null
   let latest: string | null = null
   let uis = emptyUisStore()
+  // 손으로 넣은 것만. 이 PC에 둔 달 자료를 다시 읽을 때 앞에 읽은 것을 빼고 새로 만든다(uis-helper AC-18109.4)
+  let hand = uis
+  // 이 PC에 둔 의사랑 예약. 달 자료를 읽을 때 갈아 끼우고, 엑셀을 더 넣어도 그대로다(uis-helper REQ-18119)
+  let rsv: UisRsv | null = null
+  let door: Door | null = null
+  let bitLoads = 0
   // 화면이 아직 받았다고 알리지 않은 마지막 합치기(streamId)와 그 앞 창 메모리 · 통계 메모리. 화면이 받지 못했으면 이것으로 되돌린다(AC-11109.5)
-  let undo: { streamId: string; uis: UisStore; memory: StatsMemory | null; bit: BitMemory | null } | null = null
+  let undo: { streamId: string; uis: UisStore; hand: UisStore; rsv: UisRsv | null; memory: StatsMemory | null; bit: BitMemory | null } | null = null
 
   const textOf = (id: string) => {
     let text = texts.get(id)
@@ -473,6 +494,23 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       texts.set(id, text)
     }
     return text
+  }
+
+  // 합친 결과를 창 메모리로. 바꾸기 전 상태를 undo에 둔다 — 화면이 시간 한도로 이 답을 받지 못하면 uis-settle(took false)로 되돌린다
+  function keepMerged(streamId: string, outcome: UisMergeOutcome, nextRsv: UisRsv | null, nextHand: (drop: Parameters<UisStore['add']>[0]) => UisStore) {
+    if (!outcome.ok) {
+      send({ type: 'failed', streamId, code: outcome.code })
+      return
+    }
+    undo = { streamId, uis, hand, rsv, memory, bit }
+    uis = outcome.store
+    rsv = nextRsv
+    hand = nextHand(outcome.drop)
+    if (outcome.loaded !== null) {
+      memory = outcome.loaded.memory
+      bit = outcome.loaded.bit
+    }
+    send({ type: 'uis-merged', streamId, reply: outcome.reply })
   }
 
   return {
@@ -491,7 +529,9 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
 
     async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce, report }) {
       latest = streamId
-      uis = emptyUisStore()
+      bitLoads += 1
+      uis = hand = emptyUisStore()
+      rsv = null
       undo = null // 비트 자료가 들어오면 앞 합치기로 되돌리지 않는다
       let reply: StatsWorkerMessage
       try {
@@ -560,20 +600,28 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
     },
 
     // 의사랑 합치기(uis-merge AC-11109.1). 실패 · 70만 줄 넘음이면 번호만 보내고 창 메모리 · 통계 메모리는 앞 것 그대로다(AC-11108.10 · AC-11109.5).
-    // 바꾸기 전 상태를 undo에 둔다 — 화면이 시간 한도로 이 답을 받지 못하면 uis-settle(took false)로 되돌린다
     uisMerge(request) {
-      const outcome = uisMergeJob(uis, request, loadJob)
-      if (!outcome.ok) {
-        send({ type: 'failed', streamId: request.streamId, code: outcome.code })
-        return
+      keepMerged(request.streamId, uisMergeJob(uis, request, loadJob, rsv), rsv, (drop) => hand.add(drop))
+    },
+
+    uisPort(port) {
+      door = createDoor(port)
+    },
+
+    // 이 PC에 둔 달 자료(uis-helper AC-18109.4): 고른 기간의 달을 합본으로 넣는다. 앞에 읽은 달 자료는 갈아 끼우고, 손으로 넣은 원본 엑셀이 이긴다.
+    // 답 · 되돌리기 · 실패 규칙은 합치기와 같다. 못 읽는 달이 있으면 번호만 보내고 앞 것을 그대로 둔다
+    async uisLoad(request) {
+      const { streamId } = request
+      const started = bitLoads
+      try {
+        const { files, rsv: read, gaps } = await readUisStore(door, request.span)
+        if (started !== bitLoads) throw new DoorError('E-ANALYZE-FAILED') // 읽는 동안 비트 자료가 들어왔다
+        const outcome = uisReadsJob(hand, () => files, request, loadJob, read)
+        keepMerged(streamId, outcome.ok ? { ...outcome, reply: { ...outcome.reply, gaps } } : outcome, read, () => hand)
+      } catch (e) {
+        // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
+        send({ type: 'failed', streamId, code: e instanceof DoorError ? e.code : 'E-ANALYZE-FAILED' })
       }
-      undo = { streamId: request.streamId, uis, memory, bit }
-      uis = outcome.store
-      if (outcome.loaded !== null) {
-        memory = outcome.loaded.memory
-        bit = outcome.loaded.bit
-      }
-      send({ type: 'uis-merged', streamId: request.streamId, reply: outcome.reply })
     },
 
     // 합치기 답을 화면이 받았나(uis-merge AC-11109.5). 마지막 합치기의 번호가 아니면(이미 정함 · 비트 불러오기 뒤) 아무것도 바꾸지 않는다.
@@ -582,6 +630,8 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       if (undo === null || undo.streamId !== streamId) return
       if (!took) {
         uis = undo.uis
+        hand = undo.hand
+        rsv = undo.rsv
         memory = undo.memory
         bit = undo.bit
       }

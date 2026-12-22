@@ -28,18 +28,24 @@ const EXTENSION_ID_MESSAGE = '통로 코드는 확장에 extensionId.ts의 EXTEN
 // 바로 잇기(spec helper-direct AC-10805.1, ADR-072): 도우미 창구에는 client.ts의 new WebSocket(HELPER_URL) 한 곳으로만 말한다
 const HELPER_URL_MESSAGE =
   '통로 코드는 도우미 창구에 client.ts의 new WebSocket(HELPER_URL) 한 곳으로만 말한다(HELPER_URL은 helperUrl.ts에서만 만들고 같은 이름으로만 가져온다)'
-// 허용하는 한 자리: 부르는 이름이 WebSocket이고 인자가 정확히 하나, 그 인자가 이름 HELPER_URL
-const OPEN_HELPER =
-  "NewExpression[callee.type='Identifier'][callee.name='WebSocket'][arguments.length=1][arguments.0.type='Identifier'][arguments.0.name='HELPER_URL']"
+// 도우미는 둘이다: 비트 도우미(client.ts · HELPER_URL)와 의사랑 도우미(uisClient.ts · UIS_HELPER_URL, spec uis-helper AC-18107.1). 이름 → 만드는 파일
+const HELPER_URLS = { HELPER_URL: 'helperUrl', UIS_HELPER_URL: 'uisUrl' }
+// 허용하는 한 자리: 부르는 이름이 WebSocket이고 인자가 정확히 하나, 그 인자가 그 파일의 주소 이름
+const openHelper = (name) =>
+  `NewExpression[callee.type='Identifier'][callee.name='WebSocket'][arguments.length=1][arguments.0.type='Identifier'][arguments.0.name='${name}']`
 const WINDOW_OBJECTS = ['window', 'self', 'globalThis', 'frames', 'document']
 // 전역 객체를 꺼내거나(Function('return this')) 이름을 글자로 받아 꺼내는(Reflect.get) 길
 const ESCAPE_GLOBALS = ['eval', 'Function', 'Reflect']
 const CROSS_WINDOW = ['postMessage', 'BroadcastChannel', 'parent', 'top', 'opener']
 const CONNECT = '/^(connect|sendMessage)$/'
 // client.ts는 lib/bridge 밖에서 import할 수 없다. 화면은 workerSink.ts만 쓴다(AC-004.11)
-const CLIENT_MESSAGE = 'lib/bridge/client.ts는 lib/bridge 밖에서 import할 수 없다. 화면은 lib/bridge/workerSink.ts의 connectScreenBridge를 쓴다'
-const CLIENT_IMPORT = { group: ['@/lib/bridge/client', '@/lib/bridge/client.*', '**/bridge/client', '**/bridge/client.*'], message: CLIENT_MESSAGE }
-const CLIENT_IMPORT_SYNTAX = { selector: 'ImportExpression[source.value=/(^|\\/)bridge\\/client(\\.[a-z]+)?$/]', message: CLIENT_MESSAGE }
+const CLIENT_MESSAGE =
+  'lib/bridge/client.ts · uisClient.ts는 lib/bridge 밖에서 import할 수 없다. 화면은 lib/bridge/workerSink.ts의 connectScreenBridge(비트) · uisDoor.ts(의사랑)를 쓴다'
+const CLIENT_IMPORT = {
+  group: ['client', 'uisClient'].flatMap((name) => [`@/lib/bridge/${name}`, `@/lib/bridge/${name}.*`, `**/bridge/${name}`, `**/bridge/${name}.*`]),
+  message: CLIENT_MESSAGE,
+}
+const CLIENT_IMPORT_SYNTAX = { selector: 'ImportExpression[source.value=/(^|\\/)bridge\\/(client|uisClient)(\\.[a-z]+)?$/]', message: CLIENT_MESSAGE }
 // 크롬 확장(AC-003.4): 도우미 답(환자 자료)이 확장 안에 남거나 로그·네트워크로 새지 않게
 const EXTENSION_STORAGE_MESSAGE = '크롬 확장은 chrome.storage·브라우저 저장소를 쓸 수 없다(도우미 답이 확장 안에 남는다)'
 const EXTENSION_NETWORK_MESSAGE = '크롬 확장은 네트워크를 쓸 수 없다(도우미 답은 그 웹 연결로만 간다)'
@@ -72,7 +78,7 @@ const PATIENT_ROWS_BLOCKED_IMPORT = /^@supabase\/|(^|\/)(supabase|auth)(\/|$)/
 // 환자 자료 구역 규칙(시험 파일도 같은 규칙 아래). node:*(시험이 가짜 파일 읽기)는 막지 않는다.
 // 같은 규칙 이름은 뒤 설정이 앞 설정을 통째로 덮으므로, 구역마다 이 함수로 목록 전체를 만든다.
 // opensHelper(lib/bridge/client.ts만): 전역 WebSocket 금지 대신 bridgeSyntax가 new WebSocket(HELPER_URL) 한 자리만 열어 둔다
-function patientZoneRules({ bridge = false, declaresExtensionId = false, declaresHelperUrl = false, opensHelper = false } = {}) {
+function patientZoneRules({ bridge = false, declaresExtensionId = false, declaresHelperUrl = null, opensHelper = null } = {}) {
   const network = opensHelper ? NETWORK.filter((name) => name !== 'WebSocket') : NETWORK
   return {
     'no-restricted-imports': [
@@ -373,23 +379,25 @@ function bridgeSyntax({ declaresExtensionId, declaresHelperUrl, opensHelper }) {
   return [
     ...(opensHelper
       ? [
-          { selector: `Identifier[name='WebSocket']:not(${OPEN_HELPER} > Identifier.callee)`, message: HELPER_URL_MESSAGE },
-          // client.ts 안의 HELPER_URL은 가져오기와 그 한 자리에만(그림자 변수·구조 분해·catch·다시 담기를 막는다)
+          { selector: `Identifier[name='WebSocket']:not(${openHelper(opensHelper)} > Identifier.callee)`, message: HELPER_URL_MESSAGE },
+          // client.ts 안의 HELPER_URL(uisClient.ts는 UIS_HELPER_URL)은 가져오기와 그 한 자리에만(그림자 변수·구조 분해·catch·다시 담기를 막는다)
           {
-            selector: `Identifier[name='HELPER_URL']:not(ImportSpecifier > Identifier):not(${OPEN_HELPER} > Identifier.arguments)`,
+            selector: `Identifier[name='${opensHelper}']:not(ImportSpecifier > Identifier):not(${openHelper(opensHelper)} > Identifier.arguments)`,
             message: HELPER_URL_MESSAGE,
           },
         ]
       : [{ selector: "Identifier[name='WebSocket']", message: HELPER_URL_MESSAGE }]),
-    ...(declaresHelperUrl ? [] : [{ selector: "VariableDeclarator[id.name='HELPER_URL']", message: HELPER_URL_MESSAGE }]),
-    {
-      selector: "ImportDeclaration[source.value!=/^(\\.\\/|@\\/lib\\/bridge\\/)helperUrl$/] > ImportSpecifier[local.name='HELPER_URL']",
-      message: HELPER_URL_MESSAGE,
-    },
-    { selector: "ImportSpecifier[local.name='HELPER_URL'][imported.name!='HELPER_URL']", message: HELPER_URL_MESSAGE },
-    { selector: "ImportSpecifier[imported.name='HELPER_URL'][local.name!='HELPER_URL']", message: HELPER_URL_MESSAGE },
-    { selector: ":function > Identifier.params[name='HELPER_URL']", message: HELPER_URL_MESSAGE },
-    { selector: ":function > AssignmentPattern.params > Identifier.left[name='HELPER_URL']", message: HELPER_URL_MESSAGE },
+    ...Object.entries(HELPER_URLS).flatMap(([name, file]) => [
+      ...(declaresHelperUrl === name ? [] : [{ selector: `VariableDeclarator[id.name='${name}']`, message: HELPER_URL_MESSAGE }]),
+      {
+        selector: `ImportDeclaration[source.value!=/^(\\.\\/|@\\/lib\\/bridge\\/)${file}$/] > ImportSpecifier[local.name='${name}']`,
+        message: HELPER_URL_MESSAGE,
+      },
+      { selector: `ImportSpecifier[local.name='${name}'][imported.name!='${name}']`, message: HELPER_URL_MESSAGE },
+      { selector: `ImportSpecifier[imported.name='${name}'][local.name!='${name}']`, message: HELPER_URL_MESSAGE },
+      { selector: `:function > Identifier.params[name='${name}']`, message: HELPER_URL_MESSAGE },
+      { selector: `:function > AssignmentPattern.params > Identifier.left[name='${name}']`, message: HELPER_URL_MESSAGE },
+    ]),
     { selector: `CallExpression[callee.property.name=${CONNECT}]:not([arguments.0.name='EXTENSION_ID'])`, message: EXTENSION_ID_MESSAGE },
     { selector: `CallExpression[callee.name=${CONNECT}]:not([arguments.0.name='EXTENSION_ID'])`, message: EXTENSION_ID_MESSAGE },
     // connect·sendMessage는 그 자리에서 부르기만 한다. 값으로 꺼내(const c = runtime.connect·Reflect.apply(runtime.connect, …)·
@@ -504,6 +512,8 @@ const eslintConfig = [
       'src/lib/payload/**',
       'src/lib/precheck/**',
       'src/lib/patients/**',
+      // 의사랑 자료 줄(spec uis-helper): 달 덩이 · 이름과 전화 · 맞추기
+      'src/lib/uispull/**',
       'src/lib/sunap/**',
       // 예약 셈(spec clinic-calendar AC-5902.8): 환자 이름·차트번호 예약 줄을 센다
       'src/lib/calendar/**',
@@ -524,7 +534,7 @@ const eslintConfig = [
   {
     // 통로 코드(lib/bridge): 환자 자료 구역 규칙 전부 + 창 사이 통신 금지 + 확장에는 EXTENSION_ID로만(AC-004.1) + 웹소켓 금지(AC-10805.1)
     files: ['src/lib/bridge/**'],
-    ignores: ['src/lib/bridge/extensionId.ts', 'src/lib/bridge/helperUrl.ts', 'src/lib/bridge/client.ts'],
+    ignores: ['extensionId', 'helperUrl', 'client', 'uisUrl', 'uisClient'].map((name) => `src/lib/bridge/${name}.ts`),
     rules: patientZoneRules({ bridge: true }),
   },
   {
@@ -535,12 +545,22 @@ const eslintConfig = [
   {
     // HELPER_URL을 만드는 한 곳(웹소켓은 여기서도 못 연다)
     files: ['src/lib/bridge/helperUrl.ts'],
-    rules: patientZoneRules({ bridge: true, declaresHelperUrl: true }),
+    rules: patientZoneRules({ bridge: true, declaresHelperUrl: 'HELPER_URL' }),
+  },
+  {
+    // UIS_HELPER_URL을 만드는 한 곳(의사랑 도우미, spec uis-helper AC-18107.1)
+    files: ['src/lib/bridge/uisUrl.ts'],
+    rules: patientZoneRules({ bridge: true, declaresHelperUrl: 'UIS_HELPER_URL' }),
   },
   {
     // 도우미 창구에 웹소켓을 여는 한 곳: new WebSocket(HELPER_URL)만(AC-10805.1). 다른 네트워크는 그대로 막힌다(AC-10805.2)
     files: ['src/lib/bridge/client.ts'],
-    rules: patientZoneRules({ bridge: true, opensHelper: true }),
+    rules: patientZoneRules({ bridge: true, opensHelper: 'HELPER_URL' }),
+  },
+  {
+    // 의사랑 도우미 창구에 웹소켓을 여는 한 곳: new WebSocket(UIS_HELPER_URL)만(AC-18107.1). 다른 네트워크는 그대로 막힌다
+    files: ['src/lib/bridge/uisClient.ts'],
+    rules: patientZoneRules({ bridge: true, opensHelper: 'UIS_HELPER_URL' }),
   },
   {
     // 통계 저장(AC-507.3). 이 파일만 — 다른 브랜치가 src/lib/storage/에 둘 파일에는 규칙을 씌우지 않는다.

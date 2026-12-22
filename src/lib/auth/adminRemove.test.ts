@@ -97,8 +97,8 @@ describe('삭제', () => {
 })
 
 describe('AC-13603.2: 남은 파일 지우기', () => {
-  it('AC-13603.2: 병원 폴더가 있는 바구니는 다섯이다', () => {
-    expect([...HOSPITAL_FILE_BUCKETS].sort()).toEqual(['clinic-logos', 'form-backgrounds', 'inventory-photos', 'location-photos', 'staff-files'])
+  it('AC-13603.2: 병원 폴더가 있는 바구니는 여섯이다', () => {
+    expect([...HOSPITAL_FILE_BUCKETS].sort()).toEqual(['clinic-logos', 'form-backgrounds', 'inventory-photos', 'location-photos', 'staff-files', 'uis-books'])
   })
 
   it('AC-13603.2: 다섯 바구니의 그 의원 파일을 안쪽 폴더까지 지우고 다른 의원 파일은 남긴다', async () => {

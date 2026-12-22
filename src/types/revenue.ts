@@ -90,7 +90,8 @@ export type SavedRevenueDay = RevenueDayRow & {
   dayQty?: boolean
 }
 /** 범위 안 날 단위 처방 줄을 코드마다 더한 것(sales_code_totals). amount는 null을 뺀 합, missing = 금액이 빠진 줄이 있었음 */
-export type RevenueCodeTotal = { code: string; count: number; amount: number; missing: boolean }
+// qty = 총투여량의 합(의사랑 처방량으로 채운 줄만, specs/uis-helper) — 재료비는 이것이 있으면 이것으로 센다
+export type RevenueCodeTotal = { code: string; count: number; amount: number; missing: boolean; qty?: number }
 /** 옛 달 합계 한 줄(sales_codes). month는 'YYYY-MM' */
 export type RevenueMonthCode = RevenueCodeRow & { month: string }
 

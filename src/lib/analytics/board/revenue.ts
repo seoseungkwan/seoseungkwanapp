@@ -2,7 +2,7 @@ import { addMonths, compareYmd, diffDays, monthOf, weekStartOf, weekdayOf } from
 import { groupMatches } from '@/lib/analytics/groupMatch'
 import type { DateRange } from '@/types/dates'
 import { docKey } from './docKey'
-import type { BoardComputeInput } from './input'
+import { knownRun, type BoardComputeInput } from './input'
 
 // 매출 탭 합계 셈(spec stats-board design.md §3 · REQ-10011, 환자 자료 구역 — Worker 안에서만).
 // 도우미 답의 환자·날 진료비(pays) · 비급여(nonPays, v7) · 접수 줄(visits: 시각 · 진료의) · 진료 줄(rows: 처방 코드)로
@@ -194,7 +194,7 @@ export function computeRevenue(input: BoardComputeInput): RevenueTotals | null {
   const { rows: data, range, groups } = input
   const extra = data.extra
   if (extra?.pays === undefined) return null
-  const prevRange = input.prev !== null && compareYmd(data.from, input.prev.from) <= 0 && compareYmd(data.to, input.prev.to) >= 0 ? input.prev : null
+  const prevRange = input.prev !== null && knownRun(input, input.prev) !== null ? input.prev : null
   const sideOf = (d: string): Side | null => (inside(d, range) ? 'now' : prevRange !== null && inside(d, prevRange) ? 'prev' : null)
   const { unit, labels, slotOf } = trendSlots(range)
   const slots = labels.length

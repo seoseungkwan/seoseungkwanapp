@@ -337,6 +337,22 @@ describe('AC-10022.5: 카드 단추 · 보이는 카드 고르기', () => {
     expect(c1.textContent).toContain(itemById('c1')!.how)
   })
 
+  it('AC-18119.6: 받는 HTML의 [?]도 의사랑 예약으로 센 병원이면 의사랑 예약환자통계 글이다(비트 병원은 그대로)', () => {
+    const uisCaps = { time: false, dx: false, dose: true, stay: false, receivable: false, nextRsv: true, pay: true, rxAmount: true, payNote: '', rxMonths: [], rsvGap: 0 } as const
+    const howIn = (periods: BoardData[]) => {
+      const { container, unmount } = render(<ReportView payload={payload({ template: { id: MONTHLY.id, name: MONTHLY.name, items: ['c93'] }, periods })} />)
+      const c93 = card(container, 'c93')!
+      fireEvent.click(within(c93).getByRole('button', { name: '어떻게 세나요?' }))
+      const text = c93.textContent!
+      unmount()
+      return text
+    }
+    expect(howIn([Q30_DATA, LAST_DATA])).toContain(itemById('c93')!.how)
+    const uis = [Q30_DATA, LAST_DATA].map((data): BoardData => ({ ...data, notes: { helperOld: false, uisarang: false, uisCaps: { ...uisCaps, rxMonths: [] } } }))
+    expect(howIn(uis)).toContain('의사랑 예약환자통계')
+    expect(howIn(uis)).not.toContain('예약 탭')
+  })
+
   it('AC-10022.5: 관점 칩을 누르면 전체 보기 · 탭 하나 카드가 보인다', () => {
     const { container } = render(<ReportView payload={payload()} />)
     const views = within(screen.getByRole('group', { name: '관점' }))

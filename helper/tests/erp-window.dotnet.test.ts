@@ -160,6 +160,31 @@ describe('REQ-11415 · REQ-11416 · REQ-11418 (C# Precheck.Core.Tests.Erp)', () 
   })
 })
 
+describe('REQ-17013 ERP 자동 마감이 쓰는 auto 길 (C# Precheck.Core.Tests.Erp, spec erp-auto TASK-3)', () => {
+  it('AC-17013.1 옵션 없는 Build(job)는 지금 글자 그대로, Open(job, options)는 회차마다 auto 글을 넣고 앞으로 가져오지 않는다', () => {
+    expectAc(core, 'AC-17013.1')
+  })
+
+  it('AC-17013.2 report: 모양(상태 일곱 · 셈 다섯 · 정해 둔 까닭)을 읽는다', () => {
+    expectAc(core, 'AC-17013.2')
+  })
+
+  it('AC-17013.3 report:면 Reported로 알리고 프로그램을 지우며, 모양이 아니면 버린다', () => {
+    expectAc(core, 'AC-17013.3')
+  })
+
+  it('AC-17021.3 ERP 창 C#이 부르는 CDP 이름은 그대로 11개이고, report 읽기는 파일 · 기록에 쓰지 않는다', () => {
+    const files = erpFiles()
+    const called = [...files.values()].flatMap((text) => [...text.matchAll(/"((?:Browser|Target|Page|Runtime)\.[A-Za-z]+)"/g)].map((m) => m[1]))
+    const events = ['Runtime.bindingCalled', 'Runtime.executionContextsCleared', 'Runtime.executionContextDestroyed', 'Target.detachedFromTarget']
+    expect([...new Set(called)].filter((m) => !events.includes(m))).toHaveLength(11)
+    const report = files.get('Precheck.Core/ErpReport.cs')
+    expect(report).toBeDefined()
+    expect(report).not.toMatch(/\bFile\.|StreamWriter|Console\.|Trace\.|Debug\.|\blog\b/i)
+    expect(files.get('Precheck.Core/ErpWindow.cs')).toMatch(/if \(options\?\.Auto != true\) Call\("Page\.bringToFront", null, tab\);/)
+  })
+})
+
 describe('REQ-11416 C#이 만든 글을 Node로 돌려 본다', () => {
   const out = (name: string) => readFileSync(path.join(CORE_OUT, name), 'utf8')
 

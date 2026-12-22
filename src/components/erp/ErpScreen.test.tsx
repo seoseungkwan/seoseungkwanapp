@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UseBridge } from '@/components/claim/useBridge'
+import { OFF_LINK, UisDoorContext, type UisLink } from '@/components/uispull/UisDoorContext'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERP_HELPER } from '@/lib/bridge/versions'
 import { bitAll, sampleDay } from '@/lib/erp/erp.test.data'
@@ -78,7 +79,7 @@ const open = async () => {
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 const press = (el: HTMLElement) => act(async () => void fireEvent.click(el))
 const nav = () => screen.getByRole('navigation', { name: 'ERP 마감 안 메뉴' })
-const go = (name: '입력 목록' | '코드 설정') => press(within(nav()).getByRole('button', { name }))
+const go = (name: '입력 목록' | '코드 설정' | '엑셀 직접 넣기') => press(within(nav()).getByRole('button', { name }))
 const currentOf = () =>
   within(nav())
     .getAllByRole('button')
@@ -115,9 +116,47 @@ describe('AC-11420.1: 머리 · 안 메뉴 · 병원 프로그램', () => {
     expect(mocks.useBridge).toHaveBeenCalledWith({ route: 'direct', allowPrompt: true })
   })
 
-  it('AC-11420.1: 의사랑 의원은 엑셀 놓는 칸이 나오고 도우미를 찾지 않는다', async () => {
+  it('AC-18114.1: 의사랑 의원은 [마감하기] · [코드 설정] · [엑셀 직접 넣기]가 있고 [마감하기]로 열린다. 비트 도우미는 찾지 않는다', async () => {
     clinic('uisarang')
     await open()
+    expect(within(nav()).getAllByRole('button').map((el) => el.textContent)).toEqual(['마감하기', '코드 설정', '엑셀 직접 넣기'])
+    expect(currentOf()).toEqual(['마감하기'])
+    expect(button('ERP에 채우기')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '의사랑 엑셀 넣기' })).toBeNull()
+    expect(mocks.useBridge).not.toHaveBeenCalled()
+  })
+
+  it('AC-18114.1: 비트 의원 안 메뉴는 그대로 둘이다', async () => {
+    await open()
+    expect(within(nav()).getAllByRole('button').map((el) => el.textContent)).toEqual(['입력 목록', '코드 설정'])
+  })
+
+  it('AC-18114.5: 의사랑 도우미가 이어져 있으면 [코드 설정]은 도우미의 코드다', async () => {
+    clinic('uisarang')
+    const helper = { ...allPicked(), counts: { manual: ['HELPER1'] }, excludes: { manual: [{ code: 'HELPER1', with: ['PT1'], all: false }] } }
+    const door = { call: vi.fn((cmd: string) => Promise.resolve(cmd === 'uis.erp.codes' ? { codes: helper } : {})), saveCodes: vi.fn() }
+    render(
+      <UisDoorContext.Provider value={{ ...OFF_LINK, state: 'ready', door: door as unknown as UisLink['door'] }}>
+        <ErpScreen />
+      </UisDoorContext.Provider>,
+    )
+    await act(async () => {})
+    await go('코드 설정')
+    expect(screen.getAllByText('HELPER1').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/엑셀 직접 넣기\]에만 쓰여요/)).toBeNull()
+  })
+
+  it('AC-18114.5: 도우미가 없는 PC의 [코드 설정]은 어디에 쓰이는지 한 줄로 알린다', async () => {
+    clinic('uisarang')
+    await open()
+    await go('코드 설정')
+    expect(screen.getByText(/이 PC에는 의사랑 도우미가 없어서, 여기서 바꾼 코드는 \[엑셀 직접 넣기\]에만 쓰여요/)).toBeTruthy()
+  })
+
+  it('AC-11420.1: 의사랑 의원 [엑셀 직접 넣기]는 엑셀 놓는 칸이 나오고 비트 도우미를 찾지 않는다', async () => {
+    clinic('uisarang')
+    await open()
+    await go('엑셀 직접 넣기')
     expect(screen.getByRole('region', { name: '의사랑 엑셀 넣기' })).toBeTruthy()
     expect(screen.getByText('넣은 의사랑 통계 엑셀을 이 PC 브라우저 안에서 읽어요. 엑셀은 서버로 보내지 않아요.')).toBeTruthy()
     expect(screen.queryByLabelText('시작일')).toBeNull()
@@ -168,11 +207,12 @@ describe('AC-11420.1: 안 메뉴를 오가도 남는다', () => {
     const reads = Object.values(dayOf({}, '2026-12-07').reads)
     mocks.runErpUis.mockResolvedValue(reads.map((read) => ({ status: 'read', read })))
     await open()
+    await go('엑셀 직접 넣기')
     await act(async () => void fireEvent.drop(screen.getByRole('region', { name: '의사랑 엑셀 넣기' }), { dataTransfer: { files: reads.map((_, i) => new File(['x'], `가짜${i}.xls`)) } }))
     await screen.findByRole('table')
     await go('코드 설정')
     expect(screen.getByText(/코드 찾기는 넣은 기간별처방통계 엑셀의 처방 코드\([1-9][0-9,]*개\)에서 찾아요/)).toBeTruthy()
-    await go('입력 목록')
+    await go('엑셀 직접 넣기')
     expect(screen.getByRole('table')).toBeTruthy()
     expect(mocks.runErpUis).toHaveBeenCalledTimes(1)
   })
@@ -296,6 +336,7 @@ describe('AC-11414.1: [ERP에 채우기] 창을 연다', () => {
     const reads = Object.values(dayOf({}, '2026-12-07').reads)
     mocks.runErpUis.mockResolvedValue(reads.map((read) => ({ status: 'read', read })))
     await open()
+    await go('엑셀 직접 넣기')
     await act(async () => void fireEvent.drop(screen.getByRole('region', { name: '의사랑 엑셀 넣기' }), { dataTransfer: { files: reads.map((_, i) => new File(['x'], `가짜${i}.xls`)) } }))
     await screen.findByRole('table')
     expect(mocks.useBridge).not.toHaveBeenCalled()

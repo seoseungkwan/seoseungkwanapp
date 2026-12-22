@@ -1,0 +1,651 @@
+{
+ "cases": [
+  {
+   "input": {
+    "raw": null
+   },
+   "name": "null",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": [
+     1,
+     2
+    ]
+   },
+   "name": "not-object",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "counts": {
+      "carm": [
+       "A1"
+      ]
+     },
+     "v": 2
+    }
+   },
+   "name": "wrong-v",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "counts": {
+      "carm": [
+       "CA1"
+      ],
+      "eswt": [
+       "ES01"
+      ],
+      "eswtStd": [
+       "ES01"
+      ],
+      "manual": [
+       "MT01"
+      ],
+      "ptVisit": [
+       "PT"
+      ],
+      "sono": [
+       "SN1"
+      ]
+     },
+     "etcNames": {
+      "etc1": "가짜수액",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {
+      "carm": [
+       "CA1"
+      ],
+      "eswt": [
+       "ES01"
+      ],
+      "etc1": [
+       "ZZ9"
+      ],
+      "etc2": [
+       "MT01"
+      ],
+      "manual": [
+       "MT01"
+      ],
+      "pt": [
+       "PT"
+      ],
+      "sono": [
+       "SN1"
+      ]
+     },
+     "v": 1
+    }
+   },
+   "name": "picked",
+   "output": {
+    "problems": [
+     {
+      "row": "etc2",
+      "text": "기타2에 코드를 골랐는데 ERP 줄 이름이 비어 있어요. 업무일지 2 줄 이름과 똑같이 넣어 주세요."
+     }
+    ],
+    "settings": {
+     "counts": {
+      "carm": [
+       "CA1"
+      ],
+      "eswt": [
+       "ES01"
+      ],
+      "eswtStd": [
+       "ES01"
+      ],
+      "manual": [
+       "MT01"
+      ],
+      "ptVisit": [
+       "PT"
+      ],
+      "sono": [
+       "SN1"
+      ]
+     },
+     "etcNames": {
+      "etc1": "가짜수액",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {
+      "carm": [
+       "CA1"
+      ],
+      "eswt": [
+       "ES01"
+      ],
+      "etc1": [
+       "ZZ9"
+      ],
+      "etc2": [
+       "MT01"
+      ],
+      "manual": [
+       "MT01"
+      ],
+      "pt": [
+       "PT"
+      ],
+      "sono": [
+       "SN1"
+      ]
+     },
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "counts": {
+      "carm": [
+       "A1"
+      ],
+      "injection": [
+       "I1"
+      ],
+      "nope": [
+       "X"
+      ],
+      "pt": [
+       "P1"
+      ]
+     },
+     "extra": 1,
+     "picks": {
+      "carm": [
+       "B"
+      ]
+     },
+     "sales": {
+      "pt": [
+       "P1"
+      ],
+      "ptVisit": [
+       "Q"
+      ]
+     },
+     "v": 1
+    }
+   },
+   "name": "unknown-keys-dropped",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {
+      "carm": [
+       "A1"
+      ]
+     },
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {
+      "pt": [
+       "P1"
+      ]
+     },
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "counts": {
+      "carm": [
+       "  a  b  ",
+       "a b",
+       "A B",
+       "",
+       "   ",
+       "xxxxxxxxxxxxxxxxxxxxx",
+       7,
+       null,
+       "ok\tno",
+       "PROLO C"
+      ]
+     },
+     "v": 1
+    }
+   },
+   "name": "bad-codes",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {
+      "carm": [
+       "a b",
+       "PROLO C"
+      ]
+     },
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "counts": {
+      "sono": [
+       "C0",
+       "C1",
+       "C2",
+       "C3",
+       "C4",
+       "C5",
+       "C6",
+       "C7",
+       "C8",
+       "C9",
+       "C10",
+       "C11",
+       "C12",
+       "C13",
+       "C14",
+       "C15",
+       "C16",
+       "C17",
+       "C18",
+       "C19",
+       "C20",
+       "C21",
+       "C22",
+       "C23",
+       "C24"
+      ]
+     },
+     "sales": {
+      "sono": [
+       "C0",
+       "C1",
+       "C2",
+       "C3",
+       "C4",
+       "C5",
+       "C6",
+       "C7",
+       "C8",
+       "C9",
+       "C10",
+       "C11",
+       "C12",
+       "C13",
+       "C14",
+       "C15",
+       "C16",
+       "C17",
+       "C18",
+       "C19",
+       "C20",
+       "C21",
+       "C22",
+       "C23",
+       "C24"
+      ]
+     },
+     "v": 1
+    }
+   },
+   "name": "too-many-codes",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {
+      "sono": [
+       "C0",
+       "C1",
+       "C2",
+       "C3",
+       "C4",
+       "C5",
+       "C6",
+       "C7",
+       "C8",
+       "C9",
+       "C10",
+       "C11",
+       "C12",
+       "C13",
+       "C14",
+       "C15",
+       "C16",
+       "C17",
+       "C18",
+       "C19"
+      ]
+     },
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {
+      "sono": [
+       "C0",
+       "C1",
+       "C2",
+       "C3",
+       "C4",
+       "C5",
+       "C6",
+       "C7",
+       "C8",
+       "C9",
+       "C10",
+       "C11",
+       "C12",
+       "C13",
+       "C14",
+       "C15",
+       "C16",
+       "C17",
+       "C18",
+       "C19"
+      ]
+     },
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "counts": {
+      "carm": "A1"
+     },
+     "etcNames": [
+      "a"
+     ],
+     "sales": "x",
+     "v": 1
+    }
+   },
+   "name": "not-lists",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "etcNames": {
+      "etc1": " 가짜\t수액\n",
+      "etc2": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "etc3": 5,
+      "etc4": ""
+     },
+     "v": 1
+    }
+   },
+   "name": "etc-names-clean",
+   "output": {
+    "problems": [],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "가짜 수액",
+      "etc2": "xxxxxxxxxxxxxxxxxxxx",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "etcNames": {
+      "etc1": "",
+      "etc2": " ",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {
+      "etc2": [
+       "Z1"
+      ]
+     },
+     "v": 1
+    }
+   },
+   "name": "etc-name-empty-with-codes",
+   "output": {
+    "problems": [
+     {
+      "row": "etc2",
+      "text": "기타2에 코드를 골랐는데 ERP 줄 이름이 비어 있어요. 업무일지 2 줄 이름과 똑같이 넣어 주세요."
+     }
+    ],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "",
+      "etc2": "",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {
+      "etc2": [
+       "Z1"
+      ]
+     },
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "etcNames": {
+      "etc1": "도수",
+      "etc2": "sono",
+      "etc3": "씨암(주사)",
+      "etc4": "물리치료"
+     },
+     "v": 1
+    }
+   },
+   "name": "etc-name-fixed-row",
+   "output": {
+    "problems": [
+     {
+      "row": "etc1",
+      "text": "기타1 줄 이름 ‘도수’는 업무일지 2에 이미 있는 줄 이름이에요. 다른 이름을 넣어 주세요."
+     },
+     {
+      "row": "etc2",
+      "text": "기타2 줄 이름 ‘sono’는 업무일지 2에 이미 있는 줄 이름이에요. 다른 이름을 넣어 주세요."
+     },
+     {
+      "row": "etc3",
+      "text": "기타3 줄 이름 ‘씨암(주사)’는 업무일지 2에 이미 있는 줄 이름이에요. 다른 이름을 넣어 주세요."
+     },
+     {
+      "row": "etc4",
+      "text": "기타4 줄 이름 ‘물리치료’는 업무일지 2에 이미 있는 줄 이름이에요. 다른 이름을 넣어 주세요."
+     }
+    ],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "도수",
+      "etc2": "sono",
+      "etc3": "씨암(주사)",
+      "etc4": "물리치료"
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "etcNames": {
+      "etc1": "가짜패치",
+      "etc2": "가짜 패치",
+      "etc3": "가짜패치",
+      "etc4": "Abc"
+     },
+     "v": 1
+    }
+   },
+   "name": "etc-name-twins",
+   "output": {
+    "problems": [
+     {
+      "row": "etc1",
+      "text": "기타1 · 기타3 줄 이름이 ‘가짜패치’로 같아요. 서로 다르게 넣어 주세요."
+     },
+     {
+      "row": "etc3",
+      "text": "기타1 · 기타3 줄 이름이 ‘가짜패치’로 같아요. 서로 다르게 넣어 주세요."
+     }
+    ],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "가짜패치",
+      "etc2": "가짜 패치",
+      "etc3": "가짜패치",
+      "etc4": "Abc"
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "raw": {
+     "etcNames": {
+      "etc1": "Abc",
+      "etc2": "aBC",
+      "etc3": "",
+      "etc4": ""
+     },
+     "v": 1
+    }
+   },
+   "name": "etc-name-twins-case",
+   "output": {
+    "problems": [
+     {
+      "row": "etc1",
+      "text": "기타1 · 기타2 줄 이름이 ‘Abc’로 같아요. 서로 다르게 넣어 주세요."
+     },
+     {
+      "row": "etc2",
+      "text": "기타1 · 기타2 줄 이름이 ‘Abc’로 같아요. 서로 다르게 넣어 주세요."
+     }
+    ],
+    "settings": {
+     "counts": {},
+     "etcNames": {
+      "etc1": "Abc",
+      "etc2": "aBC",
+      "etc3": "",
+      "etc4": ""
+     },
+     "sales": {},
+     "v": 1
+    }
+   }
+  }
+ ],
+ "fake": [
+  "홍길동",
+  "김가짜",
+  "이가명",
+  "900101",
+  "1234567",
+  "010-0000-0000",
+  "010-1111-2222",
+  "서울시 가짜동",
+  "880077",
+  "880078",
+  "880079",
+  "건강보험",
+  "제1진료실"
+ ],
+ "made": "helper/tests/erp-auto/make-calc-vectors.ts",
+ "v": 1
+}

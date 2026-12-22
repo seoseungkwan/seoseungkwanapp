@@ -70,4 +70,20 @@ public class FillScriptTests
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "erp-fill-script.out.json"), job, new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "erp-fill-whole.out.js"), FillScript.Build(job), new UTF8Encoding(false));
     }
+    [Fact(DisplayName = "AC-17013.1 옵션 없는 Build(job)은 지금 글자 그대로이고, auto 옵션이면 부르는 줄에 셋째 인자 {auto, skipConfirmed}만 붙는다")]
+    public void AutoOptions()
+    {
+        var job = FillJobCheck.Read(Jobs.Json())!;
+        var plain = FillScript.Build(job);
+        Assert.Equal(plain, FillScript.Build(job, (FillOptions?)null));
+        Assert.Equal(plain, FillScript.Build(job, FillScript.Load(), FillScript.Origin, null));
+
+        var auto = FillScript.Build(job, new FillOptions { Auto = true, SkipConfirmed = true });
+        var line = auto.Split('\n').Single(l => l.StartsWith(Head, StringComparison.Ordinal));
+        Assert.EndsWith("\"), globalThis.sskErpFill, {\"auto\":true,\"skipConfirmed\":true})", line);
+        Assert.Equal(plain.Replace("globalThis.sskErpFill)", "globalThis.sskErpFill, {\"auto\":true,\"skipConfirmed\":true})"), auto);
+
+        var noSkip = FillScript.Build(job, "function sskErpFillStart() {}", FillScript.Origin, new FillOptions { Auto = true });
+        Assert.Contains("globalThis.sskErpFill, {\"auto\":true,\"skipConfirmed\":false})", noSkip);
+    }
 }

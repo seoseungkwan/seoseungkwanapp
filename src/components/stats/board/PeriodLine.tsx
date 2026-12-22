@@ -68,6 +68,8 @@ type Props = {
   choices: readonly PeriodChoice[] // periods.ts periodChoices
   loadedAt: string | null // 이 창에서 비트를 불러온 시각 'HH:MM'(저장본으로 그리면 쓰지 않음)
   notes?: readonly ViewNote[]
+  /** 저장본을 올린 PC 이름(의사랑 의원이면 의사랑 PC) */
+  savedBy?: '비트 PC' | '의사랑 PC'
   status?: StatusItem | null // 상태 칸 하나(의사랑 합친 자료). 없으면 그리지 않는다
   /** 이 칸 하나가 곧 거르기 카드일 때(불러오기 칸이 없는 화면): 카드 이름(section aria-label)과 카드 모양 class */
   card?: { label: string; className: string }
@@ -226,10 +228,10 @@ const quickOf = (view: ViewPick, unit: SpanUnit, clock: SpanClock, onView: (view
   }))
 }
 
-export function PeriodLine({ view, onView, clock, period, choices, loadedAt, notes = [], status = null, card }: Props) {
+export function PeriodLine({ view, onView, clock, period, choices, loadedAt, notes = [], savedBy = '비트 PC', status = null, card }: Props) {
   const { unit } = view
   const word = unitWord(unit)
-  const chip = period.savedAt !== null ? `비트 PC 저장본 ${savedStamp(period.savedAt)}` : loadedAt !== null ? `이 창에 불러왔어요 · 오늘 ${loadedAt}` : null
+  const chip = period.savedAt !== null ? `${savedBy} 저장본 ${savedStamp(period.savedAt)}` : loadedAt !== null ? `이 창에 불러왔어요 · 오늘 ${loadedAt}` : null
   const compare = period.prev === null ? '' : compareText(period)
   const Root = card === undefined ? 'div' : 'section'
   const grains = grainChoices(view)

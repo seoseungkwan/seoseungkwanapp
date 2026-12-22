@@ -153,8 +153,16 @@ export function runWindowsDotnet(filter: string, opts?: { timeoutMs?: number }):
   return runTests([WINDOWS_PROJECT], filter, opts)
 }
 
-export function runDotnet(filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {
-  return runTests([PROJECT, '-f', 'net10.0'], filter, opts)
+/**
+ * C# 시험 프로젝트 하나를 거르기로 돌린다. project 처음 값은 도우미 Core 시험(지금 것)이고,
+ * ERP 자동 마감 시험은 `{ project: 'helper/tests/ErpAuto.Core.Tests' }`처럼 helper/tests 아래 폴더를 준다(spec erp-auto TASK-1)
+ */
+export function runDotnet(filter: string, opts?: { timeoutMs?: number; project?: string }): { code: number; output: string } {
+  const project = opts?.project === undefined ? PROJECT : opts.project.split('/').join(path.sep)
+  if (opts?.project !== undefined && (!/^helper\/tests\/[A-Za-z0-9_.]+$/.test(opts.project) || opts.project.includes('..'))) {
+    throw new Error(`시험 프로젝트 경로가 틀렸다: ${opts.project}`)
+  }
+  return runTests([project, '-f', 'net10.0'], filter, opts)
 }
 
 function runTests(project: string[], filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {

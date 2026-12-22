@@ -319,7 +319,8 @@ describe('잇는 코드 (AC-8810.9 · AC-8810.10)', () => {
     const text = source('src/components/dashboard/summary/LiveDashboard.tsx')
     expect(text.match(/useUisUpload\(/g)).toHaveLength(1)
     expect(text.indexOf('useUisUpload(')).toBeLessThan(text.indexOf('if (drawn === null)'))
-    expect(text).toContain('uisUpload={(look) => <UisUpload look={look} upload={upload} />}')
+    // uis-helper AC-18112.1: [자료 불러오기]가 있으면 같은 칸을 접어서 넘긴다
+    expect(text).toMatch(/uisUpload=\{\(look\) => \{\s*const box = <UisUpload look=\{look\} upload=\{upload\} \/>/)
   })
 
   it('AC-8810.9·AC-11102.6: StatsScreen은 저장 뒤 data.reread()·revenue.reread()를 부르는 useUisMerge를 들고 옛 UisUpload 대신 합치기 칸(UisMergeBox)을 그리며, 접기는 uisCapsOf state ok일 때만이다', () => {

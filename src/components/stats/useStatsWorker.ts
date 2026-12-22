@@ -19,6 +19,7 @@ import {
   requestSplit,
   requestUisHapbon,
   requestUisMerge,
+  requestUisStore,
 } from '@/workers/statsClient'
 
 // 통계 Worker 하나와 통로 (stats REQ-514, design.md TASK-14). 조각은 통로 포트로 Worker에만 가고(lib/bridge/workerSink.ts), 화면은 숫자만 받는다.
@@ -162,6 +163,31 @@ export function useStatsWorker() {
     [worker],
   )
 
+  // 이 PC에 둔 의사랑 자료(spec uis-helper AC-18113.5): attach로 이 통계 Worker에 의사랑 도우미 통로를 준 뒤 기간만 말하면 Worker가 스스로 읽어 합친다.
+  // 환자 줄은 화면을 거치지 않는다. 통로가 없으면 E-BRIDGE-DISCONNECTED로 던진다
+  const uisStore = useCallback(
+    async ({
+      attach,
+      span,
+      today,
+      groups,
+      sunap,
+      picks,
+    }: {
+      attach: (target: Pick<Worker, 'postMessage'>) => boolean
+      span: DateRange
+      today: string
+      groups: Promise<readonly RxGroupDef[]>
+      sunap: StatsSunapGroups | null
+      picks: Promise<PickSet | null>
+    }) => {
+      const [defs, pickSet] = await Promise.all([groups.catch((): readonly RxGroupDef[] => []), picks.catch((): PickSet | null => null)])
+      if (!attach(worker.current())) throw Object.assign(new Error('통로 없음'), { code: 'E-BRIDGE-DISCONNECTED' })
+      return requestUisStore(worker.current(), { span, today, closeToday: false, groups: defs, sunap, monthOnce: { picks: pickSet } })
+    },
+    [worker],
+  )
+
   // 의사랑 합본 받기(uis-merge AC-11113.2): 오늘 · 지금 시각만 Worker로 간다. 답은 창 메모리 전체로 만든 xlsx 바이트와 이름 — 화면은 받자마자 saveFile에만 넘긴다
   const uisHapbon = useCallback(
     async ({ today, nowHm }: { today: string; nowHm: string }) => requestUisHapbon(worker.current(), { today, nowHm }),
@@ -175,5 +201,5 @@ export function useStatsWorker() {
   // 연결된 도우미 판(first90 AC-4407.1): 매출 다시 읽을 날 고르기가 쓴다. 연결 전·hello 전은 null
   const helperVersion = hello?.helperVersion ?? null
 
-  return { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisHapbon, revenueDays, helperVersion }
+  return { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisStore, uisHapbon, revenueDays, helperVersion }
 }

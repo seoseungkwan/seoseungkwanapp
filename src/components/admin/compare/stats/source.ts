@@ -7,9 +7,11 @@ import type { StatsGoalsShown } from '@/components/stats/sections/GoalSection'
 import type { StatsSunapShown, SunapClosedDay } from '@/components/stats/sections/SunapSection'
 import { composeSnapshot } from '@/components/stats/snapshot/compose'
 import { groupDefs } from '@/components/stats/treatmentView'
+import { uisRevenueShown, uisSavedNumbers } from '@/components/stats/uismerge/savedNumbers'
 import { readSpan } from '@/components/stats/view'
 import { BOARD_TOTALS_TABS, type BoardTotals } from '@/lib/analytics/board'
 import { addDays, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { uisUnitOf, validateUisRxPayload } from '@/lib/payload/uisarang'
 import { validateDayPayload } from '@/lib/payload/validate'
 import { revenueDayValues } from '@/lib/revenue/summary'
 import { checkWeek } from '@/lib/staff/schedule'
@@ -26,6 +28,7 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import { DEFAULT_PAY_ITEMS, EMPLOYMENTS, INCENTIVE_METHODS, SAT_ROTATIONS, STAFF_JOBS, type DayChange, type IncentiveEntry, type Leave, type PayItem, type PayLine, type StaffMember, type WeekPlan } from '@/types/staff'
 import type { AdCost, DoctorGoal, GroupGoal, PeerMedian } from '@/types/statsBoard'
 import { SUNAP_TOTAL_KEYS } from '@/types/sunap'
+import type { UisPeriodRow, UisRxPayload } from '@/types/uisarang'
 import { comparePeriod, compareRange, compareWant, goalMonth, type AnySpan } from './period'
 import type { ReadStep } from './plan'
 import type { CompareHospital, CompareSource, HospitalState, RxPickRow } from './types'
@@ -106,7 +109,7 @@ const sameSave = (a: SavedSnapshotRow, b: SavedSnapshotRow) =>
  * 이름 조각(board:names)은 그 탭 조각이 없으면 통째로, 있으면 원장님 표(docs)만 얹는다
  */
 function boardOf(pieces: readonly { names: boolean; rows: readonly SavedSnapshotRow[] }[], bit: RowOf<'bit'>): RowOf<'board'> | null {
-  const same = pieces.flatMap(({ names, rows }) => rows.filter(isBoard).filter((row) => sameSave(row, bit)).map((row) => ({ names, totals: row.body.totals })))
+  const same = pieces.flatMap(({ names, rows }) => rows.filter(isBoard).filter((row) => sameSave(row, bit)).map((row) => ({ names, totals: row.body.totals, uis: row.body.uis })))
   if (same.length === 0) return null
   const totals: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
   for (const piece of same.filter((one) => !one.names)) {
@@ -116,13 +119,15 @@ function boardOf(pieces: readonly { names: boolean; rows: readonly SavedSnapshot
     if (names.summary !== null) totals.summary = totals.summary === null ? names.summary : { ...totals.summary, docs: names.summary.docs }
     if (names.people !== null) totals.people = totals.people === null ? names.people : { ...totals.people, docs: names.people.docs }
   }
-  return { key: bit.key, part: 'board', asOf: bit.asOf, span: bit.span, sig: bit.sig, updatedAt: bit.updatedAt, body: { v: 1, totals } }
+  const uis = same.find((piece) => piece.uis !== undefined)?.uis // 의사랑 저장본의 할 수 있는 것 표(조각마다 같다)
+  return { key: bit.key, part: 'board', asOf: bit.asOf, span: bit.span, sig: bit.sig, updatedAt: bit.updatedAt, body: { v: 1, totals, ...(uis === undefined ? {} : { uis }) } }
 }
 
-type Saved = Pick<CompareSource, 'saved' | 'savedEnd' | 'monthsEnd'> & Pick<BoardSourceParts, 'bit' | 'checks' | 'lines' | 'totals' | 'months'> & { savedAt: string | null }
-const NO_SAVED: Omit<Saved, 'saved'> = { savedEnd: null, savedAt: null, monthsEnd: null, bit: null, checks: null, lines: null, totals: null, months: {} }
+type Saved = Pick<CompareSource, 'saved' | 'savedEnd' | 'monthsEnd'> & Pick<BoardSourceParts, 'bit' | 'checks' | 'lines' | 'totals' | 'months' | 'uis'> & { savedAt: string | null }
+const NO_SAVED: Omit<Saved, 'saved'> = { savedEnd: null, savedAt: null, monthsEnd: null, bit: null, checks: null, lines: null, totals: null, months: {}, uis: null }
 
-function savedOf(parts: CompareParts, span: AnySpan, today: string): Saved {
+/** ofMonth = 달 조각('months')에 더해 달 숫자로 쓸 읽기(의사랑의 달마다 처방 조각) */
+function savedOf(parts: CompareParts, span: AnySpan, today: string, ofMonth: (step: Extract<ReadStep, { fn: 'snapshot' }>) => boolean = () => false): Saved {
   const steps = [...parts.saved].flatMap(([step, rows]) => (step.fn === 'snapshot' ? [{ step, rows }] : []))
   const want = compareWant(span, today)
   const ofPeriod = steps.filter(({ step }) => step.key !== 'months')
@@ -132,14 +137,23 @@ function savedOf(parts: CompareParts, span: AnySpan, today: string): Saved {
   const board = bit === undefined ? null : boardOf(pieces, bit)
   const { key } = composeSnapshot(board === null ? single : [...single, board], want, today)
   // 달 조각은 따로 합친다: 덜 남긴 달 조각이 같은 열쇠의 기간 조각을 가리지 않게
-  const monthRows = steps.filter(({ step }) => step.key === 'months').flatMap(({ rows }) => rows).filter(isBoard)
+  const monthRows = steps.filter(({ step }) => step.key === 'months' || ofMonth(step)).flatMap(({ rows }) => rows).filter(isBoard)
   const full = monthRows.map((row) => ({ asOf: row.asOf, end: monthRange(monthOf(row.span.from)).to })).filter(({ asOf, end }) => asOf >= end)
   const months = {
     months: composeSnapshot(monthRows, want, today).months ?? {},
     monthsEnd: full.reduce<string | null>((last, { end }) => (last === null || end > last ? end : last), null),
   }
   if (key.kind !== 'ready') return { ...NO_SAVED, ...months, saved: key.kind === 'old' ? 'old' : 'none' }
-  return { ...months, saved: 'ready', savedEnd: key.asOf, savedAt: key.updatedAt, bit: key.bit, checks: key.checks, lines: key.lines, totals: key.board ?? null }
+  return { ...months, saved: 'ready', savedEnd: key.asOf, savedAt: key.updatedAt, bit: key.bit, checks: key.checks, lines: key.lines, totals: key.board ?? null, uis: key.uis ?? null }
+}
+
+/**
+ * 의사랑 의원의 저장본(specs/uis-helper AC-18119.6): 할 수 있는 것 표(caps)가 함께 온 것만 쓴다. 표가 없으면(엑셀만 올린 의원 · 12달이 넘은 달 ·
+ * 표를 안 주는 서버) 무엇을 못 세는지 몰라 0으로 보일 수 있으므로 저장본이 없는 의사랑 의원과 같다
+ */
+function uisSavedOf(parts: CompareParts, span: AnySpan, today: string): Saved {
+  const saved = savedOf(parts, span, today, ({ key, part }) => part === 'board:rx' && key.startsWith('m'))
+  return (saved.uis ?? null) === null ? { ...NO_SAVED, saved: 'uisarang' } : saved
 }
 
 // ── 날 숫자 ──────────────────────────────────────────────────
@@ -217,6 +231,17 @@ const monthCodesOf = (rows: readonly Row[]): RevenueMonthCode[] =>
   rows.flatMap(({ month, code, name, count, amount }) =>
     isDay(month) && isFilled(code) && (name === null || isText(name)) && isCount(count) && (amount === null || isWhole(amount)) ? [{ month: monthOf(month), code, name, count, amount }] : [],
   )
+
+/** 의사랑 처방량(admin_uis_rows uis_periods의 rx 줄, lib/admin/compare/uis.ts ageRows와 같은 검사). 나눠 읽어 두 번 온 기간은 한 번만 */
+function rxPeriodsOf(rows: readonly Row[]): UisPeriodRow<UisRxPayload>[] {
+  const periods = new Map<string, UisPeriodRow<UisRxPayload>>()
+  for (const { kind, from_day: from, to_day: to, payload } of rows) {
+    if (kind !== 'rx' || !isDay(from) || !isDay(to) || uisUnitOf(from, to) === null) continue
+    const rx = validateUisRxPayload(payload)
+    if (rx !== null) periods.set(`${from}|${to}`, { kind, from, to, payload: rx, updatedAt: '' })
+  }
+  return [...periods.values()]
+}
 
 // ── 병원 정보 · 묶음 · 목표 ──────────────────────────────────
 
@@ -369,7 +394,7 @@ function build({ hospital, parts, span, today, peers = null }: Ask): { source: C
   const { range, lastDay } = compareRange(span, today)
   const kind = tables.of('clinic_emr').find((row) => 'emr' in row)?.emr
   const emr = kind === 'uisarang' ? 'uisarang' : kind === undefined || kind === null || kind === 'bit' ? 'bit' : 'other'
-  const saved: Saved = emr === 'uisarang' ? { ...NO_SAVED, saved: 'uisarang' } : savedOf(parts, span, today)
+  const saved = (emr === 'uisarang' ? uisSavedOf : savedOf)(parts, span, today)
   // 범위는 늘 저장본으로 그릴 때 것. 저장 시각은 통계 탭처럼 그 기간 저장본이 있을 때만(빈 카드의 글이 이것으로 갈린다)
   const period = { ...comparePeriod(span, today), savedAt: saved.savedAt }
   const groups = groupsOf(tables.of('stats_rx_groups'))
@@ -380,6 +405,17 @@ function build({ hospital, parts, span, today, peers = null }: Ask): { source: C
   const read = readSpan(range)
   const inBoth = (month: string) => month >= monthOf(both.from) && month <= monthOf(both.to)
 
+  const own = {
+    state: 'ready' as const,
+    // 세는 끝 날 뒤의 매출(최근 12달 · 올해 누적의 이번 달)은 넣지 않는다
+    days: sales.filter((row) => inside(row.date, read) && row.date <= lastDay),
+    codes: codeTotalsOf(tables.of('sales_code_totals')),
+    monthCodes: monthCodesOf(tables.of('sales_codes')),
+    noDayCodes: false,
+  }
+  // 저장본으로 그리는 의사랑 의원의 처방 금액은 통계 탭처럼 저장된 처방량으로
+  const numbers = (saved.uis ?? null) === null ? null : uisSavedNumbers(rxPeriodsOf(tables.of('uis_periods')), days)
+
   const src: BoardSources = boardSources(
     {
       period,
@@ -387,14 +423,7 @@ function build({ hospital, parts, span, today, peers = null }: Ask): { source: C
       profile: profileOf(tables, hospital.name, emr),
       days,
       wide: { state: 'ready', days, retry: nothing },
-      revenue: {
-        state: 'ready',
-        // 세는 끝 날 뒤의 매출(최근 12달 · 올해 누적의 이번 달)은 넣지 않는다
-        days: sales.filter((row) => inside(row.date, read) && row.date <= lastDay),
-        codes: codeTotalsOf(tables.of('sales_code_totals')),
-        monthCodes: monthCodesOf(tables.of('sales_codes')),
-        noDayCodes: false,
-      },
+      revenue: numbers === null ? own : uisRevenueShown(own, numbers, { view: period.range, lastDay }),
       range,
       lastDay,
       groups: { state: 'ready', groups, suggested: false, saving: false, saveFailed: false, reread: nothing, save: async () => false, forLoad: async () => [] },
@@ -409,6 +438,7 @@ function build({ hospital, parts, span, today, peers = null }: Ask): { source: C
       totals: saved.totals,
       months: saved.months,
       helperVersion: null, // 관리자 '보는 의원'과 같다. 옛 도우미는 카드마다 '아는 답인지'로 드러난다
+      uis: saved.uis,
     },
     {
       server: { adCosts: adCostsOf(tables.of('ad_costs')), doctorGoals: doctorGoalsOf(tables.of('doctor_goals')), groupGoals: groupGoalsOf(tables.of('group_goals')), peers },

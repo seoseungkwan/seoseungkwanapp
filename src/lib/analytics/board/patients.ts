@@ -8,7 +8,7 @@ import { addDays, compareYmd, diffDays, eachDay, monthOf, weekdayOf, weekStartOf
 import { groupMatches } from '../groupMatch'
 import { patientMix, townNamer, townPlaceOf, type MixInput, type VisitLine } from '../patientMix'
 import { docKey } from './docKey'
-import type { BoardComputeInput } from './input'
+import { knownRun, type BoardComputeInput } from './input'
 
 // 환자 탭 합계 셈(spec stats-board REQ-10012 · design.md §3, 환자 자료 구역 — Worker 안에서만).
 // 합계만 낸다: 숫자 · 묶음/코드/원장님 열쇠 · 'M/D' · 'M월' · 나이대 · 보험 · 동네 이름. 차트번호 · 환자별 날짜 줄은 내지 않는다.
@@ -524,7 +524,7 @@ export function computePatients(input: BoardComputeInput): PatientsTotals | null
   const extra = toStatsExtra(rows, ids)
   if (extra === null) return null
   const { days, paysKnown } = buildDays(input, extra, ids)
-  const prevRange = input.prev !== null && compareYmd(input.prev.from, rows.from) >= 0 && compareYmd(input.prev.to, rows.to) <= 0 ? input.prev : null
+  const prevRange = input.prev !== null && knownRun(input, input.prev) !== null ? input.prev : null
   const now = days.filter((day) => within(day.d, range))
   const prev = prevRange === null ? null : days.filter((day) => within(day.d, prevRange))
   const sexes = rows.extra?.sexes

@@ -598,7 +598,56 @@ describe('AC-10805.1 바로 잇기: lib/bridge의 웹소켓은 client.ts의 new 
     const opens = sources.flatMap((name) =>
       [...readFileSync(join(root, 'src/lib/bridge', name), 'utf8').matchAll(/new\s+WebSocket\s*\(([^)]*)\)/g)].map((m) => `${name}:${m[1]}`),
     )
-    expect(opens).toEqual(['client.ts:HELPER_URL'])
+    // 의사랑 도우미 창구는 다른 프로그램이라 한 자리가 더 있다(spec uis-helper AC-18107.1, 아래 묶음)
+    expect(opens.sort()).toEqual(['client.ts:HELPER_URL', 'uisClient.ts:UIS_HELPER_URL'])
+  })
+})
+
+describe('AC-18107.1 의사랑 도우미: 웹소켓은 uisClient.ts의 new WebSocket(UIS_HELPER_URL) 한 곳만 더해진다(spec uis-helper)', SLOW, () => {
+  const CLIENT = 'src/lib/bridge/uisClient.ts'
+  const IMPORT = "import { UIS_HELPER_URL } from './uisUrl'\n"
+
+  it('AC-18107.1: uisClient.ts에서 uisUrl.ts의 UIS_HELPER_URL 하나로 여는 것은 막히지 않는다', async () => {
+    expect(await lint(`${IMPORT}export const open = () => new WebSocket(UIS_HELPER_URL)`, CLIENT)).toEqual([])
+  })
+
+  it.each([
+    "new WebSocket('ws://127.0.0.1:47614')",
+    `${IMPORT}const url = UIS_HELPER_URL\nexport const open = () => new WebSocket(url)`,
+    "import { HELPER_URL } from './helperUrl'\nexport const open = () => new WebSocket(HELPER_URL)",
+    "const UIS_HELPER_URL = 'ws://evil'\nexport const open = () => new WebSocket(UIS_HELPER_URL)",
+    "import { UIS_HELPER_URL } from './other'\nexport const open = () => new WebSocket(UIS_HELPER_URL)",
+    "import { OTHER as UIS_HELPER_URL } from './uisUrl'\nexport const open = () => new WebSocket(UIS_HELPER_URL)",
+    'export const open = (UIS_HELPER_URL: string) => new WebSocket(UIS_HELPER_URL)',
+    'export const W = WebSocket',
+  ])('AC-18107.1: uisClient.ts의 우회 %s → no-restricted-syntax', async (code) => {
+    expect(await errorRules(code, CLIENT)).toContain('no-restricted-syntax')
+  })
+
+  it('AC-18107.1: 비트 통로(client.ts)는 의사랑 창구를 열 수 없고, 주소는 uisUrl.ts에서만 만든다', async () => {
+    const open = `${IMPORT}export const open = () => new WebSocket(UIS_HELPER_URL)`
+    for (const file of ['src/lib/bridge/client.ts', 'src/lib/bridge/workerSink.ts', 'src/lib/bridge/uisProtocol.ts']) {
+      expect(await errorRules(open, file), file).toContain('no-restricted-syntax')
+    }
+    const made = "import commands from './uisCommands.json'\nexport const UIS_HELPER_URL: string = commands.directUrl"
+    expect(await lint(made, 'src/lib/bridge/uisUrl.ts')).toEqual([])
+    expect(await errorRules(made, CLIENT)).toContain('no-restricted-syntax')
+  })
+
+  it('AC-18107.1: 실제 uis*.ts는 울타리 오류 없이 지난다', async () => {
+    const files = readdirSync(join(root, 'src/lib/bridge')).filter((name) => /^uis.*\.ts$/.test(name) && !name.endsWith('.test.ts'))
+    expect(files).toContain('uisClient.ts')
+    for (const name of files) {
+      const file = `src/lib/bridge/${name}`
+      expect((await lint(readFileSync(join(root, file), 'utf8'), file)).filter((m) => m.severity === 2), file).toEqual([])
+    }
+  })
+
+  it('AC-18107.1: 화면은 uisClient를 바로 부르지 못하고 uisDoor로만 쓴다', async () => {
+    const code = "import { connectUis } from '@/lib/bridge/uisClient'\nexport const x = connectUis"
+    for (const file of ['src/components/uispull/probe.ts', 'src/components/stats/probe.ts', 'src/workers/probe.ts']) {
+      expect(await errorRules(code, file), file).toContain('no-restricted-imports')
+    }
   })
 })
 
@@ -898,6 +947,17 @@ describe('AC-601.3 components/patients/**·app/(app)/patients/**: 오류 보고 
   it('app/(app)/patients에서 components/patients 화면 import는 된다', async () => {
     const code = "import { PatientsEntry } from '@/components/patients/PatientsEntry'\nexport default PatientsEntry"
     expect(await lint(code, 'src/app/(app)/patients/page.tsx')).toEqual([])
+  })
+})
+
+describe('uis-helper AC-18109.5 src/lib/uispull/**도 환자 자료 구역이다', SLOW, () => {
+  it.each([
+    ["fetch('x')", 'no-restricted-globals'],
+    ["localStorage.getItem('k')", 'no-restricted-globals'],
+    ['console.log(1)', 'no-console'],
+    ["import { supabaseBrowser } from '@/lib/supabase/browser'\nexport const client = supabaseBrowser", 'no-restricted-imports'],
+  ])('AC-18109.5 %s가 막힌다', async (code, rule) => {
+    expect(await errorRules(code, 'src/lib/uispull/probe.ts')).toContain(rule)
   })
 })
 
