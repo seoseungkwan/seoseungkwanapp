@@ -36,10 +36,10 @@
 - `lib/auth/gate.ts` 공개 경로에 `/quiet` 하나.
 
 ## 5. 도우미
-- Core `Quiet/QuietPlan.cs`: 때 셈(순수). `Quiet/QuietState.cs`: `data\quiet-upload.json`(늦춤 분 · 마지막 때 · 센 수 · 끝남 · 마지막 연 때만).
+- Core `Quiet/QuietPlan.cs`: 때 셈(순수). `Quiet/QuietState.cs`: `data\quiet-upload.dat`(늦춤 분 · 마지막 때 · 센 수 · 끝남 · 마지막 연 때만. 다른 저장 파일과 같은 틀).
 - Windows `Quiet/QuietAgent.cs`: 1분 시계 → 조건 → 열기 → 지켜보기(사람 옴 · 2분 · 25분) → 끝 적기. 부품은 모두 넣어 받는다(시험). `Quiet/QuietBrowser.cs`: 인자 만들기 · 켜기 · 딸린 것까지 끄기(윈도 Job, 도우미가 죽으면 함께 끝남).
-- `DirectServer`: 자리가 차서 거절할 때 알림(`Refused`)과 지금 연결 끊기(`DropSession`).
-- `Helper/Serve/QuietLoop.cs`가 진짜 부품을 잇고, 새 판 바꾸기의 '웹 연결 있음' 조건에 조용한 올리기를 더한다.
+- `DirectServer`: 붙은 것이 조용한 브라우저인지(`QuietPeer`, TCP 표의 프로그램 번호가 우리 Job 안인지) 가려, 아니면 알림(`VisitorCame`)을 준다. 끊기(`DropQuiet`)는 조용한 쪽의 연결만 끊는다. 조용한 쪽이 앞 연결을 닫자마자 다시 붙다 바쁨을 받는 것을 사람으로 잘못 보지 않게.
+- `Helper/Serve/QuietLoop.cs`가 진짜 부품을 잇고, 새 판 바꾸기의 '웹 연결 있음' 조건에 조용한 올리기(읽기 문이 열려 있음)를 더한다.
 
 ## 6. 보안
 - 열쇠가 새면: 그 병원의 집계 숫자를 틀리게 적을 수 있다(읽기는 설정뿐). 비트 표시 · 날짜 · 크기 검사는 데스크와 같고, 다시 올리면 바로잡힌다. 끊기 함수로 막는다.

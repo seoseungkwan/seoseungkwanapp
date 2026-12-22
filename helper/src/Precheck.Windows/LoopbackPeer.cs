@@ -44,16 +44,28 @@ public static class LoopbackPeer
     {
         try
         {
-            if (client?.Client == null) return false;
-            if (!(client.Client.LocalEndPoint is IPEndPoint server) || !(client.Client.RemoteEndPoint is IPEndPoint peer)) return false;
-            if (peer.AddressFamily != AddressFamily.InterNetwork || !IPAddress.IsLoopback(peer.Address)) return false;
+            return ProcessOf(client) is int pid && IsSameUser(pid);
+        }
+        catch (Exception e) when (e is InvalidOperationException || e is Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>창구가 받은 연결의 상대 프로그램 번호(PID). 이 PC 안 연결이 아니거나 찾지 못하면 null. 던지지 않는다.</summary>
+    public static int? ProcessOf(TcpClient client)
+    {
+        try
+        {
+            if (client?.Client == null) return null;
+            if (!(client.Client.LocalEndPoint is IPEndPoint server) || !(client.Client.RemoteEndPoint is IPEndPoint peer)) return null;
+            if (peer.AddressFamily != AddressFamily.InterNetwork || !IPAddress.IsLoopback(peer.Address)) return null;
             // 상대 프로세스의 줄: 그쪽 끝(127.0.0.1:상대 번호)이 로컬, 창구 끝이 원격
-            var pid = OwnerOf(peer, server);
-            return pid.HasValue && IsSameUser(pid.Value);
+            return OwnerOf(peer, server);
         }
         catch (Exception e) when (e is SocketException || e is ObjectDisposedException || e is InvalidOperationException || e is Win32Exception)
         {
-            return false;
+            return null;
         }
     }
 

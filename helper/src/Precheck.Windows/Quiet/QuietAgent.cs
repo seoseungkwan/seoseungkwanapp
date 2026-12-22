@@ -1,0 +1,206 @@
+using System;
+using System.Threading;
+using Precheck.Core.Quiet;
+
+namespace Precheck.Windows.Quiet;
+
+/// <summary>조용한 올리기가 기록에 남기는 번호. 웹에는 가지 않는다.</summary>
+public static class QuietErrors
+{
+    /// <summary>브라우저를 켜지 못했거나, 켠 쪽이 2분 안에 열쇠를 받아 가지 않았다(인터넷 · 회사 정책 · 옛 크롬).</summary>
+    public const string Start = "E-QUIET-START";
+
+    /// <summary>25분이 넘어 껐다.</summary>
+    public const string Time = "E-QUIET-TIME";
+
+    /// <summary>연 것을 적지 못해 열지 않았다.</summary>
+    public const string State = "E-QUIET-STATE";
+
+    /// <summary>뜻밖의 예외(버그). 예외 글은 쓰지 않는다.</summary>
+    public const string Failed = "E-QUIET-FAILED";
+}
+
+/// <summary>시계 한 번의 끝.</summary>
+public enum QuietStep
+{
+    /// <summary>앞 일이 아직 돌고 있다.</summary>
+    Running,
+
+    /// <summary>열 때가 아니다.</summary>
+    NotDue,
+
+    /// <summary>때는 됐지만 PC가 쓰이는 중이거나 아직 열쇠가 없다. 다음 시계에 다시 본다.</summary>
+    Busy,
+
+    /// <summary>끝까지 돌고 스스로 닫혔다.</summary>
+    Finished,
+
+    /// <summary>사람 · 다른 도우미에게 비켰다. 10분 뒤 다시.</summary>
+    Yielded,
+
+    /// <summary>켜지 못했거나 한도를 넘겨 껐다. 10분 뒤 다시(한 때에 3번까지).</summary>
+    Failed,
+}
+
+/// <summary>조용한 올리기가 쓰는 부품. 도우미(QuietLoop)는 진짜를, 시험은 가짜를 넣는다.</summary>
+public sealed class QuietAgentParts
+{
+    /// <summary>그 PC의 지금 시각.</summary>
+    public Func<DateTime> Now { get; set; } = () => DateTime.Now;
+
+    /// <summary>도우미가 켜진 뒤 지난 시간(시계를 고쳐도 흔들리지 않는 것).</summary>
+    public Func<TimeSpan> Elapsed { get; set; } = () => TimeSpan.Zero;
+
+    public Func<QuietState> LoadState { get; set; } = () => new QuietState(0);
+
+    /// <summary>못 쓰면 false.</summary>
+    public Func<QuietState, bool> SaveState { get; set; } = _ => false;
+
+    /// <summary>웹이 창구에 붙어 있나.</summary>
+    public Func<bool> HasActiveSession { get; set; } = () => false;
+
+    public Func<bool> IsErpOpen { get; set; } = () => false;
+
+    /// <summary>확장이 켠 도우미 등 다른 도우미가 떠 있나.</summary>
+    public Func<bool> HasOtherHelper { get; set; } = () => false;
+
+    /// <summary>비트 입력 중인가.</summary>
+    public Func<bool> IsWorking { get; set; } = () => false;
+
+    /// <summary>등록된 병원과 올리기 열쇠가 다 있나.</summary>
+    public Func<bool> IsReady { get; set; } = () => false;
+
+    /// <summary>브라우저를 켠다. 못 켜면 null.</summary>
+    public Func<IQuietBrowser?> Open { get; set; } = () => null;
+
+    /// <summary>창구에 이 브라우저를 알린다(가려 보게). null = 없음.</summary>
+    public Action<IQuietBrowser?> Watch { get; set; } = _ => { };
+
+    /// <summary>창구의 조용한 연결을 끊는다.</summary>
+    public Action Drop { get; set; } = () => { };
+
+    /// <summary>열쇠를 읽을 수 있는 때. 도는 동안만 연다.</summary>
+    public QuietGate Gate { get; set; } = new QuietGate();
+
+    /// <summary>기록: (명령 이름, 오류 번호)만.</summary>
+    public Action<string?, string?>? Log { get; set; }
+}
+
+/// <summary>
+/// 조용한 올리기 차례(spec quiet-upload REQ-18206, design.md 5절): 1분마다 때를 보고(QuietPlan), PC가 안 쓰일 때 조용한 쪽을 열어 끝날 때까지 지켜본다.
+/// 사람이 웹앱을 열면(창구에 붙으려 함) 그 자리에서 조용한 연결을 끊어 자리를 내준다 — 그 쪽은 끊긴 것을 알고 잡음을 놓은 뒤 닫히고, 안 닫히면 우리가 끈다.
+/// 한 번에 하나만 돌고, 어떤 예외도 밖으로 던지지 않는다(창구를 죽이지 않는다). 도는 중인지는 Gate.IsOpen이다(새 판 바꾸기가 보고 미룬다).
+/// </summary>
+public sealed class QuietAgent : IDisposable
+{
+    public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
+
+    /// <summary>켠 쪽이 이 안에 열쇠를 받아 가지 않으면 끈다.</summary>
+    public static readonly TimeSpan ReadLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>한 번에 이만큼까지(쪽의 일은 5분 + 이어서 5분 + 날 줄 3분이다).</summary>
+    public static readonly TimeSpan RunLimit = TimeSpan.FromMinutes(25);
+
+    /// <summary>비킬 때 쪽이 잡음을 놓고 스스로 닫히기를 기다리는 한도.</summary>
+    private static readonly TimeSpan LeaveWait = TimeSpan.FromSeconds(8);
+
+    private static readonly TimeSpan Poll = TimeSpan.FromSeconds(1);
+
+    private readonly QuietAgentParts parts;
+    private readonly object gate = new object();
+    private Timer? timer;
+    private QuietState? state;
+    private volatile bool visitor;
+
+    public QuietAgent(QuietAgentParts parts) => this.parts = parts ?? throw new ArgumentNullException(nameof(parts));
+
+    /// <summary>시계를 켠다.</summary>
+    public void Start() => timer = new Timer(_ => RunOnce(), null, Tick, Tick);
+
+    public void Dispose() => timer?.Dispose();
+
+    /// <summary>사람(조용한 쪽이 아닌 연결)이 창구에 왔다. 세션 스레드에서 부르므로 기다리지 않는다.</summary>
+    public void OnVisitor()
+    {
+        if (!parts.Gate.IsOpen) return;
+        visitor = true;
+        parts.Drop();
+    }
+
+    /// <summary>시계 한 번. 열었으면 끝날 때까지 돌아오지 않는다.</summary>
+    public QuietStep RunOnce()
+    {
+        if (!Monitor.TryEnter(gate)) return QuietStep.Running;
+        try
+        {
+            return Step();
+        }
+        catch (Exception)
+        {
+            return Fail(QuietErrors.Failed);
+        }
+        finally
+        {
+            Monitor.Exit(gate);
+        }
+    }
+
+    private QuietStep Step()
+    {
+        state ??= parts.LoadState();
+        var now = parts.Now();
+        if (!(QuietPlan.Due(now, parts.Elapsed(), state) is DateTime slot)) return QuietStep.NotDue;
+        if (parts.HasActiveSession() || parts.IsErpOpen() || parts.HasOtherHelper() || !parts.IsReady() || parts.IsWorking()) return QuietStep.Busy;
+
+        // 적지 못했어도 메모리에는 남겨 1분마다 되풀이하지 않는다
+        state = state.Opened(slot, now);
+        if (!parts.SaveState(state)) return Fail(QuietErrors.State);
+
+        visitor = false;
+        parts.Gate.Open();
+        try
+        {
+            using var browser = parts.Open();
+            if (browser == null) return Fail(QuietErrors.Start);
+            parts.Watch(browser);
+            var end = Attend(browser);
+            if (end == QuietStep.Finished)
+            {
+                state = state.Finished();
+                if (!parts.SaveState(state)) parts.Log?.Invoke(null, QuietErrors.State);
+            }
+            return end;
+        }
+        finally
+        {
+            parts.Gate.Close();
+            parts.Watch(null);
+        }
+    }
+
+    private QuietStep Attend(IQuietBrowser browser)
+    {
+        var openedAt = parts.Elapsed();
+        while (true)
+        {
+            var left = browser.WaitForExit(Poll);
+            if (visitor || parts.IsErpOpen() || parts.HasOtherHelper())
+            {
+                parts.Gate.Close();
+                parts.Drop();
+                if (!left) browser.WaitForExit(LeaveWait);
+                return QuietStep.Yielded;
+            }
+            if (left) return parts.Gate.WasRead ? QuietStep.Finished : Fail(QuietErrors.Start);
+            var spent = parts.Elapsed() - openedAt;
+            if (!parts.Gate.WasRead && spent >= ReadLimit) return Fail(QuietErrors.Start);
+            if (spent >= RunLimit) return Fail(QuietErrors.Time);
+        }
+    }
+
+    private QuietStep Fail(string code)
+    {
+        parts.Log?.Invoke(null, code);
+        return QuietStep.Failed;
+    }
+}

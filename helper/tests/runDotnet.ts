@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECT = path.join('helper', 'tests', 'Precheck.Core.Tests')
+const WINDOWS_PROJECT = path.join('helper', 'tests', 'Precheck.Windows.Tests')
 const LOCK = path.join(os.tmpdir(), 'precheck-dotnet.lock')
 const DEFAULT_TIMEOUT_MS = 300_000
 
@@ -147,10 +148,19 @@ function spawnDotnet(args: string[], timeoutMs: number): { code: number; output:
   }
 }
 
+/** 윈도우 부분 시험(net48, Precheck.Windows.Tests)을 같은 잠금 안에서 돌린다. 윈도우 PC에서만 부른다 */
+export function runWindowsDotnet(filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {
+  return runTests([WINDOWS_PROJECT], filter, opts)
+}
+
 export function runDotnet(filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {
+  return runTests([PROJECT, '-f', 'net10.0'], filter, opts)
+}
+
+function runTests(project: string[], filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {
   if (!/^[A-Za-z0-9_.]+$/.test(filter)) throw new Error(`시험 거르기 이름이 틀렸다: ${filter}`)
   const run = spawnDotnet(
-    ['test', PROJECT, '-f', 'net10.0', '--filter', `FullyQualifiedName~${filter}`, '--logger', 'console;verbosity=normal'],
+    ['test', ...project, '--filter', `FullyQualifiedName~${filter}`, '--logger', 'console;verbosity=normal'],
     opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   )
   // 거르기에 맞는 시험이 하나도 없으면 dotnet test는 0으로 끝난다. 아무것도 시험하지 않은 것은 통과가 아니다

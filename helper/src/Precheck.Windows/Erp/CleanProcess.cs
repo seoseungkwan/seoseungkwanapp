@@ -15,6 +15,8 @@ namespace Precheck.Windows.Erp;
 /// </summary>
 public sealed class CleanProcess : IDisposable
 {
+    private const uint CreateSuspended = 0x00000004;
+    private const uint BelowNormalPriority = 0x00004000;
     private const uint CreateNoWindow = 0x08000000;
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint ExtendedStartupInfoPresent = 0x00080000;
@@ -37,14 +39,24 @@ public sealed class CleanProcess : IDisposable
     /// <param name="arguments">exe 뒤의 인자 글(빈칸이 든 인자는 부르는 쪽이 따옴표로 싼다).</param>
     /// <param name="hidden">콘솔 창 없이(CREATE_NO_WINDOW).</param>
     /// <param name="inherit">물려줄 손잡이(물려줄 수 있게 만든 것). 없으면 하나도 물려주지 않는다.</param>
-    public static CleanProcess? Start(string exe, string arguments, bool hidden, params SafeHandle[] inherit)
+    public static CleanProcess? Start(string exe, string arguments, bool hidden, params SafeHandle[] inherit) =>
+        Launch(exe, arguments, hidden ? CreateNoWindow : 0, inherit, null);
+
+    /// <summary>
+    /// 멈춘 채 켜서 bind(프로세스 손잡이)로 묶은 뒤 돌린다(윈도 Job, spec quiet-upload AC-18206.6) — 묶기 전에 딸린 것이 빠져나가지 않는다.
+    /// 콘솔 창 없이 · 물려주는 손잡이 없이 · 낮은 차례로(진료 프로그램이 먼저다). bind가 false면 끄고 null.
+    /// </summary>
+    internal static CleanProcess? StartBound(string exe, string arguments, Func<IntPtr, bool> bind) =>
+        Launch(exe, arguments, CreateNoWindow | BelowNormalPriority | CreateSuspended, new SafeHandle[0], bind ?? throw new ArgumentNullException(nameof(bind)));
+
+    private static CleanProcess? Launch(string exe, string arguments, uint options, SafeHandle[] inherit, Func<IntPtr, bool>? bind)
     {
         if (string.IsNullOrEmpty(exe) || !Path.IsPathRooted(exe) || exe.IndexOf('"') >= 0) throw new ArgumentException("exe는 절대 경로다", nameof(exe));
         if (arguments == null) throw new ArgumentNullException(nameof(arguments));
         if (inherit == null) throw new ArgumentNullException(nameof(inherit));
 
         var line = new StringBuilder("\"" + exe + "\"" + (arguments.Length == 0 ? "" : " " + arguments));
-        var flags = CreateUnicodeEnvironment | (hidden ? CreateNoWindow : 0);
+        var flags = CreateUnicodeEnvironment | options;
         var folder = Path.GetDirectoryName(exe);
         var startup = new StartupInfoEx();
         ProcessInformation started;
@@ -62,8 +74,22 @@ public sealed class CleanProcess : IDisposable
             ok = CreateProcess(exe, line, IntPtr.Zero, IntPtr.Zero, true, flags | ExtendedStartupInfoPresent, IntPtr.Zero, folder, ref startup, out started);
         }
         if (!ok) return null;
+        var process = new CleanProcess(started.Process, started.ProcessId);
+        if (bind != null)
+        {
+            if (bind(started.Process))
+            {
+                ResumeThread(started.Thread);
+            }
+            else
+            {
+                process.Kill();
+                process.Dispose();
+                process = null;
+            }
+        }
         CloseHandle(started.Thread);
-        return new CleanProcess(started.Process, started.ProcessId);
+        return process;
     }
 
     public bool HasExited => WaitForExit(TimeSpan.Zero);
@@ -206,6 +232,9 @@ public sealed class CleanProcess : IDisposable
 
     [DllImport("kernel32.dll")]
     private static extern void DeleteProcThreadAttributeList(IntPtr list);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(IntPtr thread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);

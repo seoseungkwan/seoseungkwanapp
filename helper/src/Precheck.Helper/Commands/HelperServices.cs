@@ -24,6 +24,12 @@ internal static class HelperServices
     /// <summary>올리기 열쇠 자리(<c>data\upload-key.dat</c>, DPAPI CurrentUser + 따로 둔 구분자).</summary>
     public static UploadKeyStore UploadKeys() => new UploadKeyStore(DataDirectory(), new DpapiProtector(UploadKeyStore.EntropyBytes), QuietGate);
 
+    /// <summary>조용한 올리기를 언제 몇 번 열었나(<c>data\quiet-upload.dat</c>).</summary>
+    public static QuietStateStore QuietStates() => new QuietStateStore(DataDirectory(), new DpapiProtector());
+
+    /// <summary>등록된 병원이 있나. 등록을 읽지 못하면 없는 것으로 본다.</summary>
+    public static bool IsRegistered() => RegisteredInstall(new RegistrationStore(DataDirectory(), new DpapiProtector())) != null;
+
     public static BitServices Create()
     {
         var store = new RegistrationStore(DataDirectory(), new DpapiProtector());
