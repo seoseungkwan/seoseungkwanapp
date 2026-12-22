@@ -172,6 +172,50 @@ describe('REQ-18107 잇기', () => {
   })
 })
 
+describe('REQ-18118 조용한 쪽(로그인 없음)', () => {
+  const KEY = 'e'.repeat(64)
+
+  it('AC-18118.2: hello → 열쇠 받기 → 그 열쇠의 병원으로 짝짓기 차례다', async () => {
+    const clinic = vi.fn(async () => CLINIC)
+    const { helper, door } = open(table({ 'uis.key': ok({ key: KEY }) }), { clinic })
+    await settle()
+    expect(helper.last().sent.map((e) => [e.cmd, e.args])).toEqual([
+      ['hello', {}],
+      ['uis.key', { key: 'read' }],
+      ['uis.pair', { clinic: CLINIC }],
+    ])
+    expect(clinic).toHaveBeenCalledExactlyOnceWith(KEY)
+    expect(door.state()).toBe('ready')
+  })
+
+  it('AC-18118.2: 열쇠가 없거나 병원을 모르면(거절 · 던짐) 짝짓지 않고 끝난다', async () => {
+    for (const [key, clinic] of [['', async () => CLINIC], [KEY, async () => null], [KEY, () => Promise.reject(new Error('x'))]] as const) {
+      const { helper, door } = open(table({ 'uis.key': ok({ key }) }), { clinic })
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(door.state()).toBe('other-clinic')
+      expect(helper.cmds()).not.toContain('uis.pair')
+      expect(helper.sockets).toHaveLength(1)
+    }
+  })
+
+  it('AC-18118.7: 화면은 맡기고 확인하지만 Worker 포트로는 열쇠 명령을 못 부른다', async () => {
+    const { helper, door } = open(table({ 'uis.key': ok({ key: SHA }) }))
+    await settle()
+    await expect(door.call('uis.key', { key: 'state' })).resolves.toEqual({ key: SHA })
+    const mine = worker()
+    door.attach(mine)
+    mine.port().postMessage({ type: 'ask', ticket: 1, cmd: 'uis.key', args: { key: 'read' } })
+    await vi.waitFor(() => expect(mine.got).toEqual([{ type: 'error', ticket: 1, code: 'E-BRIDGE-REJECTED' }]))
+    expect(helper.cmds().filter((cmd) => cmd === 'uis.key')).toHaveLength(1)
+  })
+
+  it.each([{}, { key: 'short' }, { key: null }, { key: SHA, clinic: '가짜' }])('AC-18118.7: 열쇠 답 모양이 다르면(%j) 거절한다', async (data) => {
+    const { door } = open(table({ 'uis.key': ok(data) }))
+    await settle()
+    await expect(door.call('uis.key', { key: 'state' })).rejects.toMatchObject({ code: 'E-BRIDGE-BAD-REPLY' })
+  })
+})
+
 describe('REQ-18107 화면이 받는 것', () => {
   it('AC-18107.3: uis.state는 정한 칸만 받는다', async () => {
     const { door } = open()

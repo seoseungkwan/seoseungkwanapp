@@ -14,6 +14,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const NAMES: Record<UisCommandName, true> = {
   hello: true,
   'uis.pair': true,
+  'uis.key': true,
   'uis.state': true,
   'uis.pull.start': true,
   'uis.pull.sheet': true,

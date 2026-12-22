@@ -7,6 +7,7 @@ import type { ErpUisCodesFile } from '@/types/uisPull'
 export type UisCommandName =
   | 'hello'
   | 'uis.pair'
+  | 'uis.key'
   | 'uis.state'
   | 'uis.pull.start'
   | 'uis.pull.sheet'
@@ -39,6 +40,8 @@ export type UisStoreItem = { name: UisStoreName; bytes: number; at: string }
 export type UisArgs = {
   hello: Record<string, never>
   'uis.pair': { clinic: string }
+  /** 올리기 열쇠(AC-18118.7): state = 맡은 열쇠의 SHA-256 · 16진 64자 = 맡기기 · read = 원문(도우미가 연 조용한 크롬에만) */
+  'uis.key': { key: string }
   'uis.state': Record<string, never>
   'uis.pull.start': { quiet?: boolean }
   'uis.pull.sheet': { pull: string; report: UisReport; grid: UisGrid; pick?: UisPick } & DateRange
@@ -62,6 +65,8 @@ export type UisArgs = {
 export type UisReplies = {
   hello: { helperVersion: string; protocol: number; link: 'direct' }
   'uis.pair': { paired: true }
+  /** 없거나 줄 수 없으면 빈 글자 */
+  'uis.key': { key: string }
   'uis.state': UisState
   'uis.pull.start': { pull: string }
   'uis.pull.sheet': { ask: number }

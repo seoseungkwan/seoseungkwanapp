@@ -1,7 +1,8 @@
 import { addDays, addMonths, compareYmd, eachDay, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { monthDay } from '@/lib/erp/uisRuns'
 import type { DateRange } from '@/types/dates'
-import type { UisGapSheet, UisIndexBlob } from '@/types/uisPull'
+import { hasPrivateShape } from '@/lib/payload/validate'
+import type { UisGapSheet, UisIndexBlob, UisPullEnd } from '@/types/uisPull'
 
 // 불러올 기간 고르기(spec uis-helper AC-18112.2, 승인 시안 askSpan). 날짜만 센다
 
@@ -51,6 +52,14 @@ export function firstSpan({ today, view, index }: { today: string; view: DateRan
 const SHEET = { dayppl: '환자 목록', paid: '환자별 수납', paysum: '매출 합계' } as const
 /** 못 받은 표 하나 '12월 3일 환자별 수납' */
 export const gapSheetName = ({ day, kind }: UisGapSheet): string => `${monthDay(day)} ${SHEET[kind]}`
+
+/** 못 받은 것의 이름(처방 이름 · 표 이름). 개인정보 모양이면 뺀다 */
+export const missesOf = (gaps: UisPullEnd['gaps']): string[] =>
+  [...gaps.rx.map((rx) => rx.name || rx.code), ...gaps.sheets.map(gapSheetName)].filter((text) => !hasPrivateShape(text))
+
+const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+/** 지금 한국 시각 'HH:MM' */
+export const nowHm = (): string => CLOCK.format(new Date())
 
 /** 멈췄을 때 어디까지 채웠나(남은 날 앞날). 처음부터 남았거나 모르면 null */
 export function filledTo(span: DateRange, left: DateRange | null): string | null {

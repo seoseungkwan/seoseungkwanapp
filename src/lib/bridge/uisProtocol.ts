@@ -50,6 +50,9 @@ export function isUisHello(x: unknown): x is UisReplies['hello'] {
 }
 
 export const isUisPaired = (x: unknown): x is UisReplies['uis.pair'] => only(x, ['paired']) && x.paired === true
+const KEY = /^(?:[0-9a-f]{64})?$/
+/** 올리기 열쇠 답: 빈 글자나 16진 64자 */
+export const isUisKey = (x: unknown): x is UisReplies['uis.key'] => only(x, ['key']) && typeof x.key === 'string' && KEY.test(x.key)
 export const isUisSaved = (x: unknown): x is { saved: true } => only(x, ['saved']) && x.saved === true
 
 function isAuto(x: unknown): boolean {
@@ -117,6 +120,8 @@ export function checkUisReply(cmd: UisCallCommand, x: unknown): boolean {
       return isState(x)
     case 'uis.pull.start':
       return only(x, ['pull']) && typeof x.pull === 'string' && PULL_ID.test(x.pull)
+    case 'uis.key':
+      return isUisKey(x)
     case 'uis.pull.sheet':
     case 'uis.pull.rx':
       return only(x, ['ask']) && isInt(x.ask, 0, Number.MAX_SAFE_INTEGER)

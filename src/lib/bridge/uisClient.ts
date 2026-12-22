@@ -9,7 +9,7 @@ import type { ErpUisCodesFile } from '@/types/uisPull'
 import { BUSY_RETRY_MS } from './busyRetry'
 import { compareVersions } from './handshake'
 import { BridgeError, isRecord, PROTOCOL, readReply } from './protocol'
-import { checkUisReply, isUisHello, isUisPaired, isUisSaved, uisReplyKind, type UisCallCommand } from './uisProtocol'
+import { checkUisReply, isUisHello, isUisKey, isUisPaired, isUisSaved, uisReplyKind, type UisCallCommand } from './uisProtocol'
 import { UIS_HELPER_URL } from './uisUrl'
 import { MIN_UIS_HELPER } from './uisVersions'
 
@@ -77,8 +77,11 @@ function startState(direct: DirectPermission | null, allowPrompt: boolean): UisD
 }
 
 export function connectUis(deps: {
-  /** 병원 짝 값(uisDoor.ts uisPairOf) */
-  clinic: string
+  /**
+   * 병원 짝 값(uisDoor.ts uisPairOf). 조용한 쪽은 로그인이 없어 병원을 모르므로 함수를 준다(AC-18118.2):
+   * hello 뒤 도우미에서 올리기 열쇠를 받아 넘기면 짝 값(모르면 null)을 준다. 열쇠가 없거나 null이면 other-clinic으로 끝난다
+   */
+  clinic: string | ((key: string) => Promise<string | null>)
   /** 크롬 허용 상태. 물을 길이 없는 브라우저면 null(붙지 않는다) */
   direct: DirectPermission | null
   /** 크롬이 허용을 묻게 해도 되나(사용자가 단추를 눌렀을 때만 참, AC-18107.4) */
@@ -159,14 +162,33 @@ export function connectUis(deps: {
     else drop('disconnected', BAD_REPLY)
   }
 
-  function pair() {
-    post('uis.pair', { clinic: deps.clinic }, {
+  function pair(clinic: string) {
+    post('uis.pair', { clinic }, {
       result(data) {
         if (!isUisPaired(data)) return false
         wasReady = true
         tries = 0
         busyTries = 0
         setState('ready')
+        return true
+      },
+      fail: shakeFailed,
+    })
+  }
+
+  /** 짝 값을 알아 와 짝짓기. 답을 기다리는 사이 통로가 바뀌었으면 그만둔다 */
+  function identify() {
+    const { clinic } = deps
+    if (typeof clinic === 'string') return pair(clinic)
+    const mine = socket
+    post('uis.key', { key: 'read' }, {
+      result(data) {
+        if (!isUisKey(data)) return false
+        void (data.key === '' ? Promise.resolve(null) : clinic(data.key).catch(() => null)).then((found) => {
+          if (socket !== mine) return
+          if (found === null) drop('other-clinic', OTHER_CLINIC)
+          else pair(found)
+        })
         return true
       },
       fail: shakeFailed,
@@ -181,7 +203,7 @@ export function connectUis(deps: {
         if (compareVersions(data.helperVersion, MIN_UIS_HELPER) < 0) {
           drop('old-helper', HELPER_OLD)
           later(OLD_AGAIN_MS)
-        } else pair()
+        } else identify()
         return true
       },
       fail: shakeFailed,
@@ -288,7 +310,8 @@ export function connectUis(deps: {
     }
     const fail = (code: string) => tell({ type: 'error', code })
     const kind = uisReplyKind(cmd)
-    if (kind === null || kind === 'handshake' || (kind === 'send' ? typeof payload !== 'string' : !isRecord(args))) return fail(REJECTED)
+    // 올리기 열쇠는 화면 쪽 일이다. Worker에는 주지 않는다
+    if (kind === null || kind === 'handshake' || cmd === 'uis.key' || (kind === 'send' ? typeof payload !== 'string' : !isRecord(args))) return fail(REJECTED)
     const code = gate()
     if (code !== null) return fail(code)
     if (kind === 'stream') {

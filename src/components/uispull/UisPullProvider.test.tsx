@@ -42,7 +42,7 @@ vi.mock('@/workers/uisPullClient', () => ({
 }))
 
 const attach = vi.fn(() => () => {})
-const door = { attach } as unknown as NonNullable<UisDoorHook['door']>
+const door = { attach, call: vi.fn(async () => ({ key: '' })) } as unknown as NonNullable<UisDoorHook['door']>
 const doorHook = (over: Partial<UisDoorHook> = {}): UisDoorHook => ({ state: 'ready', door, version: '1.1.0', status: null, canAsk: false, connect: vi.fn(), refresh: vi.fn(), ...over })
 const INDEX: UisIndexBlob = { v: 1, at: '2026-12-18 09:00', months: { '2026-12': { done: ['2026-12-16', '2026-12-17'], worked: ['2026-12-16', '2026-12-17'] } } }
 const endOf = (over: Partial<UisPullEnd> = {}): UisPullEnd => ({ end: 'done', code: null, days: ['2026-12-14', '2026-12-15'], files: 9, left: null, gaps: { rx: [{ code: 'Z9', name: '가짜 주사 z' }], sheets: [{ day: '2026-12-15', kind: 'paid' }] }, rsv: true, ...over })

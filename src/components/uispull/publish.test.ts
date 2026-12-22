@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx'
 import { addDays, eachDay } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
+import type { UisPlan } from '@/types/uisarang'
 import type { UisCoverage, UisMergeReply } from '@/types/uisMerge'
 import { coversAll, publishUis, type PublishAsk, type PublishDeps } from './publish'
 
@@ -126,6 +127,21 @@ describe('AC-18110.4 덜 받은 기간', () => {
     expect(deps.savePlan).not.toHaveBeenCalled()
     expect(deps.saveSnapshots).not.toHaveBeenCalled()
     expect(deps.saveBook).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-18110.1 새로 받은 달의 날만', () => {
+  it('AC-18110.1 날 숫자 · 매출 · 처방은 새로 받은 달 것만 보낸다. 덮은 기간도 그 달 안으로 자른다', async () => {
+    const period = (from: string, to: string) => ({ files: [0], kind: 'rx' as const, from, to, payload: { v: 1, rows: [], total: 0 } })
+    const reply = replyOf()
+    reply.save.periods = [period('2026-10-31', '2026-10-31'), period('2026-11-29', '2026-12-05'), period('2026-12-10', '2026-12-10')] as never
+    const { deps } = setup(reply)
+    await publishUis(ask(), deps)
+    const plan = calls(deps.savePlan)[0]![0] as UisPlan
+    expect(plan.stats.map((part) => part.covered)).toEqual([{ from: '2026-12-01', to: TODAY }])
+    expect(plan.stats[0]!.days.map((row) => row.day)).toEqual(eachDay({ from: '2026-12-01', to: TODAY }))
+    expect(plan.revenue.map(({ row }) => row.date)).toEqual(eachDay({ from: '2026-12-01', to: TODAY }))
+    expect(plan.periods.map((row) => row.from)).toEqual(['2026-11-29', '2026-12-10'])
   })
 })
 

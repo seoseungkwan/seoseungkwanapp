@@ -79,12 +79,22 @@ drop trigger if exists uis_spans_keep_sixty on public.uis_spans;
 create trigger uis_spans_keep_sixty after insert or update on public.uis_spans
   for each row execute function public.uis_spans_keep_sixty();
 
+-- ④-0 의사랑 병원인가: 병원 정보의 EMR, 저장한 적이 없으면 가입 때 고른 EMR(앱 useClinicProfile과 같은 규칙)
+create or replace function public.uis_clinic(p_hospital uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.hospitals h left join public.clinic_profiles p on p.hospital_id = h.id
+     where h.id = p_hospital and coalesce(p.emr, h.emr) = 'uisarang')
+$$;
+revoke all on function public.uis_clinic(uuid) from public, anon, authenticated;
+
 -- ④ 안쪽 함수: 의사랑 병원의 줄만, 한 번에 1~4줄(한 기간의 칸 넷). 한 줄이라도 틀리면 아무것도 안 바뀐다
 create or replace function public.uis_put_spans(p_hospital uuid, p_rows jsonb)
 returns void language plpgsql security definer set search_path = ''
 as $$
 begin
-  if not exists (select 1 from public.clinic_profiles where hospital_id = p_hospital and emr = 'uisarang') then
+  if not public.uis_clinic(p_hospital) then
     raise exception 'not a uisarang clinic' using errcode = '42501';
   end if;
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' then

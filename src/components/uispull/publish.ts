@@ -69,6 +69,23 @@ export function countCards(coverage: UisCoverage, span: DateRange, lastDay: stri
   return { all: BOARD_ITEMS.length, filled, need: BOARD_ITEMS.length - filled }
 }
 
+/** 이 PC의 모든 날 가운데 새로 받은 달의 것만. 여러 해가 쌓여도 날마다 다 다시 보내지 않게 한다. 덮은 기간은 그 달 안으로 자른다 */
+function planIn(save: UisPlan, months: readonly string[]): UisPlan {
+  const has = (day: string) => months.includes(monthOf(day))
+  return {
+    ...save,
+    stats: save.stats.flatMap(({ files, covered, days }) =>
+      months.flatMap((month) => {
+        const { from, to } = monthRange(month)
+        const cut = { from: compareYmd(from, covered.from) > 0 ? from : covered.from, to: compareYmd(to, covered.to) < 0 ? to : covered.to }
+        return compareYmd(cut.from, cut.to) > 0 ? [] : [{ files, covered: cut, days: days.filter((row) => inside(row.day, cut)) }]
+      }),
+    ),
+    revenue: save.revenue.filter(({ row }) => has(row.date)),
+    periods: save.periods.filter(({ from, to }) => has(from) || has(to)),
+  }
+}
+
 /** 고른 기간 하나를 저장본 만드는 일 모양으로. 열쇠는 검사용 자리일 뿐 저장하지 않는다 */
 function spanJob(span: DateRange, today: string): SnapshotJob {
   const { range, prev } = boardPeriod({ key: 'custom', ...span }, { today, savedAt: null })
@@ -165,7 +182,7 @@ export async function publishUis(ask: PublishAsk, deps: PublishDeps): Promise<Pu
     const step = () => ask.onStep?.('publish', done++, total)
     await run('days', async () => {
       step()
-      if ((await deps.savePlan(reply.save)).failed.length > 0) throw new Error('days')
+      if ((await deps.savePlan(planIn(reply.save, ask.months))).failed.length > 0) throw new Error('days')
     })
     await run('books', async () => {
       for (const [month, bytes] of books) {

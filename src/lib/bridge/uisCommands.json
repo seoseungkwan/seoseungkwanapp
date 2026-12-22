@@ -15,6 +15,10 @@
       "patient": false,
       "args": { "clinic": { "type": "string", "min": 64, "max": 64, "pattern": "^[0-9a-f]{64}$" } }
     },
+    "uis.key": {
+      "patient": false,
+      "args": { "key": { "type": "string", "min": 4, "max": 64, "pattern": "^(?:state|read|[0-9a-f]{64})$" } }
+    },
     "uis.state": {
       "patient": false,
       "args": {}

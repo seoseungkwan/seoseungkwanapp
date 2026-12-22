@@ -17,10 +17,10 @@ export type KeyFlags = {
 }
 export type KeyClient = SupabaseClient & { flags(): Promise<KeyFlags> }
 
-const REFUSED: Reply = { data: null, error: { code: '42501' } }
+export const REFUSED: Reply = { data: null, error: { code: '42501' } }
 const RENAMED: Record<string, string> = { save_dash_days: 'key_save_dash_days' }
 // 표 이름 → 설정 묶음의 칸
-const TABLES: Record<string, string> = {
+export const SETTING_TABLES: Record<string, string> = {
   stats_rx_groups: 'rx_groups',
   sunap_settings: 'sunap',
   stats_rx_picks: 'picks',
@@ -31,7 +31,7 @@ const TABLES: Record<string, string> = {
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** 표 읽기 흉내: 차례는 서버가 이미 맞춰 준다. 읽기만 있고 넣기 · 고치기 · 지우기는 없다 */
-function readOnly(rows: () => Promise<Row[] | null>) {
+export function readOnly(rows: () => Promise<Row[] | null>) {
   const answer = async (pick: (rows: Row[]) => unknown): Promise<Reply> => {
     const found = await rows()
     return found === null ? REFUSED : { data: pick(found), error: null }
@@ -72,7 +72,7 @@ export function keyClient(key: string): KeyClient {
       const to = RENAMED[name] ?? (name.startsWith('desk_') ? name.replace(/^desk_/, 'key_') : null)
       return to === null ? Promise.resolve(REFUSED) : send(to, args)
     },
-    from: (table: string) => readOnly(() => (table in TABLES ? rowsOf(TABLES[table]!) : Promise.resolve(null))),
+    from: (table: string) => readOnly(() => (table in SETTING_TABLES ? rowsOf(SETTING_TABLES[table]!) : Promise.resolve(null))),
     async flags() {
       const found = await settings()
       if (found === null) throw new Error('올리기 설정을 읽지 못함')
