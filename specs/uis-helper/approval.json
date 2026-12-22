@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "uis-helper",
-  "approved_at": "2026-12-22T06:27:54Z",
+  "approved_at": "2026-12-22T06:44:24Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "98f1a03d0e764f066707af576ae7c26baaf8a583ca685f788ff32ff1bff45fb8",
+  "spec_sha256": "b18649ff01e6ffb1c3bbc61aab7d6c13a67d08971e4f01f7f1a0306dcf012f9b",
   "scope": [
     ".github/workflows/helper.yml",
     ".github/workflows/uis-helper.yml",
