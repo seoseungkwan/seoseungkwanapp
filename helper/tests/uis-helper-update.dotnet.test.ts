@@ -137,7 +137,7 @@ describe('REQ-18116 판 내기 — 판 번호 · 알림 파일 · 일감', () =>
     expect(yml).toMatch(/Remove-Item -LiteralPath \$keyFile -Force/)
   })
 
-  it('AC-18116.6 zip 속 글 검사는 zip을 묶은 뒤 서명보다 먼저 돈다', () => {
+  it('AC-18116.7 zip 속 글 검사는 zip을 묶은 뒤 서명보다 먼저 돈다', () => {
     const yml = code(YML)
     const at = ['make-zip.ps1', 'check-zip.ps1', 'HELPER_SIGN_KEY', 'gh release create'].map((text) => yml.indexOf(text))
     expect(Math.min(...at)).toBeGreaterThan(0)
@@ -196,7 +196,7 @@ describe.runIf(ON_WINDOWS)('REQ-18116 zip 속 글 검사(check-zip.ps1)', () => 
     return { ok: result.status === 0, text: `${result.stdout}${result.stderr}` }
   }
 
-  it('AC-18116.6 정해 둔 파일만 있고 걸리는 글이 없으면 지나간다', () => {
+  it('AC-18116.7 정해 둔 파일만 있고 걸리는 글이 없으면 지나간다', () => {
     const good = check()
     expect(good.text).not.toMatch(/Exception/)
     expect(good.ok, good.text).toBe(true)
@@ -215,13 +215,13 @@ describe.runIf(ON_WINDOWS)('REQ-18116 zip 속 글 검사(check-zip.ps1)', () => 
     ['정해 두지 않은 파일', { 'app/people.xlsx': 'PK' }, ''],
     ['역슬래시 이름', { 'app\\Extra.dll': 'MZ' }, ''],
   ]
-  it.each(bad)('AC-18116.6 %s가 들어 있으면 멈추고, 찾은 값은 찍지 않는다', (_, extra, secret) => {
+  it.each(bad)('AC-18116.7 %s가 들어 있으면 멈추고, 찾은 값은 찍지 않는다', (_, extra, secret) => {
     const result = check(extra)
     expect(result.ok, result.text).toBe(false)
     if (secret) expect(result.text).not.toContain(secret)
   }, 60_000)
 
-  it('AC-18116.6 따로 준 낱말(UIS_ZIP_WORDS)도 찾고 그 낱말을 찍지 않는다. 빠진 주 파일도 멈춘다', () => {
+  it('AC-18116.7 따로 준 낱말(UIS_ZIP_WORDS)도 찾고 그 낱말을 찍지 않는다. 빠진 주 파일도 멈춘다', () => {
     const word = '하늘빛마을'
     const result = check({ 'README.md': `# 의사랑 도우미\n${word}` }, { UIS_ZIP_WORDS: `다른말\n${word}` })
     expect(result.ok).toBe(false)
