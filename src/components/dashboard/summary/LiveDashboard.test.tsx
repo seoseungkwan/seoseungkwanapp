@@ -1251,11 +1251,11 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     vi.mocked(ruleChangeAlerts).mockImplementation(pendingRead)
   })
 
-  /** 숫자 카드 두 줄('오늘 하루 분석' → '오늘 매출 · 처방 묶음', dash-money AC-18704.1) 바로 아래에 있는 것 */
+  /** 숫자 카드 두 줄('오늘 하루 분석' → '오늘 처방 묶음', dash-money AC-18704.1) 바로 아래에 있는 것 */
   const underNumbers = () => {
-    const money = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
-    expect(money).toBe(screen.getByRole('region', { name: '오늘 매출 · 처방 묶음' }))
-    return money.nextElementSibling as HTMLElement
+    const groups = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
+    expect(groups).toBe(screen.getByRole('region', { name: '오늘 처방 묶음' }))
+    return groups.nextElementSibling as HTMLElement
   }
 
   // 시안 B 배치(ui-mockb AC-17204.1, design.md §5 5): 숫자가 있으면 띠 묶음은 숫자 카드(오늘 하루 분석) 바로 아래 · 두 칸 앞이다. 숫자가 없는 화면은 지금처럼 맨 위

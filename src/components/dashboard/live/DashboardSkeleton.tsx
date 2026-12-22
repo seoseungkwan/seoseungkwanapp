@@ -1,16 +1,17 @@
+import { METRIC_ROW_SALES } from '@/components/dashboard/summary/DailySection'
 import { ds } from '@/components/ui/classes'
 
 // 저장 숫자를 읽는 동안의 뼈대 (dashboard-ux REQ-2701 AC-2701.1, design.md §2, 시안 docs/mockups/dashboard-ux/index.html skeleton()).
 // 연결 전 화면을 그리지 않는다(읽는 중일 뿐 연결 전이 아니다). 꾸밈은 모두 aria-hidden이고 글자가 없어 숫자를 지어내지 않는다. 화면 읽기는 role=status 글 하나만 읽는다.
 // 시안 B(ui-mockb AC-17204.4, design.md §5, 시안 docs/mockups/ui-glow/b .skeleton): 새 배치의 카드 자리 모양 그대로 —
-// 머리 줄(머리말 · 오른쪽 세로 칸) · 숫자 카드 여섯(같은 격자 1.17fr repeat(4,1fr) 1.25fr) · 두 칸(왼쪽 보고 문장 · 환자 수 추이 / 오른쪽 재고 · 무상 수리 · 고시·공지) · AI · 그래프.
+// 머리 줄(머리말 · 오른쪽 세로 칸) · 숫자 카드 일곱(매출까지, 실제 줄과 같은 격자 METRIC_ROW_SALES — dash-money AC-18704.1) · 두 칸(왼쪽 보고 문장 · 환자 수 추이 / 오른쪽 재고 · 무상 수리 · 고시·공지) · AI · 그래프.
 // 토막마다 반짝임(data-glint — globals.css, 움직임 줄이기면 멈춘 바탕만). 색·모서리는 토큰만 쓴다. 훅이 없어 서버 그림과 같다.
 // 768px 미만(mobile-ui AC-18701.4 · AC-18702.3)은 실제 화면처럼 머리 줄 세로 · 숫자 카드 2열 · 두 칸과 그래프 한 열이다(그려지면 자리가 밀리지 않게)
 
 /** 뼈대 한 토막(반짝임) */
 const BAR = 'block rounded-control bg-line'
 const Bone = ({ className }: { className: string }) => <span data-glint="" className={`${BAR} ${className}`} />
-const NUMBER_CELLS = [0, 1, 2, 3, 4, 5] as const
+const NUMBER_CELLS = [0, 1, 2, 3, 4, 5, 6] as const
 const SIDE_CARDS = [0, 1, 2] as const
 const MORE_CHARTS = [0, 1] as const
 // 카드 자리(시안 .panel): 패널 모양 · 안 22px 24px
@@ -35,12 +36,12 @@ export function DashboardSkeleton() {
             <Bone className="h-9 w-40" />
           </div>
         </div>
-        {/* 오늘 하루: 제목 줄 · 숫자 카드 여섯 */}
+        {/* 오늘 하루: 제목 줄 · 숫자 카드 일곱 */}
         <div className="mt-6 flex items-center justify-between gap-4">
           <Bone className="h-6 w-35" />
           <Bone className="h-8 w-80 max-w-full" />
         </div>
-        <div data-part="numbers" className="mt-4.25 grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5">
+        <div data-part="numbers" className={`mt-4.25 ${METRIC_ROW_SALES}`}>
           {NUMBER_CELLS.map((cell) => (
             <div key={cell} className={`${ds.metric.card} ${ds.metric.plain} flex flex-col gap-3`}>
               <Bone className="h-4 w-3/5" />

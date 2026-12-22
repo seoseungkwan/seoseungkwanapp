@@ -229,9 +229,11 @@ const spokenCopy = (el: Element) => {
   for (const hidden of Array.from(copy.querySelectorAll('[aria-hidden="true"]'))) hidden.remove()
   return copy
 }
-const kpiCells = () => Array.from(kpiRow(todaySection()).children).map(spokenCopy)
 // 칸 이름(첫 p)과 이름 + 값(첫 두 p — 칸 아래 글 빼고)
 const kpiLabel = (cell: Element) => cell.firstElementChild?.textContent
+// 환자 숫자 칸 여섯만. 줄 끝 일곱째 매출 카드(dash-money AC-18704.1)는 mockbLayout.test · MoneySection.test가 본다
+const patientCells = (section: Element) => Array.from(kpiRow(section).children).map(spokenCopy).filter((cell) => !/^(오늘 )?매출$/.test(kpiLabel(cell) ?? ''))
+const kpiCells = () => patientCells(todaySection())
 const kpiHead = (cell: Element) => Array.from(cell.children).slice(0, 2).map((part) => part.textContent).join('')
 // 상자 안 상자(UI_GUIDE): 시안 B 카드 안의 조작 묶음(나눔 단추 홈 · 기간 옮기기 · 기간 고르기 창, role group · dialog)은 입력란처럼 조작 요소라 상자로 세지 않는다(ui-mockb AC-17204.1)
 const isContentBox = (el: Element) => isBorderBox(el) && !['group', 'dialog'].includes(el.getAttribute('role') ?? '')
@@ -727,11 +729,12 @@ describe('AC-6302.3·AC-6302.4: 물리치료 칸', () => {
 
   // ui-mockb(AC-17204.2): 시안 B 숫자 카드 여섯 칸 한 줄(1.17fr · 1fr × 4 · 1.25fr, 사이 13px), 칸마다 카드 모양 — 768px 미만은 2열 · 사이 10px(mobile-ui AC-18701.1 — 더한 것은 max-md:뿐)
   const METRIC_ROW = 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'
-  it('AC-6302.4·AC-17204.2: 여섯 칸 한 줄(시안 B 카드 격자) — 칸마다 숫자 카드이고 두 칸 폭 칸은 없다', () => {
+  it('AC-6302.4·AC-17204.2·AC-18704.1: 여섯 칸과 매출 칸이 한 줄(시안 B 카드 격자) — 칸마다 숫자 카드이고 두 칸 폭 칸은 없다', () => {
     notBitPc()
     drawWith(SAVED_KEYED, PT_GROUPS)
     const row = kpiRow(todaySection())
-    expect(tokens(row.getAttribute('class') ?? '')).toEqual(tokens(METRIC_ROW))
+    expect(tokens(row.getAttribute('class') ?? '')).toEqual(tokens('grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 max-md:grid-cols-2 max-md:gap-2.5'))
+    expect(row.children).toHaveLength(7)
     const cells = kpiCells()
     expect(cells).toHaveLength(6)
     for (const cell of cells) {
@@ -1953,7 +1956,7 @@ describe('AC-605.1·AC-605.7: 날짜 줄', () => {
   })
 })
 
-const kpiCellsOf = (title: string) => Array.from(kpiRow(region(title)).children).map(spokenCopy)
+const kpiCellsOf = (title: string) => patientCells(region(title))
 
 describe('AC-605.2·AC-605.3·AC-605.4: 고른 날로 그린다', () => {
   afterEach(() => setClipboard(undefined))
@@ -2604,12 +2607,12 @@ describe('dashboard-ux 화면 통합 (TASK-5)', () => {
     expect(screen.getByText(REPORT_NAME).closest('[data-part="main"]')).not.toBeNull()
   })
 
-  it('AC-2703.1·AC-4404.1·AC-6302.3: 기준일 묶음 "일별 현황 기준일" 안에 날짜 고르기와 적용 글 "숫자 6개와 보고 문장에 적용"이 있다', () => {
+  it('AC-2703.1·AC-4404.1·AC-6302.3·AC-18704.1: 기준일 묶음 "일별 현황 기준일" 안에 날짜 고르기와 적용 글 "숫자 7개와 보고 문장에 적용"이 있다', () => {
     notBitPc()
     draw(SAVED)
     const group = screen.getByRole('group', { name: '일별 현황 기준일' })
     expect(within(group).getByRole('group', { name: '날짜 고르기' })).toBeTruthy()
-    expect(within(group).getByText('숫자 6개와 보고 문장에 적용')).toBeTruthy()
+    expect(within(group).getByText('숫자 7개와 보고 문장에 적용')).toBeTruthy()
     expect(within(group).queryByText('숫자 5개와 보고 문장에 적용')).toBeNull()
     expect(within(group).queryByText('숫자 4개와 보고 문장에 적용')).toBeNull()
   })
