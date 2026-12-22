@@ -1,0 +1,33 @@
+{
+  "status": "approved",
+  "feature": "memo-input-speed",
+  "approved_at": "2026-12-22T00:33:03Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6e549d72d45fd7f659d3263963f9fc6fafb84936e08a8771f896f3597fbc8166",
+  "scope": [
+    "helper/src/Precheck.Core/Bit/Sql.cs",
+    "helper/src/Precheck.Core/Input/*.cs",
+    "helper/src/Precheck.Core/Input/ChartRules.cs",
+    "helper/src/Precheck.Core/Input/InputPace.cs",
+    "helper/src/Precheck.Core/Input/PatientFinder.cs",
+    "helper/src/Precheck.Core/Input/PatientRows.cs",
+    "helper/src/Precheck.Core/Input/SearchWait.cs",
+    "helper/src/Precheck.Core/Input/VisitOpener.cs",
+    "helper/src/Precheck.Core/Protocol/LogLine.cs",
+    "helper/src/Precheck.Helper/Commands/InputCommands.cs",
+    "helper/src/Precheck.Helper/Commands/InputParts.cs",
+    "helper/src/Precheck.Helper/DiagnosticLog.cs",
+    "helper/src/Precheck.Windows/UChartAutomation.cs",
+    "helper/tests/Precheck.Core.Tests/Bit/*.cs",
+    "helper/tests/Precheck.Core.Tests/Input/*.cs",
+    "helper/tests/Precheck.Core.Tests/Input/InputSpeedFind.test.cs",
+    "helper/tests/Precheck.Core.Tests/Protocol/*.cs",
+    "helper/tests/Precheck.Windows.Tests/Input/*.cs",
+    "helper/tests/input-code.dotnet.test.ts",
+    "helper/tests/input-speed-find.dotnet.test.ts",
+    "helper/tests/input-speed-run.dotnet.test.ts",
+    "helper/tests/input-speed-wiring.test.ts",
+    "helper/tests/input.dotnet.test.ts"
+  ]
+}
