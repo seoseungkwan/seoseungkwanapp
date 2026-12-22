@@ -19,7 +19,8 @@ export type PullControl = { stopped: boolean; pull: string | null }
 /** 이 번호로 시작하면 다음 표도 안 되는 것이라 바로 끝낸다. 그 밖(화면 · 저장 · 읽기 …)은 그 표만 못 받은 것이다 */
 const FATAL = [
   CANCELLED, 'E-AUTO-UIS-LOGIN', 'E-AUTO-UIS-BACKUP', 'E-AUTO-UIS-WINDOW', 'E-AUTO-UIS-LEFT', 'E-AUTO-BUSY', 'E-AUTO-LOCKED',
-  'E-AUTO-NOT-IDLE', 'E-AUTO-AGENT', 'E-AUTO-PIPE', 'E-BRIDGE', 'E-HELPER', 'E-UIS',
+  // SAVE-FILE = 엑셀이 다른 폴더에 저장됐을 수 있음: 다시 누르면 환자 엑셀이 더 쌓인다
+  'E-AUTO-UIS-SAVE-FILE', 'E-AUTO-NOT-IDLE', 'E-AUTO-AGENT', 'E-AUTO-PIPE', 'E-BRIDGE', 'E-HELPER', 'E-UIS',
 ] as const
 const isFatal = (code: string) => FATAL.some((head) => code === head || code.startsWith(`${head}-`))
 

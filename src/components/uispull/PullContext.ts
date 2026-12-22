@@ -38,6 +38,8 @@ export type PullHook = {
   /** 마지막에 고른 기간과 고른 횟수 */
   picked: DateRange | null
   pickedAt: number
+  /** 대시보드에서 누른 불러오기가 끝나면 될 pickedAt. 다른 탭에 간 동안 끝났으면 대시보드가 돌아왔을 때 그 기간을 보이고 0으로 비운다(AC-18112.7) */
+  dashDue: { current: number }
   count(span: DateRange, again: boolean): DayCount
   start(span: DateRange, again: boolean): void
   resume(): void
@@ -60,6 +62,7 @@ export const OFF_PULL: PullHook = {
   published: 0,
   picked: null,
   pickedAt: 0,
+  dashDue: { current: 0 },
   count: () => ({ all: 0, old: 0, fresh: 0 }),
   start: nothing,
   resume: nothing,

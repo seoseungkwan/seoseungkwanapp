@@ -1,11 +1,12 @@
 import { BOARD_TOTALS_TABS, computeBoard, type BoardTotals } from '@/lib/analytics/board'
 import { cleanStayCodes } from '@/lib/analytics/board/stays'
 import type { BoardAppt } from '@/lib/analytics/board/input'
-import { addDays, compareYmd, isYmd } from '@/lib/analytics/dates'
+import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { countNext, countRsvMonths, knowsAll, type UisRsvView } from '@/lib/analytics/uisRsv'
 import { validateBoardTotals } from '@/lib/payload/board'
 import type { DateRange } from '@/types/dates'
 import type { StatsBoardRequest } from '@/types/stats'
+import { bitIn, runOf } from './held'
 import type { BitMemory } from './jobs'
 
 // 통계 Worker 'board' 일 [환자 자료 구역](spec stats-board AC-10007.1·AC-10024.1, design.md §4). 남긴 메모리(BitMemory)의 도우미 답 그대로 ·
@@ -17,12 +18,6 @@ import type { BitMemory } from './jobs'
 
 const NO_TABS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
 
-// 기간이 맞는 날짜이고 불러온 범위 안에 다 들어가는지(jobs.ts isInside와 같은 규칙 — jobs.ts가 이 파일을 불러 쓰므로 따로 둔다)
-function isInside(range: DateRange, { from, to }: DateRange): boolean {
-  if (!isYmd(from) || !isYmd(to)) return false
-  return compareYmd(from, to) <= 0 && compareYmd(from, range.from) >= 0 && compareYmd(to, range.to) <= 0
-}
-
 const within = (day: string, { from, to }: DateRange) => compareYmd(from, day) <= 0 && compareYmd(day, to) <= 0
 const dashed = (day: string) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`
 
@@ -33,12 +28,13 @@ function uisAppts(view: UisRsvView, spans: readonly (DateRange | null)[], today:
   return view.appts.filter(({ day }) => whole.some((span) => span !== null && within(day, span)))
 }
 
-/** 메모리 없음(불러오기 전) · v2 답(접수 줄 없음) · 기간이 불러온 범위 밖이면 null. 견줄 기간은 범위 안일 때만 */
-export function boardJob(bit: BitMemory | null, ask: Pick<StatsBoardRequest, 'from' | 'to' | 'previous' | 'today' | 'appts' | 'stay'>): BoardTotals | null {
-  if (bit === null || bit.extra === null) return null
+/** 메모리 없음(불러오기 전) · v2 답(접수 줄 없음) · 기간이 불러온 범위 밖이면 null. 견줄 기간은 범위 안일 때만(받은 날이 띄엄띄엄이면 덩어리마다 — held.ts) */
+export function boardJob(whole: BitMemory | null, ask: Pick<StatsBoardRequest, 'from' | 'to' | 'previous' | 'today' | 'appts' | 'stay'>): BoardTotals | null {
+  if (whole === null || whole.extra === null) return null
   const range = { from: ask.from, to: ask.to }
-  if (!isInside(bit.range, range)) return null
-  const prev = ask.previous !== null && isInside(bit.range, ask.previous) ? { from: ask.previous.from, to: ask.previous.to } : null
+  const bit = bitIn(whole, range)
+  if (bit === null) return null
+  const prev = ask.previous !== null && runOf(bit, ask.previous) !== null ? { from: ask.previous.from, to: ask.previous.to } : null
   const rsv = bit.rsv ?? null
   const board = computeBoard({
     range,
@@ -49,6 +45,7 @@ export function boardJob(bit: BitMemory | null, ask: Pick<StatsBoardRequest, 'fr
     codeNames: Object.fromEntries(bit.data.codes),
     appts: rsv === null ? ask.appts : uisAppts(rsv, [range, prev], ask.today),
     stay: cleanStayCodes(ask.stay),
+    ...(bit.held === undefined ? {} : { held: bit.held }),
   })
   const newOnes = () => bit.data.patientDays.map(([chart, day, , , , newMark = 0]) => ({ chart, day: dashed(day), isNew: newMark > 0 }))
   const totals: BoardTotals =

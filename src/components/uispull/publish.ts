@@ -1,4 +1,4 @@
-import { boardRow, keyRows, snapshotSig } from '@/components/stats/snapshot/forSave'
+import { boardRow, keyRows, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
 import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
 import { BOARD_ITEMS } from '@/components/stats/board/registry'
 import { uisCover } from '@/components/stats/board/models/uisCaps'
@@ -13,11 +13,12 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { PickSet } from '@/types/monthOnce'
 import type { SnapshotRow, UisSavedCaps } from '@/types/snapshot'
-import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
+import type { BitSectionsView, DoctorLines, StatsSunapGroups } from '@/types/stats'
 import type { UisPlan } from '@/types/uisarang'
 import type { UisCoverage, UisMergeReply } from '@/types/uisMerge'
 import type { UisSpanRow } from '@/lib/storage/uisSpans'
 import { requestBoard, requestSections, requestSplit, requestUisStore } from '@/workers/statsClient'
+import { missesOf } from './pick'
 import type { CardCount } from './PullContext'
 
 // 불러온 자료를 서버에 올리기(spec uis-helper REQ-18110 · REQ-18111). 올리기 전용 통계 Worker 하나에 이 PC 자료를 넣어 합계만 받아 보낸다:
@@ -35,7 +36,7 @@ export type PublishAsk = {
   nowHm: string
   /** 새로 받은 날이 든 달 'YYYY-MM' */
   months: readonly string[]
-  /** 못 받은 것의 이름(처방 이름 · 날짜) */
+  /** 이번에 못 받은 것의 이름(처방 이름 · 날짜). 이 PC에 저장해 둔 것이 있으면 그쪽을 쓴다 */
   misses: readonly string[]
   parts?: readonly PublishPart[]
   onStep?(step: 'book' | 'publish', done: number, total: number): void
@@ -55,11 +56,20 @@ export type PublishEnd = { failed: PublishPart[]; cards: CardCount | null }
 type Session = { ask: PublishAsk; deps: PublishDeps; worker: Worker; reply: UisMergeReply; inputs: PublishInputs; sig: string; lastDay: string }
 
 const MISSES_MAX = 20
+/** 2년치 줄의 달마다 신환 1명당 값(저장본 검사의 한도) */
+const VALUE_MONTHS = 25
 const inside = (day: string, { from, to }: DateRange) => compareYmd(from, day) <= 0 && compareYmd(day, to) <= 0
 
 /** 그 기간의 모든 날을 받았나(쉰 날도 받은 날이다) */
 export function coversAll(coverage: UisCoverage, span: DateRange): boolean {
   return eachDay(span).every((day) => coverage.kinds.daysum.some((held) => inside(day, held)))
+}
+
+/** 그 기간에 못 받은 것의 이름. 이 PC에 적어 둔 것이라 이번에 새로 받은 것이 없어도(이 기간 보기 · 밀린 엑셀) 남아 있다(AC-18109.3) */
+function missesIn({ ask, reply }: Session, range: DateRange): readonly string[] {
+  if (reply.gaps === undefined) return ask.misses
+  const months = reply.gaps.filter(({ month }) => monthOf(range.from) <= month && month <= monthOf(range.to))
+  return missesOf({ rx: months.flatMap(({ rx }) => rx), sheets: months.flatMap(({ sheets }) => sheets).filter(({ day }) => inside(day, range)) })
 }
 
 /** 통계 카드 수: 이 자료로 채울 수 있는 것과 의사랑 자료가 더 필요한 것 */
@@ -74,13 +84,14 @@ function planIn(save: UisPlan, months: readonly string[]): UisPlan {
   const has = (day: string) => months.includes(monthOf(day))
   return {
     ...save,
-    stats: save.stats.flatMap(({ files, covered, days }) =>
-      months.flatMap((month) => {
+    stats: save.stats.flatMap(({ files, covered, days }): UisPlan['stats'] => {
+      if (covered === null) return days.some((row) => has(row.day)) ? [{ files, covered, days: days.filter((row) => has(row.day)) }] : []
+      return months.flatMap((month) => {
         const { from, to } = monthRange(month)
         const cut = { from: compareYmd(from, covered.from) > 0 ? from : covered.from, to: compareYmd(to, covered.to) < 0 ? to : covered.to }
         return compareYmd(cut.from, cut.to) > 0 ? [] : [{ files, covered: cut, days: days.filter((row) => inside(row.day, cut)) }]
-      }),
-    ),
+      })
+    }),
     revenue: save.revenue.filter(({ row }) => has(row.date)),
     periods: save.periods.filter(({ from, to }) => has(from) || has(to)),
   }
@@ -94,23 +105,33 @@ function spanJob(span: DateRange, today: string): SnapshotJob {
   return { key: 'q30d', range: stats, span: { from: range.from, to: range.to, prevFrom: previous.from, prevTo: previous.to } }
 }
 
-async function rowsOf({ ask, worker, reply, inputs, sig, lastDay }: Session, job: SnapshotJob, asOf: string): Promise<SnapshotRow[]> {
+/** 2년치 줄(치료를 몇 번까지 받나 · 달마다 신환 1명당 값). 묻는 기간과 상관없이 asOf가 든 이어진 날 모두로 센 값이다 */
+function wideOf({ reply, sig }: Session, sections: BitSectionsView, asOf: string): SnapshotRow | null {
+  const held = reply.coverage.known?.find((range) => inside(asOf, range))
+  if (held === undefined || sections.kind !== 'ready') return null
+  return wideRow({ read: { from: held.from, to: asOf }, sig, sections: { ...sections, values: sections.values?.slice(-VALUE_MONTHS) } })
+}
+
+/** 기간 하나의 저장본 줄들. wide = 2년치 줄도 함께 */
+async function rowsOf(session: Session, job: SnapshotJob, asOf: string, wide = false): Promise<SnapshotRow[]> {
+  const { ask, worker, reply, inputs, sig, lastDay } = session
   const { from, to, prevFrom, prevTo } = job.span
   const previous = prevFrom === null || prevTo === null ? null : { from: prevFrom, to: prevTo }
   const sections = await requestSections(worker, { from, to, previous, sunap: inputs.sunap, lines: inputs.lines })
   const split = await requestSplit(worker, { from, to })
-  const checks = reply.view?.checks ?? { noChart: 0, duplicate: 0, noFirst: 0 }
+  // 의사랑은 이 PC 자료보다 앞부터 다닌 분의 첫 내원을 늘 모른다. 고칠 기록이 아니라서 '첫 내원을 못 찾은 환자'로 알리지 않는다
+  const checks = { noChart: 0, duplicate: 0, ...reply.view?.checks, noFirst: 0 }
   const rows = keyRows({ job, asOf, sig, sections, split, checks, lines: inputs.lines })
   if (rows.length === 0) return []
   const totals = await requestBoard(worker, { from, to, previous, today: ask.today, appts: [], stay: inputs.stay })
   const { caps } = uisCapsOf({ coverage: reply.coverage, range: { from, to }, lastDay, periodName: '이 기간' })
-  const uis: UisSavedCaps = { caps, asOf, misses: ask.misses.slice(0, MISSES_MAX) }
-  const board = boardRow({ job, asOf, sig, totals, uis })
-  return board === null ? rows : [...rows, board]
+  const uis: UisSavedCaps = { caps, asOf, misses: missesIn(session, { from, to }).slice(0, MISSES_MAX) }
+  return [...rows, boardRow({ job, asOf, sig, totals, uis }), wide ? wideOf(session, sections, asOf) : null].filter((row) => row !== null)
 }
 
 /** 새 엑셀 한 달(합계만). 그 달에 진료한 날이 없으면 null */
-async function bookOf({ ask, worker, reply, inputs }: Session, month: string): Promise<ArrayBuffer | null> {
+async function bookOf(session: Session, month: string): Promise<ArrayBuffer | null> {
+  const { ask, worker, reply, inputs } = session
   const whole = monthRange(month)
   const range = { from: whole.from, to: compareYmd(whole.to, ask.today) > 0 ? ask.today : whole.to }
   const days = reply.save.stats.flatMap((part) => part.days).filter((row) => inside(row.day, range))
@@ -124,7 +145,7 @@ async function bookOf({ ask, worker, reply, inputs }: Session, month: string): P
   const gaps = [
     ...(coversAll(reply.coverage, range) ? [] : ['이 달에 아직 안 불러온 날이 있어요']),
     ...(rx === null ? ['처방별 합계는 안 불러온 날이 있어서 비웠어요'] : []),
-    ...ask.misses,
+    ...missesIn(session, range),
   ]
   return uisBook({
     month,
@@ -133,7 +154,15 @@ async function bookOf({ ask, worker, reply, inputs }: Session, month: string): P
     sales: reply.save.revenue
       .map(({ row }) => row)
       .filter((row) => inside(row.date, range))
-      .map((row) => ({ day: row.date, total: row.total ?? 0, covered: (row.insurer ?? 0) + (row.copay ?? 0), uncovered: row.noncovered ?? 0, cash: row.cash ?? 0, card: row.card ?? 0 })),
+      // 모르는 금액은 0이 아니라 빈칸이다(AC-18110.5)
+      .map((row) => ({
+        day: row.date,
+        total: row.total,
+        covered: row.insurer === null || row.copay === null ? null : row.insurer + row.copay,
+        uncovered: row.noncovered,
+        cash: row.cash,
+        card: row.card,
+      })),
     rx: rx ?? [],
     doctors: doctors.map((row) => ({ room: row.label, visits: row.visits, fresh: row.newPatients, amount: row.amount })),
     people: {
@@ -191,9 +220,11 @@ export async function publishUis(ask: PublishAsk, deps: PublishDeps): Promise<Pu
       }
     })
     await run('quick', async () => {
-      for (const { job, asOf } of jobs) {
+      // 2년치 줄은 어제까지의 기간 가운데 첫째 것과 함께 한 번
+      const first = jobs.find(({ asOf }) => asOf === lastDay)
+      for (const one of jobs) {
         step()
-        const rows = await rowsOf(session, job, asOf)
+        const rows = await rowsOf(session, one.job, one.asOf, one === first)
         if (rows.length > 0) await deps.saveSnapshots(rows)
       }
     })

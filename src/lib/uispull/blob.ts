@@ -60,11 +60,12 @@ type FreshPart = (typeof FRESH_PARTS)[number]
 
 /**
  * 저장본에는 그 날이 지난 뒤에 받은 표의 날(fresh)을 함께 적는다: 처방을 받기 전에 멈춘 달을 이어 받을 때 하루짜리 표를 다시 받지 않으려고.
- * UisMonthBlob을 읽는 다른 쪽은 이 칸을 몰라도 된다
+ * closed = 저녁 마감 뒤 회차로 받은 오늘(다 센 날로 본다). UisMonthBlob을 읽는 다른 쪽은 이 칸들을 몰라도 된다
  */
-export type MonthSaved = UisMonthBlob & { fresh?: Partial<Record<FreshPart, Ymd[]>> }
+export type MonthSaved = UisMonthBlob & { fresh?: Partial<Record<FreshPart, Ymd[]>>; closed?: Ymd[] }
 
-export type MonthRsv = { total: number; visited: number; rows: Array<[chart: string, visited: boolean]> | null }
+/** blank = 차트번호가 없는 예약 줄 수(처음 오는 분 등). 줄에는 없지만 합계에는 든다 */
+export type MonthRsv = { total: number; visited: number; blank?: number; rows: Array<[chart: string, visited: boolean]> | null }
 
 /** 고치는 중인 달. daysum의 0명 = 쉰 날(열쇠가 없으면 모르는 날) */
 export type MonthDraft = {
@@ -78,6 +79,8 @@ export type MonthDraft = {
   /** rows null = 날 합계만 알고 줄은 못 받음 */
   rsv: Map<Ymd, MonthRsv>
   fresh: Record<FreshPart, Set<Ymd>>
+  /** 저녁 마감 뒤 회차로 받은 오늘 */
+  closed: Set<Ymd>
   gaps: { rx: UisRxName[]; sheets: UisGapSheet[] }
 }
 
@@ -92,6 +95,7 @@ export function emptyDraft(month: string): MonthDraft {
     rxqty: [],
     rsv: new Map(),
     fresh: { daysum: new Set(), dayppl: new Set(), paid: new Set(), paysum: new Set(), rxlog: new Set(), rxqty: new Set(), rsv: new Set() },
+    closed: new Set(),
     gaps: { rx: [], sheets: [] },
   }
 }
@@ -125,7 +129,7 @@ export const isPeopleBlob = (value: unknown): value is UisPeopleBlob => isObject
 /** 저장본 → 고치는 달. 모양이 이상하면 던진다(부르는 쪽이 '없음'으로 본다) */
 export function draftOf(saved: MonthSaved): MonthDraft {
   const draft = emptyDraft(saved.month)
-  const { parts, rsv, gaps, fresh, done } = saved
+  const { parts, rsv, gaps, fresh, done, closed = [] } = saved
   for (const range of parts.covered.daysum) for (const day of eachDay(range)) draft.daysum.set(day, { day, patients: 0, newPatients: 0 })
   for (const row of parts.daysum) draft.daysum.set(row.day, row)
   const worked = workedOf(draft)
@@ -137,13 +141,17 @@ export function draftOf(saved: MonthSaved): MonthDraft {
   for (const day of covered(parts.covered.rxlog)) draft.rxlog.set(day, [])
   for (const row of parts.rxlog) draft.rxlog.get(row.day)?.push(row)
   draft.rxqty = [...parts.rxqty]
-  for (const [day, total, visited] of rsv.days) draft.rsv.set(day, { total, visited, rows: [] })
+  for (const [day, total, visited, blank] of rsv.days) draft.rsv.set(day, { total, visited, ...(blank === undefined ? {} : { blank }), rows: [] })
   for (const [day, chart, visited] of rsv.rows) draft.rsv.get(day)?.rows?.push([chart, visited])
-  for (const line of draft.rsv.values()) if (line.rows?.length !== line.total) line.rows = null
+  for (const line of draft.rsv.values()) if (!isRsvWhole(line)) line.rows = null
   for (const part of FRESH_PARTS) draft.fresh[part] = new Set(fresh === undefined ? done : fresh[part])
+  draft.closed = new Set(closed)
   draft.gaps = { rx: [...gaps.rx], sheets: [...gaps.sheets] }
   return draft
 }
+
+/** 예약 줄(+ 차트번호 없는 줄)이 날 합계만큼 다 있나 */
+export const isRsvWhole = ({ total, blank = 0, rows }: Pick<MonthRsv, 'total' | 'blank'> & { rows: readonly unknown[] | null }): boolean => rows !== null && rows.length + blank === total
 
 /** 진료한 날(위쪽 표 인원 1명 이상) */
 export const workedOf = (draft: MonthDraft): Ymd[] => sorted([...draft.daysum.values()].filter((row) => row.patients > 0).map((row) => row.day))
@@ -164,8 +172,8 @@ function mark(draft: MonthDraft, part: FreshPart, day: Ymd, today: Ymd) {
   else draft.fresh[part].delete(day)
 }
 
-/** 위쪽 표 하루. 앞에 받은 인원 · 신규와 다르면 그 날의 다른 표는 낡은 것이라 버린다(섞어 두지 않음) */
-export function putVisits(draft: MonthDraft, row: UisVisitDay, today: Ymd): void {
+/** 위쪽 표 하루. 앞에 받은 인원 · 신규와 다르면 그 날의 다른 표는 낡은 것이라 버린다(섞어 두지 않음). shut = 오늘 진료를 마친 뒤의 회차 */
+export function putVisits(draft: MonthDraft, row: UisVisitDay, today: Ymd, shut = false): void {
   const { day } = row
   const before = draft.daysum.get(day)
   if (before === undefined || before.patients !== row.patients || before.newPatients !== row.newPatients) {
@@ -176,6 +184,7 @@ export function putVisits(draft: MonthDraft, row: UisVisitDay, today: Ymd): void
   }
   draft.daysum.set(day, row)
   mark(draft, 'daysum', day, today)
+  if (shut && day === today) draft.closed.add(day)
 }
 
 // 앞 0이 빠져도 같은 차트번호
@@ -200,9 +209,13 @@ function align(draft: MonthDraft, day: Ymd) {
 }
 
 /** 못 받은 표로 적는다: 앞에 받은 낡은 줄도 두지 않는다(0으로 채우지 않고 빈 것) */
-export function putGap(draft: MonthDraft, day: Ymd, kind: UisGapSheet['kind']): void {
+export function putGap(draft: MonthDraft, day: Ymd, kind: 'dayppl' | 'paid' | 'paysum'): void {
   draft[kind].delete(day)
   draft.fresh[kind].delete(day)
+  noteGap(draft, day, kind)
+}
+/** 못 받은 표의 날만 적는다(줄은 그대로) */
+export function noteGap(draft: MonthDraft, day: Ymd, kind: UisGapSheet['kind']): void {
   dropGap(draft, day, kind)
   draft.gaps.sheets.push({ day, kind })
 }
@@ -230,6 +243,7 @@ export function putPaysum(draft: MonthDraft, day: Ymd, row: RevenueDayRow, today
 /** 하루의 처방 줄 모두(AC-18109.2) */
 export function putRxlog(draft: MonthDraft, day: Ymd, rows: RxlogRow[], today: Ymd): void {
   draft.rxlog.set(day, rows)
+  dropGap(draft, day, 'rxlog')
   mark(draft, 'rxlog', day, today)
   align(draft, day)
 }
@@ -242,7 +256,10 @@ export function dropRxlog(draft: MonthDraft, day: Ymd): void {
 export function putRxqty(draft: MonthDraft, span: DateRange, payload: UisRxPayload, today: Ymd): void {
   const old = (period: RxPeriod) => compareYmd(span.from, period.from) <= 0 && compareYmd(period.to, span.to) <= 0
   draft.rxqty = [...draft.rxqty.filter((period) => !old(period)), { from: span.from, to: span.to, payload }].sort((a, b) => compareYmd(a.from, b.from) || compareYmd(a.to, b.to))
-  for (const day of eachDay(span)) mark(draft, 'rxqty', day, today)
+  for (const day of eachDay(span)) {
+    dropGap(draft, day, 'rxqty')
+    mark(draft, 'rxqty', day, today)
+  }
 }
 /** 그 날의 처방량을 새로 받을 기간: 그 날이 든 온 달 · 온 주가 이미 있으면 그 기간을 통째로(겹친 낡은 숫자가 남지 않게), 없으면 하루 */
 export const rxqtySpanOf = (draft: MonthDraft, day: Ymd): DateRange => {
@@ -262,8 +279,8 @@ export function putRsv(draft: MonthDraft, day: Ymd, line: MonthRsv, today: Ymd):
 
 /** 고치는 달 → 저장본. made = 'YYYY-MM-DD HH:MM' */
 export function savedOf(draft: MonthDraft, made: string): MonthSaved {
-  const closed = [...draft.daysum.values()].filter((row) => row.patients === 0).map((row) => row.day)
-  const covered = (map: ReadonlyMap<Ymd, unknown>) => rangesOf([...map.keys(), ...closed])
+  const rest = [...draft.daysum.values()].filter((row) => row.patients === 0).map((row) => row.day)
+  const covered = (map: ReadonlyMap<Ymd, unknown>) => rangesOf([...map.keys(), ...rest])
   const inOrder = <T>(map: ReadonlyMap<Ymd, T>): Array<[Ymd, T]> => [...map].sort(([a], [b]) => compareYmd(a, b))
   return {
     v: 1,
@@ -280,7 +297,7 @@ export function savedOf(draft: MonthDraft, made: string): MonthSaved {
       codes: [],
     },
     rsv: {
-      days: inOrder(draft.rsv).map(([day, { total, visited }]) => [day, total, visited]),
+      days: inOrder(draft.rsv).map(([day, { total, visited, blank = 0 }]) => (blank === 0 ? [day, total, visited] : [day, total, visited, blank])),
       rows: inOrder(draft.rsv).flatMap(([day, { rows }]) => (rows ?? []).map(([chart, visited]): [Ymd, string, boolean] => [day, chart, visited])),
     },
     done: doneOf(draft),
@@ -289,12 +306,31 @@ export function savedOf(draft: MonthDraft, made: string): MonthSaved {
       sheets: [...draft.gaps.sheets].sort((a, b) => compareYmd(a.day, b.day) || byText(a.kind, b.kind)),
     },
     fresh: Object.fromEntries(FRESH_PARTS.map((part) => [part, sorted(draft.fresh[part])])),
+    ...(draft.closed.size === 0 ? {} : { closed: sorted(draft.closed) }),
   }
 }
 
+/** 덜 끝난 날: 그날 진료 중에 받고 아직 다시 받지 않은 날. 새로 받은 날 표시가 없는 옛 덩이는 만든 날로 안다 */
+function openDaysOf({ parts, made, fresh, closed = [] }: MonthSaved): Set<Ymd> {
+  const sure = new Set([...(fresh?.daysum ?? []), ...closed])
+  const settled = (day: Ymd) => sure.has(day) || (fresh?.daysum === undefined && compareYmd(day, made.slice(0, 10)) < 0)
+  return new Set(parts.covered.daysum.flatMap((range) => eachDay(range)).filter((day) => !settled(day)))
+}
+
+/** 날 합계에 덜 끝난 날 표시를 단다. 아직 0명인 덜 끝난 날은 쉰 날로 굳지 않게 0명 줄로 준다 */
+function daysumOf(saved: MonthSaved): UisVisitDay[] {
+  const open = openDaysOf(saved)
+  if (open.size === 0) return saved.parts.daysum
+  const have = new Set(saved.parts.daysum.map((row) => row.day))
+  const marked = saved.parts.daysum.map((row): UisVisitDay => (open.has(row.day) ? { ...row, open: true } : row))
+  const none = [...open].filter((day) => !have.has(day)).map((day): UisVisitDay => ({ day, patients: 0, newPatients: 0, open: true }))
+  return [...marked, ...none].sort((a, b) => compareYmd(a.day, b.day))
+}
+
 /** 저장본 → 합치기 엔진의 합본 하나(AC-18109.4). 덮은 날이 하나도 없으면 null */
-export function hapbonOf({ parts, made }: UisMonthBlob): Extract<UisMergeRead, { kind: 'hapbon' }> | null {
+export function hapbonOf(saved: MonthSaved): Extract<UisMergeRead, { kind: 'hapbon' }> | null {
+  const { parts, made } = saved
   const spans = [...Object.values(parts.covered).flat(), ...parts.dayppl.map((chunk) => chunk.span), ...parts.rxqty]
   const covered = boundsOf(spans.flatMap(({ from, to }) => [from, to]))
-  return covered === null ? null : { kind: 'hapbon', made, covered, parts }
+  return covered === null ? null : { kind: 'hapbon', made, covered, parts: { ...parts, daysum: daysumOf(saved) }, pulled: true }
 }

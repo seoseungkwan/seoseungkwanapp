@@ -209,9 +209,9 @@ export function useUisMerge({
 
 // ── 순수 함수 ──────────────────────────────────────────
 
-/** 보는 범위가 합친 범위 안에 다 듦 = Worker 보드가 답함(boardJob의 isInside와 같은 셈, AC-11109.4) */
-export function boardCovers(merged: DateRange | null, view: { from: string; to: string }): boolean {
-  return merged !== null && compareYmd(merged.from, view.from) <= 0 && compareYmd(view.to, merged.to) <= 0
+/** 보는 범위가 합친 범위 안에 다 듦 = Worker 보드가 답함(boardJob과 같은 셈, AC-11109.4). known = 자료 불러오기로 받은 날 덩어리(있으면 그 하나에 다 들어야 함, uis-helper AC-18113.2) */
+export function boardCovers(merged: DateRange | null, view: { from: string; to: string }, known?: readonly DateRange[]): boolean {
+  return (known ?? (merged === null ? [] : [merged])).some((held) => compareYmd(held.from, view.from) <= 0 && compareYmd(view.to, held.to) <= 0)
 }
 
 /**
@@ -219,7 +219,7 @@ export function boardCovers(merged: DateRange | null, view: { from: string; to: 
  * 아니면 null — 카드는 지금 의사랑 글 그대로(AC-11110.7)
  */
 export function uisBoardOf(numbers: UisMergedNumbers | null, at: { loads: number; period: BoardPeriod; lastDay: string }): { caps: UisCaps } | null {
-  if (numbers === null || at.loads === 0 || !boardCovers(numbers.range, at.period.range)) return null
+  if (numbers === null || at.loads === 0 || !boardCovers(numbers.range, at.period.range, numbers.coverage.known)) return null
   return { caps: uisCapsOf({ coverage: numbers.coverage, range: at.period.range, lastDay: at.lastDay, periodName: at.period.name }).caps }
 }
 

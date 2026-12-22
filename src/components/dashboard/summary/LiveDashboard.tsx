@@ -147,7 +147,7 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
   // 의사랑 자료 불러오기(uis-helper REQ-18112): 숫자를 새로 올릴 때마다 저장 숫자를 다시 읽고, 끝난 기간은 그 기간의 마지막 진료일로 보인다.
   // 100일보다 옛 기간은 그 기간 날 줄을 따로 읽는다. [오늘로]를 누르면 지금 숫자로 돌아온다
   const pullUi = usePullUi({ view: null, savedAt: drawn?.savedAt ?? null })
-  const { picked: pulled, pickedAt, published } = pullUi.pull
+  const { picked: pulled, pickedAt, published, dashDue } = pullUi.pull
   const [show, setShow] = useState<{ span: DateRange; at: number; days: readonly DayPayload[] | null } | null>(null)
   const seen = useRef({ pickedAt, published })
   useEffect(() => {
@@ -156,18 +156,24 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
     reread(true)
   }, [published, reread])
   useEffect(() => {
-    if (seen.current.pickedAt === pickedAt || pulled === null) return
+    // 여기서 누른 불러오기가 다른 탭에 간 동안 끝났으면 돌아온 지금 보인다
+    const due = pickedAt > 0 && dashDue.current === pickedAt
+    if ((seen.current.pickedAt === pickedAt && !due) || pulled === null) return
     seen.current.pickedAt = pickedAt
-    if (compareYmd(pulled.to, addDays(today, -LOOKBACK_DAYS)) >= 0) return setShow({ span: pulled, at: pickedAt, days: null })
+    const open = (days: readonly DayPayload[] | null) => {
+      dashDue.current = 0
+      setShow({ span: pulled, at: pickedAt, days })
+    }
+    if (compareYmd(pulled.to, addDays(today, -LOOKBACK_DAYS)) >= 0) return open(null)
     let gone = false
     const range = { from: addDays(pulled.to, -LOOKBACK_DAYS), to: pulled.to }
     void withDashDays(range, withinLimit(() => readDays(range))).then((result) => {
-      if (!gone && result !== null && result.rows.length > 0) setShow({ span: pulled, at: pickedAt, days: result.rows })
+      if (!gone && result !== null && result.rows.length > 0) open(result.rows)
     })
     return () => {
       gone = true
     }
-  }, [pickedAt, pulled, today])
+  }, [pickedAt, pulled, dashDue, today])
   const backToToday = useCallback(() => setShow(null), [])
 
   // 보는 중에만 저절로 다시 읽기(quiet-upload AC-18208.5). 손 [다시 읽기]와 달리 읽는 티를 내지 않고, 실패하면 앞 숫자를 그대로 둔다

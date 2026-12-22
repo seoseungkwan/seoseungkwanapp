@@ -1,5 +1,6 @@
-import { addDays, addMonths, isYmd, monthOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, eachDay, isYmd, monthOf } from '@/lib/analytics/dates'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
+import type { DateRange } from '@/types/dates'
 import type { PaidRow, PersonRow, UisMergedSnapshot, UisOwnedPeople, Ymd } from '@/types/uisMerge'
 import { MAX_STATS_ROWS, type StatsRowsData, type StatsRowsExtra } from '@/workers/stats/helperData'
 import { paidMoney } from '../money'
@@ -136,13 +137,13 @@ function peopleFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd
   return { persons, placeOf, newMark, first }
 }
 
-/** 날 → 그날 온 분을 다 아나: 그날 환자 목록이 있거나 날 합계가 0명 */
+/** 날 → 그날 온 분을 다 아나: 그날 환자 목록이 있거나 (다 끝난) 날 합계가 0명 */
 function dayKnower({ days, dayppl }: UisMergedSnapshot): (day: Ymd) => boolean {
   const seen = new Map<Ymd, boolean>()
   return (day) => {
     const before = seen.get(day)
     if (before !== undefined) return before
-    const known = dayppl.some(({ span }) => span.from <= day && day <= span.to) || days.daysum[day]?.every((row) => row.patients === 0) === true
+    const known = dayppl.some(({ span }) => span.from <= day && day <= span.to) || days.daysum[day]?.every((row) => row.patients === 0 && row.open !== true) === true
     seen.set(day, known)
     return known
   }
@@ -159,7 +160,8 @@ function isBack90(visited: readonly Ymd[], day: Ymd, known: (day: Ymd) => boolea
   return true
 }
 
-function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[]>, people: UisPeople): UisPatientDay[] {
+/** came = 자료 불러오기로 받은 날(처방 기록에 초진 칸이 없음): 처방을 받지 않은 분도 내원 날로 90일초진을 센다 */
+function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[]>, people: UisPeople, came: readonly DateRange[] = []): UisPatientDay[] {
   const doctors = new Map<string, string>() // (차트, 날) → 진료의 글자 차례 첫째
   const firstVisit = new Set<string>() // (차트, 날) 처방 기록 초진
   const noMark = new Set<string>() // (차트, 날) 자료 불러오기로 받아 초진 칸이 없음
@@ -183,6 +185,7 @@ function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[
   }
 
   const known = dayKnower(snapshot)
+  const byCame = new Set(came.flatMap((span) => eachDay(span)))
   const lines: UisPatientDay[] = []
   for (const [chart, days] of visits) {
     const first = people.first.get(chart) ?? null
@@ -195,7 +198,7 @@ function linesFrom(snapshot: UisMergedSnapshot, visits: ReadonlyMap<string, Ymd[
         chart,
         day,
         first,
-        first90: !newMark && (firstVisit.has(key) || (noMark.has(key) && isBack90(days, day, known))),
+        first90: !newMark && (firstVisit.has(key) || ((noMark.has(key) || byCame.has(day)) && isBack90(days, day, known))),
         newMark,
         insurance: insurance.get(key) ?? place.insurance,
         doctor: doctors.get(key) ?? place.room,
@@ -243,9 +246,9 @@ function reportOf(to: Ymd): StatsRowsData['report'] {
 
 /**
  * 합친 자료 → StatsRowsData v8(design.md §4). 날을 덮는 것이 없으면 null(빈 창 · 처방 목록만).
- * 처방 기록 줄 또는 (차트, 날)이 70만 줄을 넘으면 만들기 전에 E-UIS-MERGE-BIG
+ * 처방 기록 줄 또는 (차트, 날)이 70만 줄을 넘으면 만들기 전에 E-UIS-MERGE-BIG. came = 덮은 날(coverage)의 같은 칸
  */
-export function toStatsRows(snapshot: UisMergedSnapshot): UisRowsResult | null {
+export function toStatsRows(snapshot: UisMergedSnapshot, came: readonly DateRange[] = []): UisRowsResult | null {
   const range = mergedRange(snapshot) // 화면 coverage().range · 합본 기간과 같은 함수(AC-11109.4)
   if (range === null) return null
   let rxlogCount = 0
@@ -257,7 +260,7 @@ export function toStatsRows(snapshot: UisMergedSnapshot): UisRowsResult | null {
   if (visitCount > MAX_STATS_ROWS) return { ok: false, code: 'E-UIS-MERGE-BIG' }
 
   const people = peopleFrom(snapshot, visits)
-  const lines = linesFrom(snapshot, visits, people)
+  const lines = linesFrom(snapshot, visits, people, came)
   const firstOf = (chart: string): string | null => {
     const first = people.first.get(chart) ?? null
     return first === null ? null : compact(first)
@@ -272,7 +275,8 @@ export function toStatsRows(snapshot: UisMergedSnapshot): UisRowsResult | null {
     counts.set(line.day, count)
   }
   for (const [day, rows] of Object.entries(snapshot.days.daysum)) {
-    if (rows.length > 0) counts.set(day, { patients: rows[0].patients, newPatients: rows[0].newPatients })
+    // 덜 끝난 날의 0명은 아직 모르는 것이라 줄을 만들지 않는다
+    if (rows.length > 0 && !(rows[0].open === true && rows[0].patients === 0)) counts.set(day, { patients: rows[0].patients, newPatients: rows[0].newPatients })
   }
   const days: StatsRowsData['days'] = [...counts]
     .sort(([a], [b]) => cmp(a, b))

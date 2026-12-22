@@ -79,7 +79,8 @@ export function uisReadsJob(store: UisStore, reads: () => UisMergeFileIn[], ask:
     const settled = settleMergeBatch(reads())
     const next = store.add(settled.drop)
     const snapshot = next.snapshot()
-    const rows = toStatsRows(snapshot)
+    const held = next.coverage()
+    const rows = toStatsRows(snapshot, held.came)
     if (rows !== null && !rows.ok) return { ok: false, code: rows.code }
     const loaded =
       rows === null
@@ -93,7 +94,6 @@ export function uisReadsJob(store: UisStore, reads: () => UisMergeFileIn[], ask:
             ...(sunap ? { sunap } : {}),
             ...(monthOnce ? { monthOnce } : {}),
           })
-    const held = next.coverage()
     const booked = rsvViewOf(rsv, held)
     const coverage = withRsv(held, booked)
     const reply: UisMergeReply = {
@@ -107,7 +107,9 @@ export function uisReadsJob(store: UisStore, reads: () => UisMergeFileIn[], ask:
       codeDays: codeDaysOf(snapshot),
       view: loaded?.view ?? null,
     }
-    return { ok: true, store: next, drop: settled.drop, reply, loaded: loaded === null ? null : { memory: loaded.memory, bit: { ...loaded.bit, rsv: booked } } }
+    // 자료 불러오기로 받은 것이 있으면 받은 날만 답하게 아는 날을 함께 둔다(held.ts)
+    const days = held.known === undefined ? {} : { held: held.known }
+    return { ok: true, store: next, drop: settled.drop, reply, loaded: loaded === null ? null : { memory: { ...loaded.memory, ...days }, bit: { ...loaded.bit, ...days, rsv: booked } } }
   } catch {
     return { ok: false, code: 'E-ANALYZE-FAILED' }
   }

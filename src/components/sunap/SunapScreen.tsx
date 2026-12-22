@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBridge } from '@/components/claim/useBridge'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
+import { useUisPull } from '@/components/uispull/PullContext'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useShortNotice } from '@/components/library/ShortNotice'
@@ -197,9 +198,11 @@ function LedgerView({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ActionProblem | null>(null)
   const { notice, say } = useShortNotice()
-  // 의사랑 병원은 고친 칸 · 고정값(차트번호가 든 줄)을 서버와 주고받지 않는다. 어느 병원인지 읽는 동안에도 보내지 않는다(spec uis-helper AC-18115.7)
+  // 의사랑 병원은 고친 칸 · 고정값(차트번호가 든 줄)을 서버와 주고받지 않는다. 어느 병원인지 읽는 동안에도 보내지 않는다(spec uis-helper AC-18115.7).
+  // 여기서 읽기가 실패해도 앱 틀이 의사랑 병원으로 알고 있으면(자료 불러오기가 켜짐) 보내지 않는다
   const clinic = useClinicProfile()
-  const alone = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
+  const { on: uisClinic } = useUisPull()
+  const alone = uisClinic || (clinic.state === 'ready' && clinic.profile.emr === 'uisarang')
   const share = useSunapShare({ day, api, hold: busy, onServerDay: server.setClosed, say, ...((alone || clinic.state === 'loading') && { off: true }) })
 
   // 설정·처방 묶음은 이 화면을 열 때 한 번(실패하면 [다시 불러오기])

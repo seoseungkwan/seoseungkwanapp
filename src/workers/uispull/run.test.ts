@@ -622,6 +622,25 @@ describe('AC-18109.3 못 읽은 처방', SLOW, () => {
     expect(saved.parts.covered.paid).toEqual([THREE])
   })
 
+  it('AC-18112.5 처방량을 못 받은 날도 못 받은 표로 남기고, 다시 받으면 지운다', async () => {
+    let broken = true
+    const door = three({ sheet: (a) => (broken && a.report === 'rx' && a.from === '2026-12-08' ? { fail: 'E-AUTO-UIS-READ' } : undefined) })
+    const { end } = await pull(door, askOf(THREE))
+    expect(end).toMatchObject({ end: 'done', days: ['2026-12-07', '2026-12-09'], left: null, gaps: { sheets: [{ day: '2026-12-08', kind: 'rxqty' }] } })
+    expect((await monthOf(door, '2026-12')).gaps.sheets).toEqual([{ day: '2026-12-08', kind: 'rxqty' }])
+    broken = false
+    const again = await pull(door, askOf(THREE))
+    expect(again.end.gaps.sheets).toEqual([])
+    expect((await monthOf(door, '2026-12')).gaps.sheets).toEqual([])
+    // 모두 다시 받다가 못 받으면 알리되, 앞서 받아 둔 처방량은 그대로라 저장본에는 빠진 날이 아니다
+    broken = true
+    const redo = await pull(door, askOf(THREE, { again: true }))
+    expect(redo.end.gaps.sheets).toEqual([{ day: '2026-12-08', kind: 'rxqty' }])
+    const saved = await monthOf(door, '2026-12')
+    expect(saved.gaps.sheets).toEqual([])
+    expect(saved.parts.rxqty.some((one) => one.from === '2026-12-08')).toBe(true)
+  })
+
   it('AC-18109.3 환자 줄 합이 위 표 총투여량과 다른 처방도 빠진 처방이다', async () => {
     const clinic = clinicOf(THREE.from, THREE.to)
     const short = rxSlip(clinic, 'MT30', THREE.from, THREE.to).slice(0, -1)

@@ -6,11 +6,11 @@ import { ds } from '@/components/ui/classes'
 
 // 의사랑 도우미가 일하는 동안 · 끝난 뒤의 알림 상자 조각(승인 시안 docs/mockups/uis-pull). 자료 불러오기와 ERP 마감 탭이 같이 쓴다
 
-type BoxProps = { icon: ReactNode; title: string; chip?: ReactNode; actions?: ReactNode; children?: ReactNode }
-export function NoticeBox({ icon, title, chip, actions, children }: BoxProps) {
+type BoxProps = { icon: ReactNode; title: string; chip?: ReactNode; actions?: ReactNode; dashed?: true; children?: ReactNode }
+export function NoticeBox({ icon, title, chip, actions, dashed, children }: BoxProps) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className={`${ds.panel} px-6 py-5`}>
+    <section aria-labelledby={id} className={`${ds.panel} px-6 py-5${dashed ? ' border-dashed' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           {icon}

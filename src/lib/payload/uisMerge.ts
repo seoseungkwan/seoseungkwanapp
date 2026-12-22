@@ -1,4 +1,4 @@
-import { addDays, compareYmd } from '@/lib/analytics/dates'
+import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { derivePatientDays, peopleOf } from '@/lib/parsers/uisarang/merge/toStatsRows'
 import type { UisChanged, UisChangedDay } from '@/lib/parsers/uisarang/merge/store'
 import { paidRevenueRow } from '@/lib/parsers/uisarang/money'
@@ -37,10 +37,20 @@ function runsOf(changed: readonly UisChangedDay[]): UisChangedDay[][] {
   return runs
 }
 
-/** 덩어리마다 {덮은 기간, 날 합계 줄}(지금 toUisDayPayload). 줄 없이 덮은 날(휴진)은 덮은 기간에만 든다 */
+/** 덜 끝난 날(자료 불러오기로 진료 중에 받은 오늘, specs/uis-helper) */
+const isOpen = (snapshot: UisMergedSnapshot, day: Ymd) => snapshot.days.daysum[day]?.[0]?.open === true
+
+/**
+ * 덩어리마다 {덮은 기간, 날 합계 줄}(지금 toUisDayPayload). 줄 없이 덮은 날(휴진)은 덮은 기간에만 든다.
+ * 덜 끝난 날은 덮은 날이 아니라서 줄만(partial) 보내고, 아직 0명이면 줄도 없다
+ */
 function statsOf(snapshot: UisMergedSnapshot, changed: readonly UisChangedDay[], refused: Set<number>): UisPlan['stats'] {
   const stats: UisPlan['stats'] = []
-  for (const run of runsOf(changed)) {
+  for (const { day, files } of changed) {
+    const row = snapshot.days.daysum[day]?.[0]
+    if (row?.open === true && row.patients > 0) stats.push({ files: [...files], covered: null, days: [toUisDayPayload(row)] })
+  }
+  for (const run of runsOf(changed.filter(({ day }) => !isOpen(snapshot, day)))) {
     const files = filesOf(run.map((item) => item.files))
     const days = run.flatMap((item) => (snapshot.days.daysum[item.day] ?? []).map(toUisDayPayload))
     if (days.some((payload) => validateDayPayload(payload) === null)) {
@@ -71,6 +81,7 @@ function revenueOf(snapshot: UisMergedSnapshot, changed: UisChanged['days']): Ui
   const sumChanged = new Set(changed.paysum.map((item) => item.day))
   const revenue: UisPlan['revenue'] = []
   for (const day of [...filesAt.keys()].sort(compareYmd)) {
+    if (isOpen(snapshot, day)) continue // 매출에는 '덜 끝남' 표시가 없다. 다 센 날만 보낸다(비트의 오늘 숫자와 같다)
     const files = filesOf(filesAt.get(day) as number[][])
     const sum = snapshot.days.paysum[day]?.[0]
     if (sum !== undefined) {
@@ -91,7 +102,7 @@ function rxOf(snapshot: UisMergedSnapshot, changed: UisChanged['rxqty'], refused
   const sorted = [...changed].sort((a, b) => compareYmd(a.span.from, b.span.from) || compareYmd(a.span.to, b.span.to))
   for (const { span, files } of sorted) {
     const period = snapshot.rxqty.find((item) => item.from === span.from && item.to === span.to)
-    if (period === undefined) continue
+    if (period === undefined || eachDay(span).some((day) => isOpen(snapshot, day))) continue
     const payload = uisUnitOf(span.from, span.to) === null ? null : validateUisRxPayload(period.payload)
     if (payload === null) for (const file of files) refused.add(file)
     else periods.push({ files: [...files], kind: 'rx', from: span.from, to: span.to, payload })
@@ -117,7 +128,7 @@ function ageOf(snapshot: UisMergedSnapshot, changed: readonly UisChangedDay[], r
   const periods: UisPlan['periods'] = []
   for (const { day, files } of [...changed].sort((a, b) => compareYmd(a.day, b.day))) {
     const lines = onDay.get(day) ?? []
-    if (lines.length === 0) continue
+    if (lines.length === 0 || isOpen(snapshot, day)) continue
     const bands = Array<number>(AGE_ROWS).fill(0)
     const newBands = Array<number>(AGE_ROWS).fill(0)
     for (const line of lines) {

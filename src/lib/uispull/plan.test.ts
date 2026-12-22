@@ -59,6 +59,18 @@ describe('AC-18108.1 화면에 보일 어림 수', () => {
     expect(countPullDays({ ...o, again: true })).toEqual({ all: 6, old: 0, fresh: 6 })
   })
 
+  it('AC-18112.2 일요일만 고르면 일요일도 새로 받을 날로 센다(일요일에 진료하는 병원). 쉰 날로 아는 일요일은 그대로 0이다', () => {
+    const sunday = { from: '2026-12-13', to: '2026-12-13' }
+    expect(countPullDays({ span: sunday, index: null, again: false, today: TODAY })).toEqual({ all: 1, old: 0, fresh: 1 })
+    // 토요일은 쉰 날로 알고 일요일은 모른다
+    const have = index({ '2026-12': { done: ['2026-12-12'], worked: [] } })
+    expect(countPullDays({ span: { from: '2026-12-12', to: '2026-12-13' }, index: have, again: false, today: TODAY })).toEqual({ all: 1, old: 0, fresh: 1 })
+    const rest = index({ '2026-12': { done: ['2026-12-13'], worked: [] } })
+    expect(countPullDays({ span: sunday, index: rest, again: false, today: TODAY })).toEqual({ all: 0, old: 0, fresh: 0 })
+    // 다른 날과 함께 고르면 지금처럼 빼고 센다
+    expect(countPullDays({ span: { from: '2026-12-13', to: '2026-12-14' }, index: null, again: false, today: TODAY })).toEqual({ all: 1, old: 0, fresh: 1 })
+  })
+
   it('AC-18108.4 어림 엑셀 수: 환자 수는 달마다 1 + 진료일, 매출은 진료일 × 2', () => {
     // 12-01(화) ~ 12-10(목), 일요일 하나 → 9일
     const est = pullEstimate({ chunks: plan(), codes: 5, rsv: 3, today: TODAY })

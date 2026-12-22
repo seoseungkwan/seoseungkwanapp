@@ -7,6 +7,7 @@ import { isUisRxText } from '@/lib/payload/uisarang'
 import {
   dropRxlog,
   isFresh,
+  noteGap,
   putGap,
   putPaid,
   putPaysum,
@@ -32,6 +33,8 @@ import { Halt, type Session, type SheetArgs } from './session'
 // 위쪽 인원(기간) → 진료한 날마다 환자 목록 · 매출 → 처방(기간 한 번) → 처방량. 읽은 표는 바로 줄여 달 초안에 넣고 버린다
 
 const PICKS: readonly UisPick[] = [0, 1, 2, 3, 4]
+/** 저절로 채우는 저녁 회차는 그날 진료를 마친 뒤 돈다(AC-18118.1). 이 시각부터 저절로 받은 오늘은 다 센 날이다. 손으로 누른 것은 마감 뒤인지 모른다 */
+const SHUT_HM = '17:00'
 /** 읽으려던 처방이 이보다 많이 빠지면(셋 가운데 하나 초과) 그 기간 처방 줄을 쓰지 않는다(AC-18109.3) */
 const MISS_SHARE = 3
 
@@ -52,9 +55,16 @@ export type MonthWork = {
 
 export const gotKey = (day: Ymd, part: PullPart) => `${day}|${part}`
 
-function miss({ draft, missed }: MonthWork, day: Ymd, kind: UisGapSheet['kind']) {
+function miss({ draft, missed }: MonthWork, day: Ymd, kind: 'dayppl' | 'paid' | 'paysum') {
   putGap(draft, day, kind)
   missed.sheets.push({ day, kind })
+}
+/** 처방을 못 받은 날. 다시 받기에서 못 받았으면 앞서 받아 둔 것이 그대로 남으므로 저장본에는 없는 날만 적는다 */
+function missRx({ draft, missed }: MonthWork, days: readonly Ymd[], kind: 'rxlog' | 'rxqty') {
+  for (const day of days) {
+    if (!isFresh(draft, day, kind)) noteGap(draft, day, kind)
+    missed.sheets.push({ day, kind })
+  }
 }
 
 /** 이번에 이 날을 다 받았나. 다시 받기면 표마다 이번에 받은 것이어야 하고, 아니면 앞서 받아 둔 표도 친다 */
@@ -97,10 +107,11 @@ export async function pullMonth(work: MonthWork): Promise<void> {
 async function pullVisits({ session, meter, ask, draft, chunk, got }: MonthWork): Promise<void> {
   const { span, want } = chunk
   const wanted = new Set(want)
+  const shut = ask.quiet && ask.nowHm >= SHUT_HM
   const put = (rows: ReturnType<typeof readPullVisits>) => {
     for (const row of rows ?? []) {
       if (!wanted.has(row.day)) continue // 이미 다 받은 날은 그대로 둔다
-      putVisits(draft, row, ask.today)
+      putVisits(draft, row, ask.today, shut)
       got.add(gotKey(row.day, 'daysum'))
     }
   }
@@ -248,6 +259,8 @@ async function pullRx(work: MonthWork, days: readonly Ymd[], span: DateRange, qt
     // 앞서 다 받아 둔 줄은 두고(다시 받기), 그 밖은 모자란 줄을 덮은 날로 두지 않는다
     for (const day of days) if (!isFresh(draft, day, 'rxlog')) dropRxlog(draft, day)
     addRxGaps(draft, missing, false)
+    // 처방 이름도 모르게 표를 통째로 못 읽었으면 그 날들을 알린다
+    if (upper === null) missRx(work, days, 'rxlog')
     return
   }
   const byDay = new Map<Ymd, RxlogRow[]>(days.map((day) => [day, []]))
@@ -283,7 +296,8 @@ function putUnitQty({ draft, ask, got }: MonthWork, span: DateRange, upper: UisR
 }
 
 /** 아직 처방량이 없는 날: 하루씩(온 달 · 온 주가 이미 있으면 그 기간을 통째로) 위쪽 표만 받는다 */
-async function pullRxQty({ session, meter, ask, draft, got }: MonthWork, days: readonly Ymd[]): Promise<void> {
+async function pullRxQty(work: MonthWork, days: readonly Ymd[]): Promise<void> {
+  const { session, meter, ask, draft, got } = work
   const rest = () => days.filter((day) => !got.has(gotKey(day, 'rxqty')))
   meter.left('rx', rest().length)
   for (const first of rest()) {
@@ -293,7 +307,10 @@ async function pullRxQty({ session, meter, ask, draft, got }: MonthWork, days: r
     const { value, code } = await session.sheet(args, (bytes) => readPullRx(bytes, span))
     meter.tick('rx')
     session.tally(args, value !== null, code)
-    if (value === null) continue
+    if (value === null) {
+      missRx(work, days.filter((day) => compareYmd(span.from, day) <= 0 && compareYmd(day, span.to) <= 0), 'rxqty')
+      continue
+    }
     putRxqty(draft, span, value, ask.today)
     for (const day of eachDay(span)) got.add(gotKey(day, 'rxqty'))
   }

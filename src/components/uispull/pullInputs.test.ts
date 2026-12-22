@@ -2,16 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { INJECTION_DEFAULTS, injectionsPayload } from '@/lib/patients/injections'
 import { readOnly } from '@/lib/storage/keyClient'
 import { uisKeyClient } from '@/lib/storage/uisKeyClient'
-import { readPullCodes } from './pullInputs'
+import { publishDeps, readPullCodes } from './pullInputs'
 
 // 불러오기에서 읽을 처방 코드 목록(spec uis-helper AC-18108.6). 진짜 저장소 코드에 가짜 표(로그인 길)와 가짜 열쇠 답(조용한 길)만 넣는다. 코드 · 이름은 지어낸 값이다
 
 type Rows = Record<string, unknown>[]
-const fake = vi.hoisted(() => ({ tables: {} as Record<string, unknown>, settings: null as unknown, browser: 0, stock: vi.fn() }))
+const fake = vi.hoisted(() => ({ tables: {} as Record<string, unknown>, settings: null as unknown, browser: 0, stock: vi.fn(), mine: vi.fn() }))
+const saves = vi.hoisted(() => ({ plan: vi.fn(async () => ({ failed: [] })), snapshots: vi.fn(async () => undefined), spans: vi.fn(async () => undefined), book: vi.fn(async () => undefined) }))
+vi.mock('@/lib/storage/uisarang', () => ({ saveUisPlan: saves.plan }))
+vi.mock('@/lib/storage/snapshots', () => ({ saveSnapshots: saves.snapshots }))
+vi.mock('@/lib/storage/uisSpans', () => ({ saveUisSpans: saves.spans }))
+vi.mock('@/lib/storage/uisBooks', () => ({ saveUisBook: saves.book }))
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => {
     fake.browser += 1
-    return { from: (table: string) => readOnly(() => Promise.resolve((table in fake.tables ? fake.tables[table] : []) as Rows | null)) }
+    return { from: (table: string) => readOnly(() => Promise.resolve((table in fake.tables ? fake.tables[table] : []) as Rows | null)), rpc: fake.mine }
   },
 }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: fake.stock }))
@@ -34,6 +39,36 @@ beforeEach(() => {
   fake.settings = KEYED
   fake.browser = 0
   fake.stock.mockReset().mockResolvedValue({ items: [{ bitCode: 'D4' }, { bitCode: null }] })
+})
+
+describe('AC-18110.1 올리는 동안 같은 브라우저의 로그인이 다른 의원으로 바뀌면', () => {
+  const MINE = '00000000-0000-4000-8000-000000000009'
+  const deps = publishDeps(MINE, () => true)
+  const each = [
+    ['날 숫자', () => deps.savePlan({} as never), saves.plan],
+    ['빠른 기간', () => deps.saveSnapshots([]), saves.snapshots],
+    ['고른 기간', () => deps.saveSpans([]), saves.spans],
+    ['새 엑셀', () => deps.saveBook('2026-12', new ArrayBuffer(0)), saves.book],
+  ] as const
+  beforeEach(() => {
+    for (const [, , save] of each) save.mockClear()
+    fake.mine.mockReset()
+  })
+
+  it.each(each)('AC-18110.1: %s — 저장하기 바로 앞에 지금 로그인한 의원을 묻고, 처음 의원이면 저장한다', async (_name, run, save) => {
+    fake.mine.mockResolvedValue({ data: MINE, error: null })
+    await run()
+    expect(fake.mine).toHaveBeenCalledExactlyOnceWith('my_hospital_id')
+    expect(save).toHaveBeenCalledOnce()
+  })
+
+  it.each(each)('AC-18110.1: %s — 다른 의원 · 로그아웃 · 못 물어봄이면 저장하지 않고 던진다', async (_name, run, save) => {
+    for (const answer of [{ data: '00000000-0000-4000-8000-000000000001', error: null }, { data: null, error: null }, { data: MINE, error: { message: 'x' } }]) {
+      fake.mine.mockResolvedValue(answer)
+      await expect(run()).rejects.toThrow()
+    }
+    expect(save).not.toHaveBeenCalled()
+  })
 })
 
 describe('AC-18108.6 앱이 쓰는 처방 코드', () => {

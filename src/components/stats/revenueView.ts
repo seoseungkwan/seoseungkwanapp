@@ -27,8 +27,8 @@ import type { StatsRange } from './view'
 // 입력 모양은 types/revenue.ts(TASK-3)의 새 이름 대신 같은 모양을 풀어 적는다(구조 타입이라 그대로 맞는다)
 /** 저장된 날 줄 + 그날 날 단위 처방 금액이 있는지(SavedRevenueDay) */
 type SavedDay = RevenueDayRow & { dayCodes: boolean }
-/** 보는 기간 날 단위 코드별 합(sales_code_totals, RevenueCodeTotal). amount = 값 있는 줄의 합, missing = 금액이 빠진 줄이 있었음 */
-type CodeTotal = { code: string; count: number; amount: number; missing: boolean }
+/** 보는 기간 날 단위 코드별 합(sales_code_totals, RevenueCodeTotal). amount = 값 있는 줄의 합, missing = 금액이 빠진 줄이 있었음, qty = 총투여량(아는 의사랑만) */
+type CodeTotal = { code: string; count: number; amount: number; missing: boolean; qty?: number }
 /** 옛 달 합계(sales_codes, RevenueMonthCode). month = 'YYYY-MM' */
 type MonthCode = RevenueCodeRow & { month: string }
 

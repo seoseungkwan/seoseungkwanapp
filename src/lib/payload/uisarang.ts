@@ -94,14 +94,15 @@ export function validateUisAgePayload(value: unknown): UisAgePayload | null {
 
 /**
  * 위쪽 표 날 한 줄 → 지금 날 저장 모양(validateDayPayload를 그대로 지남). 처방·묶음 없음 · 재방문 셀 수 없음.
- * 오늘 파일도 partial 거짓 — 원장이 마감 뒤 올린 것을 그날 숫자로 본다(뒤에 다시 올리면 바꿔 저장)
+ * 오늘 파일도 partial 거짓 — 원장이 마감 뒤 올린 것을 그날 숫자로 본다(뒤에 다시 올리면 바꿔 저장).
+ * 자료 불러오기로 진료 중에 받은 오늘(open)만 partial 참 — 뒤에 못 받아도 다 센 날로 보이지 않게
  */
 export function toUisDayPayload(d: UisVisitDay): DayPayload {
   return {
     schemaVersion: 2,
     quality: 'valid',
     day: d.day,
-    partial: false,
+    partial: d.open === true,
     totals: { patients: d.patients, newPatients: d.newPatients, returning: d.patients - d.newPatients, unknown: 0 },
     rx: [],
     groups: [],

@@ -44,9 +44,12 @@ function rxRowsOf(periods: readonly (DateRange & { payload?: UisRxPayload })[]):
   return periods.map(({ from, to, payload }) => ({ kind: 'rx', from, to, payload: payload ?? NO_RX, updatedAt: '' }))
 }
 
-// 합친 범위 안에서 진료하지 않은 날은 쉬는 날, 합친 범위 밖은 모르는 날(tileRx의 빈 날)
+/** 아는 날 덩어리: 자료 불러오기로 받은 것이 있으면 받은 날들(coverage.known), 손으로 넣은 엑셀뿐이면 합친 범위 하나 */
+const heldOf = ({ known, range }: UisCoverage): readonly DateRange[] => known ?? (range === null ? [] : [range])
+
+// 아는 날 가운데 진료하지 않은 날은 쉬는 날, 그 밖은 모르는 날(tileRx의 빈 날)
 function knownOf(coverage: UisCoverage): UisKnown {
-  return { covered: coverage.range === null ? [] : [coverage.range], worked: new Set(coverage.worked) }
+  return { covered: [...heldOf(coverage)], worked: new Set(coverage.worked) }
 }
 
 const FIRST90_DAYS = 90
@@ -55,10 +58,10 @@ const FIRST90_DAYS = 90
  * 자료 불러오기로 받은 것에만 있는 칸(specs/uis-helper REQ-18119). 받은 것이 없으면 빈 칸이라 표는 지금 모양 그대로다.
  * 90일초진은 앞 90일에 온 분을 다 알아야 센다 — 그날 환자 목록이 있거나 환자가 0명인 날만 아는 날
  */
-function pulledCaps({ kinds, worked, dose, rsv, next }: UisCoverage, cells: readonly Ymd[]): Pick<UisCaps, 'dose' | 'nextRsv'> & Partial<UisCaps> {
+function pulledCaps({ kinds, worked, dose, came: byCame = [], rsv, next }: UisCoverage, cells: readonly Ymd[]): Pick<UisCaps, 'dose' | 'nextRsv'> & Partial<UisCaps> {
   const lack = (held: readonly DateRange[]) => cells.filter((day) => !isIn(day, held)).length
   const doseGap = dose === undefined ? null : lack(dose)
-  const pulled = cells.filter((day) => dose !== undefined && isIn(day, dose))
+  const pulled = cells.filter((day) => (dose !== undefined && isIn(day, dose)) || isIn(day, byCame))
   const came = new Set(worked)
   const knows = (day: Ymd) => isIn(day, kinds.dayppl) || (isIn(day, kinds.daysum) && !came.has(day))
   return {
@@ -74,13 +77,14 @@ function pulledCaps({ kinds, worked, dose, rsv, next }: UisCoverage, cells: read
 /**
  * 보는 범위(보드가 묻는 BoardPeriod.range)의 caps · 표 상태 · 기간 줄 상태(design.md §5-1, AC-11101.6 · 7 · AC-11109.4 · AC-11110.3 · 4 · AC-11111.2~4).
  * 셀 날 = 그 범위의 lastDay까지 날 가운데 합친 범위 안이면 진료한 날, 합친 범위 밖이면 모든 날. 종류마다 덮은 날 ∩ 셀 날 = m(합친 범위 밖은 늘 0).
+ * 자료 불러오기로 받은 것이 있으면 '합친 범위' 대신 받은 날들이다(specs/uis-helper AC-18113.2: 사이에 안 받은 날은 쉰 날이 아니라 셀 날).
  * 처방량은 tileRx(오늘 = lastDay 다음 날)로 덮음을 보고 m = n − 빈 날 수.
  * state: 겹치는 합친 범위 없음 → none · 보는 범위가 합친 범위 안에 다 들고(Worker 보드가 답함) 다섯 종류 m = n > 0 · 처방 목록 있음 → ok · 그 밖 part
  */
 export function uisCapsOf({ coverage, range, lastDay, periodName }: { coverage: UisCoverage; range: DateRange; lastDay: Ymd; periodName: string }): UisCapsView {
-  const merged = coverage.range
+  const held = heldOf(coverage)
   const worked = new Set(coverage.worked)
-  const inMerged = (day: Ymd) => merged !== null && within(day, merged)
+  const inMerged = (day: Ymd) => isIn(day, held)
   const cells = eachDay({ from: range.from, to: earlier(range.to, lastDay) }).filter((day) => !inMerged(day) || worked.has(day))
   const cellSet = new Set(cells)
   const n = cells.length
@@ -100,8 +104,8 @@ export function uisCapsOf({ coverage, range, lastDay, periodName }: { coverage: 
     paysum: paid.tone === 'ok' ? { kind: 'byPaid', tone: 'ok' } : coveredRow('paysum'),
   }
   const missing = MISSING_ORDER.filter((key) => rows[key].tone !== 'ok')
-  const overlaps = merged !== null && compareYmd(merged.from, range.to) <= 0 && compareYmd(range.from, merged.to) <= 0
-  const state: UisMergeState = !overlaps ? 'none' : isInside(merged, range) && missing.length === 0 ? 'ok' : 'part'
+  const overlaps = held.some((span) => compareYmd(span.from, range.to) <= 0 && compareYmd(range.from, span.to) <= 0)
+  const state: UisMergeState = !overlaps ? 'none' : held.some((span) => isInside(span, range)) && missing.length === 0 ? 'ok' : 'part'
   return {
     state,
     rows,

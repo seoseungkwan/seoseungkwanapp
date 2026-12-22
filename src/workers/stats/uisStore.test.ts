@@ -129,6 +129,23 @@ describe('AC-18109.4 저장한 달 자료가 합본과 같은 자리로', SLOW, 
     expect(replyOf(sent[1]).range).toEqual({ from: NOV.from, to: SPAN.to })
   })
 
+  it('AC-18109.3 저장해 둔 못 받은 처방 · 표를 달마다 함께 준다(이름 · 날짜만)', async () => {
+    const door = await pulled({ from: NOV.from, to: SPAN.to }, {
+      rx: () => ({ skip: ['MT30'] }),
+      sheet: (a) => (a.report === 'income' && a.grid === 'upper' && a.from === DAY ? { fail: 'E-AUTO-UIS-READ' } : undefined),
+    })
+    const { host, sent } = statsHost(door)
+    await host.uisLoad(storeAsk('s1', null))
+    const MT30 = { code: 'MT30', name: '도수치료 30분' }
+    expect(replyOf(sent[0]).gaps).toEqual([
+      { month: '2026-11', rx: [MT30], sheets: [] },
+      { month: '2026-12', rx: [MT30], sheets: [{ day: DAY, kind: 'paid' }, { day: DAY, kind: 'paysum' }] },
+    ])
+    // 파일로 넣은 답에는 없다
+    host.uisMerge(mergeAsk('m1', LOOSE()))
+    expect(replyOf(sent.at(-1)).gaps).toBeUndefined()
+  })
+
   it('AC-18109.4 이 PC에 받은 것이 없으면 빈 답(0으로 채우지 않음)', async () => {
     const { host, sent } = statsHost(fakeDoor({ clinic: clinicOf(SPAN.from, SPAN.to) }))
     await host.uisLoad(storeAsk('s1'))

@@ -218,12 +218,10 @@ const CODE_SALES: readonly string[] = ['sales_code_totals', 'sales_codes']
 
 const MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'] as const satisfies readonly SnapshotKey[]
 
-/** 읽기 하나 → 의사랑 의원이 부를 것(specs/uis-helper AC-18119.6). 2년 저장본(wide)은 의사랑이 올리지 않는다 */
+/** 읽기 하나 → 의사랑 의원이 부를 것(specs/uis-helper AC-18119.6) */
 function uisStepsOf(step: ReadStep): ReadStep[] {
   if (step.fn === 'snapshot') {
     switch (step.part) {
-      case 'wide':
-        return []
       case 'board:patients': // 다음 예약 잡고 간 신환(c23)은 운영 조각의 의사랑 예약으로 센다
         return [step, snapshot(step.key, 'board:ops')]
       case 'board:revenue': // 처방량에는 건수가 없어 재료비(c16) · 달마다 한 건 값(c9)은 처방 조각의 내원 건으로 센다('months' 조각에는 처방마다 줄이 없다)

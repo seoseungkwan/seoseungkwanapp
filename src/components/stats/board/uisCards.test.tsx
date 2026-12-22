@@ -30,7 +30,9 @@ import { blankSources, collectAll, type BoardData, type BoardSources } from './c
 import { cardModel } from './models'
 import { c43Pick, type C43Data } from './models/rx'
 import { boardPeriod, statsChoiceOf, type PeriodPick } from './periods'
-import { BOARD_ITEMS, BOARD_TABS, itemById } from './registry'
+import { howOf } from './howText'
+import { uisLacks } from './models/uisCaps'
+import { BOARD_ITEMS, BOARD_TABS, itemById, uisHow } from './registry'
 import { withYtd, ytdOf } from './sources'
 
 // 기준표대로 카드(specs/uis-helper TASK-14, REQ-18119). 자료 불러오기가 이 PC에 두는 달 덩이(열다섯 달)를 지어내 통계 Worker에 넣고,
@@ -415,6 +417,25 @@ describe('AC-18119.1 불러온 자료가 다 있으면 기준표대로 카드가
   })
 })
 
+describe('AC-18119.1 치료마다 재료비(c16)는 총투여량 × 물품 값', () => {
+  const span = { from: '2026-11-18', to: LAST }
+  const doses = (code: string) => visitsIn(span).flatMap(({ rx }) => rx.filter(([one]) => one === code))
+  const costOf = (code: string, price: number) => Math.floor(price * sumOf(doses(code), ([, dose]) => dose))
+  const want = [['주사', costOf('KK090', 1_200)], ['물리치료', costOf('MM010', 90)]]
+
+  it('AC-18119.1 이 PC · 저장본이 같은 값이고, 처방 줄 수로 센 것과 다르다', SLOW, async () => {
+    expect(costOf('KK090', 1_200)).not.toBe(1_200 * doses('KK090').length)
+    const got = (data: BoardData) => data.slices.revenue.material!.map(({ name, cost }) => [name, cost]).sort()
+    expect(got(q30)).toEqual([...want].sort())
+    expect(got((await fromSaved(await storeOf(), whole, Q30)).data)).toEqual([...want].sort())
+  })
+
+  it('AC-18119.1 처방 단가(c9) · 치료별 건수는 지금처럼 처방 줄 수로 나눈다', () => {
+    const line = q30.slices.revenue.treatments!.find(({ name }) => name === '주사')!
+    expect(line.count).toBe(doses('KK090').length)
+  })
+})
+
 describe('AC-18119.5 날마다 처방을 모르는 자리는 0으로 그리지 않는다', () => {
   it('AC-18119.5 치료별 카드(c42)는 날마다 막대를 붙이지 않는다(의사랑 날 숫자에는 처방이 없다)', () => {
     expect(okOf(q30, 'c42').viz).not.toHaveProperty('charts')
@@ -436,6 +457,26 @@ describe('AC-18119.5 날마다 처방을 모르는 자리는 0으로 그리지 �
     const data = collectAll({ ...base, rxGroups: [...GROUPS, added], totals: whole.months[monthOf(LAST)]!, uis: { caps: q30.notes.uisCaps! } })
     const row = okOf(data, 'c42').table.rows.find(([name]) => name === '새 묶음')
     expect(row?.slice(1, 4)).toEqual([null, null, null])
+  })
+})
+
+describe('AC-18119.1 아직 채울 수 없는 카드 모아 보기', () => {
+  it('AC-18119.1 까닭 글이 있는 카드만 실제로 센 수로 모으고, 까닭이 같은 카드는 한 줄이다', () => {
+    const lacks = uisLacks(BOARD_ITEMS, q30.notes.uisCaps!)
+    expect(lacks.count).toBe(NEEDS_MORE.length + NEVER.length)
+    const nameOf = (id: ItemId) => itemById(id)!.title
+    expect(lacks.rows).toEqual([
+      { names: expect.stringMatching(/ 등 6개$/), why: '접수 시각이 의사랑 엑셀에 없어요.' },
+      { names: nameOf('c11'), why: '미수금으로 받은 돈이 의사랑 엑셀에 따로 없어요.' },
+      { names: `${nameOf('c48')} · ${nameOf('c49')}`, why: '상병(아픈 곳)이 의사랑 엑셀에 없어요.' },
+      { names: nameOf('c102'), why: '접수·수납 시각이 의사랑 엑셀에 없어요.' },
+      { names: nameOf('c94'), why: '의사랑 예약에는 예약 종류와 취소 칸이 없어요.' },
+      { names: nameOf('c96'), why: '예약을 언제 잡았는지가 의사랑 예약에 없어요.' },
+    ])
+    // 자료가 모자란 카드는 무엇이 더 있어야 하는지
+    const less = uisLacks(BOARD_ITEMS, { ...q30.notes.uisCaps!, f90Gap: 12 })
+    expect(less.count).toBe(lacks.count + 1)
+    expect(less.rows).toContainEqual({ names: nameOf('c20'), why: '90일초진은 앞 90일 자료가 있어야 보여요' })
   })
 })
 
@@ -528,13 +569,35 @@ describe('AC-18119.6 의원 비교에서도 숫자가 나오는 칸 · 안 나�
     expect(month.size).toBe(88)
   })
 
-  it('AC-18119.6 카드 숫자 · 글 · 표는 그 PC 통계 탭과 같다. 다른 것은 읽은 달 수로 갈리는 다섯뿐이다', SLOW, () => {
+  it('AC-18119.6 카드 숫자 · 글 · 표는 그 PC 통계 탭과 같다. 다른 것은 읽은 달 수로 갈리는 넷뿐이다', SLOW, () => {
     const facts = (card: CardModel) => (card.kind === 'ok' ? [card.num, card.phrase, card.table] : card)
     const states = new Map(BOARD_TABS.map(({ id }) => [id, stateOf(id, LAST30).data]))
     const differ = IN_TABLE.filter((id) => JSON.stringify(facts(model(states.get(itemById(id)!.tab)!, id))) !== JSON.stringify(facts(model(q30, id))))
-    // 2년 저장본을 올리지 않음(c31 · c6의 달마다 줄), 달마다 저장본은 열두 달(c32 · c36의 첫 달 — 이 PC 화면 자료는 13달), 올리기는 가진 달 모두를 봄(c58)
-    expect(differ.sort()).toEqual(['c31', 'c32', 'c36', 'c58', 'c6'])
+    // 달마다 저장본은 열두 달(c32 · c36의 첫 달 — 이 PC 화면 자료는 13달), 2년치 줄은 가진 달 모두(c31 · c6의 달마다 줄).
+    // 오래 다니는 환자(c58)는 가진 달 수와 상관없이 답이 같다(TASK-18)
+    expect(differ.sort()).toEqual(['c31', 'c32', 'c36', 'c6'])
     for (const id of ['c32', 'c36', 'c6'] as const) expect([id, okOf(states.get(itemById(id)!.tab)!, id).num]).toEqual([id, okOf(q30, id).num])
+  })
+
+  it('AC-18118.8 · AC-18119.6 올린 2년치 줄로 다른 PC · 비교 화면에도 치료를 몇 번까지 받나(c31)와 신환 1명당 값의 달마다 줄(c6)이 있다', SLOW, () => {
+    const wide = clinic.snapshots.filter((row) => row.key === 'all')
+    expect(wide.map((row) => [row.part, row.span.from, row.asOf])).toEqual([['wide', FIRST, LAST]])
+    const at = (id: ItemId) => stateOf(itemById(id)!.tab, LAST30).data!.slices
+    const { dropoff, values } = wide[0]!.body as SnapshotBodies['wide']
+    expect(dropoff!.length).toBeGreaterThan(0)
+    expect(at('c31').retention.dropoff).toEqual(dropoff)
+    expect(at('c6').patients.valueMonths.map((one) => [one.month, one.n, one.average])).toEqual(values!.map((one) => [one.month, one.n, one.average]))
+    expect(values!.length).toBeGreaterThan(12)
+  })
+
+  it('AC-18119.6 총매출 · 신환 · 90일초진 카드 설명도 의사랑 표를 기준으로 한 글이다(비트 글 아님). 의사랑 자료가 아니면 글이 그대로다', () => {
+    for (const id of ['c1', 'c18', 'c20'] as const) {
+      const text = howOf(itemById(id)!, q30)!
+      expect(text, id).toContain('의사랑')
+      expect(text, id).not.toContain('비트')
+      expect(text.startsWith(itemById(id)!.how.slice(0, itemById(id)!.how.indexOf('. ') + 1)), id).toBe(true)
+      expect(uisHow(itemById(id)!, null), id).toBeNull()
+    }
   })
 
   it('AC-18119.6 의원 칩은 의사랑이고, 예약 카드 설명은 의사랑 예약환자통계를 기준으로 한 글이다', SLOW, () => {

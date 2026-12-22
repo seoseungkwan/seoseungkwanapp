@@ -201,6 +201,51 @@ describe('불러오기 한 번', () => {
     expect(client().start.mock.calls[1]![0]).toMatchObject({ span: { from: '2026-12-16', to: '2026-12-17' } })
   })
 
+  it('AC-18112.5 · AC-18112.6 끝까지 돌았어도 못 받은 날이 남으면 다 된 것으로 보이지 않고 남은 날을 알린다. 받은 숫자는 올리고 이어 받기는 남은 날부터다', async () => {
+    draw()
+    await started()
+    const left = { from: '2026-12-16', to: '2026-12-17' }
+    await say({ type: 'end', result: endOf({ left }) })
+    await waitFor(() => expect(hook.published).toBe(1))
+    expect(hook.view).toEqual({ kind: 'stopped', span: { from: '2026-12-14', to: '2026-12-17' }, left, code: null })
+    expect(hook.pickedAt).toBe(0)
+    expect(vi.mocked(publishUis).mock.calls[0]![0]).toMatchObject({ months: ['2026-12'], misses: ['가짜 주사 z', '12월 15일 환자별 수납'] })
+    act(() => hook.resume())
+    await waitFor(() => expect(client().start).toHaveBeenCalledTimes(2))
+    expect(client().start.mock.calls[1]![0]).toMatchObject({ span: left })
+  })
+
+  it('AC-18112.6 모두 다시 받다가 멈춘 뒤 이어 받으면 남은 날도 다시 받는다(옛 자료로 다 된 것이 되지 않게)', async () => {
+    draw()
+    await waitFor(() => expect(client().index).toHaveBeenCalled())
+    await say({ type: 'index', index: INDEX })
+    await started({ from: '2026-12-14', to: '2026-12-17' }, true)
+    // 남은 이틀은 앞에서 받아 둔 날이다
+    await say({ type: 'end', result: endOf({ end: 'stopped', days: ['2026-12-14', '2026-12-15'], left: { from: '2026-12-16', to: '2026-12-17' } }) })
+    act(() => hook.resume())
+    await waitFor(() => expect(client().start).toHaveBeenCalledTimes(2))
+    expect(client().start.mock.calls[1]![0]).toMatchObject({ span: { from: '2026-12-16', to: '2026-12-17' }, again: true })
+    // 새로 고른 기간은 그 창에서 고른 대로다
+    await say({ type: 'end', result: endOf({ end: 'stopped', days: [], left: { from: '2026-12-16', to: '2026-12-17' } }) })
+    act(() => hook.start({ from: '2026-12-10', to: '2026-12-12' }, false))
+    await waitFor(() => expect(client().start).toHaveBeenCalledTimes(3))
+    expect(client().start.mock.calls[2]![0]).toMatchObject({ again: false })
+  })
+
+  it('AC-18112.4 올리는 동안에도 받은 엑셀 수가 그대로 보인다(0으로 돌아가지 않는다)', async () => {
+    let finish: (end: { failed: []; cards: typeof CARDS }) => void = () => undefined
+    vi.mocked(publishUis).mockImplementationOnce((ask) => {
+      ask.onStep?.('book', 0, 2)
+      return new Promise((resolve) => (finish = resolve))
+    })
+    draw()
+    await started()
+    await say({ type: 'end', result: endOf() })
+    await waitFor(() => expect(hook.view).toMatchObject({ kind: 'run', progress: { step: 'book', done: 0, total: 2, files: 9, filesTotal: 9 } }))
+    await act(async () => finish({ failed: [], cards: CARDS }))
+    await waitFor(() => expect(hook.view.kind).toBe('done'))
+  })
+
   it('AC-18112.6 받은 날 없이 멈추면 올리지 않는다. 모르는 번호는 불러오기 실패다', async () => {
     draw()
     await started()
@@ -219,7 +264,13 @@ describe('불러오기 한 번', () => {
     await started()
     await say({ type: 'end', result: endOf() })
     await waitFor(() => expect(hook.view).toMatchObject({ kind: 'done', publish: 'failed' }))
+    let files: unknown = null
+    vi.mocked(publishUis).mockImplementationOnce(async () => {
+      files = hook.view.kind === 'run' ? hook.view.progress : null
+      return { failed: [], cards: CARDS }
+    })
     await act(async () => hook.retryPublish())
+    expect(files).toMatchObject({ step: 'publish', files: 9, filesTotal: 9 })
     await waitFor(() => expect(hook.view).toMatchObject({ kind: 'done', publish: 'ok', files: 9, cards: CARDS }))
     expect(vi.mocked(publishUis).mock.calls[1]![0]).toMatchObject({ parts: ['quick'], months: ['2026-12'] })
     expect(client().start).toHaveBeenCalledOnce()

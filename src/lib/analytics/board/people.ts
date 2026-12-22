@@ -197,8 +197,8 @@ function hourRows(visits: readonly Visit[], label: (doc: string | null) => strin
     .sort((a, b) => b.days - a.days || compareText(a.name, b.name))
 }
 
-// 오래 다니는 환자(AC-10015.3): 비트 첫 내원일이 최근 6달 첫날 앞이고, 최근 6달 가운데 4달 이상 온 환자를 그 6달 내원이 가장 많은 원장님에게
-function longPatients(input: BoardComputeInput, visits: readonly Visit[], firstRaw: ReadonlyMap<number, string>, label: (doc: string | null) => string): PeopleTotals['long'] {
+// 오래 다니는 환자(AC-10015.3): 첫 내원이 최근 6달 첫날 앞이고(isBefore), 최근 6달 가운데 4달 이상 온 환자를 그 6달 내원이 가장 많은 원장님에게
+function longPatients(input: BoardComputeInput, visits: readonly Visit[], isBefore: (p: number, start: string) => boolean, label: (doc: string | null) => string): PeopleTotals['long'] {
   const { to } = input.range
   const start = monthRange(addMonths(monthOf(to), -(LONG_MONTHS - 1))).from
   if (compareYmd(input.rows.from, start) > 0) return null
@@ -217,8 +217,7 @@ function longPatients(input: BoardComputeInput, visits: readonly Visit[], firstR
   const counts = new Map<string, number>()
   let n = 0
   for (const [p, row] of seen) {
-    const first = firstRaw.get(p)
-    if (first === undefined || compareYmd(first, start) >= 0 || row.months.size < LONG_MIN) continue
+    if (row.months.size < LONG_MIN || !isBefore(p, start)) continue
     const [name] = [...row.docs].sort((a, b) => b[1] - a[1] || compareText(a[0], b[0]))[0]!
     counts.set(name, (counts.get(name) ?? 0) + 1)
     n++
@@ -316,6 +315,13 @@ export function computePeople(input: BoardComputeInput): PeopleTotals | null {
     const seen = firstRaw.get(p)
     if (seen === undefined || compareYmd(d, seen) < 0) firstRaw.set(p, d)
   }
+  // 자료 불러오기로 받은 의사랑(held)은 자료보다 앞부터 다닌 분의 첫 내원일을 모른다: 그날 뒤로 신규 표시가 없으면 그 앞부터 다닌 분이다(specs/uis-helper AC-18119.1)
+  const marked = new Map<number, string>()
+  for (const [chart, day, , , , newMark = 0] of input.held === undefined ? [] : data.patientDays) if (newMark > 0) marked.set(ids.idOf(chart), dashed(day))
+  const isBefore = (p: number, start: string) => {
+    const first = (input.held === undefined ? firstRaw : marked).get(p)
+    return first === undefined ? input.held !== undefined : compareYmd(first, start) < 0
+  }
   const visitDays = new Map<number, string[]>()
   for (const { p, d } of visits) {
     if (p < 0) continue
@@ -369,7 +375,7 @@ export function computePeople(input: BoardComputeInput): PeopleTotals | null {
   return {
     docs: docRows(visits, label, payDay, nonPayDay, recDoc, first, inside),
     rx: rxRows(visits, keysOf, label, payDay, recDoc, first, inside),
-    long: longPatients(input, visits, firstRaw, label),
+    long: longPatients(input, visits, isBefore, label),
     hours: { docs: hourRows(visits, label, (v) => inside(v.d)), rx: hoursRx },
     once: { all: onceMonths(input, first, visitDays, keysOf, recDoc, label, null), rx: onceRx },
     inj,

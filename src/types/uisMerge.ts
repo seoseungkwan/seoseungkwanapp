@@ -3,6 +3,7 @@ import type { DateRange } from '@/types/dates'
 import type { MonthOnceAsk } from '@/types/monthOnce'
 import type { RevenueDayRow } from '@/types/revenue'
 import type { StatsLoaded, StatsSunapGroups } from '@/types/stats'
+import type { UisMonthGaps } from '@/types/uisPull'
 import type { UisPlan, UisRefuseCode, UisRxPayload, UisSpan, UisVisitDay } from '@/types/uisarang'
 
 // 의사랑 엑셀 합쳐 보기(specs/uis-merge design.md §2-3 · §3 · §5 · §9). 읽은 줄 · 창 메모리 · 덮은 날 · caps · 파일 결과의 모양.
@@ -108,16 +109,18 @@ export type UisMergeRead =
   | { kind: 'daysum'; span: UisSpan; days: UisVisitDay[] }
   | { kind: 'rxqty'; span: UisSpan; payload: UisRxPayload }
   | { kind: 'paysum'; span: UisSpan; row: RevenueDayRow }
-  | { kind: 'hapbon'; made: string; covered: DateRange; parts: HapbonParts }
+  // pulled = 자료 불러오기로 이 PC에 둔 달 자료(specs/uis-helper) — 하루하루 받은 것이라 사이에 빠진 날은 쉰 날이 아니라 모르는 날이다
+  | { kind: 'hapbon'; made: string; covered: DateRange; parts: HapbonParts; pulled?: true }
 
 // ── 창 메모리(design.md §3, Worker 안에서만) ──────────────────────────────
 
 /**
  * 덮는 단위의 주인(design.md §3-1). source = 원본 엑셀 'loose' · 합본 'hapbon', drop = 넣은 번 차례(창에서 0부터),
  * made = 합본 정보 '만든 때'('YYYY-MM-DD HH:MM', 원본은 null). 같은 번 안 파일 차례는 열쇠가 아니다(AC-11107.4).
- * 우선순위: 원본 > 합본 · 원본끼리 drop 큰 쪽 · 합본끼리 made 늦은 쪽(같으면 drop 큰 쪽)
+ * 우선순위: 원본 > 합본 · 원본끼리 drop 큰 쪽 · 합본끼리 made 늦은 쪽(같으면 drop 큰 쪽).
+ * pulled = 자료 불러오기로 받은 것(창 메모리 안에서만 — snapshot에는 싣지 않는다)
  */
-export type UisOwner = { source: 'loose' | 'hapbon'; drop: number; made: string | null }
+export type UisOwner = { source: 'loose' | 'hapbon'; drop: number; made: string | null; pulled?: true }
 
 /** 날 종류마다 그 날의 줄 모양 */
 export type UisDayRows = { rxlog: RxlogRow[]; paid: PaidRow[]; daysum: UisVisitDay[]; paysum: RevenueDayRow[] }
@@ -144,8 +147,9 @@ export type UisMergedSnapshot = {
  * 덮은 날(design.md §3-5). kinds = 종류마다 덮은 날 덩어리(dayppl은 덩어리 span의 합), rxPeriods = 처방량 기간들,
  * codes = 처방 목록 코드 수, worked = 환자 1명 이상인 날(patientDays가 있는 날 ∪ 날 합계 인원수 > 0인 날),
  * range = 합친 범위(날 종류 · 환자 목록 · 처방량 기간의 처음 ~ 끝 — merge/store.ts mergedRange, Worker 통계 메모리 범위와 같음. 없으면 null).
- * 아래 셋은 자료 불러오기로 받은 것이 있을 때만 있다(specs/uis-helper REQ-18119): dose = 처방 줄마다 총투여량이 있는 날 ·
- * rsv = 의사랑 예약을 줄까지 아는 날(의사랑 예약이 한 건도 없으면 칸이 없다) · next = 다음 예약을 셀 수 있는 신환의 첫 날
+ * 아래는 자료 불러오기로 받은 것이 있을 때만 있다(specs/uis-helper REQ-18119): known = 아는 날(손으로 넣은 것의 처음 ~ 끝 + 위쪽 표를 받은 날.
+ * 칸이 있으면 range 대신 이것이 '합친 범위'다 — 9월과 12월만 받았으면 10월은 모르는 날) · came = 90일초진을 내원 날로 세는 날(초진 칸이 없음) ·
+ * dose = 처방 줄마다 총투여량이 있는 날 · rsv = 의사랑 예약을 줄까지 아는 날(의사랑 예약이 한 건도 없으면 칸이 없다) · next = 다음 예약을 셀 수 있는 신환의 첫 날
  */
 export type UisCoverage = {
   kinds: Record<UisCoverKind, DateRange[]>
@@ -153,6 +157,8 @@ export type UisCoverage = {
   codes: number
   worked: Ymd[]
   range: DateRange | null
+  known?: DateRange[]
+  came?: DateRange[]
   dose?: DateRange[]
   rsv?: DateRange[]
   next?: Ymd
@@ -249,7 +255,8 @@ export type StatsUisHapbonRequest = { type: 'uis-hapbon'; streamId: string; toda
  * 통계 Worker → 화면: 합친 결과(숫자 · 날짜 · 종류 · 처방 코드만 — 차트번호 · 이름 · 생년월일 · 동네 없음, AC-11109.2).
  * files = 파일마다 결과(넣은 차례) · notices = E-UIS-REPLACED · coverage = 종류별 덮은 날 · codes = 처방 목록 사용자코드(복사용) ·
  * range = 합친 범위 · save = 저장 계획(지금 UisPlan) · rxPeriods = 처방량 기간마다 코드별 합 · codeDays = [날, 코드, 처방 기록 건수] ·
- * view = 지금 비트 load 답과 같은 StatsLoaded(덮은 날이 하나도 없으면 — 처방 목록만 — null)
+ * view = 지금 비트 load 답과 같은 StatsLoaded(덮은 날이 하나도 없으면 — 처방 목록만 — null) ·
+ * gaps = 이 PC에 저장해 둔 못 받은 것(uis-store 답에만, 처방 이름 · 날짜)
  */
 export type UisMergeReply = {
   files: UisMergeFileResult[]
@@ -261,4 +268,5 @@ export type UisMergeReply = {
   rxPeriods: RxPeriod[]
   codeDays: Array<[day: Ymd, code: string, count: number]>
   view: StatsLoaded | null
+  gaps?: UisMonthGaps[]
 }

@@ -8,7 +8,7 @@ import { seenDays } from '../doctorRx'
 import { codesByDay, dropoffLines } from '../dropoff'
 import { doctorLabel } from '../injWeek'
 import { docKey, docLabel } from './docKey'
-import type { BoardComputeInput } from './input'
+import { knownRun, type BoardComputeInput } from './input'
 
 // 재방문·이탈 탭 합계 셈(spec stats-board REQ-10013, design.md §3, 환자 자료 구역 — Worker 안에서만).
 // 도우미 답(접수 줄 · 진료 줄 · 원장님 줄)과 예약 탭 예약으로 카드 14개가 쓰는 합계만 낸다: 숫자 · 묶음 열쇠 · 'code:' 코드 열쇠 ·
@@ -487,23 +487,30 @@ function comeBackOf(input: BoardComputeInput, mem: Mem, range: DateRange): ComeB
 
 // ── 묶음 ─────────────────────────────────────────────────
 
+/** 견줄 기간이 떨어진 덩어리에 있으면 그 덩어리 끝까지만 본다 — 그 뒤 안 받은 날에 온 것을 '안 왔음'으로 세지 않게 */
+function memoryUntil(input: BoardComputeInput, mem: Mem, prev: DateRange | null): Mem {
+  const run = prev === null ? null : knownRun(input, prev)
+  return run === null || compareYmd(run.to, input.rows.to) >= 0 ? mem : memoryOf({ ...input, rows: { ...input.rows, to: run.to } })
+}
+
 export function computeRetention(input: BoardComputeInput): RetentionTotals | null {
   const mem = memoryOf(input)
   const { range, prev } = input
+  const before = memoryUntil(input, mem, prev)
   const months = monthsOf(range, mem.end)
   return {
-    fresh: { cur: freshOf(mem, range), prev: prev === null ? null : freshOf(mem, prev) },
-    again: { cur: againOf(mem, range), prev: prev === null ? null : againOf(mem, prev) },
+    fresh: { cur: freshOf(mem, range), prev: prev === null ? null : freshOf(before, prev) },
+    again: { cur: againOf(mem, range), prev: prev === null ? null : againOf(before, prev) },
     gaps: gapsOf(mem, range),
     dropoff: dropoffOf(range, mem),
     follow: Object.fromEntries(months.map((month) => [month, followOf(mem, month)])),
-    fates: { cur: fatesOf(mem, range), prev: prev === null ? null : fatesOf(mem, prev) },
+    fates: { cur: fatesOf(mem, range), prev: prev === null ? null : fatesOf(before, prev) },
     flow: Object.fromEntries(months.map((month) => [month, flowOf(mem, month)])),
     cohort: Object.fromEntries(months.map((month) => [month, cohortOf(mem, month)])),
     lost: lostOf(mem, range),
-    keep: { cur: keepOf(input, mem, range), prev: prev === null ? null : keepOf(input, mem, prev) },
-    comeBack: { cur: comeBackOf(input, mem, range), prev: prev === null ? null : comeBackOf(input, mem, prev) },
-    freshWd: { cur: freshWdOf(mem, range), prev: prev === null ? null : freshWdOf(mem, prev) },
+    keep: { cur: keepOf(input, mem, range), prev: prev === null ? null : keepOf(input, before, prev) },
+    comeBack: { cur: comeBackOf(input, mem, range), prev: prev === null ? null : comeBackOf(input, before, prev) },
+    freshWd: { cur: freshWdOf(mem, range), prev: prev === null ? null : freshWdOf(before, prev) },
   }
 }
 

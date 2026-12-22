@@ -4,7 +4,7 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { StatsRowsData } from '@/workers/stats/helperData'
 import { docKey } from './docKey'
-import type { BoardAppt, BoardComputeInput } from './input'
+import { knownRun, type BoardAppt, type BoardComputeInput } from './input'
 import { NO_STAY_CODES, stayTotals, type StayTotals } from './stays'
 
 // 운영·예약 탭 합계 셈(spec stats-board REQ-10016 · design.md §3, 환자 자료 구역 — Worker 'board' 일).
@@ -75,7 +75,6 @@ const chartKey = (chart: string) => chart.trim().replace(/^0+/, '')
 export const dayKey = (chart: string, day: string) => `${chartKey(chart)}|${day}`
 const codeKey = (code: string) => `code:${code.toUpperCase()}`
 const week = () => [0, 0, 0, 0, 0, 0, 0]
-const covers = (rows: StatsRowsData, range: DateRange) => rows.from <= range.from && range.to <= rows.to
 
 /** 'HHmm' → 하루 분(모르면 null) */
 function minuteOf(time: string | null): number | null {
@@ -284,7 +283,7 @@ function lostOf(rows: StatsRowsData, appts: readonly BoardAppt[]): number | null
 
 export function computeOps(input: BoardComputeInput): OpsTotals {
   const { rows, range, prev, groups } = input
-  const hasPrev = prev !== null && covers(rows, prev)
+  const hasPrev = prev !== null && knownRun(input, prev) !== null
   let visits: OpsVisits | null = null
   let prevVisits: OpsPrevVisits | null = null
   if (rows.extra !== undefined) {

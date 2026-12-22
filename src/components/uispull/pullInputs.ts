@@ -73,14 +73,21 @@ export async function readPublishInputs(client: SupabaseClient = supabaseBrowser
   return { rx: groups.rx, sunap: groups.sunap, picks, lines: linesOfSaved(lines), stay: { view: stayOf('view'), skip: stayOf('skip') } }
 }
 
+/** 같은 브라우저의 다른 탭에서 다른 의원으로 로그인하면 이 탭의 로그인도 바뀐다. 저장하기 바로 앞에 지금 로그인한 의원을 묻고, 처음 의원이 아니면 보내지 않는다 */
+async function asClinic<T>(hospitalId: string, save: () => Promise<T>): Promise<T> {
+  const { data, error } = await supabaseBrowser().rpc('my_hospital_id')
+  if (error !== null || data !== hospitalId) throw new Error('로그인한 의원이 처음과 다름')
+  return save()
+}
+
 export const publishDeps = (hospitalId: string, attach: PublishDeps['attach']): PublishDeps => ({
   makeWorker: createStatsWorker,
   attach,
   readInputs: () => readPublishInputs(),
-  savePlan: (plan) => saveUisPlan(plan),
-  saveSnapshots: (rows) => saveSnapshots(rows),
-  saveSpans: (rows) => saveUisSpans(rows),
-  saveBook: (month, bytes) => saveUisBook(supabaseBrowser(), hospitalId, month, bytes),
+  savePlan: (plan) => asClinic(hospitalId, () => saveUisPlan(plan)),
+  saveSnapshots: (rows) => asClinic(hospitalId, () => saveSnapshots(rows)),
+  saveSpans: (rows) => asClinic(hospitalId, () => saveUisSpans(rows)),
+  saveBook: (month, bytes) => asClinic(hospitalId, () => saveUisBook(supabaseBrowser(), hospitalId, month, bytes)),
 })
 
 const refused = () => Promise.reject(new Error('열쇠로는 올리지 않음'))

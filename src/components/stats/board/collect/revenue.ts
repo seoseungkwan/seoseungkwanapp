@@ -306,7 +306,7 @@ function laborSide(span: DateRange, staff: readonly StaffMonth[], days: readonly
   return side.months.length === 0 ? null : side
 }
 
-// 16: 묶음마다 Σ(재고 단가 × 보는 기간 처방 건수). 코드는 sortOrder 순 첫 묶음에만 든다(groupTreatments와 같다). 단가 · 코드를 적은 물품이 있는 묶음만
+// 16: 묶음마다 Σ(재고 단가 × 보는 기간 처방 건수). 총투여량(qty)을 아는 의사랑은 건수 대신 총투여량(원 미만 버림, 소수 셈 오차는 천분의 일에서 맞춘다). 코드는 sortOrder 순 첫 묶음에만 든다(groupTreatments와 같다). 단가 · 코드를 적은 물품이 있는 묶음만
 function collectMaterial(input: RevenueInput, treatments: readonly RevenueTreatment[], src: BoardSources): RevenueMaterial[] | null {
   if (src.inventory === null) return null
   if (input.groups === 'reading' || input.groups === 'read-failed') return null
@@ -314,13 +314,17 @@ function collectMaterial(input: RevenueInput, treatments: readonly RevenueTreatm
   for (const group of ordered(input.groups)) for (const code of group.codes) if (!firstGroup.has(upper(code))) firstGroup.set(upper(code), group.name)
   const counts = new Map<string, number>()
   for (const row of treatmentRows(input)) counts.set(upper(row.code), (counts.get(upper(row.code)) ?? 0) + row.count)
+  const doses = new Map<string, number>()
+  for (const { code, qty } of input.codes) if (qty !== undefined) doses.set(upper(code), (doses.get(upper(code)) ?? 0) + qty)
   const costs = new Map<string, number>()
   for (const item of src.inventory) {
     if (item.hidden || item.bitCode === null || item.unitPrice === null) continue
     const code = upper(item.bitCode)
     const name = firstGroup.get(code)
     if (name === undefined) continue
-    costs.set(name, (costs.get(name) ?? 0) + Math.floor(item.unitPrice * (counts.get(code) ?? 0)))
+    const dose = doses.get(code)
+    const cost = dose === undefined ? item.unitPrice * (counts.get(code) ?? 0) : Math.round(item.unitPrice * dose * 1000) / 1000
+    costs.set(name, (costs.get(name) ?? 0) + Math.floor(cost))
   }
   const lines = treatments.flatMap((line): RevenueMaterial[] => {
     const cost = costs.get(line.name)

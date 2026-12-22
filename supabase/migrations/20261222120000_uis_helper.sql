@@ -141,19 +141,31 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
   on conflict (id) do update set public = false, file_size_limit = 5242880,
     allowed_mime_types = array['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 
+-- 넣고 덮어쓸 수 있는 병원: 내 병원이 의사랑이고 다른 의원을 보는 중이 아닐 때만(save_uis_spans와 같은 규칙). 아니면 null이라 어느 폴더도 아니다.
+-- 보는 중은 요청 머리로 안다(admin_view.sql). 파일 요청에 그 머리가 안 실려도 보는 중인 브라우저는 쓰기를 스스로 거르고, 넣을 수 있는 폴더는 늘 내 병원 하나다.
+-- 정책이 부르는 사람 권한으로 돌아 authenticated에 실행을 준다(답은 내 병원 번호뿐)
+create or replace function public.uis_book_hospital()
+returns uuid language sql stable security definer set search_path = ''
+as $$
+  select h.id from public.hospitals h
+   where h.id = public.my_hospital_id() and public.uis_clinic(h.id) and public.admin_view_hospital_id() is null
+$$;
+revoke all on function public.uis_book_hospital() from public, anon, authenticated;
+grant execute on function public.uis_book_hospital() to authenticated;
+
 drop policy if exists "내 병원 의사랑 합계 엑셀 읽기" on storage.objects;
 create policy "내 병원 의사랑 합계 엑셀 읽기" on storage.objects for select to authenticated
   using (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.my_hospital_id())::text
          and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{4}-(0[1-9]|1[0-2])[.]xlsx$');
 drop policy if exists "내 병원 의사랑 합계 엑셀 넣기" on storage.objects;
 create policy "내 병원 의사랑 합계 엑셀 넣기" on storage.objects for insert to authenticated
-  with check (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.my_hospital_id())::text
+  with check (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.uis_book_hospital())::text
               and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{4}-(0[1-9]|1[0-2])[.]xlsx$');
 drop policy if exists "내 병원 의사랑 합계 엑셀 덮어쓰기" on storage.objects;
 create policy "내 병원 의사랑 합계 엑셀 덮어쓰기" on storage.objects for update to authenticated
-  using (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.my_hospital_id())::text
+  using (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.uis_book_hospital())::text
          and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{4}-(0[1-9]|1[0-2])[.]xlsx$')
-  with check (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.my_hospital_id())::text
+  with check (bucket_id = 'uis-books' and (storage.foldername(name))[1] = (select public.uis_book_hospital())::text
               and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9]{4}-(0[1-9]|1[0-2])[.]xlsx$');
 -- 그 의원을 열어 둔 관리자는 읽기만
 drop policy if exists "관리자 보는 의원 의사랑 합계 엑셀 읽기" on storage.objects;

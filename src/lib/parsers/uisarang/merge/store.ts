@@ -233,11 +233,39 @@ export function mergedRange(snapshot: UisMergedSnapshot): DateRange | null {
   return { from: ends[0], to: ends[ends.length - 1] }
 }
 
-/** 덮은 날 가운데 처방 줄마다 총투여량이 있는 날(처방이 없는 날도). 총투여량이 하나도 없으면(손으로 넣은 처방 기록뿐) undefined */
+/** 덮은 날 가운데 처방 줄마다 총투여량이 있는 날(처방이 없는 날도). 손으로 넣은 처방 기록뿐이라 총투여량이 하나도 없으면 undefined */
 function doseDaysOf(rxlog: State['days']['rxlog']): Ymd[] | undefined {
   const given = ({ dose }: RxlogRow) => typeof dose === 'number'
-  if (![...rxlog.values()].some(({ rows }) => rows.some(given))) return undefined
+  if (![...rxlog.values()].some(({ owner, rows }) => owner.pulled === true || rows.some(given))) return undefined
   return [...rxlog].filter(([, { rows }]) => rows.every(given)).map(([day]) => day).sort(byText)
+}
+
+/**
+ * 자료 불러오기로 받은 것이 있을 때만 있는 두 칸(specs/uis-helper AC-18113.2 · REQ-18119).
+ * known = 아는 날: 손으로 넣은 것은 지금 약속대로 처음 ~ 끝, 받은 것은 위쪽 표(그날 온 분 수)를 받은 날뿐이다.
+ * came = 90일초진을 내원 날로 셀 날: 이긴 처방 기록이 받은 것이거나, 처방 기록 없이 받은 환자 목록만 있는 날
+ */
+function pulledDaysOf(state: State): Pick<UisCoverage, 'known' | 'came'> {
+  const hand: Ymd[] = []
+  const known = new Set<Ymd>()
+  const came = new Set<Ymd>()
+  let any = false
+  const see = (owner: UisOwner, from: Ymd, to: Ymd) => {
+    if (owner.pulled === true) any = true
+    else hand.push(from, to)
+  }
+  for (const slots of Object.values(state.days)) for (const [d, { owner }] of slots as ReadonlyMap<Ymd, Slot<unknown>>) see(owner, d, d)
+  for (const { owner, rows } of state.rxqty.values()) see(owner, rows.from, rows.to)
+  for (const { owner, rows } of state.dayppl.values()) {
+    see(owner, rows.span.from, rows.span.to)
+    if (owner.pulled === true) for (const d of eachDay(rows.span)) if (!state.days.rxlog.has(d)) came.add(d)
+  }
+  if (!any) return {}
+  for (const [d, { owner }] of state.days.daysum) if (owner.pulled === true) known.add(d)
+  for (const [d, { owner }] of state.days.rxlog) if (owner.pulled === true) came.add(d)
+  hand.sort(byText)
+  if (hand.length > 0) for (const d of eachDay({ from: hand[0], to: hand[hand.length - 1] })) known.add(d)
+  return { known: rangesOf([...known].sort(byText)), came: rangesOf([...came].sort(byText)) }
 }
 
 function coverageOf(state: State): UisCoverage {
@@ -268,6 +296,7 @@ function coverageOf(state: State): UisCoverage {
     codes: state.codes?.rows.length ?? 0,
     worked: [...worked].sort(byText),
     range: mergedRange(snapshotOf(state)),
+    ...pulledDaysOf(state),
     ...(dose === undefined ? {} : { dose: rangesOf(dose) }),
   }
 }
@@ -275,6 +304,9 @@ function coverageOf(state: State): UisCoverage {
 function recordOf<R>(map: ReadonlyMap<Ymd, Slot<R>>): Record<Ymd, R> {
   return Object.fromEntries([...map.keys()].sort(byText).map((d) => [d, (map.get(d) as Slot<R>).rows]))
 }
+
+/** 받은 표시는 창 메모리 안에서만 쓴다 — 찍은 것은 합본으로 넣었을 때와 같은 모양이다(AC-18109.4) */
+const shownOwner = ({ source, drop, made }: UisOwner): UisOwner => ({ source, drop, made })
 
 function snapshotOf(state: State): UisMergedSnapshot {
   const sorted = <R>(map: ReadonlyMap<string, Slot<R>>) => [...map.keys()].sort(byText).map((key) => map.get(key) as Slot<R>)
@@ -285,8 +317,8 @@ function snapshotOf(state: State): UisMergedSnapshot {
       daysum: recordOf(state.days.daysum),
       paysum: recordOf(state.days.paysum),
     },
-    dayppl: sorted(state.dayppl).map(({ rows, owner }) => ({ span: { ...rows.span }, rows: rows.rows, owner: { ...owner } })),
-    rxqty: sorted(state.rxqty).map(({ rows, owner }) => ({ from: rows.from, to: rows.to, payload: rows.payload, owner: { ...owner } })),
+    dayppl: sorted(state.dayppl).map(({ rows, owner }) => ({ span: { ...rows.span }, rows: rows.rows, owner: shownOwner(owner) })),
+    rxqty: sorted(state.rxqty).map(({ rows, owner }) => ({ from: rows.from, to: rows.to, payload: rows.payload, owner: shownOwner(owner) })),
     codes: state.codes?.rows ?? [],
   }
 }

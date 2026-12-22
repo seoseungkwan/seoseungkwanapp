@@ -12,8 +12,9 @@ afterEach(cleanup)
 
 describe('AC-18111.4 올린 엑셀 보기', () => {
   const books = [
-    { month: '2026-12', savedAt: '2026-12-18T10:12:00Z', size: 24_000 },
-    { month: '2026-11', savedAt: '2026-12-01T10:12:00Z', size: 31_000 },
+    { month: '2026-12', span: { from: '2026-12-01', to: '2026-12-17' } },
+    { month: '2026-11', span: { from: '2026-11-03', to: '2026-11-30' } },
+    { month: '2026-10', span: null },
   ]
   it('AC-18111.4 담는 것 · 빼는 것 · 달마다 받기', async () => {
     const onGet = vi.fn().mockResolvedValue(undefined)
@@ -24,6 +25,8 @@ describe('AC-18111.4 올린 엑셀 보기', () => {
       expect(textOf(dialog)).toContain(text)
     }
     expect(await within(dialog).findByText('2026년 12월')).toBeTruthy()
+    expect(within(dialog).getAllByRole('listitem').slice(-3).map(textOf)).toEqual(['2026년 12월12월 1일 ~ 12월 17일받기', '2026년 11월11월 3일 ~ 11월 30일받기', '2026년 10월받기'])
+    expect(textOf(dialog)).not.toContain('KB')
     fireEvent.click(within(dialog).getByRole('button', { name: '2026년 11월 받기' }))
     expect(onGet).toHaveBeenCalledExactlyOnceWith('2026-11')
   })

@@ -31,8 +31,10 @@ const known = (code: string | null): ErrorCode => (code !== null && isErrorCode(
 /** 올릴 것 하나. side = 새로 받은 것이 아닌 곁일(앞에서 못 올린 달을 함께 다루지 않는다) */
 type Batch = { span: DateRange; months: string[]; misses: string[]; parts?: readonly PublishPart[]; side?: true }
 type Done = { span: DateRange; days: number; files: number; cards: CardCount | null; gaps: UisPullEnd['gaps']; rsv: boolean }
-/** 도는 것 하나. months = 받을 날이 든 달, sent = 불러오기 Worker에 부탁을 보냈다, quiet = 저절로(AC-18118.4) */
-type Run = { span: DateRange; months: string[]; sent: boolean; quiet: boolean }
+/** 도는 것 하나. months = 받을 날이 든 달, again = 이미 불러온 날도 다시 받기, sent = 불러오기 Worker에 부탁을 보냈다, quiet = 저절로(AC-18118.4) */
+type Run = { span: DateRange; months: string[]; again: boolean; sent: boolean; quiet: boolean }
+/** 올리는 걸음(받은 엑셀 수는 부르는 쪽이 붙인다) */
+type OnStep = (step: Pick<UisPullProgress, 'step' | 'done' | 'total'>) => void
 
 export function UisPullProvider({ hospitalId, children }: { hospitalId: string; children: ReactNode }) {
   const clinic = useClinicProfile()
@@ -57,6 +59,10 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
   /** 앞에서 못 올린 달. 다음 올리기에 함께 보낸다 */
   const owed = useRef<string[]>([])
   const retry = useRef<{ batch: Batch; done: Done } | null>(null)
+  /** 멈춘 불러오기가 '이미 불러온 날도 다시 받기'였나. 이어 받기도 그대로 한다 — 아니면 남은 날을 옛 자료로 다 된 것으로 본다 */
+  const redo = useRef(false)
+  /** 대시보드에서 누른 불러오기가 끝나면 될 pickedAt(PullContext) */
+  const dashDue = useRef(0)
   /** 저절로 불러오기를 마지막에 끝낸 때 */
   const quietAt = useRef(0)
   /** 밀린 새 엑셀을 본 날 */
@@ -79,7 +85,7 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
 
   // ── 서버에 올리기(합계만) ───────────────────────────────────
   const publish = useCallback(
-    ({ side = false, ...batch }: Omit<Batch, 'side'> & { side?: boolean }, onStep?: (progress: UisPullProgress) => void): Promise<PublishEnd> => {
+    ({ side = false, ...batch }: Omit<Batch, 'side'> & { side?: boolean }, onStep?: OnStep): Promise<PublishEnd> => {
       const work = async (): Promise<PublishEnd> => {
         let used: Worker | null = null
         const months = side ? batch.months : [...new Set([...owed.current, ...batch.months])].sort()
@@ -87,7 +93,7 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
         const end = await Promise.all([import('./publish'), import('./pullInputs')])
           .then(([{ publishUis }, { publishDeps }]) =>
             publishUis(
-              { ...batch, months, today: todayInKorea(), nowHm: nowHm(), onStep: (step, done, total) => onStep?.({ step, done, total, files: 0, filesTotal: 0 }) },
+              { ...batch, months, today: todayInKorea(), nowHm: nowHm(), onStep: (step, done, total) => onStep?.({ step, done, total }) },
               publishDeps(hospitalId, (worker) => {
                 used = worker
                 return attachNow.current(worker)
@@ -127,7 +133,8 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
   /** 올리는 동안 진행을 보이고, 끝나면 끝 상자를 보인다 */
   const finish = useCallback(
     async (batch: Batch, done: Done) => {
-      const { failed, cards } = await publish(batch, (progress) => setView({ kind: 'run', span: batch.span, progress }))
+      const { files } = done
+      const { failed, cards } = await publish(batch, (step) => setView({ kind: 'run', span: batch.span, progress: { ...step, files, filesTotal: files } }))
       const shown: Done = { ...done, cards: cards ?? done.cards }
       retry.current = failed.length === 0 ? null : { batch: { ...batch, parts: failed }, done: shown }
       run.current = null
@@ -153,6 +160,7 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
     (now: Run, left: DateRange | null, code: ErrorCode | null) => {
       if (now.quiet) return void quietOver(false)
       run.current = null
+      redo.current = now.again
       setView({ kind: 'stopped', span: now.span, left, code })
     },
     [quietOver],
@@ -163,7 +171,8 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
       let ok = result.end === 'done'
       if (ok || result.days.length > 0) {
         const batch: Batch = { span, months, misses: missesOf(result.gaps), parts: ['days', 'books', 'quick'] }
-        const { failed } = await publish(batch, (progress) => setView({ kind: 'run', span, progress }))
+        const { files } = result
+        const { failed } = await publish(batch, (step) => setView({ kind: 'run', span, progress: { ...step, files, filesTotal: files } }))
         ok &&= failed.length === 0
       }
       await quietOver(ok)
@@ -177,17 +186,19 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
       const now = run.current
       if (now === null) return
       const { span } = now
+      const over = result.end === 'done'
       if (result.days.length > 0 || result.rsv) setEpoch((n) => n + 1)
       if (now.quiet) return void quietEnded(now, result)
       // 다 받았으면 받을 날이 든 달 모두(쉰 날만 받은 달도 덮은 기간이 된다), 멈췄으면 받은 날의 달
-      const batch: Batch = { span, months: result.end === 'done' ? now.months : [...new Set(result.days.map(monthOf))], misses: missesOf(result.gaps) }
-      if (result.end === 'done') {
+      const batch: Batch = { span, months: over ? now.months : [...new Set(result.days.map(monthOf))], misses: missesOf(result.gaps) }
+      if (over && result.left === null) {
         void finish(batch, { span, days: result.days.length, files: result.files, cards: null, gaps: result.gaps, rsv: result.rsv }).then(() => show(span))
         return
       }
-      halt(now, result.left, result.end === 'stopped' ? null : known(result.code))
+      // 끝까지 돌았어도 못 받은 날이 남았으면 다 된 것이 아니다. 멈춘 것과 같이 남은 날을 알린다(AC-18112.5)
+      halt(now, result.left, result.end === 'failed' ? known(result.code) : null)
       // 받은 날까지의 숫자는 뒤에서 올린다
-      if (result.days.length > 0) void publish(batch)
+      if (over || result.days.length > 0) void publish(batch)
     },
     [finish, halt, publish, quietEnded, show],
   )
@@ -252,8 +263,8 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
 
   // ── 화면이 부르는 것 ────────────────────────────────────────
   const begin = useCallback(
-    (mine: Run, again: boolean, now: string) => {
-      const { span, quiet } = mine
+    (mine: Run, now: string) => {
+      const { span, again, quiet } = mine
       run.current = mine
       setView({ kind: 'run', span, progress: null })
       import('./pullInputs')
@@ -286,7 +297,7 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
         return
       }
       const months = planPull({ span, index, again, today: now }).map((chunk) => chunk.month)
-      begin({ span, months, sent: false, quiet: false }, again, now)
+      begin({ span, months, again, sent: false, quiet: false }, now)
     },
     [begin, door, index, publish, show],
   )
@@ -296,7 +307,7 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
     if (status?.quiet.due !== true || door === null || client.current === null || run.current !== null || Date.now() - quietAt.current < QUIET_GAP_MS) return
     const now = todayInKorea()
     const span = quietSpan(now)
-    begin({ span, months: quietMonths(span), sent: false, quiet: true }, false, now)
+    begin({ span, months: quietMonths(span), again: false, sent: false, quiet: true }, now)
   }, [status, door, begin])
 
   // 로그인 없이 올린 날은 새 엑셀이 빠져 있다. 하루 한 번 보고 이 PC 자료가 더 새것인 달만 뒤에서 올린다(AC-18118.6)
@@ -314,7 +325,7 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
 
   const resume = useCallback(() => {
     if (view.kind !== 'stopped') return
-    start(view.left ?? view.span, false)
+    start(view.left ?? view.span, redo.current)
   }, [view, start])
 
   const stop = useCallback(() => {
@@ -331,15 +342,16 @@ export function UisPullProvider({ hospitalId, children }: { hospitalId: string; 
   const retryPublish = useCallback(() => {
     const last = retry.current
     if (last === null || run.current !== null) return
-    run.current = { span: last.batch.span, months: last.batch.months, sent: true, quiet: false }
-    setView({ kind: 'run', span: last.batch.span, progress: { step: 'publish', done: 0, total: 0, files: 0, filesTotal: 0 } })
+    const { files } = last.done
+    run.current = { span: last.batch.span, months: last.batch.months, again: false, sent: true, quiet: false }
+    setView({ kind: 'run', span: last.batch.span, progress: { step: 'publish', done: 0, total: 0, files, filesTotal: files } })
     void finish(last.batch, last.done)
   }, [finish])
 
   const count = useCallback((span: DateRange, again: boolean) => countPullDays({ span, index, again, today }), [index, today])
 
   const hook = useMemo(
-    (): PullHook => ({ on, today, hospitalId: on ? hospitalId : null, link, index, view, epoch, published, picked: pick.span, pickedAt: pick.at, count, start, resume, stop, close, retryPublish, attach }),
+    (): PullHook => ({ on, today, hospitalId: on ? hospitalId : null, link, index, view, epoch, published, picked: pick.span, pickedAt: pick.at, dashDue, count, start, resume, stop, close, retryPublish, attach }),
     [on, today, hospitalId, link, index, view, epoch, published, pick, count, start, resume, stop, close, retryPublish, attach],
   )
   return (

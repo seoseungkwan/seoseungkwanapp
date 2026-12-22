@@ -1,3 +1,4 @@
+import { compareYmd } from '@/lib/analytics/dates'
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { StatsRowsData } from '@/workers/stats/helperData'
@@ -29,4 +30,15 @@ export type BoardComputeInput = {
   appts: readonly BoardAppt[]
   // 환자가 머문 시간 카드의 볼 · 뺄 처방 코드(병원 설정, new-stay AC-10903.2). 없으면 빈 코드(모든 내원)
   stay?: StayCodes
+  /**
+   * 아는 날 덩어리(자료 불러오기로 받은 의사랑, specs/uis-helper AC-18113.2). 없으면(비트 · 손으로 넣은 엑셀) rows의 기간 하나다.
+   * rows는 보는 기간이 든 덩어리까지만 자른 것이고(from · to = 그 덩어리), 견줄 기간은 다른 덩어리에 있을 수 있어 그 앞 줄도 들어 있다
+   */
+  held?: readonly DateRange[]
+}
+
+/** 그 기간이 다 드는 아는 날 덩어리. 없으면 null */
+export function knownRun({ rows, held }: Pick<BoardComputeInput, 'rows' | 'held'>, { from, to }: DateRange): DateRange | null {
+  const runs = held ?? [{ from: rows.from, to: rows.to }]
+  return runs.find((run) => compareYmd(run.from, from) <= 0 && compareYmd(to, run.to) <= 0) ?? null
 }
