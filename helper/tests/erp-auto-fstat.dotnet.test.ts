@@ -177,7 +177,7 @@ describe('REQ-17011 · REQ-17022 소스 글자', () => {
     // 파일 이름 칸 · 사유 칸 두 곳만 글을 넣는다
     expect(all.match(/Native\.SetText\(/g) ?? []).toHaveLength(2)
     expect(all).toContain('Native.SetText(edit, path)')
-    expect(all).toContain('Native.SetText(box, FstatNames.PrivacyReason)')
+    expect(all).toContain('Native.SetText(box, _reason)')
     expect(all).toMatch(/!element\.Patterns\.Invoke\.IsSupported && Native\.ClassOf\(hwnd\)\.IndexOf\("BUTTON"/)
     // 다른 프로세스 메모리에 쓰는 날짜 읽기는 쓰지 않는다(AC-17011.7)
     expect(all).not.toMatch(/DTM_GETSYSTEMTIME/)

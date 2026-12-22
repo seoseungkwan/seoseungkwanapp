@@ -1028,7 +1028,9 @@ describe('AC-601.14·AC-516.3: 저장 숫자를 읽는 곳은 한 곳이다', ()
     const users = appFiles('src').filter((f) => uses.test(code(read(join(ROOT, f)))))
     // 체험판(specs/demo)의 둘은 읽는 곳이 아니라 이 표를 흉내 내는 쪽이다(지어낸 줄 · 저장 규칙)
     const demo = ['src/lib/demo/packs/stats/index.ts', 'src/lib/demo/packs/stats/tables.ts']
-    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, ...demo, 'src/lib/storage/dashDays.ts'])
+    // 조용한 쪽(specs/quiet-upload)의 열쇠 클라이언트는 저장 함수 이름(save_dash_days)만 바꿔 부르고 읽지 않는다
+    const quiet = 'src/lib/storage/keyClient.ts'
+    expect(users.sort()).toEqual(['src/components/dashboard/live/saveBitDays.ts', LIVE, ...demo, 'src/lib/storage/dashDays.ts', quiet])
   }, 60_000) // src 전체 파일을 훑는다 — 여러 시험이 함께 도는 PC에서 기본 5초를 넘는 일이 있어 넉넉히 둔다
 
   it("AC-516.3: 브리핑 폴더의 'use client'는 지금처럼 폰 아래 단추 파일 하나뿐이다", () => {

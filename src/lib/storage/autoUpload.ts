@@ -53,10 +53,10 @@ async function call(send: (client: Client) => PromiseLike<Reply>): Promise<unkno
 }
 
 /** 표 쪽을 짧은 쪽이 올 때까지 읽고 줄마다 바꾼다. 쪽 하나라도 실패·줄 하나라도 틀리면 AutoUploadError */
-async function readPages<T>(page: (client: Client, first: number, last: number) => PromiseLike<Reply>, toRow: (row: ReadRow) => T | null): Promise<T[]> {
+async function readPages<T>(page: (client: Client, first: number, last: number) => PromiseLike<Reply>, toRow: (row: ReadRow) => T | null, given?: Client): Promise<T[]> {
   let client: Client
   try {
-    client = supabaseBrowser()
+    client = given ?? supabaseBrowser()
   } catch {
     return fail()
   }
@@ -137,9 +137,9 @@ function toQtyMark(row: ReadRow): [string, boolean] | null {
  * 데스크 길 총투여량 표시(spec inv-bit-out AC-17702.5): rpc('desk_sales_qty_marks')를 day 차례로 1,000줄씩 다 읽어 날 → day_qty.
  * 함수가 아직 없거나(SQL 전) 실패 · 줄 모양이 틀리면 null — 부른 쪽은 dayQty 없이 지금처럼 판단한다(던지지 않는다)
  */
-export async function readDeskQtyMarks(from: string, to: string): Promise<ReadonlyMap<string, boolean> | null> {
+export async function readDeskQtyMarks(from: string, to: string, given?: Client): Promise<ReadonlyMap<string, boolean> | null> {
   try {
-    const rows = await readPages((client, first, last) => client.rpc('desk_sales_qty_marks', { p_from: from, p_to: to }).order('day').range(first, last), toQtyMark)
+    const rows = await readPages((client, first, last) => client.rpc('desk_sales_qty_marks', { p_from: from, p_to: to }).order('day').range(first, last), toQtyMark, given)
     return new Map(rows)
   } catch {
     return null
@@ -150,9 +150,12 @@ export async function readDeskQtyMarks(from: string, to: string): Promise<Readon
  * 데스크 저장 표시 읽기(deskUpload.ts readDeskSalesMarks)에 같은 기간의 총투여량 표시를 붙인다(spec inv-bit-out AC-17702.5).
  * 데스크 표시 읽기가 실패하면 그 오류 그대로, 총투여량 표시만 실패하면 dayQty 없이 받은 표시 그대로. 표시에 없는 날은 dayQty 열쇠 없음
  */
-export function withDeskQty(read: (from: string, to: string) => Promise<SavedSalesMark[]>): (from: string, to: string) => Promise<SavedSalesMark[]> {
+export function withDeskQty(
+  read: (from: string, to: string) => Promise<SavedSalesMark[]>,
+  given?: Client,
+): (from: string, to: string) => Promise<SavedSalesMark[]> {
   return async (from, to) => {
-    const [marks, qty] = await Promise.all([read(from, to), readDeskQtyMarks(from, to)])
+    const [marks, qty] = await Promise.all([read(from, to), readDeskQtyMarks(from, to, given)])
     if (qty === null) return marks
     return marks.map((mark) => {
       const dayQty = qty.get(mark.date)

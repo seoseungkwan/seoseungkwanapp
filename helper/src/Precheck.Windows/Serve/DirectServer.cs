@@ -38,6 +38,7 @@ public sealed class DirectServer : IDisposable
     private bool wanted;
     private bool disposed;
     private int active;
+    private volatile TcpClient? quietSession;
 
     /// <param name="table">명령 표(손잡기의 Host·Origin, 기본 번호).</param>
     /// <param name="newDispatcher">연결마다 처리기 묶음을 만든다. 인자는 그 연결의 신호(끊긴 뒤 30분)다.</param>
@@ -87,6 +88,15 @@ public sealed class DirectServer : IDisposable
 
     /// <summary>손잡기를 지나 자리를 잡은 연결이 있나(그 연결의 처리기가 끝날 때까지 참). 새 판 바꾸기의 '웹 연결 없음' 조건.</summary>
     public bool HasActiveSession => Volatile.Read(ref active) != 0;
+
+    /// <summary>조용한 올리기가 켠 브라우저의 연결인가(spec quiet-upload AC-18206.5). 도는 동안만 둔다. 없거나 던지면 사람으로 본다.</summary>
+    public Func<TcpClient, bool>? QuietPeer { get; set; }
+
+    /// <summary>조용한 쪽이 아닌 연결이 자리를 청했다(잡았든 바쁨으로 닫혔든). 그 연결의 스레드에서 부른다.</summary>
+    public event Action? VisitorCame;
+
+    /// <summary>조용한 쪽이 쥔 연결만 끊는다. 사람이 쥐었거나 아무도 없으면 아무 일도 하지 않는다. 자리는 하던 명령이 멈추면 풀린다.</summary>
+    public void DropQuiet() => quietSession?.Close();
 
     /// <summary>듣기 시작. 번호를 못 잡으면 E-DIRECT-PORT를 남기고 retryDelay마다 다시 잡아 본다. 이미 듣고 있으면 그대로.</summary>
     public void Start()
@@ -221,7 +231,10 @@ public sealed class DirectServer : IDisposable
                 {
                     // 손잡기를 지났다: 쉬는 연결을 닫지 않는다(크롬은 핑을 보내지 않는다)
                     network.ReadTimeout = Timeout.Infinite;
+                    var quiet = IsQuiet(client);
                     claimed = Interlocked.CompareExchange(ref active, 1, 0) == 0;
+                    if (claimed && quiet) quietSession = client;
+                    if (!quiet) VisitorCame?.Invoke();
                     return !claimed;
                 });
                 if (end == SessionEnd.Crashed) crashed?.Invoke();
@@ -234,7 +247,23 @@ public sealed class DirectServer : IDisposable
         }
         finally
         {
-            if (claimed) Volatile.Write(ref active, 0);
+            if (claimed)
+            {
+                quietSession = null;
+                Volatile.Write(ref active, 0);
+            }
+        }
+    }
+
+    private bool IsQuiet(TcpClient client)
+    {
+        try
+        {
+            return QuietPeer?.Invoke(client) ?? false;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

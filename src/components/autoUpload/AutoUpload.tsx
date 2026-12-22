@@ -23,6 +23,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
 import { createStatsWorker } from '@/workers/statsClient'
 import { cohortFillOf } from './cohortFill'
+import { giveUploadKey } from './keyIssue'
 import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, type UploadGroups } from './runUpload'
 import { snapModeOf } from './snapMode'
 
@@ -40,6 +41,7 @@ import { snapModeOf } from './snapMode'
 // 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다.
 // 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3): 로그인 사용자 id(이 브라우저 세션)의 브라우저 저장소 표시를 injFill로 넘긴다
 // 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1)도 같은 사용자 id로 만들어 snapMode로 넘긴다(큰 의원은 그 달 나눠 읽기)
+// 올리기가 끝나면 이 PC 도우미에 올리기 열쇠를 맡긴다(spec quiet-upload REQ-18204) — 그 뒤로는 웹앱을 안 열어도 도우미가 스스로 올린다
 
 export const START_DELAY_MS = 15_000
 // 날짜 확인 사이(AC-2501.1)와 숨어서 끊긴 뒤 같은 날 다시 해 보는 수(AC-2501.8)
@@ -152,7 +154,7 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean, s
   const injFill = cohortFillOf(userId)
   const snapMode = snapModeOf(userId)
   if (signal.aborted) return 'ended'
-  return runUpload({
+  const end = await runUpload({
     access: noting(picked.access, saved),
     plan: picked.plan,
     readGroups: readGroupsWithPicks,
@@ -173,6 +175,10 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean, s
     injFill,
     snapMode,
   })
+  if (end !== 'lane-busy' && userId !== null) {
+    await giveUploadKey({ userId, today, signal, lane: { enterBackground }, open: () => openHelper({ allowPrompt: false, retryBusy: false }) })
+  }
+  return end
 }
 
 export function AutoUpload(): null {

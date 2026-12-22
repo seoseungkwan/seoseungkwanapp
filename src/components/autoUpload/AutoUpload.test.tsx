@@ -121,7 +121,10 @@ vi.mock('./snapMode', async (importOriginal) => {
 // 기본은 고른 처방 없음([])
 const { readRxPicks } = vi.hoisted(() => ({ readRxPicks: vi.fn() }))
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks, addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
+const { giveUploadKey } = vi.hoisted(() => ({ giveUploadKey: vi.fn() }))
+vi.mock('./keyIssue', () => ({ giveUploadKey }))
 beforeEach(() => {
+  giveUploadKey.mockReset().mockResolvedValue(undefined)
   readRxPicks.mockReset()
   readRxPicks.mockResolvedValue([])
 })
@@ -1278,5 +1281,54 @@ describe('AC-12702.1 AutoUpload — 끝나면 저장본 다시 읽기 신호', (
     await settled()
     await settled()
     expect(heard).not.toHaveBeenCalled()
+  })
+})
+
+// 올리기 열쇠 맡기(spec quiet-upload REQ-18204)는 언제 · 무엇을 주고 부르는지만 본다(일은 keyIssue.test.ts가 본다)
+describe('AC-18204.1 AutoUpload — 올리기가 끝나면 올리기 열쇠를 맡긴다', () => {
+  it('AC-18204.1 로그인한 사용자로 올리기를 마친 뒤 한 번 부르고 화면에는 아무것도 없다', async () => {
+    world.userId = 'user-key-a'
+    const { container } = await opened()
+    await untilReport()
+    await vi.waitFor(() => expect(giveUploadKey).toHaveBeenCalledTimes(1), { timeout: 30_000, interval: 10 })
+    const [deps] = giveUploadKey.mock.calls[0] as [{ userId: string; today: string; open: () => unknown }]
+    expect([deps.userId, deps.today]).toEqual(['user-key-a', todayInKorea()])
+    const before = world.bridges
+    deps.open()
+    await settled()
+    expect(world.bridges).toBe(before + 1)
+    expect(connectScreenBridge.mock.lastCall).toMatchObject([{ allowPrompt: false, retryBusy: false }])
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('AC-18204.2 세션이 없거나 · 병원 계획이 없거나 · 보는 중이면 부르지 않는다', async () => {
+    await opened()
+    await untilReport()
+    await settled()
+    cleanup()
+    world.userId = 'user-key-b'
+    as('none')
+    await opened()
+    await settled()
+    cleanup()
+    as('owner')
+    cookie = `ssk_view=${KEY}`
+    await opened()
+    await settled()
+    expect(giveUploadKey).not.toHaveBeenCalled()
+  })
+
+  it('AC-18204.3 비트 화면이 통로를 쓰는 중이라 못 올렸으면 그때는 부르지 않는다', async () => {
+    world.userId = 'user-key-c'
+    const onFree = () => {}
+    enterScreen(onFree)
+    try {
+      await opened()
+      await settled()
+      expect(giveUploadKey).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+      leaveScreen()
+    }
   })
 })

@@ -45,7 +45,8 @@ type Period = { from: string; to: string } // YYYY-MM-DD
 /** 명령별 args 모양(도우미가 commands.json으로 다시 검사한다) */
 export type ArgsMap = {
   hello: Empty
-  'bit.check': Empty
+  // uploadKey: 올리기 열쇠(spec quiet-upload) — 'state' = 해시 묻기, 'read' = 조용한 쪽만, 64자리 16진수 = 맡기기. QUIET_HELPER부터 보낸다
+  'bit.check': { uploadKey?: string }
   'bit.register': Empty
   'claim.dates': Period
   'claim.month': Period
@@ -98,7 +99,7 @@ export type SheetResult = Record<string, unknown>
 
 export type ResultMap = {
   // 병원 이름은 없다: 화면은 사이트가 가진 병원 이름을 쓴다 (AC-005.10)
-  'bit.check': { steps: BitCheckStep[]; registered: boolean; institutionCode?: string }
+  'bit.check': { steps: BitCheckStep[]; registered: boolean; institutionCode?: string; uploadKey?: string }
   'bit.register': { registered: boolean }
   'claim.dates': { days: DayCount[] }
   'revenue.days': RevenueDaysResult

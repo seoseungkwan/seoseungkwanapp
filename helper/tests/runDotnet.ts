@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PROJECT = path.join('helper', 'tests', 'Precheck.Core.Tests')
+const WINDOWS_PROJECT = path.join('helper', 'tests', 'Precheck.Windows.Tests')
 const LOCK = path.join(os.tmpdir(), 'precheck-dotnet.lock')
 const DEFAULT_TIMEOUT_MS = 300_000
 
@@ -147,18 +148,27 @@ function spawnDotnet(args: string[], timeoutMs: number): { code: number; output:
   }
 }
 
+/** 윈도우 부분 시험(net48, Precheck.Windows.Tests)을 같은 잠금 안에서 돌린다. 윈도우 PC에서만 부른다 */
+export function runWindowsDotnet(filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {
+  return runTests([WINDOWS_PROJECT], filter, opts)
+}
+
 /**
  * C# 시험 프로젝트 하나를 거르기로 돌린다. project 처음 값은 도우미 Core 시험(지금 것)이고,
  * ERP 자동 마감 시험은 `{ project: 'helper/tests/ErpAuto.Core.Tests' }`처럼 helper/tests 아래 폴더를 준다(spec erp-auto TASK-1)
  */
 export function runDotnet(filter: string, opts?: { timeoutMs?: number; project?: string }): { code: number; output: string } {
-  if (!/^[A-Za-z0-9_.]+$/.test(filter)) throw new Error(`시험 거르기 이름이 틀렸다: ${filter}`)
   const project = opts?.project === undefined ? PROJECT : opts.project.split('/').join(path.sep)
   if (opts?.project !== undefined && (!/^helper\/tests\/[A-Za-z0-9_.]+$/.test(opts.project) || opts.project.includes('..'))) {
     throw new Error(`시험 프로젝트 경로가 틀렸다: ${opts.project}`)
   }
+  return runTests([project, '-f', 'net10.0'], filter, opts)
+}
+
+function runTests(project: string[], filter: string, opts?: { timeoutMs?: number }): { code: number; output: string } {
+  if (!/^[A-Za-z0-9_.]+$/.test(filter)) throw new Error(`시험 거르기 이름이 틀렸다: ${filter}`)
   const run = spawnDotnet(
-    ['test', project, '-f', 'net10.0', '--filter', `FullyQualifiedName~${filter}`, '--logger', 'console;verbosity=normal'],
+    ['test', ...project, '--filter', `FullyQualifiedName~${filter}`, '--logger', 'console;verbosity=normal'],
     opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   )
   // 거르기에 맞는 시험이 하나도 없으면 dotnet test는 0으로 끝난다. 아무것도 시험하지 않은 것은 통과가 아니다

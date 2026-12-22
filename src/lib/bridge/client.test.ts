@@ -433,9 +433,9 @@ describe('AC-004.6 숫자·상태 명령의 답 모양 검사', () => {
     expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
   })
 
-  it('AC-005.10 ResultOf<bit.check> 타입은 {steps, registered, institutionCode?}이고 hospitalName이 없다', () => {
+  it('AC-005.10 ResultOf<bit.check> 타입은 {steps, registered, institutionCode?, uploadKey?}이고 hospitalName이 없다', () => {
     // 타입 검사(tsc·next build)에서 확인한다
-    expectTypeOf<keyof ResultOf<'bit.check'>>().toEqualTypeOf<'steps' | 'registered' | 'institutionCode'>()
+    expectTypeOf<keyof ResultOf<'bit.check'>>().toEqualTypeOf<'steps' | 'registered' | 'institutionCode' | 'uploadKey'>()
     expectTypeOf<ResultOf<'bit.check'>['institutionCode']>().toEqualTypeOf<string | undefined>()
   })
 
