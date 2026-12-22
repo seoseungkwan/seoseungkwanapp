@@ -733,7 +733,7 @@ describe('AC-6302.3·AC-6302.4: 물리치료 칸', () => {
     notBitPc()
     drawWith(SAVED_KEYED, PT_GROUPS)
     const row = kpiRow(todaySection())
-    expect(tokens(row.getAttribute('class') ?? '')).toEqual(tokens('grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 md:max-[900px]:grid-cols-4 max-md:grid-cols-2 max-md:gap-2.5'))
+    expect(tokens(row.getAttribute('class') ?? '')).toEqual(tokens('grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25 md:max-lg:[--fs-metric:clamp(26px,3.47vw,34px)] md:max-lg:[--fs-title:clamp(15px,2.04vw,20px)] max-md:grid-cols-2 max-md:gap-2.5'))
     expect(row.children).toHaveLength(7)
     const cells = kpiCells()
     expect(cells).toHaveLength(6)
