@@ -16,6 +16,7 @@ import { useReadOnly } from '@/components/shell/viewing'
 import { Toast } from '@/components/ui/Toast'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
 import { canReachHelper, chromeRuntime } from '@/lib/helperLink/connect'
+import type { DaySales } from '@/lib/revenue/daySales'
 import type { Honorific } from '@/types/clinicProfile'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
@@ -24,9 +25,10 @@ import { createStatsWorker } from '@/workers/statsClient'
 import { DataBoard } from './DataBoard'
 import { DateControl, inDateRange } from './DateControl'
 import { BIT_IN_USE, ReadFailed, ReadingBlock, RereadAlert, SavedRefreshAlert, StatusHeader, UnreadableNote, type SavedRefresh } from './ReadStatus'
-import { readBitDays, type ReadResult } from './readBitDays'
+import { LOOKBACK_DAYS, readBitDays, type ReadResult } from './readBitDays'
 import type { DashboardGroups } from './rxGroups'
 import { saveBitDays } from './saveBitDays'
+import { useDaySales } from './useDaySales'
 
 // 비트에서 읽어 대시보드를 그리는 화면 (bit-dashboard REQ-601, design.md '### 화면', 시안 docs/mockups/bit-dashboard/gen.py state_body).
 // 서버가 그린 첫 모양은 initial 그대로이고, 효과 안에서 chrome.runtime이 있거나 크롬 허용이 된(바로 잇기) 때만 읽는다. 화면 상태에는 일 숫자만 담는다(AC-601.9).
@@ -219,6 +221,9 @@ export function BitDashboard({
   // 옛 기간을 보는 중이면 그 기간 날 줄로 그린다(uis-helper AC-18112.7)
   const oldDays = isUis ? (show?.days ?? null) : null
   const status = isUis ? firstStatus(oldDays === null ? initial : { kind: 'data', days: oldDays }) : readStatus
+  // 이 PC 비트에서 읽은 오늘 매출(spec dash-money REQ-18702). selling = 날 숫자는 왔고 매출을 읽는 중
+  const [bitSales, setBitSales] = useState<{ day: string; value: DaySales } | null>(null)
+  const [selling, setSelling] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [picked, setPicked] = useState<string | null>(null) // 고른 지난 날. null이면 오늘이라, 연 채 날짜가 바뀌어도 오늘을 따라간다
   const pressedNow = useRef(false) // 직접 눌렀다는 표시: 다음 읽기 하나에만 쓴다
@@ -291,6 +296,8 @@ export function BitDashboard({
     const read = () => {
       setStatus(startRead)
       const savable = groupsKnown.current // 이 읽기에 실은 묶음 정의로 정한다
+      let saving: Promise<boolean> | undefined
+      let todayRow: DayPayload[] = []
       void readBitDays({
         runtime,
         createWorker: createStatsWorker,
@@ -298,7 +305,16 @@ export function BitDashboard({
         signal: leaving.signal,
         groups: groupDefs.current,
         onDays: (days, institutionCode) => {
-          if (savable) void saveBitDays({ today, days, institutionCode })
+          setSelling(true)
+          todayRow = days.filter(({ day }) => day === today)
+          if (savable) saving = saveBitDays({ today, days, institutionCode })
+        },
+        // 오늘 매출은 날 숫자 뒤에 온다: 화면에 보이고, 날 줄이 저장됐으면 오늘 줄에 실어 한 번 더 저장한다(dash-money AC-18702.3)
+        onSales: (value, institutionCode) => {
+          setSelling(false)
+          if (leaving.signal.aborted || value === null) return
+          setBitSales({ day: today, value })
+          if (todayRow.length > 0) void saving?.then((saved) => (saved ? saveBitDays({ today, days: todayRow, institutionCode, sales: value }) : false))
         },
       }).then((result) => {
         // 떠났거나 개발 모드가 효과를 다시 돌렸다: 취소한 읽기의 답은 쓰지 않는다
@@ -345,6 +361,14 @@ export function BitDashboard({
             savedRefresh.onRefresh()
           },
         }
+  // 매출 카드(spec dash-money REQ-18703): 저장 숫자가 새로 올 때(initial)마다 다시 읽는다. 통계 탭이 숨겨진 계정에는 읽지도 보이지도 않는다
+  const showSales = !hiddenTabs.includes('/stats')
+  const savedSales = useDaySales(showSales && status.kind === 'data', oldSpan?.from ?? addDays(today, -LOOKBACK_DAYS), oldSpan?.to ?? today, initial)
+  const money = {
+    sales: savedSales,
+    bitSales: !isUis && bitSales?.day === today ? bitSales.value : null,
+    waiting: !isUis && status.kind === 'data' && (status.reading || selling),
+  }
   const noticeOf = (look: WarrantyLook) => (typeof notice === 'function' ? notice(look) : notice)
   // 묶음·옛 기간 읽기는 DashboardAnalysis의 새 prop이 아니라 source 안으로 간다(tab-frame AC-312.2)
   const source: SummarySource =
@@ -375,7 +399,8 @@ export function BitDashboard({
         dateLine={<DateControl today={today} selected={selected} onChange={changeDay} span={oldSpan} />}
         rules={rules?.('below')}
         notice={noticeOf('card')}
-        statsLink={!hiddenTabs.includes('/stats')}
+        money={money}
+        statsLink={showSales}
       />
     ) : (
       <DashboardAnalysis today={today} day={selected} source={source} {...look} />

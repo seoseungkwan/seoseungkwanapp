@@ -11,9 +11,10 @@ import { REST, RISE, riseAt } from '@/components/dashboard/summary/rise'
 import type { SummarySource } from '@/components/dashboard/summary/source'
 import type { Honorific } from '@/types/clinicProfile'
 import type { DayPayload } from '@/types/payload'
+import { MoneySection, type MoneySectionProps } from './MoneySection'
 
 // 숫자가 있는 대시보드의 몸(ui-mockb REQ-17204 AC-17204.1, design.md §5 3~8, 시안 docs/mockups/ui-glow/b ?p=1 dashboard()). BitDashboard가 숫자가 있을 때만 놓는다.
-// 위에서 아래로: 오늘 하루(제목 줄 오른쪽 날짜 고르기 · 숫자 카드 여섯) → Q 띠(rules, 있을 때만) →
+// 위에서 아래로: 오늘 하루(제목 줄 오른쪽 날짜 고르기 · 숫자 카드 여섯) → 오늘 매출 · 처방 묶음(MoneySection, spec dash-money) → Q 띠(rules, 있을 때만) →
 // 두 칸(1.67 : 1, 사이 17px — 앱 간격 단계, 시안 18px) [왼쪽 보고 문장 카드 · 환자 수 추이 카드 | 오른쪽 재고 카드 · 무상 수리 카드(notice) · 고시·공지 카드] →
 // AI 경영 리포트(온 너비, 일 숫자가 하나라도 있을 때만 — AC-2704.1) → 나머지 그래프 카드 셋(두 칸 격자).
 // 오른쪽 칸 카드가 모두 없으면(알림 없음 · 데스크) 그 칸이 접혀 왼쪽이 온 너비다. 기간별 흐름의 고른 기간은 useFlow 하나를 두 자리가 같이 쓴다.
@@ -37,11 +38,13 @@ export type DataBoardProps = {
   rules?: ReactNode
   /** 오른쪽 칸 무상 수리 카드(WarrantyNotice look="card") */
   notice?: ReactNode
-  /** 환자 수 추이 카드의 "통계에서 보기"를 그리나(통계 탭이 숨겨진 계정이면 거짓, ui-mockb AC-17204.1). 없으면 그린다 */
+  /** '오늘 매출 · 처방 묶음' 줄의 매출(spec dash-money REQ-18703) */
+  money: Pick<MoneySectionProps, 'sales' | 'bitSales' | 'waiting'>
+  /** 환자 수 추이 카드의 "통계에서 보기"를 그리나(통계 탭이 숨겨진 계정이면 거짓, ui-mockb AC-17204.1). 없으면 그린다. 매출 카드도 같다(dash-money AC-18704.5) */
   statsLink?: boolean
 }
 
-export function DataBoard({ today, selected, days, source, honorific, uis, ptKey, emptyChip, emptyText, emptyNote, dateLine, rules, notice, statsLink }: DataBoardProps) {
+export function DataBoard({ today, selected, days, source, honorific, uis, ptKey, emptyChip, emptyText, emptyNote, dateLine, rules, notice, money, statsLink = true }: DataBoardProps) {
   const flow = useFlow(today, source)
   return (
     <>
@@ -57,6 +60,7 @@ export function DataBoard({ today, selected, days, source, honorific, uis, ptKey
         uis={uis}
         dateLine={dateLine}
       />
+      <MoneySection today={today} day={selected} days={days} groups={source.kind === 'data' ? source.groups : []} ptKey={ptKey} {...money} showSales={statsLink} uis={uis} />
       {rules}
       <div data-part="board" className="mt-5.25 flex items-start gap-4.25">
         <div data-part="main" className="flex min-w-0 flex-[1.67] flex-col gap-4.25">
