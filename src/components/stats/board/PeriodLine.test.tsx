@@ -150,7 +150,8 @@ describe('AC-10003.1 기간 줄 차례', () => {
     expect(screen.getByText('11/5–12/4').tagName).toBe('B')
     const button = screen.getByRole('button', { name: '이 기간 불러오기' })
     expect(button.hasAttribute('data-sheen')).toBe(true)
-    expect(button.className).toBe(ds.button.primary)
+    // 폰(768px 미만)에서만 꽉 찬 폭(mobile-ui AC-18703.1) — PC 모양은 주 단추 그대로
+    expect(button.className).toBe(`${ds.button.primary} max-md:self-stretch max-md:w-full`)
   })
 })
 

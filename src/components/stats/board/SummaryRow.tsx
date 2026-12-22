@@ -207,8 +207,8 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
 // 등장(data-rise, 160 + i·94ms) · 늘고 준 뜻 테두리(좋아짐 positive · 나빠짐 negative · 그 밖 plain) · 작은 선(그 칸 카드 그림의 값, 두 점 이상일 때만).
 // 카드는 지금처럼 누르는 단추(그 카드로 가기)이고 이름 · 값 글 · 흐림(거르기를 못 따르는 칸)은 그대로다
 const CARD = `${ds.metric.card} cursor-pointer text-left transition hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent`
-// 칸 수만큼 줄을 나눈다(원장님 탭은 원장님 수에 따라 1~4칸)
-const COLS = ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4'] as const
+// 칸 수만큼 줄을 나눈다(원장님 탭은 원장님 수에 따라 1~4칸). 폰(768px 미만, mobile-ui AC-18703.2)은 2칸 이상이면 2열, 1칸은 한 열 그대로
+const COLS = ['grid-cols-1', 'grid-cols-2 max-md:grid-cols-2', 'grid-cols-3 max-md:grid-cols-2', 'grid-cols-4 max-md:grid-cols-2'] as const
 const RISE_MS = 160
 const RISE_STEP_MS = 94
 
@@ -271,7 +271,7 @@ export function SummaryRow({ tab, data, ctx, renderValue, onJump }: Props) {
   const cells = useMemo(() => cellsOf(tab, data, ctx), [tab, data, ctx])
   const tabName = BOARD_TABS.find((one) => one.id === tab)?.name ?? ''
   return (
-    <div role="group" aria-label={`${tabName} 위 ${cells.length}칸`} className={`grid ${COLS[cells.length - 1] ?? 'grid-cols-4'} gap-3.5`}>
+    <div role="group" aria-label={`${tabName} 위 ${cells.length}칸`} className={`grid ${COLS[cells.length - 1] ?? COLS[3]} gap-3.5`}>
       {cells.map((cell, i) => {
         const tone = toneOf(cell.value)
         const delay = RISE_MS + i * RISE_STEP_MS

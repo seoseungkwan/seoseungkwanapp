@@ -97,7 +97,8 @@ export function GroupBlock({ group, items, folded, onFold, data, ctx, renderCard
       ) : (
         <div className="flex flex-col gap-4">
           {pack(items).map((row) => (
-            <div key={row.items.map((item) => item.id).join(',')} className={`grid gap-4 ${ROW_COLS[row.kind]}`}>
+            // 폰(768px 미만, mobile-ui AC-18703.3)은 줄 짓기 모양과 상관없이 한 열
+            <div key={row.items.map((item) => item.id).join(',')} className={`grid gap-4 ${ROW_COLS[row.kind]} max-md:grid-cols-1`}>
               {row.items.map((item) => (
                 <div key={`${item.id}|${rxKey}`} id={cardDomId(item.id)} className={`grid min-w-0 ${SCROLL_MARGIN}`}>
                   {renderCard(item, ctx, 'stats', hooks)}
