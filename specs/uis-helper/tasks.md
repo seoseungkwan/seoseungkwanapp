@@ -86,10 +86,16 @@
 
 # Phase 5
 
-## TASK-13: 웹앱을 안 열어도 올라가기
-- REQ: REQ-18118
-- Files: helper/src/ErpAuto.Tray/**, helper/tests/ErpAuto.Windows.Tests/Tray/**, helper/tests/uis-helper-quiet.dotnet.test.ts, src/app/uis-pull/**, src/components/uispull/**, src/middleware.ts, src/middleware.test.ts
-- Tests: helper/tests/uis-helper-quiet.dotnet.test.ts, src/components/uispull/quiet.test.tsx
+## TASK-13: 웹앱을 안 열어도 올라가기 — 웹 · DB
+- REQ: REQ-18118 (AC-18118.2 · .4 · .6 · .7 · .8)
+- Files: supabase/migrations/20261222140000_uis_key.sql, supabase/uisKey.rls.test.ts, src/lib/bridge/uis*, src/types/uisDoor.ts, src/lib/storage/uisKey*.ts, src/lib/storage/keyClient.ts, src/components/uispull/**, src/app/(quiet)/uis-pull/**, src/lib/auth/gate.ts, src/lib/auth/gate.test.ts
+- Tests: supabase/uisKey.rls.test.ts, src/lib/storage/uisKeyClient.test.ts, src/components/uispull/quiet/quietPull.test.ts, src/components/uispull/quietDue.test.tsx
+- TDD: required
+
+## TASK-15: 웹앱을 안 열어도 올라가기 — 도우미
+- REQ: REQ-18118 (AC-18118.1 · .3 · .4 · .5 · .7)
+- Files: helper/src/ErpAuto.Tray/**, helper/src/ErpAuto.Core/**, helper/src/Precheck.Core/Quiet/**, helper/src/Precheck.Windows/Quiet/**, helper/src/Precheck.Windows/Serve/**, helper/src/Precheck.Helper/**, helper/tests/**
+- Tests: helper/tests/uis-helper-quiet.dotnet.test.ts
 - TDD: required
 
 ## TASK-12: 묶기 — 글 · 안내 · 화면 사진 · 설치 파일
