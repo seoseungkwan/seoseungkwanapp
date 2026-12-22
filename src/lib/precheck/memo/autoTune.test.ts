@@ -181,6 +181,19 @@ describe('물음', () => {
     expect(ask.b.edits).toEqual([{ path: '/TPL/iaEtc', before: base().TPL.iaEtc, after: 'IA {부위} {좌우} 시행' }])
   })
 
+  it('AC-18902.3 비트 메모마다 부위 앞에 좌우를 적었어도 부위 표기 · 고정 문구 고침을 만들지 않는다', async () => {
+    const noSide = (bit: string) => many(6, () => ({ code: 'KK090', site: 'knee', bit }), 'a')
+    const plain = await tune(noSide('◈IA injection of - knee'))
+    expect(plain.eval).toMatchObject({ visits: 6, same: 6 })
+    const result = await tune(noSide('◈IA injection of - Lt knee'))
+    const paths = [...result.pending.flatMap((change) => change.edits), ...result.asks.flatMap((ask) => [...ask.a.edits, ...ask.b.edits])].map((one) => one.path)
+    expect(paths.filter((path) => /siteNames|fixedPhrases/.test(path))).toEqual([])
+    expect(JSON.stringify([result.pending, result.asks])).not.toContain('Lt knee')
+    // 같은 진료에 이름만 바꾼 것은 지금처럼 부위 표기 고침이다
+    const named = await tune(noSide('◈IA injection of - knee joint'))
+    expect(named.pending.flatMap((change) => change.edits).map((one) => one.path)).toEqual(['/TPL/siteNames'])
+  })
+
   it('AC-10705.4 모양 물음은 그 항목의 보기 글이다', async () => {
     const result = await tune([...mbb(6, '◈MBB L4,5 우측', 'a'), ...mbb(4, '◈MBB L4,5 RT', 'b', ['C1', 'C2'])])
     expect(result.pending).toEqual([])
