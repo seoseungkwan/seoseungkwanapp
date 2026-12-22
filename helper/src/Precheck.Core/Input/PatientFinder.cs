@@ -54,7 +54,8 @@ public static class PatientFinder
         if (!pace.TakeUsed() || opened.Kind != ChartOpenKind.Failed || !ChartRules.IsNotInRows(opened.Message)) return opened;
 
         pace.TurnOff();
-        if (clock.NowMs - started > VisitOpener.MaxPersonMs || !ScreenSettle.Wait(screen, clock)) return opened;
+        bool TimeUp() => clock.NowMs - started > VisitOpener.MaxPersonMs;
+        if (TimeUp() || !ScreenSettle.Wait(screen, clock) || TimeUp()) return opened;
         pace.CountRedo();
         return attempt(false, started);
     }
@@ -101,7 +102,8 @@ public static class ScreenSettle
     {
         if (screen.ReadDialog() != DialogState.None) return null;
         var identity = screen.ReadIdentity();
-        if (identity.Error == null && identity.Chart.Length > 0) return identity.Chart + "|" + identity.Name + "|" + screen.ReadWorkDate();
+        var work = screen.ReadWorkDate();
+        if (identity.Error == null && identity.Chart.Length > 0 && !string.IsNullOrEmpty(work)) return identity.Chart + "|" + identity.Name + "|" + work;
         screen.Relocate();
         return null;
     }

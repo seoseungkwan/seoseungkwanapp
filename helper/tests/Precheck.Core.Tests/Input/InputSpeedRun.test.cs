@@ -125,6 +125,24 @@ public class InputSpeedRunTests
         Assert.Equal(0, rig.Ui.Opens);
     }
 
+    [Fact(DisplayName = "AC-18302.4 건너뛸 사람이면 떠 있는 저장 안 한 처방 창도 누르지 않는다. 쓰다 멈춘 사람이면 기록을 그대로 두고 멈춘다")]
+    public void DoesNotPressRxForSkipped()
+    {
+        var twice = new[] { "20261001", "20261001" };
+        var rig = new RunnerRig { Reads = Visits((1, twice)) };
+        rig.Ui.Unsaved = true;
+        Assert.Equal(TwoVisits, Assert.Single(rig.Run(new[] { At(1, 1, "a1") }).Results).Reason);
+        Assert.Equal((0, 0), (rig.Ui.RxPresses, rig.Ui.Opens));
+
+        var stuck = new RunnerRig { Reads = Visits((1, twice)) };
+        stuck.Ui.Unsaved = true;
+        stuck.Journal.Marks.Add(("a1", JournalState.Writing));
+        var stopped = stuck.Run(new[] { At(1, 1, "a1") });
+        Assert.Equal((InputStatus.Stopped, TwoVisits), (stopped.Status, stopped.Reason));
+        Assert.Equal((0, 0), (stuck.Ui.RxPresses, stuck.Ui.Opens));
+        Assert.Contains(stuck.Journal.Last("a1"), new JournalState?[] { JournalState.Writing, JournalState.WriteUnconfirmed });
+    }
+
     [Fact(DisplayName = "AC-18302.4 빠른 길을 끈 뒤에도 그날이 몇 번인지는 답한다. 모르면 0이다")]
     public void VisitsOnSurvivesTurnOff()
     {
@@ -355,7 +373,7 @@ public class InputSpeedRunTests
         Assert.Equal("202610010000", call.Args["@from"]);
         Assert.Equal("202611010000", call.Args["@to"]);
         // AC-18301.5: 진행 창이 뜨기 전이라 5초만 기다린다
-        Assert.Equal(TimeSpan.FromSeconds(5), call.Timeout);
+        Assert.InRange(call.Timeout.TotalSeconds, 1, 5);
         Assert.Equal(1, rig.Session.Disposed);
     }
 
@@ -393,6 +411,27 @@ public class InputSpeedRunTests
         stopped.Ui.Filter = new ListFilter("2026-11-01", "2026-11-30", "", false, null);
         Assert.Equal(InputStatus.Stopped, stopped.Run(new[] { Sample.Item(1) }).Status);
         Assert.Empty(wrong.Periods);
+    }
+
+    [Theory(DisplayName = "AC-18301.5 줄 수 읽기는 비트 DB를 여는 시간까지 합쳐 5초다: 남은 시간만 쓰고, 다 썼으면 읽지 않는다")]
+    [InlineData(1500, 3500)]
+    [InlineData(4500, null)]
+    [InlineData(6000, null)]
+    public void DaysShareFiveSeconds(int openTook, int? leftMs)
+    {
+        var clock = new Clock();
+        using var rig = new Rig().Registered();
+        rig.Session.Answer(Sql.ScopesSql, _ =>
+        {
+            clock.NowMs += openTook;
+            return new[] { new object?[] { rig.Store.Load()!.Scope } };
+        });
+        rig.Session.Answer(Sql.InputVisitCountSql, _ => new[] { new object?[] { "900001", "20261005", 1L } });
+        var days = new BitInputReads(rig.Services, clock).Days("2026-10-01", "2026-10-31");
+        Assert.Equal(leftMs != null, days != null);
+        var asked = rig.Session.Calls.Where(call => call.Sql == Sql.InputVisitCountSql).Select(call => (int)call.Timeout.TotalMilliseconds);
+        Assert.Equal(leftMs == null ? Array.Empty<int>() : new[] { leftMs.Value }, asked);
+        Assert.Equal(1, rig.Session.Disposed);
     }
 
     [Fact(DisplayName = "AC-18301.5 줄 수를 못 읽어도 묶음은 지금 방식으로 간다")]

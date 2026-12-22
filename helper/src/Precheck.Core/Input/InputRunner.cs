@@ -396,14 +396,15 @@ public sealed class InputRunner
         var fingerprint = ui.CheckFingerprint();
         if (!fingerprint.Ok) throw Stop(InputErrors.UiChanged, null, fingerprint.Problems);
 
+        // 확인 창이 떠 있는 동안 같은 날 접수가 늘었으면 어느 내원이 열릴지 모른다: 미리 뺄 때(InputBatch)와 같은 글로 건너뛴다(memo-input-speed AC-18302.4).
+        // 열지 않을 사람 때문에 처방 창을 누르지 않게 그 앞에서 본다
+        if (Pace.VisitsOn(item.Chart, item.Date) > 1) return SkipUnlessEarlierWrite(item, InputBatch.TwoVisits, person);
+
         var presses = 0;
         while (PressUnsavedRx(person, ref presses))
         {
             // 또 떠 있으면 이 자리에서 다시 누른다. 넷째로 보이면 PressUnsavedRx가 멈춘다
         }
-
-        // 확인 창이 떠 있는 동안 같은 날 접수가 늘었으면 어느 내원이 열릴지 모른다: 미리 뺄 때(InputBatch)와 같은 글로 건너뛴다(memo-input-speed AC-18302.4)
-        if (Pace.VisitsOn(item.Chart, item.Date) > 1) return SkipUnlessEarlierWrite(item, InputBatch.TwoVisits, person);
 
         var opened = ui.OpenPatient(item.Chart, item.Name, item.Date, !person.NoRxPress);
         switch (opened.Kind)

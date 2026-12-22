@@ -50,7 +50,15 @@ public class InputSpeedFindTests
         public string? KeyError { get; set; }
         public bool Visible { get; set; } = true;
 
-        public DialogState ReadDialog() => Dialog;
+        /// <summary>이때까지는 진료일 칸을 못 읽는다.</summary>
+        public long WorkUnreadableUntil { get; set; } = -1;
+
+        /// <summary>줄을 누른 뒤 확인 창이 떠 있는 동안(ms).</summary>
+        public int DialogFor { get; set; }
+
+        private long dialogUntil = -1;
+
+        public DialogState ReadDialog() => clock.NowMs < dialogUntil ? DialogState.Dialog : Dialog;
 
         public bool PressUnsavedRxOk() => false;
 
@@ -63,7 +71,7 @@ public class InputSpeedFindTests
         public string? ReadWorkDate()
         {
             Apply();
-            return shown.Work;
+            return clock.NowMs < WorkUnreadableUntil ? null : shown.Work;
         }
 
         public void Relocate()
@@ -75,6 +83,7 @@ public class InputSpeedFindTests
         public string? OpenListRow(int row, int up)
         {
             Opened.Add((row, up));
+            dialogUntil = clock.NowMs + DialogFor;
             if (KeyError != null) return KeyError;
             var day = days[row];
             pending = day == null ? ("900098", "가상환자98", "2026-10-02") : (Chart, Name, day);
@@ -249,6 +258,7 @@ public class InputSpeedFindTests
 
     [Theory(DisplayName = "AC-18301.3 한 사람에게 쓰는 150초는 두 번을 합쳐 세고, 이미 넘었으면 다시 하지 않는다")]
     [InlineData(100000, 2)]
+    [InlineData(149000, 1)]
     [InlineData(150001, 1)]
     public void SharesPersonLimit(int firstTook, int attempts)
     {
@@ -265,6 +275,7 @@ public class InputSpeedFindTests
         });
         Assert.Equal(Enumerable.Repeat(5000L, attempts), starts);
         Assert.False(pace.Fast);
+        Assert.Equal(attempts - 1, pace.Redone);
     }
 
     // ── 늦게 열리는 줄 ──────────────────────────────────────
@@ -285,6 +296,31 @@ public class InputSpeedFindTests
         Assert.Equal(Day(12), list.ShownDay);
         // 진료일이 뜬 뒤 0.7초 그대로인 것을 보고 연 것으로 본다
         Assert.InRange(clock.NowMs - began, takes + 700, takes + 1100);
+    }
+
+    [Fact(DisplayName = "AC-18301.4 확인 창이 잠깐 떴다 닫혀도 줄을 누른 뒤 4초를 채운다")]
+    public void WaitsForLateRowAfterDialog()
+    {
+        var clock = new Clock();
+        var pace = Pace(5, 12);
+        pace.Learn(VisitOrder.OldestFirst);
+        var list = new RowList(clock, Day(5), Day(12)) { Takes = _ => 3800, DialogFor = 300 };
+        list.Show(Day(5));
+        Assert.Equal(ChartOpenKind.Opened, Open(list, clock, new PatientRows(2, pace, Chart), 12).Kind);
+        Assert.Equal(new[] { 1 }, Rows(list));
+        Assert.Equal(Day(12), list.ShownDay);
+    }
+
+    [Theory(DisplayName = "AC-18301.4 진료일을 못 읽는 동안은 멎은 것으로 치지 않고, 읽힌 때부터 2초를 다시 센다")]
+    [InlineData(3000, true)]
+    [InlineData(20000, false)]
+    public void UnreadableDayIsNotStill(long until, bool settled)
+    {
+        var clock = new Clock();
+        var list = new RowList(clock, Day(5)) { WorkUnreadableUntil = until };
+        Assert.Equal(settled, ScreenSettle.Wait(list, clock));
+        if (settled) Assert.InRange(clock.NowMs, until + 2000, until + 2400);
+        else Assert.InRange(clock.NowMs, 10000, 10300);
     }
 
     [Fact(DisplayName = "AC-18301.4 묶음 재료가 없는 꼴은 지금처럼 2.5초다")]

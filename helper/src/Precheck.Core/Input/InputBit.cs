@@ -29,7 +29,7 @@ public sealed class BitInputReads : IInputBit
     public const int MaxSlowRun = 2;
 
     private const int VisitNumberLength = 10;
-    /// <summary>진행 창이 뜨기 전에 읽는다. 없어도 되는 재료라 오래 붙잡지 않는다(AC-18301.5).</summary>
+    /// <summary>진행 창이 뜨기 전에 읽는다. 없어도 되는 재료라 여는 시간까지 합쳐 오래 붙잡지 않는다(AC-18301.5).</summary>
     private static readonly TimeSpan DaysTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly TimeSpan SavedTimeout = TimeSpan.FromSeconds(1);
@@ -48,10 +48,17 @@ public sealed class BitInputReads : IInputBit
     public IReadOnlyDictionary<string, IReadOnlyList<string>>? Days(string from, string to)
     {
         if (!TryDay(from, out var first) || !TryDay(to, out var last) || last < first || (last - first).TotalDays >= MaxPeriodDays) return null;
+        var started = clock.NowMs;
         try
         {
             IReadOnlyDictionary<string, long> visits;
-            using (var hospital = HospitalGate.Open(services)) visits = InputBatch.ReadVisits(hospital.Db, first, last, DaysTimeout);
+            using (var hospital = HospitalGate.Open(services))
+            {
+                // 여는 데 쓴 시간을 뺀 나머지만 기다린다. SQL 시간 제한은 1초가 가장 짧다
+                var left = DaysTimeout - TimeSpan.FromMilliseconds(clock.NowMs - started);
+                if (left < TimeSpan.FromSeconds(1)) return null;
+                visits = InputBatch.ReadVisits(hospital.Db, first, last, left);
+            }
             var days = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             foreach (var patient in visits.Select(visit => (Key: visit.Key.Split('|'), Count: visit.Value)).GroupBy(visit => visit.Key[0], StringComparer.Ordinal))
             {

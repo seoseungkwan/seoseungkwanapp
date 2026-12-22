@@ -11,7 +11,7 @@
 - `InputCommands`가 묶음마다 하나 만들고 `InputRunner`가 기간 확인 뒤 `Days`를 채워 `IChartUi.UsePace(pace)`로 화면에 준다. 안 주면 화면은 지금 방식이다
 
 ## 2. 비트 읽기 `IInputBit` / `BitInputReads` (Core)
-- `Days(from, to)`: 이미 있는 `InputVisitCountSql`을 내원내역 기간으로 한 번 더 읽는다(기간이 92일을 넘으면 읽지 않음, 시간 제한 5초: 진행 창이 뜨기 전이라 오래 붙잡지 않는다). 실패하면 null
+- `Days(from, to)`: 이미 있는 `InputVisitCountSql`을 내원내역 기간으로 한 번 더 읽는다(기간이 92일을 넘으면 읽지 않음, 시간 제한은 여는 시간까지 합쳐 5초: 진행 창이 뜨기 전이라 오래 붙잡지 않는다. 여는 일 자체를 끊는 제한은 비트 연결 부품의 것 그대로이고, 묶음 검사에서 막 한 번 열린 뒤라 드물다). 실패하면 null
 - `Saved(item, text)`: 새 상수 `SavedMemoSql`(`WHERE c.OcmNum=@visit`, 기본 열쇠 + `MemoRowsSql`과 같은 진료과 · 등록 병원 조건). 차트번호 · 내원일 · 글이 모두 맞을 때만 참. 글은 DB 값을 다듬지 않고 `MemoCompare.Matches`로 견준다: 띄어쓰기만 고치는 바꾸기에서 옛 글을 저장된 것으로 보지 않게. 실패하면 바로, 300ms를 두 번 잇달아 넘으면 그 묶음에서 끈다
 - 둘 다 `HospitalGate.Open`으로 열고 바로 닫는다(스냅숏 격리면 연 때의 모습만 보이므로 볼 때마다 새로 연다)
 

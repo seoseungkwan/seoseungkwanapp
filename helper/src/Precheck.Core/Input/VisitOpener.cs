@@ -155,7 +155,8 @@ public static class OpenWaiter
                 }
                 // 같은 내원이 이미 열려 있던 줄: 화면이 바뀌지 않는다
                 if (!dialogSeen && Elapsed() > sameVisitMs) return new OpenWaitOutcome(OpenWaitResult.Opened, work, false);
-                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > 2000) return new OpenWaitOutcome(OpenWaitResult.Opened, work, false);
+                // 확인 창이 떴다 닫혔으면 닫힌 뒤 2초와 줄을 누른 뒤의 기다림을 둘 다 채운다(memo-input-speed AC-18301.4)
+                if (dialogSeen && dialogClosedAt >= 0 && Elapsed() - dialogClosedAt > 2000 && Elapsed() > sameVisitMs) return new OpenWaitOutcome(OpenWaitResult.Opened, work, false);
                 continue;
             }
             if (string.Equals(chartDigits, expDigits, StringComparison.Ordinal)) continue;
