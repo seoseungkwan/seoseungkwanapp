@@ -26,6 +26,7 @@ public static class InputPrompt
     private const string HandUnsavedNote = "칸에 저장하지 않은 글이 있을 수 있습니다. 비트에서 그 메모를 저장한 뒤 [확인]을 눌러 주세요.";
 
     private const string DxSaveNote = "· 상병을 넣는 환자는 비트의 [저장]을 누르고, 수납대기 · 출력을 묻는 창에는 [아니요]를 누릅니다.";
+    private const string DxUnsavedNote = "  외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.";
 
     private const string RecordsNotice ="입력 기록의 일부를 확인할 수 없습니다. 먼저 비트에 열려 있는 환자의 메모 칸을 확인해 주세요. 저장하지 않은 글이 있으면 마무리한 뒤 [확인]을 눌러 주세요.";
 
@@ -83,7 +84,7 @@ public static class InputPrompt
         text.Append("· 저장하지 않은 처방 창이 뜨면 자동으로 [확인]을 누릅니다. 쓰던 처방이 있으면 먼저 저장해 주세요.").Append(NewLine);
         text.Append("· 환자마다 열린 내원의 진료일이 맞을 때만 입력합니다.").Append(NewLine);
         text.Append("· ").Append(noAskOn ? NoAskOnNote : OtherMemoNote).Append(NewLine);
-        if (dx > 0) text.Append(DxSaveNote).Append(NewLine);
+        if (dx > 0) text.Append(DxSaveNote).Append(NewLine).Append(DxUnsavedNote).Append(NewLine);
         text.Append("· 입력하는 동안 마우스와 키보드를 쓰지 마세요.");
         return text.ToString();
     }

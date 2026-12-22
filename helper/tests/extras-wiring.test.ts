@@ -46,7 +46,7 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
 
   it('AC-18507.2 그 처방의 JX999 빈 창일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가] · [종료]를 누른다', () => {
     const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
-    inOrder(fill, 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'AddButton', 'CloseNote(')
+    inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', 'AddButton', 'CloseNote(')
     expect(extras()).toMatch(/AddButton = "btnAdd"/)
     expect(extras()).toMatch(/CloseButton = "btnClose"/)
     expect(extras()).not.toMatch(/btnModify|btnDelete|btnClear|btnComment/)
@@ -54,14 +54,16 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
 
   it('AC-18508.1 상병은 마지막 글 다음 빈 줄에만 치고, 초점 · 편집 칸을 확인한 뒤에만 Enter를 누른다', () => {
     const type = body(extras(), 'private ExtraStep TypeOne(', 'public ExtraStep SaveChart(')
-    inOrder(type, 'GridPick.NextEmpty(', 'ScreenInput.HoldFocus(', 'ScreenInput.TypeChars(', 'StillOn(', 'ScreenInput.PressEnter(')
+    inOrder(type, 'GridPick.NextEmpty(', 'ScreenInput.HoldFocus(', 'ScreenInput.TypeChars(', 'StillOn(', 'ScreenInput.PressEnter(', 'GridPick.DxTaken(')
+    expect(extras()).toMatch(/GridPick\.SameDx\(/)
     expect(extras()).toMatch(/"BitByungList"/)
     expect(keys()).toMatch(/TypingFocus\.Next\(/)
   })
 
   it('AC-18508.2 [저장] 뒤 창은 Core SaveDialogRules가 고른 [아니요]만 누르고, [예]는 어디에도 없다', () => {
     const save = body(extras(), 'public ExtraStep SaveChart(', 'private static IntPtr NoButtonOf(')
-    inOrder(save, 'IsWindowEnabled(save)', 'BmClick', 'NoButtonOf(', 'WmCommand')
+    inOrder(save, 'IsWindowEnabled(save)', 'samePatient()', 'BmClick', 'NoButtonOf(', 'NoButtonId', 'WmCommand')
+    expect(extras()).toMatch(/NoButtonId = 7;/)
     expect(extras()).toMatch(/SaveDialogRules\.NoButton\(/)
     expect(extras()).not.toContain('예(&Y)')
     expect(extras()).toMatch(/"pnlButton"/)

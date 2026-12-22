@@ -77,23 +77,27 @@ public sealed class ExtrasRunner
     {
         if (viewMode) return new ExtrasOutcome(AllSkipped(item, ViewMode), null);
         var visit = bit.Read(item);
-        if (visit == null) return new ExtrasOutcome(AllSkipped(item, Unreadable), null);
-        if (MedicaidCodes.Contains(visit.Insurance.Trim(), StringComparer.Ordinal)) return new ExtrasOutcome(AllSkipped(item, Medicaid), null);
+        // 보험 칸이 비어 있으면 보호환자인지 알 수 없다: 못 읽은 것으로 본다
+        if (visit == null || visit.Insurance.Trim().Length == 0) return new ExtrasOutcome(AllSkipped(item, Unreadable), null);
+        if (IsMedicaid(visit)) return new ExtrasOutcome(AllSkipped(item, Medicaid), null);
 
         var results = new List<ExtraResult>();
         string? stop = null;
         foreach (var note in item.Notes)
         {
-            var result = stop != null
-                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, StoppedBefore)
-                : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, ref stop);
-            results.Add(result);
+            var barred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;
+            results.Add(barred != null
+                ? new ExtraResult(ExtraKinds.Note, note.Code, ExtraStates.Skip, barred)
+                : NoteVerdict(note, visit) ?? EnterNote(item, note, recheck, stopRequested, ref visit, ref stop));
         }
-        results.AddRange(stop != null
-            ? item.Dx.Select(code => new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Skip, StoppedBefore))
+        var dxBarred = stop != null ? StoppedBefore : IsMedicaid(visit) ? Medicaid : null;
+        results.AddRange(dxBarred != null
+            ? item.Dx.Select(code => new ExtraResult(ExtraKinds.Dx, code, ExtraStates.Skip, dxBarred))
             : EnterDx(item, visit, recheck, stopRequested, ref stop));
         return new ExtrasOutcome(results, stop);
     }
+
+    private static bool IsMedicaid(VisitExtras visit) => MedicaidCodes.Contains(visit.Insurance.Trim(), StringComparer.Ordinal);
 
     // ── 특정내역 ────────────────────────────────────────────
 
@@ -109,21 +113,27 @@ public sealed class ExtrasRunner
         return there.Count > 0 ? Skip(OtherNote) : null;
     }
 
-    private ExtraResult EnterNote(InputItem item, NoteItem note, Func<string?> recheck, Func<bool> stopRequested, ref string? stop)
+    private ExtraResult EnterNote(InputItem item, NoteItem note, Func<string?> recheck, Func<bool> stopRequested, ref VisitExtras visit, ref string? stop)
     {
         ExtraResult Is(string state, string? reason = null) => new ExtraResult(ExtraKinds.Note, note.Code, state, reason);
         if (stopRequested()) return Is(ExtraStates.Skip, StopPressed);
         var changed = recheck();
         if (changed != null) return Is(ExtraStates.Skip, changed);
 
-        var step = chart.EnterNote(note.Code, note.Text);
+        var step = chart.EnterNote(note.Code, note.Text, () => recheck() == null);
         if (step.Kind == ExtraStepKind.Skip) return Is(ExtraStates.Skip, step.Reason);
         if (step.Kind == ExtraStepKind.Stop)
         {
             stop = step.Reason ?? NoteUnknown;
             return Is(ExtraStates.Check, stop);
         }
-        if (Seen(item, NoteWaitMs, visit => NoteVerdict(note, visit)?.State == ExtraStates.Already)) return Is(ExtraStates.Done);
+        var saved = Seen(item, NoteWaitMs, now => NoteVerdict(note, now)?.State == ExtraStates.Already);
+        if (saved != null)
+        {
+            // 다음 것은 방금 읽은 것으로 정한다
+            visit = saved;
+            return Is(ExtraStates.Done);
+        }
         stop = NoteUnknown;
         return Is(ExtraStates.Check, stop);
     }
@@ -158,16 +168,16 @@ public sealed class ExtrasRunner
         var changed = recheck();
         if (changed != null) return With(ExtraStates.Skip, changed);
 
-        var step = chart.TypeDx(codes);
+        var step = chart.TypeDx(codes, visit.Dx.Select(dx => dx.Code).ToList(), () => recheck() == null);
         if (step.Kind == ExtraStepKind.Skip) return With(ExtraStates.Skip, step.Reason);
         if (step.Kind == ExtraStepKind.Done)
         {
-            step = recheck() == null ? chart.SaveChart() : ExtraStep.Stop(DxChanged);
+            step = recheck() == null ? chart.SaveChart(() => recheck() == null) : ExtraStep.Stop(DxChanged);
             if (step.Kind == ExtraStepKind.Done)
             {
                 // 저장한 뒤에는 상병표(KnownDx)를 다시 묻지 않는다: 주 · 부상병으로 들어갔는지만 본다
                 bool Saved(VisitExtras now) => codes.All(code => now.Dx.Any(dx => GridPick.SameCode(dx.Code, code) && !IsRuledOut(dx)));
-                if (Seen(item, DxWaitMs, Saved)) return With(ExtraStates.Done);
+                if (Seen(item, DxWaitMs, Saved) != null) return With(ExtraStates.Done);
                 step = ExtraStep.Stop(DxUnknown);
             }
         }
@@ -177,14 +187,14 @@ public sealed class ExtrasRunner
     }
 
     /// <summary>DB에서 볼 때까지 기다린다. 잠깐 못 읽은 것은 아직 아닌 것으로 본다.</summary>
-    private bool Seen(InputItem item, int waitMs, Func<VisitExtras, bool> there)
+    private VisitExtras? Seen(InputItem item, int waitMs, Func<VisitExtras, bool> there)
     {
         var started = clock.NowMs;
         for (;;)
         {
             var now = bit.Read(item);
-            if (now != null && there(now)) return true;
-            if (clock.NowMs - started >= waitMs) return false;
+            if (now != null && there(now)) return now;
+            if (clock.NowMs - started >= waitMs) return null;
             clock.Sleep(LookMs);
         }
     }

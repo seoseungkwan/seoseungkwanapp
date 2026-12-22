@@ -100,7 +100,7 @@ public sealed class InputRunner
     public InputOutcome Run(IReadOnlyList<InputItem> items, HospitalRegistration registration, string? code = null)
     {
         if (items == null) throw new ArgumentNullException(nameof(items));
-        return Run(InputBatch.Plain(items, code), registration);
+        return Run(InputBatch.Plain(items, code), registration).TellExtras(items);
     }
 
     /// <summary>처리기가 다듬은 묶음을 돈다: 열 사람, 미리 뺀 사람, 풀 사람, 묻는 글. 미리 뺀 사람의 줄은 어떻게 끝났는지에 따라 여기서 더한다.</summary>

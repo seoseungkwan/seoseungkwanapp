@@ -67,26 +67,36 @@ public class InputExtrasTests
 
         public bool NoteWindowOpen() => Stray;
 
-        public ExtraStep EnterNote(string code, string text)
+        /// <summary>특정내역 창이 뜬 사이 · [저장] 바로 앞에 생기는 일.</summary>
+        public Action? BeforeAdd { get; set; }
+        public Action? BeforeSave { get; set; }
+        public IReadOnlyList<string> Stored { get; private set; } = new List<string>();
+
+        public ExtraStep EnterNote(string code, string text, Func<bool> samePatient)
         {
             Calls.Add("note:" + code);
+            BeforeAdd?.Invoke();
+            if (!samePatient()) return ExtraStep.Skip("넣는 사이 환자가 바뀜");
             if (OnNote != null) return OnNote(code);
             var order = bit.Orders.Single(line => string.Equals(line.Code, code, StringComparison.OrdinalIgnoreCase));
             if (NoteSaves) bit.Notes.Add(new LineNote(order.Seq, text.Replace("\n", "\r\n")));
             return ExtraStep.Done;
         }
 
-        public ExtraStep TypeDx(IReadOnlyList<string> codes)
+        public ExtraStep TypeDx(IReadOnlyList<string> codes, IReadOnlyList<string> stored, Func<bool> samePatient)
         {
             Calls.Add("dx:" + string.Join(",", codes));
+            Stored = stored;
             if (OnDx != null) return OnDx;
             typed.AddRange(codes);
             AfterDx?.Invoke();
             return ExtraStep.Done;
         }
 
-        public ExtraStep SaveChart()
+        public ExtraStep SaveChart(Func<bool> samePatient)
         {
+            BeforeSave?.Invoke();
+            if (!samePatient()) return ExtraStep.Stop("넣는 사이 환자가 바뀜");
             Calls.Add("save-chart");
             if (OnSave != null) return OnSave;
             if (DxSaves) bit.Dx.AddRange(typed.Select(code => new VisitDx(code, "2")));
@@ -217,6 +227,7 @@ public class InputExtrasTests
         Assert.Contains("특정내역을 넣는 환자 2명", text, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자 1명", text, StringComparison.Ordinal);
         Assert.Contains("상병을 넣는 환자는 비트의 [저장]을 누르고, 수납대기 · 출력을 묻는 창에는 [아니요]를 누릅니다.", text, StringComparison.Ordinal);
+        Assert.Contains("외래진료실에 저장하지 않은 처방이 있으면 먼저 저장하거나 취소해 주세요.", text, StringComparison.Ordinal);
         foreach (var hidden in new[] { "도수", "가짜 특정내역", "M4806" }) Assert.DoesNotContain(hidden, text, StringComparison.Ordinal);
 
         var onlyNotes = InputPrompt.Build(new[] { Item(1, notes: OneNote) }, Sample.Registration);
@@ -271,6 +282,65 @@ public class InputExtrasTests
         Assert.Equal(InputResults.Done, result.Result);
         Assert.Equal($"note 도수 skip {Medicaid} / dx M4806 skip {Medicaid}", Lines(result));
         Assert.Empty(rig.Screen.Calls);
+    }
+
+    [Theory(DisplayName = "AC-18506.1 AC-18506.2 보험 칸이 비어 있으면 보호환자인지 알 수 없으니 넣지 않는다")]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void UnknownInsuranceGetsMemoOnly(string insurance)
+    {
+        var rig = new Rigged();
+        rig.Db.Insurance = insurance;
+        var result = Assert.Single(rig.Run(Item(notes: OneNote, dx: new[] { "M4806" })).Results);
+        Assert.Equal($"note 도수 skip {Unreadable} / dx M4806 skip {Unreadable}", Lines(result));
+        Assert.Empty(rig.Screen.Calls);
+    }
+
+    [Fact(DisplayName = "AC-18507.2 특정내역 창이 뜬 사이 환자가 바뀌면 화면 부품이 알 수 있게 환자 확인을 함께 넘긴다")]
+    public void PatientChangedWhileNoteWindowOpen()
+    {
+        var rig = new Rigged();
+        rig.Screen.BeforeAdd = () => rig.Rig.Ui.OpenChart = "900077";
+        var result = Assert.Single(rig.Run(Item(notes: OneNote)).Results);
+        Assert.Equal("note 도수 skip 넣는 사이 환자가 바뀜", Lines(result));
+        Assert.Empty(rig.Db.Notes);
+    }
+
+    [Fact(DisplayName = "AC-18508.2 [저장] 바로 앞에 환자가 바뀌었으면 저장하지 않고 멈춘다")]
+    public void PatientChangedBeforeSave()
+    {
+        var rig = new Rigged();
+        rig.Screen.BeforeSave = () => rig.Rig.Ui.OpenChart = "900077";
+        var outcome = rig.Run(Item(dx: new[] { "M4806" }));
+        Assert.Equal(InputStatus.Stopped, outcome.Status);
+        Assert.Single(rig.Db.Dx);
+    }
+
+    [Fact(DisplayName = "AC-18508.1 비트에 저장된 상병을 함께 넘겨 표와 견주게 한다")]
+    public void StoredDxGoesAlong()
+    {
+        var rig = new Rigged();
+        rig.Run(Item(dx: new[] { "M4806" }));
+        Assert.Equal(new[] { "M5456" }, rig.Screen.Stored);
+    }
+
+    [Fact(DisplayName = "AC-18506.1 특정내역을 넣은 뒤 새로 읽은 것으로 다음을 정한다: 그사이 보호환자로 바뀌었으면 더 넣지 않는다")]
+    public void LaterReadsCount()
+    {
+        var rig = new Rigged();
+        rig.Screen.BeforeAdd = () => rig.Db.Insurance = "51";
+        var result = Assert.Single(rig.Run(Item(notes: OneNote, dx: new[] { "M4806" })).Results);
+        Assert.Equal($"note 도수 done / dx M4806 skip {Medicaid}", Lines(result));
+        Assert.Equal(new[] { "note:도수" }, rig.Screen.Calls);
+    }
+
+    [Fact(DisplayName = "AC-18509.1 미리 빠지거나 멈춘 뒤 남은 사람의 줄에도 특정내역 · 상병을 넣지 않은 까닭이 있다")]
+    public void EveryRowTellsExtras()
+    {
+        var rig = new Rigged();
+        rig.Screen.OnNote = _ => ExtraStep.Stop("모르는 비트 창이 떠서 멈췄습니다. 비트 화면을 확인해 주세요.");
+        var outcome = rig.Run(Item(1, notes: OneNote), Item(2, notes: OneNote, dx: new[] { "M4806" }));
+        Assert.Equal("note 도수 skip 미처리 / dx M4806 skip 미처리", Lines(outcome.Results[1]));
     }
 
     [Fact(DisplayName = "AC-18506.3 처방 없음 · 두 줄 · 이미 같은 글 · 다른 글이면 화면을 건드리지 않는다")]

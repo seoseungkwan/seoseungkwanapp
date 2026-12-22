@@ -154,13 +154,16 @@ public interface IChartExtras
     bool NoteWindowOpen();
 
     /// <summary>처방 표에서 그 코드 줄을 우클릭해 특정내역 창을 열고 글을 넣어 [추가] · [종료]를 누른다(REQ-18507).</summary>
-    ExtraStep EnterNote(string code, string text);
+    /// <param name="samePatient">지금 화면이 그 환자 · 그 진료일인가. 창이 뜬 뒤(그동안 비트는 환자를 바꿀 수 없다)와 [추가] 바로 앞에 묻는다.</param>
+    ExtraStep EnterNote(string code, string text, Func<bool> samePatient);
 
     /// <summary>상병 표의 빈 줄에 코드를 차례로 친다. [저장]은 누르지 않는다(AC-18508.1).</summary>
-    ExtraStep TypeDx(IReadOnlyList<string> codes);
+    /// <param name="stored">비트에 저장된 상병 모두. 표가 이것과 다르면 치지 않는다.</param>
+    ExtraStep TypeDx(IReadOnlyList<string> codes, IReadOnlyList<string> stored, Func<bool> samePatient);
 
     /// <summary>외래진료실 [저장]을 누르고 정해 둔 두 창에만 [아니요]를 누른다(AC-18508.2).</summary>
-    ExtraStep SaveChart();
+    /// <param name="samePatient">[저장] 바로 앞에 묻는다.</param>
+    ExtraStep SaveChart(Func<bool> samePatient);
 }
 
 /// <summary>특정내역 · 상병도 넣을 수 있는 비트 화면(UChartAutomation).</summary>

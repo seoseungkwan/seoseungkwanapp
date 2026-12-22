@@ -30,6 +30,27 @@ public static class GridPick
     /// <summary>상병 칸 글을 우리 코드 모양으로: 앞뒤 빈칸과 점을 뺀다.</summary>
     public static string DxCode(string? cell) => (cell ?? "").Replace(".", "").Trim();
 
+    /// <summary>표의 상병이 비트에 저장된 상병과 같은가. 다르면 덜 떴거나 저장 안 한 고침이 있다: [저장]이 그것까지 굳힌다.</summary>
+    public static bool SameDx(IReadOnlyList<string> cells, IReadOnlyList<string> stored)
+    {
+        List<string> Sorted(IEnumerable<string> codes) => codes.Select(code => DxCode(code).ToUpperInvariant()).Where(code => code.Length > 0).OrderBy(code => code, StringComparer.Ordinal).ToList();
+        return Sorted(cells).SequenceEqual(Sorted(stored), StringComparer.Ordinal);
+    }
+
+    /// <summary>넣은 코드가 앞의 상병을 덮지 않고 한 줄로 들어갔고, 비트가 상병명칭을 채웠나.</summary>
+    public static bool DxTaken(IReadOnlyList<string> before, IReadOnlyList<string> after, IReadOnlyList<string> names, string code)
+    {
+        var codes = after.Select(DxCode).ToList();
+        var row = RowOf(codes, code);
+        if (row == null || row.Value >= names.Count || names[row.Value].Trim().Length == 0) return false;
+        for (var index = 0; index < before.Count; index++)
+        {
+            var was = DxCode(before[index]);
+            if (was.Length > 0 && (index >= codes.Count || !SameCode(codes[index], was))) return false;
+        }
+        return true;
+    }
+
     private static int? Only(IReadOnlyList<string> cells, Func<string, bool> matches)
     {
         int? found = null;
@@ -60,9 +81,10 @@ public static class NoteWindowRules
 {
     /// <summary>줄번호단위 기타내역. 이 구분만 쓴다.</summary>
     public const string PlainNote = "JX999";
+    private const string PlainName = "기타내역";
 
     private static readonly Regex Line = new Regex(@"^\s*줄번호단위\s*\((?<code>[^()]+)\)\s*\z", RegexOptions.CultureInvariant);
-    private static readonly Regex Plain = new Regex(@"^\s*\[?\s*JX999(?![0-9A-Z])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex Plain = new Regex(@"(?<![0-9A-Z])JX999(?![0-9A-Z])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     public static bool IsFor(string? tabText, string code)
     {
@@ -70,7 +92,9 @@ public static class NoteWindowRules
         return match.Success && code.Trim().Length > 0 && GridPick.SameCode(match.Groups["code"].Value, code);
     }
 
-    public static bool IsPlainNote(string? kindText) => Plain.IsMatch(kindText ?? "");
+    /// <summary>구분이 JX999인가. 번호 없이 이름만 보이는 칸이면 '기타내역'이다(이 창의 줄번호단위에서는 JX999뿐).</summary>
+    public static bool IsPlainNote(string? kindText) =>
+        Plain.IsMatch(kindText ?? "") || string.Equals(string.Concat((kindText ?? "").Where(c => !char.IsWhiteSpace(c))), PlainName, StringComparison.Ordinal);
 }
 
 /// <summary>[저장] 뒤 비트가 묻는 창(AC-18508.2). 정해 둔 두 글이고 단추가 예 · 아니요 둘일 때만 [아니요]의 자리를 돌려준다.</summary>

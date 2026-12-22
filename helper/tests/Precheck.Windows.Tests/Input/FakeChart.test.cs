@@ -4,7 +4,7 @@ namespace Precheck.Windows.Tests.Input;
 /// 가짜 비트의 처방 표 · 상병 표 · 우클릭 메뉴 · 특정내역 창 · [저장] 뒤 묻는 창(dx-input 시험용). FakeBit의 mode가 'extras'로 시작할 때만 붙는다.
 /// 표는 진짜(C1 FlexGrid)처럼 접근성으로 줄 · 칸을 내주고, 상병 첫 글자 뒤 자동 완성 창이 0.3초 초점을 가져갔다 돌려준다.
 /// 한 일은 record.extras 파일에 한 줄씩 적는다. mode 뒤 낱말: no-item(메뉴에 특정내역 없음) · other-code(다른 처방의 창) · old-note(글이 이미 있음) ·
-/// covered(처방 표를 다른 창이 가림) · dur(저장 뒤 모르는 창) · steal(치는 사이 초점을 메모 칸이 가져감).
+/// covered(처방 표를 다른 창이 가림) · dur(저장 뒤 모르는 창) · other-kind(구분이 다른 것으로 열림) · add-asks([추가] 뒤 모르는 창) · no-name(상병명칭이 안 채워짐) · steal(치는 사이 초점을 메모 칸이 가져감).
 /// </summary>
 internal static class FakeChart
 {
@@ -38,6 +38,8 @@ static class FakeChartParts
         var dx = new FakeGrid(""cfgMain"", new[] { ""M"", words[0], words[1] }, mode) { Dock = DockStyle.Fill, Memo = memo };
         dx.Cells[0, 1] = ""S335"";
         dx.Cells[1, 1] = ""M54.5"";
+        dx.Cells[0, 2] = ""name"";
+        dx.Cells[1, 2] = ""name"";
         inner.Controls.Add(dx);
         dockable.Controls.Add(inner);
 
@@ -107,8 +109,10 @@ static class FakeChartParts
         var code = Has(mode, ""other-code"") ? ""MM010"" : order.Cells[order.Row, 1];
         var form = new Form { Name = ""fLPrtInf"", Text = words[13], Width = 620, Height = 420, StartPosition = FormStartPosition.Manual, Left = 120, Top = 80 };
         var kind = new ComboBox { Name = ""cbxRefCod"", DropDownStyle = ComboBoxStyle.DropDownList, Left = 10, Top = 10, Width = 280 };
+        kind.Items.Add(""[JT001]x"");
         kind.Items.Add(words[15]);
-        kind.SelectedIndex = 0;
+        kind.SelectedIndex = Has(mode, ""other-kind"") ? 0 : 1;
+        kind.SelectedIndexChanged += delegate { FakeChartLog.Write(""kind "" + kind.SelectedIndex); };
         var tabs = new TabControl { Name = ""TabControl"", Left = 300, Top = 10, Width = 290, Height = 250 };
         var visit = new TabPage { Name = ""tabpPrt"", Text = ""visit"" };
         visit.Controls.Add(new TextBox { Name = ""txtPrtCmt"", Multiline = true, Dock = DockStyle.Fill });
@@ -121,7 +125,7 @@ static class FakeChartParts
         var add = new Button { Name = ""btnAdd"", Text = ""add"", Left = 10, Top = 280, Width = 75 };
         var remove = new Button { Name = ""btnDelete"", Text = ""delete"", Left = 95, Top = 280, Width = 75 };
         var close = new Button { Name = ""btnClose"", Text = ""close"", Left = 400, Top = 280, Width = 75 };
-        add.Click += delegate { FakeChartLog.Write(""note "" + code + "" "" + box.Text.Replace(""\r\n"", ""|"")); box.Text = """"; };
+        add.Click += delegate { if (Has(mode, ""add-asks"")) { FakeChartLog.Write(""asked""); MessageBox.Show(form, ""?"", ""?""); return; } FakeChartLog.Write(""note "" + code + "" "" + box.Text.Replace(""\r\n"", ""|"")); box.Text = """"; };
         remove.Click += delegate { FakeChartLog.Write(""delete""); };
         close.Click += delegate { FakeChartLog.Write(""close""); form.Close(); };
         form.Controls.AddRange(new Control[] { kind, tabs, add, remove, close });
@@ -182,6 +186,7 @@ class FakeGrid : Control
             popup.Hide();
             FakeChartLog.Write(""dx "" + Row + "" "" + Editor.Text);
             Cells[Row, Col] = Editor.Text;
+            if (Array.IndexOf(mode.Split('+'), ""no-name"") < 0) Cells[Row, 2] = ""name"";
             Editor.Visible = false;
             Editor.Text = """";
             Row++;

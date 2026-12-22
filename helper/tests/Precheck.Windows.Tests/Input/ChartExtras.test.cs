@@ -53,13 +53,16 @@ public class ChartExtrasTests
         }
     }
 
+    private static readonly Func<bool> Same = () => true;
+    private static readonly string[] Stored = { "S335", "M545" };
+
     private static string Told(ExtraStep step) => step.Kind + " " + step.Reason;
 
     [Fact(DisplayName = "AC-18507.1 AC-18507.2 처방 줄 우클릭 → 특정내역 → 글 → [추가] → [종료], 그 처방에 그 글만")]
     public void NoteEntered()
     {
         using var rig = new Rig();
-        var step = rig.Extras.EnterNote("eb422", "가짜 특정내역\n둘째 줄");
+        var step = rig.Extras.EnterNote("eb422", "가짜 특정내역\n둘째 줄", Same);
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Equal(new[] { "menu 5", "note EB422 가짜 특정내역|둘째 줄", "close" }.OrderBy(line => line), rig.Log().OrderBy(line => line));
         Assert.False(rig.Extras.NoteWindowOpen());
@@ -74,7 +77,7 @@ public class ChartExtrasTests
     public void NoteSkipped(string mode, string code)
     {
         using var rig = new Rig(mode);
-        var step = rig.Extras.EnterNote(code, "가짜 특정내역");
+        var step = rig.Extras.EnterNote(code, "가짜 특정내역", Same);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal) || line == "delete");
         Assert.False(rig.Extras.NoteWindowOpen());
@@ -84,10 +87,10 @@ public class ChartExtrasTests
     public void DxEntered()
     {
         using var rig = new Rig();
-        var typed = rig.Extras.TypeDx(new[] { "M4806", "M751" });
+        var typed = rig.Extras.TypeDx(new[] { "M4806", "M751" }, Stored, Same);
         Assert.True(typed.Kind == ExtraStepKind.Done, Told(typed) + " / " + string.Join(", ", rig.Log()));
         Assert.Equal(new[] { "dx 2 M4806", "dx 3 M751" }, rig.Log());
-        var saved = rig.Extras.SaveChart();
+        var saved = rig.Extras.SaveChart(Same);
         Assert.True(saved.Kind == ExtraStepKind.Done, Told(saved) + " / " + string.Join(", ", rig.Log()));
         Assert.Equal(new[] { "save", "answer No", "answer No" }, rig.Log().Skip(2));
     }
@@ -96,7 +99,7 @@ public class ChartExtrasTests
     public void DxAlreadyThere()
     {
         using var rig = new Rig();
-        var step = rig.Extras.TypeDx(new[] { "M545" });
+        var step = rig.Extras.TypeDx(new[] { "M545" }, Stored, Same);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step));
         Assert.Empty(rig.Log());
     }
@@ -105,17 +108,73 @@ public class ChartExtrasTests
     public void DxFocusStolen()
     {
         using var rig = new Rig("extras+steal");
-        var step = rig.Extras.TypeDx(new[] { "M4806" });
+        var step = rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
         Assert.Empty(rig.Log());
+    }
+
+    [Fact(DisplayName = "AC-18507.2 구분이 다른 것으로 열리면 JX999로 고른 뒤 넣는다")]
+    public void KindPicked()
+    {
+        using var rig = new Rig("extras+other-kind");
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.Contains("kind 1", rig.Log());
+        Assert.Contains("note EB422 가짜 특정내역", rig.Log());
+    }
+
+    [Fact(DisplayName = "AC-18507.2 창이 뜬 뒤 환자가 바뀌어 있으면 [추가]하지 않고 닫는다")]
+    public void PatientChangedInNoteWindow()
+    {
+        using var rig = new Rig();
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", () => false);
+        Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal));
+        Assert.False(rig.Extras.NoteWindowOpen());
+    }
+
+    [Fact(DisplayName = "AC-18507.4 [추가] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]
+    public void UnknownWindowAfterAdd()
+    {
+        using var rig = new Rig("extras+add-asks");
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", Same);
+        Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
+        Assert.DoesNotContain("close", rig.Log());
+    }
+
+    [Fact(DisplayName = "AC-18508.1 표의 상병이 저장된 것과 다르면 치지 않는다")]
+    public void DxGridDiffersFromStored()
+    {
+        using var rig = new Rig();
+        var step = rig.Extras.TypeDx(new[] { "M4806" }, new[] { "S335" }, Same);
+        Assert.True(step.Kind == ExtraStepKind.Skip, Told(step));
+        Assert.Empty(rig.Log());
+    }
+
+    [Fact(DisplayName = "AC-18508.1 상병명칭이 채워지지 않으면 둘째 상병도 [저장]도 가지 않고 멈춘다")]
+    public void DxNameMissing()
+    {
+        using var rig = new Rig("extras+no-name");
+        var step = rig.Extras.TypeDx(new[] { "M4806", "M751" }, Stored, Same);
+        Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
+        Assert.Equal(new[] { "dx 2 M4806" }, rig.Log());
+    }
+
+    [Fact(DisplayName = "AC-18508.2 [저장] 바로 앞에 환자가 바뀌어 있으면 누르지 않고 멈춘다")]
+    public void PatientChangedBeforeSave()
+    {
+        using var rig = new Rig();
+        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        Assert.Equal(ExtraStepKind.Stop, rig.Extras.SaveChart(() => false).Kind);
+        Assert.Equal(new[] { "dx 2 M4806" }, rig.Log());
     }
 
     [Fact(DisplayName = "AC-18508.2 [저장] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]
     public void UnknownDialogStops()
     {
         using var rig = new Rig("extras+dur");
-        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }).Kind);
-        var step = rig.Extras.SaveChart();
+        Assert.Equal(ExtraStepKind.Done, rig.Extras.TypeDx(new[] { "M4806" }, Stored, Same).Kind);
+        var step = rig.Extras.SaveChart(Same);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
         Assert.Equal(new[] { "dx 2 M4806", "save" }, rig.Log());
     }

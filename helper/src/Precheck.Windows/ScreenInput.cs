@@ -60,6 +60,9 @@ internal static class ScreenInput
     private const int KeysUpWaitMs = 2000;
     private const int FrontWaitMs = 500;
 
+    /// <summary>화면 배율 때문에 한두 점 어긋나 보일 수 있다.</summary>
+    private const int CursorSlackPx = 2;
+
     /// <summary>Shift · Ctrl · Alt · Win. 누른 채로 치면 다른 단축키가 된다.</summary>
     private static readonly int[] Modifiers = { 0x10, 0x11, 0x12, 0x5B, 0x5C };
 
@@ -278,7 +281,8 @@ internal static class ScreenInput
         for (var i = 0; i < code.Length; i++)
         {
             if (!CanType(thread, grid, main, isAutoComplete)) return i == 0 ? TypeResult.Nothing : TypeResult.Broken;
-            if (!Send(Key(0, code[i], Unicode), Key(0, code[i], Unicode | KeyUp))) return i == 0 ? TypeResult.Nothing : TypeResult.Broken;
+            var sent = SendCount(Key(0, code[i], Unicode), Key(0, code[i], Unicode | KeyUp));
+            if (sent != 2) return i == 0 && sent == 0 ? TypeResult.Nothing : TypeResult.Broken;
             if (!Settle(grid) || !CanType(thread, grid, main, isAutoComplete)) return TypeResult.Broken;
         }
         for (var waited = 0; ; waited += PollMs)
@@ -296,8 +300,8 @@ internal static class ScreenInput
         return Tap(VkReturn);
     }
 
-    /// <summary>Esc 한 번. 맨 앞이 비트의 그 창들 가운데 하나일 때만 부른다.</summary>
-    public static bool PressEscape() => Tap(VkEscape);
+    /// <summary>Esc 한 번. 맨 앞이 그 창들 가운데 하나일 때만 누른다.</summary>
+    public static bool PressEscape(params IntPtr[] fronts) => Array.IndexOf(fronts, GetForegroundWindow()) >= 0 && Tap(VkEscape);
 
     private static bool Tap(ushort key)
     {
@@ -318,6 +322,8 @@ internal static class ScreenInput
         Thread.Sleep(FocusWaitMs);
         var hit = WindowFromPoint(new Point { X = x, Y = y });
         if (hit != owner && !IsChild(owner, hit)) return false;
+        // 그사이 사람이 마우스를 움직였으면 다른 자리가 눌린다
+        if (!GetCursorPos(out var now) || Math.Abs(now.X - x) > CursorSlackPx || Math.Abs(now.Y - y) > CursorSlackPx) return false;
         return Send(MouseKey(down)) && SendAfterDown(up);
     }
 
@@ -334,7 +340,9 @@ internal static class ScreenInput
         if (point != null) SetCursorPos(point.Value.X, point.Value.Y);
     }
 
-    private static bool Send(params Input[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) == inputs.Length;
+    private static bool Send(params Input[] inputs) => SendCount(inputs) == inputs.Length;
+
+    private static int SendCount(params Input[] inputs) => (int)SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input)));
 
     private static Input Key(ushort key, ushort scan, uint flags) =>
         new Input { Type = InputKeyboard, Union = new InputUnion { Keyboard = new KeyboardInput { Key = key, Scan = scan, Flags = flags } } };
