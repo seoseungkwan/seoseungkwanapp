@@ -21,7 +21,7 @@ vi.mock('@/lib/storage/notices', () => ({ NOTICES_CHANGED: 'notices:changed', un
 vi.mock('@/components/auth/SignOutButton', () => ({ SignOutButton: () => <button type="button">로그아웃</button> }))
 
 // Tailwind max-md:와 같은 글이어야 한다 — 브라우저 글꼴을 크게 쓰면 rem 폭과 px 폭이 갈려 위 · 아래 메뉴가 둘 다 사라진다
-const PHONE = '(width < 48rem)'
+const PHONE = 'screen and (width < 48rem)'
 let phone = true
 let listeners: (() => void)[] = []
 // jsdom은 다른 문서로 옮기지 못한다 → 앱이 누름을 다 본 뒤(문서까지 올라온 뒤) 옮김만 막는다

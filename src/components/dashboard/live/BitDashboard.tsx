@@ -5,7 +5,6 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { DashboardHome } from '@/components/dashboard/briefing/DashboardHome'
 import { InventoryAlertCard } from '@/components/dashboard/inventory/InventoryAlertCard'
 import type { RulePlace } from '@/components/dashboard/notices/RuleAlert'
-import { PhoneBoard } from '@/components/dashboard/phone/PhoneBoard'
 import { PhoneHead } from '@/components/dashboard/phone/PhoneHead'
 import { sentenceNote } from '@/components/dashboard/summary/DailySection'
 import { DashboardAnalysis, type DashboardAnalysisProps } from '@/components/dashboard/summary/DashboardAnalysis'
@@ -203,7 +202,7 @@ export function BitDashboard({
 }) {
   // 체험판에서 주 관리자가 끈 탭은 기능 목차에서도 뺀다(specs/demo AC-14009.5). 로그인한 사람의 목차는 관리자만 보는 탭이 있어도 그대로다
   const hiddenTabs = useHiddenTabs()
-  // 폰(768px 미만)은 숫자가 있을 때 머리와 몸을 새 짜임으로 놓는다(specs/phone-app REQ-19306). 읽기 · 고른 날은 여기 그대로라 폭을 오가도 다시 읽지 않는다
+  // 폰(768px 미만)은 숫자가 있을 때 머리와 몸(DataBoard 안)을 새 짜임으로 놓는다(specs/phone-app REQ-19306). 읽기 · 고른 날은 여기 그대로라 폭을 오가도 다시 읽지 않는다
   const phone = usePhone()
   const hiddenFeatures = useDemo() ? hiddenTabs : undefined
   const [readStatus, setStatus] = useState(() => firstStatus(initial))
@@ -398,21 +397,7 @@ export function BitDashboard({
   const headline = selectedPatients === null ? null : { when: selected === today ? '오늘' : longDate(selected), count: selectedPatients }
   const dates = { today, selected, onChange: changeDay, span: oldSpan }
   const analysis =
-    status.kind === 'data' && phone ? (
-      <PhoneBoard
-        today={today}
-        selected={selected}
-        days={status.days}
-        source={source}
-        honorific={honorific}
-        uis={isUis}
-        ptKey={ptKeyOf(groups)}
-        rules={rules?.('todo')}
-        notice={noticeOf('todo')}
-        money={money}
-        statsLink={showSales}
-      />
-    ) : status.kind === 'data' ? (
+    status.kind === 'data' ? (
       <DataBoard
         today={today}
         selected={selected}
@@ -427,6 +412,7 @@ export function BitDashboard({
         dateLine={<DateControl {...dates} />}
         rules={rules?.('below')}
         notice={noticeOf('card')}
+        todo={{ rules: rules?.('todo'), notice: noticeOf('todo') }}
         money={money}
         statsLink={showSales}
       />
@@ -473,7 +459,7 @@ export function BitDashboard({
             {/* 머리 줄(AC-2701.3·AC-2701.7): h1(ui-glow 숫자 머리말, eyebrow "대시보드") · 상태 · 시각 · 읽기 단추. 다시 읽기 실패·새로고침 실패·읽을 수 없음 안내는 바로 아래 */}
             {head !== null &&
               (phone ? (
-                <PhoneHead {...head} dates={dates} days={status.days} />
+                <PhoneHead {...head} dates={dates} days={status.days} unreadable={status.unreadable} />
               ) : (
                 <StatusHeader {...head} lastDay={isUis && initial.kind === 'data' ? latestDay(initial.days, today) : null} />
               ))}

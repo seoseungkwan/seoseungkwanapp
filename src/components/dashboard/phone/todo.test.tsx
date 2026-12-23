@@ -87,8 +87,8 @@ describe('REQ-19307 챙길 것', () => {
     await drawAll()
     expect(text(within(region()).getByRole('heading', { level: 2 }))).toBe('챙길 것 5')
     expect(rows().map((row) => [row.querySelector('b')?.textContent, row.querySelector('small')?.textContent])).toEqual([
-      ['점검 규칙 직접 확인', '새 고시 2개가 점검 규칙 2개를 바꿨어요'],
-      ['점검 규칙이 바뀌었어요', '새 고시 1개로 점검 규칙 4개가 저절로 바뀌었어요'],
+      ['점검 규칙 직접 확인', '새 고시 2개가 규칙 2개를 바꿨어요'],
+      ['점검 규칙이 바뀌었어요', '새 글로 규칙 4개가 저절로 바뀌었어요'],
       ['재고 주문 2개 · 기한 가까움 1개', expect.stringMatching(/ · .+ 외$/)],
       ['체외충격파 치료기 무상 수리', '9일 남음 · 하람의료기'],
       ['새 관련 고시·공지 5건', '지어낸 고시 제목'],
@@ -102,6 +102,18 @@ describe('REQ-19307 챙길 것', () => {
   it('AC-19307.1: 줄을 누르면 PC 화면의 그 링크와 같은 곳으로 간다', async () => {
     await drawAll()
     expect(rows().map((row) => row.getAttribute('href'))).toEqual(['/notices', '/notices?id=n3', '/inventory', '/contacts?c=c1', '/notices'])
+  })
+
+  it('AC-19307.1: 고시 번호가 있는 글 하나면 "새 고시", 번호가 없으면 "새 글"이다', async () => {
+    vi.mocked(ruleAlerts).mockResolvedValue([ruleRow('n1', 3)])
+    vi.mocked(ruleChangeAlerts).mockResolvedValue([{ ...changeRow('n3', 4), noticeNo: '2026-101' }])
+    await draw(list())
+    expect(rows().map((row) => row.querySelector('small')?.textContent)).toEqual(['새 글이 규칙 3개를 바꿨어요', '새 고시로 규칙 4개가 저절로 바뀌었어요'])
+  })
+
+  it('AC-19307.1: 목록에 점이 찍히지 않는다', async () => {
+    await draw(list(WARRANTY))
+    expect(Array.from(within(region()).getByRole('list').classList)).toContain('list-none')
   })
 
   it('AC-19307.1: 0개인 쪽은 제목에 적지 않는다', async () => {

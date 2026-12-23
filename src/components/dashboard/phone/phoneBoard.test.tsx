@@ -8,10 +8,14 @@ import { listDaySales } from '@/lib/storage/daySales'
 import { loadInventory } from '@/lib/storage/inventory'
 import { listNotices, ruleAlerts, sourceStates, unreadCount } from '@/lib/storage/notices'
 import { ruleChangeAlerts } from '@/lib/storage/ruleChanges'
+import type { InvItem } from '@/types/inventory'
+import type { NoticeView } from '@/types/notices'
 import type { DayPayload } from '@/types/payload'
 import { BitDashboard } from '../live/BitDashboard'
 import { readBitDays, type ReadResult } from '../live/readBitDays'
 import type { DashboardGroups } from '../live/rxGroups'
+import { RuleAlert } from '../notices/RuleAlert'
+import { WarrantyNotice } from '../warranty/WarrantyNotice'
 
 // 폰 대시보드 머리 · 숫자 · 매출 · 처방 묶음 (specs/phone-app REQ-19306 · REQ-19308, design.md 6절, 시안 docs/mockups/phone-app 1-dashboard).
 // 폭은 가짜 matchMedia로 정한다. 읽기 · 저장소는 가짜이고 숫자 · 이름은 모두 지어낸 값이다
@@ -50,7 +54,7 @@ vi.mock('@/components/clinic/useClinicProfile', () => ({
 
 type Props = Parameters<typeof BitDashboard>[0]
 
-const PHONE = '(width < 48rem)'
+const PHONE = 'screen and (width < 48rem)'
 let phone = true
 let listeners: (() => void)[] = []
 const setPhone = (next: boolean) => {
@@ -230,6 +234,18 @@ describe('REQ-19306 폰 대시보드 첫 화면', () => {
     expect(reads).toHaveLength(2)
   })
 
+  it('AC-19306.2: 눌러 봤는데 비트를 읽을 수 없으면 그다음 단추는 저장된 숫자를 다시 읽는다', async () => {
+    vi.stubGlobal('chrome', { runtime: { connect: vi.fn() } })
+    await draw()
+    await act(async () => reads[0]!.resolve({ kind: 'not-ready' }))
+    fireEvent.click(screen.getByRole('button', { name: '비트에서 다시 읽기' }))
+    await act(async () => reads[1]!.resolve({ kind: 'not-ready' }))
+    await settle()
+    expect(screen.getByText('이 PC에서 비트를 읽을 수 없어요. 연결을 확인해 주세요.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '저장된 숫자 새로고침' }))
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
   it('AC-19306.2: 저장 숫자 새로고침이 실패하면 상자의 [다시 읽기]가 남고 그림 단추는 빠진다', async () => {
     await draw({ savedRefresh: { refreshing: false, failed: true, onRefresh } })
     expect(screen.queryByRole('button', { name: '저장된 숫자 새로고침' })).toBeNull()
@@ -289,6 +305,14 @@ describe('REQ-19306 폰 대시보드 첫 화면', () => {
     expect(within(box).getAllByText('자료 없음')).toHaveLength(1)
   })
 
+  it('AC-19306.3: 급여 · 비급여 나눔을 모르는 날은 그 까닭을 적고, 1억이 넘는 금액은 컴퓨터 화면처럼 억으로 끊는다', async () => {
+    vi.mocked(listDaySales).mockResolvedValue(new Map([...SALES, [TODAY, { total: 123_450_000, pay: null, non: null }]]))
+    await draw()
+    const sales = screen.getByRole('region', { name: '오늘 매출' })
+    expect(text(sales)).toContain('1억 2,345만원')
+    expect(text(sales)).toContain('급여 · 비급여는 나눠 볼 수 없는 날이에요')
+  })
+
   it('AC-19306.3: 통계 탭이 숨겨진 계정에는 매출 칸이 없다', async () => {
     await draw({}, ['/stats'])
     expect(numbers()).toBeTruthy()
@@ -307,6 +331,41 @@ describe('REQ-19306 폰 대시보드 첫 화면', () => {
     await settle()
     expect(screen.getByRole('region', { name: '10월 31일 숫자' })).toBeTruthy()
     expect(readBitDays).not.toHaveBeenCalled()
+  })
+
+  it('AC-19306.4: 폭을 오가도 고른 기간 · 펼친 줄 · 만들고 있던 AI 리포트가 그대로이고, 만들기를 두 번 부르지 않는다', async () => {
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST')
+    const empty = () => new Response(JSON.stringify({ report: null, stale: false, usage: { calls: 0, tokens: 0, costMicroUsd: 0 } }), { status: 200 })
+    vi.stubGlobal('fetch', vi.fn((_: string, init?: RequestInit) => (init?.method === 'POST' ? new Promise<Response>(() => undefined) : Promise.resolve(empty()))))
+    await draw()
+    const fold = (name: RegExp) => screen.getByRole('button', { name })
+    fireEvent.click(fold(/^기간별 흐름/))
+    fireEvent.click(screen.getByRole('button', { name: '최근 7일' }))
+    fireEvent.click(fold(/^AI 경영 리포트/))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'AI 리포트 만들기' }))
+    await settle()
+    for (const next of [false, true]) {
+      setPhone(next)
+      await settle()
+      expect(screen.getByText('10월 리포트를 만들고 있어요')).toBeTruthy()
+      expect(screen.getByRole('button', { name: '최근 7일' }).getAttribute('aria-pressed')).toBe('true')
+    }
+    expect(fold(/^AI 경영 리포트/).getAttribute('aria-expanded')).toBe('true')
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('AC-19306.4: 폰 판별은 화면에만 건다 — 좁은 종이에 인쇄할 때 컴퓨터 화면이 폰 짜임으로 바뀌지 않는다', () => {
+    expect(PHONE.startsWith('screen and ')).toBe(true)
+  })
+
+  it('AC-19306.4: 처음 읽기에 실패한 화면도 폰에서 지금 그대로다', async () => {
+    vi.stubGlobal('chrome', { runtime: { connect: vi.fn() } })
+    await draw({ initial: { kind: 'none' }, savedRefresh: undefined })
+    await act(async () => reads[0]!.resolve({ kind: 'failed', code: 'E-BIT-IN-USE' }))
+    await settle()
+    expect(document.querySelector('[data-part="phone-head"]')).toBeNull()
+    expect(screen.getByRole('button', { name: '다시 확인' })).toBeTruthy()
   })
 
   it('AC-19306.4: 숫자가 없는 화면(연결 전 · 읽는 중)은 폰에서도 지금 그대로다', async () => {
@@ -347,5 +406,21 @@ describe('REQ-19308 오늘 처방 묶음', () => {
     emr.now = 'uisarang'
     await draw()
     expect(screen.queryByRole('region', { name: '오늘 처방 묶음' })).toBeNull()
+  })
+})
+
+describe('REQ-19307 챙길 것 자리', () => {
+  it('AC-19307.1: 대시보드가 넘긴 알림이 매출과 처방 묶음 사이에 차례대로 있다', async () => {
+    vi.mocked(ruleAlerts).mockResolvedValue([{ id: 'n1', noticeNo: null, title: '지어낸 글', ruleCount: 1 }])
+    vi.mocked(loadInventory).mockResolvedValue({ categories: [], items: [{ id: 'i1', name: '멸균 장갑', qty: 1, minQty: 5, expiry: null, hidden: false, orderedAt: null } as InvItem] })
+    vi.mocked(unreadCount).mockResolvedValue(1)
+    vi.mocked(listNotices).mockResolvedValue({ total: 1, unread: 1, rows: [{ id: 'n9', title: '지어낸 고시 제목', unread: true, posts: [], postedOn: '2026-11-01', mark: {} } as unknown as NoticeView] })
+    const warranty = [{ equipmentId: 'e1', companyId: 'c1', companyName: '하람의료기', name: '지어낸 치료기', warrantyUntil: '2026-11-11' }]
+    await draw({ rules: (place) => <RuleAlert place={place} />, notice: (look) => <WarrantyNotice items={warranty} today={TODAY} look={look} /> })
+    const todo = screen.getByRole('region', { name: '챙길 것 4' })
+    expect(within(todo).getAllByRole('link').map((row) => row.getAttribute('href'))).toEqual(['/notices?id=n1', '/inventory', '/contacts?c=c1', '/notices'])
+    const after = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    expect(after(screen.getByRole('region', { name: '오늘 매출' }), todo)).toBe(true)
+    expect(after(todo, screen.getByRole('region', { name: '오늘 처방 묶음' }))).toBe(true)
   })
 })

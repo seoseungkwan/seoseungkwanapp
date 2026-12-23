@@ -1,11 +1,11 @@
 'use client'
 
-import { useId, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 
 // 폰 대시보드의 접어 둔 줄 (specs/phone-app REQ-19309, design.md 6절, 시안 docs/mockups/phone-app 1-dashboard).
-// 처음 펼 때 안을 놓고(그 전에는 그리지도 읽지도 않는다), 그 뒤에는 숨기기만 한다 — 접어도 고른 기간 · 만들고 있던 리포트가 끊기지 않는다
+// 처음 펼 때 안을 놓고(그 전에는 그리지도 읽지도 않는다), 그 뒤에는 숨기기만 한다. 펼침 상태는 DataBoard가 쥔다(폭이 바뀌어도 그대로)
 
 // 카드마다의 등장 늦춤(많게는 1초쯤)을 없앤다: 펼치면 바로 보이게. 늦춤이 요소 style이라 !important다
 const NO_WAIT = '**:data-rise:[--rise-delay:0ms]!'
@@ -14,22 +14,19 @@ export function Folds({ children }: { children: ReactNode }) {
   return <div className={`mt-6 divide-y divide-line ${ds.panel}`}>{children}</div>
 }
 
-export function Fold({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+/** open: undefined = 아직 편 적 없음(안을 놓지 않는다), 거짓 = 접음(숨기기만) */
+export type FoldProps = { title: string; hint: string; open: boolean | undefined; onToggle(): void; children: ReactNode }
+
+export function Fold({ title, hint, open, onToggle, children }: FoldProps) {
   const bodyId = useId()
-  const [open, setOpen] = useState(false)
-  const [seen, setSeen] = useState(false)
-  const toggle = () => {
-    setSeen(true)
-    setOpen((now) => !now)
-  }
   return (
     <section>
       <h2>
         <button
           type="button"
-          aria-expanded={open}
+          aria-expanded={open === true}
           aria-controls={bodyId}
-          onClick={toggle}
+          onClick={onToggle}
           className="flex min-h-12.5 w-full cursor-pointer items-center gap-2 rounded-card px-4 text-left active:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         >
           <span className="min-w-0 flex-1 text-body font-semibold text-ink">{title}</span>{' '}
@@ -39,7 +36,7 @@ export function Fold({ title, hint, children }: { title: string; hint: string; c
       </h2>
       {/* 안의 카드는 컴퓨터 화면 것 그대로라 한 겹 어두운 바탕 위에 놓는다 */}
       <div id={bodyId} hidden={!open} className={`rounded-card bg-canvas p-2 ${NO_WAIT}`}>
-        {seen && children}
+        {open !== undefined && children}
       </div>
     </section>
   )

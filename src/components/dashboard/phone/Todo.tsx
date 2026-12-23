@@ -23,7 +23,7 @@ export function TodoList({ children }: { children: ReactNode }) {
       <h2 id={titleId} className={ds.panelTitle}>
         챙길 것 <span className="ml-0.5 text-lead text-accent tabular-nums">{count}</span>
       </h2>
-      <ul className={`mt-2.5 divide-y divide-line ${ds.panel}`}>
+      <ul className={`mt-2.5 list-none divide-y divide-line ${ds.panel}`}>
         <JoinList value={join}>{children}</JoinList>
       </ul>
     </section>
@@ -49,7 +49,7 @@ export function TodoRow({ href, icon, title, desc, tone = 'accent', prefetch }: 
           {icon}
         </span>
         <span className="min-w-0 flex-1">
-          <b className="block text-body font-semibold break-keep text-ink">{title}</b> <small className="block truncate text-small text-muted">{desc}</small>
+          <b className="block text-body font-semibold break-keep wrap-anywhere text-ink">{title}</b> <small className="block truncate text-small text-muted">{desc}</small>
         </span>
         <Icon name="chev" size={16} className="shrink-0 -rotate-90 text-muted" />
       </Link>

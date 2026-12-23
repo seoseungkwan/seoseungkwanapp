@@ -198,7 +198,7 @@ export function DashboardHome({
         {/* 시안 B(ui-mockb design.md §5 9·10): 사전점검은 카드 하나(1040ms), 기능 목차는 46px 단추 격자(1090ms) */}
         {/* 숫자가 있는 화면(dateLine null)의 폰에서는 둘 다 숨긴다(specs/phone-app AC-19309.3) — 아래 메뉴와 [전체]에 같은 곳이 있다 */}
         {!uis && (
-          <div {...riseAt(RISE_READY_NOW)} className={`${ds.panel} mt-4.25 px-6 py-5.5${dateControl === null ? ' max-md:hidden' : ''}`}>
+          <div {...riseAt(RISE_READY_NOW)} className={`${ds.panel} mt-4.25 px-6 py-5.5${dateControl === null ? ' not-print:max-md:hidden' : ''}`}>
             <div className="max-w-130">
               <ReadyNowSide />
             </div>

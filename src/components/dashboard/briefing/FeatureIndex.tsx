@@ -44,7 +44,7 @@ export function FeatureIndex({ connected, uis = false, hidden = [], delay, phone
   // 머리 옆 글의 수는 목차 자료에서 센다(칸 수 · 지금 쓰는 수 · 연결하면 쓰는 수)
   const countOf = (status: FeatureStatus) => features.filter((f) => f.status === status).length
   return (
-    <section aria-labelledby={INDEX_TITLE_ID} className={phoneHidden ? `${SECTION} max-md:hidden` : SECTION} {...riseAt(delay)}>
+    <section aria-labelledby={INDEX_TITLE_ID} className={phoneHidden ? `${SECTION} not-print:max-md:hidden` : SECTION} {...riseAt(delay)}>
       <div className={SECTION_HEAD}>
         <h2 id={INDEX_TITLE_ID} className={SECTION_TITLE}>
           기능 목차

@@ -71,7 +71,7 @@ export function DateControl(props: DateControlProps) {
 
 // 폰 머리의 날짜 글자(specs/phone-app AC-19306.1): 글자 위에 투명한 날짜 칸을 겹친다. 글자는 한 줄이어도 누르는 높이는 44px이 되게 위아래로 넓힌다
 const PHONE_DATE =
-  'relative -mx-2 -my-2.75 inline-flex items-center gap-1 rounded-control px-2 py-2.75 text-body font-semibold text-ink focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-accent'
+  'group/date relative -mx-2 -my-2.75 inline-flex px-2 py-2.75'
 
 export function PhoneDate(props: DateControlProps) {
   const { today, selected, onChange } = props
@@ -80,8 +80,10 @@ export function PhoneDate(props: DateControlProps) {
   return (
     <>
       <label className={PHONE_DATE}>
-        <span>{date}</span>
-        <Icon name="chev" size={14} className="text-muted" />
+        <span className="inline-flex items-center gap-1 rounded-control text-body font-semibold text-ink group-focus-within/date:outline-2 group-focus-within/date:outline-offset-1 group-focus-within/date:outline-accent">
+          {date}
+          <Icon name="chev" size={14} className="text-muted" />
+        </span>
         <input
           type="date"
           aria-label="날짜 고르기"

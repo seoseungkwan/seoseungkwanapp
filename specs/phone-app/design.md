@@ -40,13 +40,13 @@
 - 직원 `schedule/parts.tsx` SEG_GROUP에서 단추가 줄지 않게(`max-md:w-max`와 단추 `max-md:shrink-0`), `roster/MemberCard.tsx` 두 칸 격자는 폰에서 한 열.
 
 ## 6. 대시보드 (TASK-5 · TASK-6)
-- 짜임이 크게 달라 CSS로 숨기지 않고 `usePhone`으로 고른다. `BitDashboard`가 폰이면 머리(`StatusHeader`) 대신 `PhoneHead`, 몸(`DataBoard`) 대신 `PhoneBoard`를 놓는다. 읽기 · 상태 · 고른 날은 BitDashboard 그대로라 폭을 오가도 다시 읽지 않는다. 숫자는 브라우저에서 읽은 뒤에만 그리므로 첫 그림이 어긋나지 않는다.
+- 짜임이 크게 달라 CSS로 숨기지 않고 `usePhone`으로 고른다. 폰이면 `BitDashboard`가 머리(`StatusHeader`) 대신 `PhoneHead`를, `DataBoard`가 몸 대신 `PhoneBoard`를 놓는다. 읽기 · 상태 · 고른 날은 BitDashboard가, 고른 기간(`useFlow`) · AI 리포트(`useAiBrief`) · 펼친 줄은 DataBoard가 쥐어 폭을 오가도 그대로다. 알림 넷은 모양이 바뀔 때 다시 읽는다(짧은 읽기이고 잃을 것이 없다). 폰 판별은 `screen`에만 건다: A4 종이는 768px보다 좁아, 없으면 컴퓨터에서 인쇄할 때 폰 짜임으로 바뀐다. 숫자는 브라우저에서 읽은 뒤에만 그리므로 첫 그림이 어긋나지 않는다.
 - 새 파일은 `components/dashboard/phone/`: `PhoneHead` · `PhoneBoard` · `Todo`(목록과 한 줄) · `Fold`(접는 줄) · `PhoneSkeleton`.
-- 셈은 새로 쓰지 않는다: 숫자 칸은 `DailySection`의 `dayCells`, 매출은 `MoneySection`의 `salesView`, 처방 묶음은 `rxView`로 뽑아 PC 카드와 폰 목록이 같이 쓴다.
+- 셈은 새로 쓰지 않는다: 숫자 칸은 `DailySection`의 `dayCells`, 매출은 `MoneySection`의 `salesView`, 처방 묶음은 `rxView`로 뽑아 PC 카드와 폰 목록이 같이 쓴다. 물리치료 0명도 PC와 같은 규칙(`ptCount`: 그날 묶음 줄이 없으면 0)이라 두 화면이 다르게 말하지 않는다.
 - 챙길 것: 알림 부품 넷(RuleAlert · InventoryAlertCard · WarrantyNotice · NoticesCard)에 폰 모양을 더해 읽기 · 거르기 · 링크를 그대로 쓴다. 줄(`TodoRow`)이 놓이면 목록(`TodoList`)에 알려 수를 세고, 수가 0이면 목록을 숨긴다. 부품마다 읽기가 끝나는 때가 달라서다.
 - 읽은 때: 비트에서 읽었으면 "오전 9:25 읽음", 저장 숫자면 "마지막 저장 …"(오늘이면 시각만), 의사랑은 "마지막 올림 …". 날 줄마다 저장된 때가 달라 '마지막'을 붙인다.
-- 접는 줄은 처음 펼 때 안을 놓고, 그 뒤 접으면 `hidden`으로 두어 상태를 지킨다. 기간별 흐름의 고른 기간은 지금처럼 `useFlow` 하나다.
-- 사전점검 카드 · 기능 목차는 훅이 없는 `DashboardHome` 안이라 `max-md:hidden`으로 숨긴다. 뼈대가 보이는 동안의 재고 칸(맨 위)도 폰에서는 숨긴다(숫자가 오면 챙길 것으로 옮겨 가 화면이 튀므로).
+- 접는 줄은 처음 펼 때 안을 놓고, 그 뒤 접으면 `hidden`으로 두어 상태를 지킨다. AI 리포트는 그 줄을 처음 펼 때(넓은 화면이면 바로) 읽고, 한 번 읽기 시작했으면 끄지 않는다. 늦게 읽을 때만 보는 의원을 다시 묻는다. 기간별 흐름의 고른 기간은 지금처럼 `useFlow` 하나다.
+- 사전점검 카드 · 기능 목차는 훅이 없는 `DashboardHome` 안이라 `not-print:max-md:hidden`으로 숨긴다(인쇄에는 지금처럼 있다). 뼈대가 보이는 동안의 재고 칸(맨 위)도 폰에서는 숨긴다(숫자가 오면 챙길 것으로 옮겨 가 화면이 튀므로).
 
 ## 7. 확인
 - '폰 전용 모양 없음'을 지키던 옛 시험(contacts AC-6505.1 · mediai AC-13005.1 · AC-13006.1 · staff AC-7611.4 · 의원 비교 AC-12513.6 · 앱 틀 창 AC-17107.5 · AC-2702.4)은 이번에 승인받은 클래스 하나씩만 글자 그대로 예외로 두고, 그 밖의 폰 모양은 계속 막는다.

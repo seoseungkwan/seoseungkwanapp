@@ -41,7 +41,7 @@ const DAYS = [day(TODAY, 52, true), day('2026-10-31', 45), day('2026-10-30', 41)
 
 let ai = vi.fn()
 beforeEach(() => {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(width < 48rem)', media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === 'screen and (width < 48rem)', media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
   ai = vi.fn(async () => new Response(JSON.stringify({ report: null, stale: false, usage: { calls: 0, tokens: 0, costMicroUsd: 0 } }), { status: 200 }))
   vi.stubGlobal('fetch', ai)
   vi.mocked(listDaySales).mockResolvedValue(new Map())
@@ -137,7 +137,7 @@ describe('REQ-19309 접어 둔 것', () => {
   })
 
   it('AC-19309.3: 숫자가 있으면 사전점검 카드 · 기능 목차를 768px 미만에서만 숨기고, 숫자가 없으면 그대로다', () => {
-    const hiddenAt = (el: HTMLElement) => el.closest('.max-md\\:hidden')
+    const hiddenAt = (el: HTMLElement) => el.closest('.not-print\\:max-md\\:hidden') // 인쇄에는 지금처럼 있다
     const view = render(<DashboardHome today={TODAY} dateLine={null} report={<h1>대시보드</h1>} />)
     const index = () => screen.getByRole('heading', { name: /기능/ })
     const precheck = () => screen.getAllByText(/사전점검/)[0]!

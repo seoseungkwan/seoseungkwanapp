@@ -2,8 +2,12 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
+import { readViewedHospital } from '@/lib/auth/adminView'
 import type { AiErrorCode, ReportView, ShownReport } from '@/types/aiReport'
 import { useAiBrief } from './useAiBrief'
+
+vi.mock('@/lib/auth/adminView', () => ({ readViewedHospital: vi.fn() }))
 
 // 대시보드 AI 요약의 상태와 부르기(dashboard-ux REQ-2704, design.md §5). 유료 AI는 부르지 않는다:
 // fetch만 가짜로 바꿔 지어낸 답(리포트·오류 번호)을 준다. reportClient는 진짜를 지난다. 시계도 가짜다
@@ -275,5 +279,48 @@ describe('늦은 답 (AC-2704.1)', () => {
     await settle()
     expect(hook.result.current.state).toEqual({ kind: 'report', report: reportFor(NOV), stale: false })
     expect(gets()).toEqual([urlOf(OCT), urlOf(NOV)])
+  })
+})
+
+describe('폰의 접어 둔 리포트 (specs/phone-app AC-19309.2)', () => {
+  it('AC-19309.2: 켜기 전에는 읽지 않고, 켜면 한 번 읽는다', async () => {
+    answerGet.mockImplementation(() => jsonAnswer(viewOf(OCT_REPORT)))
+    const hook = renderHook(({ on }) => useAiBrief(TODAY, on), { initialProps: { on: false } })
+    await settle()
+    expect(gets()).toEqual([])
+    hook.rerender({ on: true })
+    await settle()
+    expect(gets()).toEqual([urlOf(OCT)])
+    expect(hook.result.current.state).toEqual({ kind: 'report', report: OCT_REPORT, stale: false })
+  })
+
+  // 접힌 채로 있다가 펼친다. 보는 의원 = h-view
+  async function openLate() {
+    const viewing = { hospitalId: 'h-view', name: '지어낸의원' } as unknown as Viewing
+    const wrapper = ({ children }: { children: ReactNode }) => <ViewingProvider viewing={viewing}>{children}</ViewingProvider>
+    answerGet.mockImplementation(() => jsonAnswer(viewOf(OCT_REPORT)))
+    const hook = renderHook(({ on }) => useAiBrief(TODAY, on), { initialProps: { on: false }, wrapper })
+    await settle()
+    hook.rerender({ on: true })
+    await settle()
+    return hook.result.current.state
+  }
+
+  it('AC-19309.2: 다른 의원을 보는 중에 늦게 펼치면 아직 그 의원일 때만 리포트를 보인다', async () => {
+    vi.mocked(readViewedHospital).mockResolvedValue('h-view')
+    expect((await openLate()).kind).toBe('report')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('AC-19309.2: 그사이 보기가 끝났으면 내 의원 리포트를 그 의원 것처럼 보이지 않고 화면을 새로 연다', async () => {
+    vi.mocked(readViewedHospital).mockResolvedValue(null)
+    expect((await openLate()).kind).toBe('loading')
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-19309.2: 보는 의원을 묻지 못하면 새로 열지 않고(되풀이 막기) 다시 읽기 상자를 보인다', async () => {
+    vi.mocked(readViewedHospital).mockRejectedValue(new Error('지어낸 실패'))
+    expect(await openLate()).toEqual({ kind: 'readError' })
+    expect(reload).not.toHaveBeenCalled()
   })
 })

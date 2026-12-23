@@ -67,6 +67,8 @@ function Band({ tone, icon, title, body, link, href }: BandProps) {
 export type RulePlace = 'top' | 'below' | 'todo'
 
 const total = (counts: readonly number[]) => counts.reduce((sum, n) => sum + n, 0)
+// 고시 번호가 없는 글 하나는 '새 글'이다(띠 글 ruleView와 같다)
+const nounOf = (alerts: readonly { noticeNo: string | null }[]) => (alerts.length > 1 ? `새 고시 ${alerts.length}개` : alerts[0]?.noticeNo ? '새 고시' : '새 글')
 
 export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
   const desk = useDesk()
@@ -111,7 +113,7 @@ export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
             icon={<WarnIcon className="size-4 shrink-0" />}
             tone="warning"
             title="점검 규칙 직접 확인"
-            desc={`새 고시 ${human.length}개가 점검 규칙 ${total(human.map((row) => row.ruleCount))}개를 바꿨어요`}
+            desc={`${nounOf(human)}${nounOf(human).endsWith('글') ? '이' : '가'} 규칙 ${total(human.map((row) => row.ruleCount))}개를 바꿨어요`}
           />
         )}
         {showChange && (
@@ -120,7 +122,7 @@ export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
             prefetch={false}
             icon={<SparkIcon className="shrink-0" />}
             title="점검 규칙이 바뀌었어요"
-            desc={`새 고시 ${changes.length}개로 점검 규칙 ${total(changes.map((row) => row.changeCount))}개가 저절로 바뀌었어요`}
+            desc={`${nounOf(changes)}로 규칙 ${total(changes.map((row) => row.changeCount))}개가 저절로 바뀌었어요`}
           />
         )}
       </>

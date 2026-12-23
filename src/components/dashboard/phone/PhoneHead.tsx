@@ -22,6 +22,8 @@ type Props = {
   onReread(): void
   bitReadable: boolean
   savedRefresh: SavedRefresh | null
+  /** 직접 눌렀는데 이 기기에서 비트를 읽을 수 없었음 */
+  unreadable: boolean
   variant: 'bit' | 'uisarang'
   patients: DashHeadline | null
   action?: ReactNode
@@ -59,17 +61,14 @@ function Compare({ day, today, days }: { day: string; today: string; days: reado
   return <p className="mt-1 text-small text-muted">{wait ? '지난주 같은 요일 비교는 진료가 끝나면 나와요' : '지난주와 비교할 자료가 없어요'}</p>
 }
 
-export function PhoneHead({ readAt, savedAt, reading, failed, onReread, bitReadable, savedRefresh, variant, patients, action, dates, days }: Props) {
+export function PhoneHead({ readAt, savedAt, reading, failed, onReread, bitReadable, savedRefresh, unreadable, variant, patients, action, dates, days }: Props) {
   const uis = variant === 'uisarang'
   const busy = reading || savedRefresh?.refreshing === true
   const readOnly = useReadOnly()
-  // 단추는 하나다: 이 기기가 비트를 읽을 수 있으면 비트에서, 아니면 저장된 숫자를. 실패했으면 아래 오류 상자의 단추가 맡는다(StatusHeader와 같은 규칙)
-  const reload =
-    bitReadable && !failed && !readOnly && !uis
-      ? { label: '비트에서 다시 읽기', run: onReread }
-      : savedRefresh !== null && readAt === null && !savedRefresh.failed
-        ? { label: '저장된 숫자 새로고침', run: savedRefresh.onRefresh }
-        : null
+  // 단추는 하나다: 이 기기가 비트를 읽을 수 있으면 비트에서, 아니면(눌러 봤는데 못 읽은 때도) 저장된 숫자를. 실패했으면 아래 오류 상자의 단추가 맡는다(StatusHeader와 같은 규칙)
+  const bit = bitReadable && !failed && !readOnly && !uis ? { label: '비트에서 다시 읽기', run: onReread } : null
+  const saved = savedRefresh !== null && readAt === null && !savedRefresh.failed ? { label: '저장된 숫자 새로고침', run: savedRefresh.onRefresh } : null
+  const reload = unreadable ? (saved ?? bit) : (bit ?? saved)
   const when = whenText({ busy, uis, readAt, savedAt, today: dates.today })
   return (
     <header data-part="phone-head" className="pt-1">
