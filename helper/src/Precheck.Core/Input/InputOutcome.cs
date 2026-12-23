@@ -97,6 +97,13 @@ public sealed class InputOutcome
     /// <summary>번호를 바꾼 복사본(결과를 저장하지 못했을 때).</summary>
     public InputOutcome WithCode(string code) => new InputOutcome(Status, code, Reason, Fields, Results, Unconfirmed, Excluded);
 
+    /// <summary>멈춘 것으로 바꾼 복사본(폰 묶음의 마지막 사람을 넣는 동안 누른 도우미 [멈추기], spec phone-memo AC-19111.3). 결과 줄은 그대로다.</summary>
+    public InputOutcome AsStopped(string code) => new InputOutcome(InputStatus.Stopped, code, Reason, Fields, Results, Unconfirmed, Excluded);
+
+    /// <summary>열지 않은 사람의 줄을 뒤에 더한 복사본(폰 묶음에서 내원을 확인하지 못한 사람, spec phone-memo AC-19110.3). 미리 뺀 사람(Excluded)은 그대로다.</summary>
+    public InputOutcome WithLines(IReadOnlyList<InputResult> lines) =>
+        lines.Count == 0 ? this : new InputOutcome(Status, Code, Reason, Fields, Results.Concat(lines).ToList(), Unconfirmed, Excluded);
+
     /// <summary>
     /// 조각으로 보낼 JSON: {status, code, reason, fields, results: [{visitKey, result, reason, previousMemo?, extras?}], unconfirmed?: [{visitKey, date}], noAsk}. previousMemo·unconfirmed는 있을 때만 칸을 쓴다.
     /// noAsk는 도우미의 묻지 않기 상태다(AC-037.4): 취소·멈춤에도 싣는다.

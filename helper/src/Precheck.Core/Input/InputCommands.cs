@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Precheck.Core.Bit;
 using Precheck.Core.Phone;
@@ -81,6 +82,8 @@ public sealed class InputServices
 /// 묻지 않기(AC-037.4)는 services.NoAsk에 있고 웹 메시지에서 읽지 않는다. 끝 JSON에 상태를 싣는다.
 /// 진행은 progress 숫자만. 결과는 끝에 JSON 하나를 조각으로(AC-017.6). 보낼 곳이 닫혔으면 보내기 실패는 무시하고 멈춤으로 다룬다(AC-017.9).
 /// 칸 ID 목록은 error 봉투에 실을 수 없어(번호만, AC-001.6) E-BIT-UI-CHANGED도 stopped 조각으로 답한다.
+/// 폰 묶음(remote, spec phone-memo REQ-19110)은 승인 검사 → 내원 확인(RemoteVisits: 승인한 내원번호가 그 차트 · 날짜의 내원인 사람만 연다) 뒤에 돌고,
+/// 남은 사람이 있는 묶음의 마지막 사람 때 누른 [멈추기]도 멈춤으로 답하며, 묶음이 멈추거나 · 실패하거나 · 마지막 묶음이면 그 승인을 닫는다.
 /// </summary>
 public static class InputCommands
 {
@@ -132,33 +135,57 @@ public static class InputCommands
         // 다른 프로세스가 쥐고 있으면 확인 창도 비트도 건드리지 않는다(AC-017.10)
         using var workLock = services.TryLock() ?? throw new HelperException(InputErrors.Busy);
 
-        // 입력하는 동안 DB 세션(되돌리는 트랜잭션)을 붙잡지 않는다
-        HospitalRegistration registration;
-        IReadOnlyDictionary<string, long> visits;
-        using (var hospital = HospitalGate.Open(services.Bit))
+        // 승인 검사를 지난 폰 승인: 이 묶음이 멈추거나 · 실패하거나(예외 포함) · 마지막 묶음이면 닫는다. 같은 승인으로는 바로 다음 묶음만 받는다(AC-19110.2)
+        RemoteApprovals? approved = null;
+        var goesOn = false;
+        InputOutcome outcome;
+        try
         {
-            registration = hospital.Registration;
-            // 폰 승인은 이 PC 등록 기관기호로 확인한다: 틀리면 내원 수도 읽지 않고 아무도 열지 않는다(AC-19110.1~.3)
-            if (remote != null) (services.Phone ?? throw new HelperException(PhoneErrors.NotPaired)).Check(remote, registration.InstitutionCode, items);
-            visits = InputBatch.ReadVisits(hospital.Db, items);
+            // 입력하는 동안 DB 세션(되돌리는 트랜잭션)을 붙잡지 않는다
+            HospitalRegistration registration;
+            IReadOnlyDictionary<string, long> visits;
+            var unmatched = new HashSet<string>(StringComparer.Ordinal);
+            using (var hospital = HospitalGate.Open(services.Bit))
+            {
+                registration = hospital.Registration;
+                // 폰 승인은 이 PC 등록 기관기호로 확인한다: 틀리면 내원 수도 읽지 않고 아무도 열지 않는다(AC-19110.1~.3)
+                if (remote != null)
+                {
+                    var phone = services.Phone ?? throw new HelperException(PhoneErrors.NotPaired);
+                    phone.Check(remote, registration.InstitutionCode, items);
+                    approved = phone;
+                }
+                visits = InputBatch.ReadVisits(hospital.Db, items);
+                // 폰 묶음은 승인한 내원번호가 그 차트 · 날짜의 내원일 때만 연다: 아니거나 확인할 수 없으면 열지 않고 확인 필요다(AC-19110.3)
+                if (remote != null) unmatched = RemoteVisits.Unmatched(hospital.Db, registration.Scope, items);
+            }
+
+            var journal = services.OpenJournal(registration);
+            var open = unmatched.Count == 0 ? items : items.Where(item => !unmatched.Contains(item.VisitKey)).ToList();
+            var batch = InputBatch.Prepare(open, visits, journal, code);
+            // 폰 묶음 뒤에 보낼 사람이 남았나(from + 이 묶음 사람 수 < of)
+            var more = remote != null && remote.From + items.Count < remote.Of;
+            // 확인 창이 꼭 필요한 묶음은 폰에서 넣지 않는다: 비트 화면도 진행 창도 열지 않는다(AC-19110.5)
+            var stop = batch.Stop ?? (remote != null && batch.MustAsk ? NeedPc() : null);
+            outcome = (stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services, remote, more))
+                .WithLines(RemoteVisits.Lines(items, unmatched)).TellExtras(items);
+
+            if (outcome.Results.Count > 0)
+            {
+                try
+                {
+                    journal.SaveResults(outcome);
+                }
+                catch (HelperException e)
+                {
+                    outcome = outcome.WithCode(e.Code);
+                }
+            }
+            goesOn = more && outcome.Status == InputStatus.Finished && outcome.Code == null;
         }
-
-        var journal = services.OpenJournal(registration);
-        var batch = InputBatch.Prepare(items, visits, journal, code);
-        // 확인 창이 꼭 필요한 묶음은 폰에서 넣지 않는다: 비트 화면도 진행 창도 열지 않는다(AC-19110.5)
-        var stop = batch.Stop ?? (remote != null && batch.MustAsk ? NeedPc() : null);
-        var outcome = (stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services, remote)).TellExtras(items);
-
-        if (outcome.Results.Count > 0)
+        finally
         {
-            try
-            {
-                journal.SaveResults(outcome);
-            }
-            catch (HelperException e)
-            {
-                outcome = outcome.WithCode(e.Code);
-            }
+            if (approved != null && !goesOn) approved.Close(remote!);
         }
         if (outcome.Code != null) services.Log?.Invoke(Name, outcome.Code);
 
@@ -175,7 +202,8 @@ public static class InputCommands
     /// <summary>폰 묶음이 PC 확인이 필요해 멈춤(AC-19110.5): 아무도 열지 않아 결과 줄이 없다.</summary>
     internal static InputOutcome NeedPc() => new InputOutcome(InputStatus.Stopped, PhoneErrors.NeedPc, null, null, null);
 
-    private static InputOutcome RunPrepared(InputBatch batch, HospitalRegistration registration, IInputJournal journal, string requestId, IReplySink sink, InputServices services, RemoteRequest? remote)
+    /// <param name="more">폰 묶음이고 이 묶음 뒤에 보낼 사람이 남았다.</param>
+    private static InputOutcome RunPrepared(InputBatch batch, HospitalRegistration registration, IInputJournal journal, string requestId, IReplySink sink, InputServices services, RemoteRequest? remote, bool more)
     {
         if (batch.Remaining.Count == 0 && batch.Released.Count == 0)
         {
@@ -193,6 +221,8 @@ public static class InputCommands
             ui is IHasChartExtras screen ? new ExtrasRunner(screen.Extras, new BitExtrasReads(services.Bit), new SystemWaitClock(), services.Bit.Today) : null);
         var outcome = runner.Run(batch, registration, services.NoAsk, remote: remote != null);
         if (runner.Pace.People > 0) services.LogCounts?.Invoke(Name, runner.Pace.Counts(reply.ElapsedMs));
+        // 마지막 사람을 넣는 동안 누른 도우미 [멈추기]: 지금 사람까지 했고, 폰 묶음 뒤에 남은 사람이 있으면 멈춘 것으로 답해 다음 묶음이 가지 않게 한다(AC-19111.3)
+        if (more && outcome.Status == InputStatus.Finished && reply.StopPressed) outcome = outcome.AsStopped(InputErrors.Stopped);
         return outcome;
     }
 
