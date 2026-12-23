@@ -66,3 +66,19 @@
 - Files: src/components/contacts/**
 - Tests: src/components/contacts/phone/phoneContacts.test.tsx
 - TDD: required
+
+## TASK-9: 폰에서 쓸 수 없는 안내
+- Step: Phase 6
+- REQ: REQ-19312
+- AC: AC-19312.1, AC-19312.2, AC-19312.3, AC-19312.4
+- Files: src/components/shell/handheld.ts, src/components/patients/PatientsEntry.tsx, src/components/patients/CountsOnly.tsx, src/components/patients/UisPatients.tsx
+- Tests: src/components/patients/handheld.test.tsx
+- TDD: required
+
+## TASK-10: 설정 카드 폭
+- Step: Phase 6
+- REQ: REQ-19313
+- AC: AC-19313.1, AC-19313.2
+- Files: src/components/revisit/settings/push/WhenCard.tsx
+- Tests: src/components/revisit/settings/push/whenWidth.test.tsx
+- TDD: required
