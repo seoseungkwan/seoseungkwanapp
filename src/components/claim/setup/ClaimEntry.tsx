@@ -30,7 +30,7 @@ import { BusyCard, claimSetupHref, type ClaimWhy } from './SetupAlert'
 // /claim 입구 (precheck REQ-006·REQ-013, ui-90 REQ-413, design.md '청구 (TASK-10)', 시안 docs/mockups/ui-90/app/gen.py claim_body·BUSY).
 // 다른 PC에서 보는 건수(precheck AC-019.5)는 OutsideCounts가 아래 두 자리에 들어간다. ui-90 화면이 목업 화면 11보다 앞서므로 h1·안내·단추는 그대로다.
 // - 확장이 있는 PC 크롬인데 연결이 안 됐으면 비트 PC 연결(/claim/setup)이 먼저 나온다(목업 화면 1 "연결이 안 된 채로 청구 탭을 열면")
-// - 확장 없는 PC는 ClaimOffline(AC-013.8), 좁은 터치 화면은 폰 청구메모(AC-19113.1). 둘 다 아래에 건수를 둔다
+// - 확장 없는 PC는 ClaimOffline(AC-013.8), 폰 · 태블릿은 폰 청구메모(AC-19113.1). 둘 다 아래에 건수를 둔다
 // - 연결됐으면 청구 화면(ClaimScreen). 통로와 번호 칸은 Worker 하나를 함께 쓴다
 // - 다른 창에서 작업 중이면 카드 그대로. [건수만 보기]를 누르면 그 자리에서 건수와 "건수만 볼 수 있어요"(design.md '시안과 다른 점' 7)
 // claim-learn(REQ-9313·REQ-9315): 옮길 때 까닭을 주소에 싣고(?from=claim&why=…, 연결 화면이 띠로 보인다), 연결을 확인하는 동안 제목 아래 한 줄을 보인다.
@@ -80,8 +80,14 @@ const checkingLine = <p className="text-small text-muted">이 PC 연결을 확�
 const chipLine = 'flex flex-wrap items-center gap-x-2 gap-y-1.5 text-small text-muted'
 
 const coarsePointer = '(pointer: coarse)'
+/**
+ * 폰 청구메모를 보일 기기인가(AC-19113.1): 좁은 터치 화면이거나 태블릿. 태블릿은 '윈도우가 아닌 터치 기기'로 안다 — 도우미는 윈도우에만 깔린다.
+ * 이름(userAgent)이나 너비로는 못 가린다: 큰 안드로이드 태블릿의 크롬은 리눅스 PC로, 아이패드는 맥으로 나온다(맥은 손가락 수가 0이다)
+ */
 export function isPhoneScreen() {
-  return typeof window !== 'undefined' && window.innerWidth < 768 && window.matchMedia?.(coarsePointer).matches === true
+  if (typeof window === 'undefined') return false
+  if (window.innerWidth < 768 && window.matchMedia?.(coarsePointer).matches === true) return true
+  return navigator.maxTouchPoints > 1 && !/^win/i.test(navigator.platform)
 }
 
 // 서버 그림과 맞추는 첫 그림(hydration)에서만 거짓이다
@@ -107,7 +113,7 @@ function WithoutHelper({ pinned = false }: { pinned?: boolean }) {
   const readOnly = useReadOnly()
   const demo = useDemo()
   return (
-    <div className="max-w-150 pt-2">
+    <div className={phone ? 'mx-auto w-full max-w-180 pt-2' : 'max-w-150 pt-2'}>
       {phone && !demo ? !readOnly && <PhoneMemo /> : <ClaimOffline />}
       <p className={`${chipLine} mt-8 border-t border-line pt-4`}>
         <span>다른 PC에서는 건수만 볼 수 있어요</span>
@@ -149,7 +155,7 @@ function ClaimOffline() {
 export function ClaimEntry() {
   const readOnly = useReadOnly()
   const demo = useDemo()
-  // 폰(좁은 터치 화면)으로 연 청구 탭은 도우미가 없는 자리다(AC-19113.1). 폰 크롬(앱 포함)은 도우미 허용을 '막힘'으로 답하기도 해서
+  // 폰 · 태블릿으로 연 청구 탭은 도우미가 없는 자리다(AC-19113.1). 폰 크롬(앱 포함)은 도우미 허용을 '막힘'으로 답하기도 해서
   // 통로를 열면 비트 PC 연결 화면으로 넘어간다. 그래서 처음 열 때 폰이면 Worker · 통로를 아예 만들지 않고 폰 화면만 그린다.
   // 열 때 한 번만 정한다: 돌려 가로로 넓어져도 폰 화면 그대로다(WithoutHelper pinned). 확장이 있는 PC · 체험판(체험 도우미로 여는 길, AC-19113.4)은 지금 길 그대로다
   const [atPhone] = useState(() => !demo && !chromeRuntime() && isPhoneScreen())

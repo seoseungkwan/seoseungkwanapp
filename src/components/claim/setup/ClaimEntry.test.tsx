@@ -355,6 +355,42 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
     expect(note.compareDocumentPosition(screen.getByTestId('outside-counts')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  const device = (platform: string, touches: number) => {
+    vi.stubGlobal('chrome', undefined)
+    vi.stubGlobal('navigator', Object.create(window.navigator, {
+      platform: { value: platform },
+      maxTouchPoints: { value: touches },
+    }))
+  }
+
+  // 큰 안드로이드 태블릿의 크롬은 'PC 화면으로 보기'가 켜져 있어 이름이 리눅스 PC로 나오고, 아이패드는 맥으로 나온다. 덮개 자판을 붙이면 터치가 첫 입력이 아니다
+  it.each([
+    ['안드로이드 세로', 800, 'Linux armv8l', true],
+    ['안드로이드 가로', 1280, 'Linux aarch64', true],
+    ['안드로이드 + 덮개 자판', 1280, 'Linux aarch64', false],
+    ['아이패드', 1024, 'MacIntel', true],
+  ] as const)('AC-19113.1 태블릿(%s, 너비 %i)은 통로를 열지 않고 폰 ①을 보인다', async (_, width, platform, coarse) => {
+    noHelper(width, coarse)
+    device(platform, 5)
+    mocks.openClaimChannel.mockClear()
+    render(<ClaimEntry />)
+    expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
+    expect(screen.queryByText(offline)).toBeNull()
+    expect(mocks.openClaimChannel).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['터치되는 윈도우 PC', 'Win32', 10, true],
+    ['맥', 'MacIntel', 0, false],
+  ] as const)('AC-19113.2 %s(넓은 화면)는 지금처럼 기존 연결 안내다', async (_, platform, touches, coarse) => {
+    noHelper(1366, coarse)
+    device(platform, touches)
+    render(<ClaimEntry />)
+    expect(await screen.findByText(offline)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '이 폰 연결' })).toBeNull()
+  })
+
   it('AC-19113.4 체험판의 폰(좁은 터치 화면)에는 폰 화면 대신 폰 기능 전과 같은 "열 수 없어요" 안내를 둔다', async () => {
     noHelper(767, true)
     render(
