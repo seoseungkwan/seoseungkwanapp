@@ -143,6 +143,20 @@ describe('AC-19109.5 · AC-19111.1 폰에서 넣는 중', () => {
   })
 })
 
+describe('AC-19405.7 폰이 시킨 ERP 마감일지', () => {
+  it('AC-19405.7 채우는 중이면 "폰에서 누른 {M}월 {D}일 ERP 마감일지를 채우고 있어요."가 있고 이어진 기기도 그대로 보인다. 여러 날이면 처음 ~ 끝', () => {
+    draw({ ...ON, erp: { from: '2026-12-23', to: '2026-12-23' } })
+    expect(screen.getByText('폰에서 누른 12월 23일 ERP 마감일지를 채우고 있어요.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Android 폰 연결 끊기' })).toBeTruthy()
+    cleanup()
+    draw({ ...ON, erp: { from: '2026-12-18', to: '2026-12-22' } })
+    expect(screen.getByText('폰에서 누른 12월 18일 ~ 12월 22일 ERP 마감일지를 채우고 있어요.')).toBeTruthy()
+    cleanup()
+    draw(ON)
+    expect(screen.queryByText(/ERP 마감일지/)).toBeNull()
+  })
+})
+
 describe('결과 · 메모 칸의 작은 단추 "폰"(design.md 4-4 · 시안과 다른 점 1)', () => {
   it('AC-19112.1 연결됨이면 "폰" + 알약 연결됨, 넣는 중이면 알약 넣는 중, 짝이 없으면 알약 없이 "폰", none이면 없다', async () => {
     const onOpen = vi.fn()

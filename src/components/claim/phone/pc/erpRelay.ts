@@ -29,7 +29,7 @@ export type ErpRelayDeps = {
   ticks: TickSource
   read(): Promise<ErpPlace>
   /** 도우미가 새 명령을 아는 판(PHONE_ERP_HELPER)인가 */
-  ready: boolean
+  ready(): boolean
   /** 비트에 넣는 중(폰이든 PC든)이거나 도우미 짝 창이 떠 있다 */
   memoBusy(): boolean
   /** 그 짝에 잠가 보낸다. 끊긴 짝이면 버린다 */
@@ -208,7 +208,7 @@ export function createErpRelay(deps: ErpRelayDeps) {
 
   async function work(link: string, cmd: ErpCmd, mine: number): Promise<void> {
     if (mine !== life) return
-    if (!deps.ready) {
+    if (!deps.ready()) {
       // 옛 도우미는 새 명령을 모른다(AC-19406.1)
       if (cmd.k === 'erp') return deps.say(link, { k: 'erpState', institution: '', hospital: '', code: 'E-PHONE-ERP-HELPER', run: null, end: null }, 'erp')
       return refuse(link, 'E-PHONE-ERP-HELPER', cmd.k)
@@ -235,7 +235,7 @@ export function createErpRelay(deps: ErpRelayDeps) {
     /** 청구 탭을 열 때: 앞서 시킨 채우기가 돌고 있으면 이어 본다(폰 청구메모를 막고 카드에 보인다) */
     resume() {
       const mine = life
-      if (!deps.ready || deps.memoBusy()) return
+      if (!deps.ready() || deps.memoBusy()) return
       queue = queue.then(async () => {
         const { run } = await look()
         if (run && mine === life) follow(run, null)

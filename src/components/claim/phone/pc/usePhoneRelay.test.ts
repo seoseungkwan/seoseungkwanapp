@@ -6,6 +6,7 @@ import { createPhoneKeys, type KeyBox } from '@/lib/phoneLink/keys'
 import type { LinkRow, PollReply } from '@/lib/phoneLink/server'
 import type { Progress } from '@/types/bridge'
 import type { TickSource } from '@/workers/tickClient'
+import type { ErpRun } from '@/types/phoneMemo'
 import type { PhoneCmd, PhoneSealWhat, PrecheckToScreen } from '@/types/precheck'
 import { createPhoneRelay, type RelayDeps, type RelayView } from './usePhoneRelay'
 
@@ -109,6 +110,8 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     }),
   }
   const helper = { links: (options.helperLinks ?? [...(options.paired ? [LINK] : []), ...(options.tablet ? [TAB] : [])]).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23', idle: 600 } as { from: string | null; to: string | null; idle: number | null } }
+  /** ERP 마감(specs/phone-erp): 도우미가 새 판인가 · 도우미가 채우는 중인 것 */
+  const erp = { ready: false, run: null as ErpRun | null }
   let pairDone: ((value: { paired: boolean }) => void) | null = null
   let pairFail: ((error: unknown) => void) | null = null
   const call = vi.fn(async (cmd: string): Promise<unknown> => {
@@ -124,6 +127,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     if (cmd === 'phone.off') return { ok: true }
     if (cmd === 'bit.listPeriod') return helper.period
     if (cmd === 'bit.check') return { registered: true, steps: [{ ok: true }], institutionCode: '12345678' }
+    if (cmd === 'erp.fillState') return erp.run ? { v: 1, state: 'run', run: { id: 'job-1', ...erp.run } } : { v: 1, state: 'none' }
     throw new Error(`모르는 명령 ${cmd}`)
   })
   // 가짜 Worker: phoneOpen은 정해 둔 cmd, phoneSeal은 늘 같은 잠긴 글
@@ -199,6 +203,8 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     load,
     fresh: vi.fn(async () => state.fresh),
     prepare: vi.fn(),
+    erpReady: () => erp.ready,
+    readErp: async () => ({ hospital: '가상의원', settings: null }),
     wait: vi.fn(async () => undefined),
     now: () => clock.now,
   }
@@ -236,6 +242,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     },
     phone,
     helper,
+    erp,
     get inputs() {
       return inputs
     },
@@ -1204,5 +1211,81 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
     await flush()
     expect(h.inputs).toHaveLength(0)
     expect(await h.keys.load('pc', LINK)).toMatchObject({ read: 101 })
+  })
+})
+
+describe('폰으로 ERP 마감일지 채우기와 함께(specs/phone-erp)', () => {
+  const RUN: ErpRun = { from: '2026-12-22', to: '2026-12-22', days: 1, i: 1, of: 1, day: '2026-12-22', step: 'fill' }
+
+  it('AC-19405.2 · AC-19405.7 청구 탭을 다시 열면 돌고 있는 ERP 채우기를 이어 보고 카드에 날짜가 있다. 끝나면 거둔다', async () => {
+    const h = await setup({ paired: true })
+    h.erp.ready = true
+    h.erp.run = RUN
+    await h.relay.start()
+    await flush()
+    expect(last(h)).toMatchObject({ k: 'on', run: null, erp: { from: '2026-12-22', to: '2026-12-22' } })
+    h.erp.run = null
+    await h.ticks.fire()
+    expect(last(h)).toMatchObject({ k: 'on', run: null })
+    expect(last(h)).not.toHaveProperty('erp')
+  })
+
+  it('AC-19405.2 ERP 글의 답은 물은 기기에만 잠가 보낸다', async () => {
+    const h = await setup({ paired: true, tablet: true })
+    h.erp.ready = true
+    await h.relay.start()
+    await h.tabSays({ k: 'erp' })
+    expect(h.sentTo).toEqual([[TAB, 'erpState']])
+    expect(h.sealedWhat.at(-1)).toMatchObject({ k: 'erpState', institution: '12345678', hospital: '가상의원', code: 'E-PHONE-ERP-SETUP' })
+  })
+
+  it('AC-19403.6 ERP를 채우는 동안 온 폰 청구메모 [넣기]는 비트를 다시 읽지도 넣지도 않고 E-PHONE-BUSY다', async () => {
+    const h = await setup({ paired: true })
+    h.erp.ready = true
+    h.erp.run = RUN
+    h.state.has = false
+    await h.relay.start()
+    await flush()
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 3 })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.inputs).toEqual([])
+  })
+
+  it('AC-19403.6 설정을 확인하는 사이 ERP 채우기가 시작돼도 청구메모를 넣지 않는다', async () => {
+    const h = await setup({ paired: true })
+    h.erp.ready = true
+    await h.relay.start()
+    let same!: (value: boolean) => void
+    vi.mocked(h.deps.fresh!).mockReturnValueOnce(new Promise((resolve) => (same = resolve)))
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 3 })
+    // 넣기를 시작하는 중이라 ERP 상태도 바쁨이다: 도우미는 일을 하나씩 한다
+    await h.phoneSays({ k: 'erp' })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'erp' })
+    same(true)
+    await flush()
+    expect(h.inputs).toHaveLength(1)
+  })
+
+  it('AC-19403.6 비트에 넣는 중(폰이든 PC든)이면 ERP 숫자 · 채우기는 E-PHONE-BUSY이고 도우미를 부르지 않는다', async () => {
+    const h = await setup({ paired: true })
+    h.erp.ready = true
+    await h.relay.start()
+    await flush()
+    h.setInputBusy(true)
+    h.call.mockClear()
+    await h.phoneSays({ k: 'erpNums', from: '2026-12-22', to: '2026-12-22' }, { k: 'erpFill', h: 'a'.repeat(64), at: '1', nonce: 'n', sig: 's' })
+    expect(h.sealedWhat).toEqual(['erpNums', 'erpFill'].map((about) => ({ k: 'error', code: 'E-PHONE-BUSY', about })))
+    expect(h.call).not.toHaveBeenCalled()
+  })
+
+  it('AC-19406.1 도우미가 앞 판이면 새 명령을 부르지 않고 E-PHONE-ERP-HELPER이고, 폰 청구메모는 그대로 된다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'erp' })
+    expect(h.sealedWhat.at(-1)).toMatchObject({ k: 'erpState', code: 'E-PHONE-ERP-HELPER' })
+    expect(h.call.mock.calls.filter(([cmd]) => cmd.startsWith('erp.') || cmd.startsWith('closing.'))).toEqual([])
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 3 })
+    expect(h.inputs).toHaveLength(1)
   })
 })

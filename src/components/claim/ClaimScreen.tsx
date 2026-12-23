@@ -6,7 +6,7 @@ import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { EXTRA_HELPER, MADE_NOTE_HELPER } from '@/lib/bridge/versions'
+import { EXTRA_HELPER, MADE_NOTE_HELPER, PHONE_ERP_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import type { LearnRule, LearnWait } from '@/lib/precheck/memo'
 import { addDx, dropRule, ownRules, putRule, restoreRules, type OwnRule } from '@/lib/precheck/ownDx'
@@ -153,7 +153,7 @@ const WARN_BAND = 'rounded-control bg-warning-soft px-4 py-3 text-small text-ink
 /** 청구 안 나눔 오른쪽 날짜 고르기 단추에 줄 것(ui-mockb AC-17207.1) */
 export type DatePick = { label: string; open(): void }
 /** 폰으로 넣기(specs/phone-memo)의 짝 열쇠 · 서버 · 시계를 만든다. 주지 않으면(체험판 · 시험) 폰 카드가 없다 */
-export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks'>
+export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks' | 'readErp'>
 /** 이 탭의 누름 · 키가 이만큼 안이면 사람이 쓰는 중이다(AC-19107.1) */
 const PHONE_BUSY_MS = 2 * 60_000
 /** 폰이 부른 불러오기가 화면에 그려지기를 기다려 보는 수(25ms씩) */
@@ -408,6 +408,9 @@ export function ClaimScreen({
     const canMake = compareVersions(helperVersion, MADE_NOTE_HELPER) >= 0
     channel.tell({ type: 'noteCodes', on: true, codes: (noteCodes.codes ?? []).map(({ tpl, ...row }) => (tpl && canMake ? { ...row, tpl } : row)), hide: ruleHide.hidden })
   }
+  /** 도우미가 폰 ERP 명령을 아는 판인가(specs/phone-erp AC-19406.1). 도우미가 스스로 새 판이 되면 다시 이어질 때 바뀐다 */
+  const erpHelper = useRef(false)
+  erpHelper.current = helperVersion !== undefined && compareVersions(helperVersion, PHONE_ERP_HELPER) >= 0
   const phoneResult = useRef(result)
   phoneResult.current = result
   const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage, keepChoices: boolean) => Promise<void>>(async () => undefined)
@@ -423,6 +426,7 @@ export function ClaimScreen({
           busy: () => busy.current || bitNow.current || Date.now() - touched.current < PHONE_BUSY_MS,
           fresh: () => freshNow.current(),
           prepare: () => tellPhoneCodes.current(),
+          erpReady: () => erpHelper.current,
           has: (day) => inLoaded(phoneResult.current?.visible, day),
           load: async (day) => {
             // 불러온 기간 안이면 그 기간을 다시 읽고 보던 칸으로 돌아온다: PC에서 불러 둔 것을 폰이 하루치로 바꾸지 않는다(AC-19107.1)

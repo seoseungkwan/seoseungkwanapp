@@ -3271,7 +3271,7 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
       }),
     }
     const ticks = () => ({ start: () => undefined, stop: () => undefined })
-    return { make: () => ({ keys, server: server as never, makeTicks: ticks }), server }
+    return { make: () => ({ keys, server: server as never, makeTicks: ticks, readErp: async () => ({ hospital: '', settings: null }) }), server }
   }
   function phoneCall(link: Bridge, links: string[]) {
     return vi.fn((cmd: string, args: unknown) => {
@@ -3374,7 +3374,7 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
       buildInputBatch: (m: Extract<PrecheckFromScreen, { type: 'buildInputBatch' }>): PrecheckToScreen => ({ type: 'inputStart', run: m.run, ok: true, count: 7, askPc: false }),
     }
     return {
-      make: () => ({ keys, server: server as never, makeTicks }),
+      make: () => ({ keys, server: server as never, makeTicks, readErp: async () => ({ hospital: '', settings: null }) }),
       server,
       answers,
       async say(cmd: PhoneCmd) {

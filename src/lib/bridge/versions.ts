@@ -127,6 +127,12 @@ export const MADE_NOTE_HELPER = '0.31.5'
  * 크롬 확장 0.6.0은 이 넷을 모르는 명령으로 막으므로 바로 잇기(창구)로 이어진 PC에서만 쓴다
  */
 export const PHONE_HELPER = '0.32.1'
+/**
+ * 폰으로 ERP 마감일지 채우기(spec phone-erp)의 명령 erp.fill · erp.fillState · erp.fillStop을 아는 도우미. 이보다 낮으면 폰 화면은
+ * 도우미 업데이트 안내만 보인다(AC-19406.2). 청구메모 · ERP 열기는 막지 않는다(PHONE_HELPER · MIN_HELPER는 그대로).
+ * 크롬 확장 0.6.0은 이 셋을 모르는 명령으로 막으므로 바로 잇기(창구)로 이어진 PC에서만 쓴다
+ */
+export const PHONE_ERP_HELPER = '0.33.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

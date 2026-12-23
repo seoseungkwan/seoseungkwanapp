@@ -68,6 +68,9 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
       {view.k === 'wait' && <Waiting onCancel={onCancel} />}
       {/* 폰으로 몇 번 다시 보내 봐도 못 보냈다(시안에 없는 글자라 그 번호의 오류 카드만, fix-round1 U4) */}
       {view.k === 'on' && view.code && isErrorCode(view.code) && <ErrorCard code={view.code} />}
+      {view.k === 'on' && view.erp && (
+        <p className={NOTE}>{`폰에서 누른 ${view.erp.from === view.erp.to ? dayName(view.erp.from) : `${dayName(view.erp.from)} ~ ${dayName(view.erp.to)}`} ERP 마감일지를 채우고 있어요.`}</p>
+      )}
       {view.k === 'on' && !run && (
         <>
           <ul className="flex flex-col gap-3">

@@ -7,6 +7,7 @@ import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useDemo } from '@/components/demo/useDemo'
+import { readErpPlace } from '@/components/erp/phone/erpPc'
 import { useReadOnly, ViewWritable } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
@@ -67,7 +68,7 @@ function titleOf(headline: ClaimHeadline | null) {
 }
 
 /** PC 청구 탭의 폰 카드 부품(specs/phone-memo design.md 4-4): 짝 열쇠는 이 브라우저 IndexedDB, 서버는 RPC, 시계는 Worker */
-const phoneParts: PhoneParts = () => ({ keys: createPhoneKeys(), server: createPhoneServer(), makeTicks: () => createTicker() })
+const phoneParts: PhoneParts = () => ({ keys: createPhoneKeys(), server: createPhoneServer(), makeTicks: () => createTicker(), readErp: readErpPlace })
 /** 폰 카드는 도우미가 PHONE_HELPER 이상이고 관리자가 다른 의원을 보는 중이 아닐 때만(AC-19115.2 · AC-19113.3) */
 // 체험판에는 폰 짝이 없다(체험 도우미는 phone.* 명령을 모르고 체험 자료에 phone_links가 없다, AC-19113.4)
 const phonePartsFor = (helperVersion: string | undefined, readOnly: boolean, demo: boolean): PhoneParts | undefined =>

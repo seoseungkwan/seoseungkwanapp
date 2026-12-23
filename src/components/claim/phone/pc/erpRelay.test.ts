@@ -71,7 +71,7 @@ function setup(options: { ready?: boolean; place?: ErpPlace } = {}) {
     call: call as never,
     ticks,
     read: pc.read,
-    ready: options.ready ?? true,
+    ready: () => options.ready ?? true,
     memoBusy: () => pc.memoBusy,
     say: async (link, what, about) => void said.push({ link, what, about }),
     onRun,

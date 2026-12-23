@@ -14,6 +14,7 @@ import type { InputSelection, PhoneSealWhat, PrecheckToScreen } from '@/types/pr
 import type { TickSource } from '@/workers/tickClient'
 import type { ClaimChannel } from '../../claimLoad'
 import type { UseBridge } from '../../useBridge'
+import { createErpRelay, type ErpPlace, type ErpShown } from './erpRelay'
 
 // PC 청구 탭의 폰 이어 주기(specs/phone-memo design.md 4-4 · 4-5).
 // 이 화면 코드는 잠긴 글(iv · body)과 CryptoKey 손잡이만 다룬다. 푸는 것 · 목록 · 묶음은 precheck Worker가 하고(AC-19112.5),
@@ -27,13 +28,13 @@ export type RelayDevice = { link: string; label: string; pairedAt: string; seen:
 /**
  * 카드 상태. none = 카드 없음(확인 중 · 옛 도우미 · 확장 길 · 관리자 보는 중, AC-19115.2 · AC-19113.3),
  * off = PC ①(앞 짝짓기가 오류로 끝났으면 그 번호), wait = PC ②, on = PC ③(이은 차례의 기기들, 넣는 중이면 run이 있고 PC ④).
- * on의 adding = 기기를 더 잇는 중(PC ②의 글), code = 폰으로 목록 · 오류 · 끝을 몇 번 해 봐도 보내지 못했거나(다음에 보내지면 null) 더 잇기가 실패한 번호
+ * on의 erp = 폰이 시킨 ERP 마감일지를 채우는 중(specs/phone-erp, 아니면 칸이 없다), adding = 기기를 더 잇는 중(PC ②의 글), code = 폰으로 목록 · 오류 · 끝을 몇 번 해 봐도 보내지 못했거나(다음에 보내지면 null) 더 잇기가 실패한 번호
  */
 export type RelayView =
   | { k: 'none' }
   | { k: 'off'; code: string | null }
   | { k: 'wait' }
-  | { k: 'on'; devices: RelayDevice[]; adding: boolean; run: RelayRun | null; code: string | null }
+  | { k: 'on'; devices: RelayDevice[]; adding: boolean; run: RelayRun | null; erp?: ErpShown; code: string | null }
 
 type Opened = Extract<PrecheckToScreen, { type: 'phoneOpen' }>
 type Sealed = Extract<PrecheckToScreen, { type: 'phoneSeal' }>
@@ -57,6 +58,9 @@ export type RelayDeps = {
   fresh?(): Promise<boolean>
   /** 폰 글을 Worker에 풀어 달라기 전에 PC 메모 칸과 같은 특정내역 · 상병 설정(noteCodes)을 알린다(MemoPanel.tellCodes와 같은 값) */
   prepare?(): void
+  /** ERP 마감(specs/phone-erp): 도우미가 새 명령을 아는 판인가 · 병원 이름과 코드 설정 읽기 */
+  erpReady(): boolean
+  readErp(): Promise<ErpPlace>
   /** 다시 보내기 전 쉼(시험은 바로) */
   wait?(ms: number): Promise<void>
   now?: () => number
@@ -112,6 +116,24 @@ export function createPhoneRelay(deps: RelayDeps) {
   const helperTaken = () => pairing || inputOn() || deps.channel.inputBusy()
   const blocked = () => helperTaken() || deps.busy()
   const isOn = (device: Device) => devices.get(device.record.link) === device
+  /** 폰이 시킨 ERP 마감일지(specs/phone-erp). 청구메모를 넣는 동안은 ERP를, ERP를 채우는 동안은 폰 청구메모 넣기를 막는다(AC-19403.6) */
+  let erpShown: ErpShown | null = null
+  const erp = createErpRelay({
+    call: deps.call,
+    ticks: deps.makeTicks(),
+    read: deps.readErp,
+    ready: deps.erpReady,
+    memoBusy: helperTaken,
+    say: async (link, what, about) => {
+      const device = devices.get(link)
+      if (device) await say(device, what, about)
+    },
+    onRun: (next) => {
+      erpShown = next
+      draw()
+    },
+    now,
+  })
 
   const draw = () => {
     if (!shown) view = NONE
@@ -121,6 +143,7 @@ export function createPhoneRelay(deps: RelayDeps) {
         devices: [...devices.values()].map(({ record: { link, label, pairedAt }, seen }) => ({ link, label, pairedAt, seen })),
         adding: waiting !== null,
         run: run ? { day: run.day, done: run.done, total: run.total, stopping: run.stopping } : null,
+        ...(erpShown ? { erp: erpShown } : {}),
         code,
       }
     } else view = waiting ? { k: 'wait' } : { k: 'off', code }
@@ -174,6 +197,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   function forget(device: Device) {
     device.poller.stop()
     devices.delete(device.record.link)
+    erp.forget(device.record.link)
     if (run?.link === device.record.link) run = null
   }
 
@@ -327,6 +351,7 @@ export function createPhoneRelay(deps: RelayDeps) {
         return say(device, { k: 'list', day: cmd.day }, 'edit')
       }
       case 'input':
+        if (erp.busy()) return refuse('E-PHONE-BUSY', 'input')
         if (!(await bring(device, cmd.day, 'input'))) return
         void runInput(device, cmd.day, cmd.count) // 넣는 동안에도 멈추기 글을 받아야 해서 기다리지 않는다
         return
@@ -337,6 +362,12 @@ export function createPhoneRelay(deps: RelayDeps) {
           draw()
         }
         return
+      case 'erp':
+      case 'erpNums':
+      case 'erpFill':
+      case 'erpStop':
+        // 저마다의 줄에서 한다: 여러 날 숫자를 세는 동안 다른 기기의 청구메모 [멈추기]가 밀리지 않게
+        return erp.handle(link, cmd)
     }
   }
 
@@ -358,7 +389,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     if (!isOn(device)) return
     // 불러온 뒤 설정이 바뀌었다: PC [비트에 입력]처럼 넣지 않고, 폰이 다시 불러와 보게 한다(U6)
     if (!same) return refuse('E-PHONE-CHANGED')
-    if (used || blocked()) return refuse('E-PHONE-BUSY')
+    if (used || blocked() || erp.busy()) return refuse('E-PHONE-BUSY')
     const number = deps.channel.nextRun()
     const current = { link, day, done: 0, total: count, stopping: false, from: 0, sent: -1, at: Number.NEGATIVE_INFINITY, held: false }
     run = current
@@ -544,6 +575,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       live.sort((a, b) => Date.parse(a.record.pairedAt) - Date.parse(b.record.pairedAt))
       for (const { record, row } of live) goOn(record, row?.phoneSeen ?? null)
       if (live.length === 0) draw()
+      else erp.resume()
       // 한 PC 도우미에는 다른 브라우저(크롬 사람) 짝도 있다(20개까지, design.md). 이 브라우저 짝이 아닌 것은
       // 서버가 끝낸(off) 것만 지운다(U9 · AC-19112.4 도우미에만 남은 짝)
       for (const { link } of links) {
@@ -613,6 +645,8 @@ export function createPhoneRelay(deps: RelayDeps) {
       left = true
       stopWait()
       for (const device of devices.values()) device.poller.stop()
+      erp.dispose()
+      erpShown = null
       subs.clear()
     },
   }
