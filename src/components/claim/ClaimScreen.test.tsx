@@ -3377,6 +3377,8 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
       make: () => ({ keys, server: server as never, makeTicks, readErp: async () => ({ hospital: '', settings: null }) }),
       server,
       answers,
+      /** 서버에 한 번 묻는다 */
+      poll: () => act(async () => ring?.()),
       async say(cmd: PhoneCmd) {
         cmds.push(cmd)
         msgs = [...msgs, { id: ++id, ...SEALED }]
@@ -3404,6 +3406,31 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     fireEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
     await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
     expect(worker.of('loadStart')).toHaveLength(1)
+  })
+
+  it('AC-19118.1 넣는 중에 그것을 시킨 기기가 끊겨도 PC 청구 화면은 넣기가 끝날 때까지 막힌다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    const onWorking = vi.fn()
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} onWorking={onWorking} />)
+    await screen.findByText('연결됨')
+    await live.say({ k: 'input', day: '2026-10-28', count: 7 })
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+    await waitFor(() => expect(onWorking).toHaveBeenLastCalledWith(true))
+    const loads = worker.of('loadStart').length
+    live.server.poll.mockResolvedValueOnce({ state: 'off', otherSeen: null, msgs: [] })
+    await live.poll()
+    await screen.findByRole('button', { name: '폰 연결하기' })
+    expect(onWorking).toHaveBeenLastCalledWith(true)
+    fireEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+    expect(worker.of('loadStart')).toHaveLength(loads)
+    // 끝 답이 오면 풀린다
+    await act(async () => worker.emit({ type: 'inputDone', run: worker.of('buildInputBatch')[0].run, ok: false, code: 'E-INPUT-STOPPED' }))
+    await waitFor(() => expect(onWorking).toHaveBeenLastCalledWith(false))
+    fireEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await waitFor(() => expect(worker.of('loadStart')).toHaveLength(loads + 1))
   })
 
   it('AC-19107.1 폰이 이미 불러온 기간 안의 날을 부르면 그 기간을 다시 읽고(PC에서 고른 것은 남긴다) 보던 칸으로 돌아온다', async () => {

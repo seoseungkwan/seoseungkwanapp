@@ -60,8 +60,8 @@ const replyLimit = AWAY_MS
 const replied = new Set<PhoneView['waiting']>(['state', 'list', 'edit', 'input'])
 /** 자동 확인 사이(AC-19116.3) */
 const AUTO_MS = 5 * 60_000
-/** ③에서 PC 상태를 모를 때 다시 묻는 사이(AC-19118.8). 서버 한도는 1시간 300글 */
-const REASK_MS = 20_000
+/** ③에서 PC 상태를 모를 때 다시 묻는 사이(AC-19118.8). 물음과 답을 합쳐 1시간 240글로, 서버 한도(300글) 안이다 */
+const REASK_MS = 30_000
 /** 자동 승인을 켜 둔 채 다음 확인에 다시 보내는 넣기 오류(AC-19116.5) */
 const RETRY: ReadonlySet<string> = new Set(['E-PHONE-BUSY', 'E-PHONE-CHANGED'])
 const errorOf = (error: unknown) => error instanceof PhoneWorkerError ? error.code : linkCodeOf(error)
@@ -379,7 +379,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         const inputEnd = say.about === 'input' && (view.page.kind === 'run' || view.waiting === 'stop')
         if (say.about !== view.waiting && !inputEnd) break
         const code = codeOf(say)
-        if (code === 'E-PHONE-GONE') unsure = true
+        // PC는 못 했다고 답하고도 고친 글을 들고 있을 수 있다(저장 실패 · 저장 뒤 목록을 못 만듦). E-PHONE-BUSY만 아무것도 저장하지 않은 것이다
+        if (say.about === 'edit' && code !== 'E-PHONE-BUSY') unsure = true
         if (say.about === 'input') {
           checkedAt = now()
           if (RETRY.has(code)) forgetBatch()

@@ -105,6 +105,8 @@ export function createPhoneRelay(deps: RelayDeps) {
   let unread = false
   /** 넣는 중. link = 시킨 기기, sent = 폰에 보낸 수 · at = 그때, held = 2초가 안 돼 미룬 수 */
   let run: (RelayRun & { link: string; from: number; sent: number; at: number; held: boolean }) | null = null
+  /** 폰이 시킨 넣기가 비트에서 도는 중: 시킨 기기가 끊겨 run이 없어져도 끝 답까지 참이다(PC 청구 화면을 막는다, AC-19118.1) */
+  let entering = false
   /** 폰 넣기를 시작하는 중(설정 확인 등)인 기기: 그사이 온 목록 · 넣기는 바쁨 */
   let starting: string | null = null
   let queue: Promise<void> = Promise.resolve()
@@ -393,6 +395,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     const number = deps.channel.nextRun()
     const current = { link, day, done: 0, total: count, stopping: false, from: 0, sent: -1, at: Number.NEGATIVE_INFINITY, held: false }
     run = current
+    entering = true
     // PC 청구 탭도 입력 중이다: [비트에 입력] · 떠날 때 맡긴 결과 버리기가 PC 입력과 같은 길을 쓴다(U5).
     // 짝이 끊겨도 Worker는 끝까지 넣으므로 끝 답이 올 때 푼다
     deps.channel.setInputBusy(true)
@@ -437,10 +440,9 @@ export function createPhoneRelay(deps: RelayDeps) {
       offPart()
       offProgress?.()
       deps.channel.setInputBusy(false)
-      if (run === current) {
-        run = null
-        draw()
-      }
+      entering = false
+      if (run === current) run = null
+      draw()
     }
   }
 
@@ -515,6 +517,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   const relay = {
     deps,
     view: () => view,
+    entering: () => entering,
     subscribe(fn: (view: RelayView) => void) {
       subs.add(fn)
       return () => void subs.delete(fn)
@@ -667,5 +670,10 @@ export function usePhoneRelay(make: (() => RelayDeps) | null) {
     () => (relay ? relay.view() : NONE),
     () => NONE,
   )
-  return { relay, view }
+  const entering = useSyncExternalStore(
+    (fn) => (relay ? relay.subscribe(fn) : () => undefined),
+    () => relay?.entering() ?? false,
+    () => false,
+  )
+  return { relay, view, entering }
 }

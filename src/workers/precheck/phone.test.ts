@@ -392,6 +392,15 @@ describe('AC-19108.2 폰에서 고치기', { timeout: 60_000 }, () => {
     expect((await viewOf(made)).targets.batch.find((row) => row.key === keys[0])?.text).toBe(list.items.find((item) => item.id === id)!.memo)
   })
 
+  it('AC-19108.2 · AC-19117.6 저장 답을 기다리는 사이 PC가 새로 불러오면 E-STORE-FAILED다(고친 글이 PC에 남아, 아무것도 저장하지 않은 E-PHONE-BUSY와 가른다)', async () => {
+    const { made, keys } = await readyWith(2)
+    await listOf(made)
+    const ask = await phoneSend(made, { k: 'edit', day: DAY, id: await itemId(keys[0]), memo: '폰에서 고친 글' })
+    expect(openAnswer(made, ask)).toEqual([])
+    await tell(made, { type: 'loadStart', load: 2, keepEdits: true })
+    expect(openAnswer(made, ask)).toEqual([{ type: 'phoneOpen', ask, ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-STORE-FAILED' } }])
+  })
+
   it('AC-19108.2 넣는 중이면 고치지 않고 E-PHONE-BUSY', async () => {
     const { made, keys } = await readyWith(7)
     const list = await listOf(made)
