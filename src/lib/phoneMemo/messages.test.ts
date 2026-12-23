@@ -4,12 +4,13 @@ import { readPcSay, readPhoneAsk, MAX_ITEMS } from './messages'
 const ID = 'a'.repeat(64)
 const PAIR = `${'a'.repeat(64)}:${'b'.repeat(64)}`
 const SIG = 'A'.repeat(86) + '=='
-const ITEM = { id: ID, c: 'b'.repeat(64), name: '김○수', date: '2026-12-22', rx: '충격파 · 물리치료', memo: '요통 지속', only: false, on: true, warns: [], today: false, manual: false, chart: [{ kind: 'subj', text: '허리 아픔' }] }
+const ITEM = { id: ID, c: 'b'.repeat(64), name: '김민수', date: '2026-12-22', rx: [{ name: '충격파', qty: 1, benefit: false }, { name: '물리치료', qty: null, benefit: true }], dx: [{ c: 'M5456', n: '요통', m: true }, { c: 'M7531', n: '석회성 건염', m: false }, { c: 'M4806', n: '협착', m: 'x' }, { c: 'M5416', n: '방사통', m: null }], memo: '요통 지속', only: false, on: true, warns: [], today: false, manual: false, chart: [{ kind: 'subj', text: '허리 아픔' }] }
 
 describe('AC-19109.2 폰 → PC 글 모양', () => {
   it.each([
     [{ k: 'ask', q: 'state' }],
     [{ k: 'list', day: '2026-12-22' }],
+    [{ k: 'list', day: '2026-12-22', fresh: true }],
     [{ k: 'edit', day: '2026-12-22', id: ID, memo: '고친 글' }],
     [{ k: 'edit', day: '2026-12-22', id: ID, notes: [{ code: 'MM421', text: 'Rt' }], picks: [{ code: 'M7531', on: false }] }],
     [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: [PAIR] }],
@@ -24,6 +25,7 @@ describe('AC-19109.2 폰 → PC 글 모양', () => {
     [{ k: 'ask', q: 'other' }],
     [{ k: 'list', day: '2026-13-01' }],
     [{ k: 'list', day: '2026-12-22', extra: 1 }],
+    [{ k: 'list', day: '2026-12-22', fresh: false }],
     [{ k: 'edit', day: '2026-12-22', id: 'x' }],
     [{ k: 'edit', day: '2026-12-22', id: ID, memo: 'x'.repeat(4001) }],
     [{ k: 'edit', day: '2026-12-22', id: ID, notes: [{ code: 'MM 421', text: 'Rt' }] }],
@@ -45,6 +47,9 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
     [{ k: 'state', period: null, institution: '', ready: false }],
     [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: 1, check: 0, done: 2 } }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, only: true, memo: '', extra: { medicaid: false, notes: [{ code: 'MM421', name: '체외충격파', text: 'Rt' }], picks: [{ code: 'M7531', name: '석회성 건염', n: 41, on: true }] } }], counts: { go: 1, check: 0, done: 0 } }],
+    // AC-19107.7 비트에 있는 메모: 바꾸거나 뒤에 붙인다
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, old: { how: 'replace', text: '어깨 충격파' } }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, old: { how: 'append', text: '어깨 충격파' } }], counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'run', order: [ID], done: 0, total: 1 }],
     [{ k: 'done', entered: 1, lines: [{ id: ID, name: '이○영', date: '2026-12-22', reason: '이미 있음' }], stopped: false, code: null, left: 0 }],
     // AC-19109.7 멈춘 끝은 오류 번호와 못 넣고 남은 수를 함께 싣는다
@@ -61,6 +66,10 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
     [{ k: 'done', entered: 1, lines: [], stopped: true, code: 'E-PHONE-NEED-PC', left: -1 }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, id: 'x' }], counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, chart: [{ kind: 'subj' }] }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, rx: '충격파' }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, rx: [{ name: '충격파', qty: '1', benefit: false }] }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, dx: [{ c: 'M5456', n: '요통', m: 'y' }] }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, old: { how: 'delete', text: '어깨' } }], counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: -1, check: 0, done: 0 } }],
     [{ k: 'list', day: '2026-12-22', items: Array(MAX_ITEMS + 1).fill(ITEM), counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'run', order: ['x'], done: 0, total: 1 }],

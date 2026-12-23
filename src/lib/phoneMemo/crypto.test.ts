@@ -151,6 +151,14 @@ describe('AC-19102.3 내용 해시', () => {
     expect(await pairOf(ITEM_B)).toBe(PAIR_B)
   })
 
+  it('AC-19109.3 바꾸기 · 붙이기 글이 있으면 그 글까지 해시에 들고(도우미와 같은 시험 값), 없으면 옛 값 그대로다', async () => {
+    const c = PAIR_A.split(':')[1]
+    expect(await contentHash({ ...ITEM_A, replaces: undefined, appends: undefined })).toBe(c)
+    expect(await contentHash({ ...ITEM_A, replaces: '어깨 충격파' })).toBe('ed4398e4dd8ec41cc2373a90c8c0a4803d77bb88b6401b11c78c9fab146ecc62')
+    expect(await contentHash({ ...ITEM_A, appends: '어깨 충격파' })).toBe('d36afecd3c3a70b969b4f190f92acf14154669893800e0d47ff35f4fef8236ea')
+    expect(await contentHash({ ...ITEM_A, replaces: '어깨 충격파 ' })).not.toBe(await contentHash({ ...ITEM_A, replaces: '어깨 충격파' }))
+  })
+
   it('AC-19102.3 특정내역 · 상병 차례는 해시를 바꾸지 않고, 글 · 비었을 때만 · 상병이 바뀌면 바뀐다', async () => {
     const c = await contentHash(ITEM_A)
     expect(await contentHash({ ...ITEM_A, dx: ['M5456', 'M7531'] })).toBe(c)

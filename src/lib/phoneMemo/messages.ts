@@ -4,15 +4,15 @@
  */
 import { isYmd } from '@/lib/analytics/dates'
 import { cleanDxCode, isNoteCode } from '@/lib/precheck/extras'
-import type { ChartLine, ExtraNote, ExtraPick, VisitExtra } from '@/types/precheck'
-import type { PcSay, PhoneAbout, PhoneAsk, PhoneCounts, PhoneDoneLine, PhoneItem, PhoneNoteEdit, PhonePeriod, PhonePickEdit } from '@/types/phoneMemo'
+import type { ChartLine, ExtraNote, ExtraPick, VisitDxLine, VisitExtra } from '@/types/precheck'
+import type { PcSay, PhoneAbout, PhoneAsk, PhoneCounts, PhoneDoneLine, PhoneItem, PhoneNoteEdit, PhoneOld, PhonePeriod, PhonePickEdit, PhoneRx } from '@/types/phoneMemo'
 
 /** 한 목록 사람 수 · 승인 목록 수 한도(도우미 명령 표 remote.all과 같다) */
 export const MAX_ITEMS = 500
 /** 메모 · 특정내역 글 한도 */
 const MAX_TEXT = 4000
 /** 목록 한 사람의 칸 한도. 보이기만 하는 칸은 목록을 만드는 쪽(list.ts)이 이 안으로 자른다 */
-export const ITEM_LIMITS = { name: 40, rx: 2000, text: MAX_TEXT, warns: 50, warn: 500, chart: 200, extraName: 200 } as const
+export const ITEM_LIMITS = { name: 40, rx: 200, rxName: 200, dx: 100, dxCode: 20, dxName: 200, text: MAX_TEXT, warns: 50, warn: 500, chart: 200, extraName: 200 } as const
 
 type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -61,7 +61,7 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
     case 'ask':
       return onlyKeys(x, ['k', 'q']) && x.q === 'state' ? { k: 'ask', q: 'state' } : null
     case 'list':
-      return onlyKeys(x, ['k', 'day']) && isDay(x.day) ? { k: 'list', day: x.day } : null
+      return onlyKeys(x, ['k', 'day', 'fresh']) && isDay(x.day) && (x.fresh === undefined || x.fresh === true) ? { k: 'list', day: x.day, ...(x.fresh ? { fresh: true as const } : {}) } : null
     case 'edit': {
       if (!onlyKeys(x, ['k', 'day', 'id', 'memo', 'notes', 'picks']) || !isDay(x.day) || !isId(x.id)) return null
       if (x.memo !== undefined && !isText(x.memo)) return null
@@ -108,16 +108,26 @@ function visitExtra(x: unknown): VisitExtra | null {
   return notes && picks && { medicaid: x.medicaid, notes, picks }
 }
 
-const ITEM_KEYS = ['id', 'c', 'name', 'date', 'rx', 'memo', 'only', 'on', 'warns', 'extra', 'today', 'manual', 'chart'] as const
+const rxLine = (x: unknown): PhoneRx | null =>
+  isObj(x) && onlyKeys(x, ['name', 'qty', 'benefit']) && isText(x.name, ITEM_LIMITS.rxName) && (x.qty === null || Number.isFinite(x.qty)) && typeof x.benefit === 'boolean' ? { name: x.name, qty: x.qty as number | null, benefit: x.benefit } : null
+const DX_MAINS: readonly unknown[] = [true, false, 'x', null]
+const dxLine = (x: unknown): VisitDxLine | null =>
+  isObj(x) && onlyKeys(x, ['c', 'n', 'm']) && isText(x.c, ITEM_LIMITS.dxCode) && isText(x.n, ITEM_LIMITS.dxName) && DX_MAINS.includes(x.m) ? { c: x.c, n: x.n, m: x.m as VisitDxLine['m'] } : null
+const oldMemo = (x: unknown): PhoneOld | null => (isObj(x) && onlyKeys(x, ['how', 'text']) && (x.how === 'replace' || x.how === 'append') && isText(x.text) ? { how: x.how, text: x.text } : null)
+
+const ITEM_KEYS = ['id', 'c', 'name', 'date', 'rx', 'dx', 'old', 'memo', 'only', 'on', 'warns', 'extra', 'today', 'manual', 'chart'] as const
 /** 목록 한 사람. 모양이 틀리면 null(PC Worker는 이 검사를 지나지 못한 사람을 목록에서 빼고 확인 필요로 센다) */
 export function readPhoneItem(x: unknown): PhoneItem | null {
-  if (!isObj(x) || !onlyKeys(x, ITEM_KEYS) || !isId(x.id) || !isId(x.c) || !isText(x.name, ITEM_LIMITS.name) || !isDay(x.date) || !isText(x.rx, ITEM_LIMITS.rx) || !isText(x.memo)) return null
+  if (!isObj(x) || !onlyKeys(x, ITEM_KEYS) || !isId(x.id) || !isId(x.c) || !isText(x.name, ITEM_LIMITS.name) || !isDay(x.date) || !isText(x.memo)) return null
   if (typeof x.only !== 'boolean' || typeof x.on !== 'boolean' || typeof x.today !== 'boolean' || typeof x.manual !== 'boolean') return null
   const warns = list(x.warns, (w) => (isText(w, ITEM_LIMITS.warn) ? w : null), ITEM_LIMITS.warns)
   const chart = list(x.chart, chartLine, ITEM_LIMITS.chart)
   const extra = x.extra === undefined ? undefined : visitExtra(x.extra)
-  if (!warns || !chart || extra === null) return null
-  return { id: x.id, c: x.c, name: x.name, date: x.date, rx: x.rx, memo: x.memo, only: x.only, on: x.on, warns, ...(extra ? { extra } : {}), today: x.today, manual: x.manual, chart }
+  const rx = list(x.rx, rxLine, ITEM_LIMITS.rx)
+  const dx = list(x.dx, dxLine, ITEM_LIMITS.dx)
+  const old = x.old === undefined ? undefined : oldMemo(x.old)
+  if (!warns || !chart || !rx || !dx || extra === null || old === null) return null
+  return { id: x.id, c: x.c, name: x.name, date: x.date, rx, dx, ...(old ? { old } : {}), memo: x.memo, only: x.only, on: x.on, warns, ...(extra ? { extra } : {}), today: x.today, manual: x.manual, chart }
 }
 
 const counts = (x: unknown): PhoneCounts | null => (isObj(x) && onlyKeys(x, ['go', 'check', 'done']) && isCount(x.go) && isCount(x.check) && isCount(x.done) ? { go: x.go, check: x.check, done: x.done } : null)

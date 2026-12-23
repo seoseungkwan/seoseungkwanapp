@@ -1,27 +1,20 @@
 /**
  * 폰 목록 만들기(specs/phone-memo design.md 4-2, AC-19107.6). PC Worker가 그날 넣을 줄로 부른다.
- * 실명 · 차트번호 · 내원 열쇠는 싣지 않는다: 이름은 가리고, 사람은 내원 열쇠 해시(id)로만 가리킨다.
+ * 차트번호 · 내원 열쇠는 싣지 않는다: 사람은 내원 열쇠 해시(id)로만 가리킨다. 이름은 가리지 않는다(ADR-106 2차).
  */
-import type { ChartLine, VisitExtra } from '@/types/precheck'
+import type { ChartLine, RxRow, VisitDxLine, VisitExtra } from '@/types/precheck'
 import type { PhoneItem } from '@/types/phoneMemo'
 import { contentHash, itemId, type HashNote } from './crypto'
 import { ITEM_LIMITS } from './messages'
 
-/** 이름 가운데 가리기 '김○수' · '이○'. 이름이 없으면 '○○'(lib/kakao/view maskName과 같은 꼴) */
-export function maskName(name: string): string {
-  const chars = [...name.trim()]
-  if (chars.length === 0) return '○○'
-  if (chars.length === 1) return '○'
-  return chars.length === 2 ? `${chars[0]}○` : `${chars[0]}${'○'.repeat(chars.length - 2)}${chars.at(-1)}`
-}
-
-/** 목록 한 사람의 재료: 지금 [비트에 입력]이 보낼 줄(send, replaces · appends 없이) + 보일 것 */
+/** 목록 한 사람의 재료: 지금 [비트에 입력]이 보낼 줄(send, 바꾸거나 붙일 비트 글까지) + 보일 것 */
 export type PhoneSource = {
   visitKey: string
   name: string
   date: string
-  rxNames: readonly string[]
-  send: { only: boolean; memo: string; notes: readonly HashNote[]; dx: readonly string[] }
+  rx: readonly RxRow[]
+  dx: readonly VisitDxLine[]
+  send: { only: boolean; memo: string; notes: readonly HashNote[]; dx: readonly string[]; replaces?: string; appends?: string }
   warns: readonly string[]
   extra?: VisitExtra
   today: boolean
@@ -41,17 +34,20 @@ function shownExtra(extra: VisitExtra): VisitExtra {
 }
 
 /**
- * 한 사람. 넣을 내용(c · 메모)은 보낼 줄 그대로이고, 보이기만 하는 칸(가린 이름 · 처방 이름 · 경고 · 차트 줄 · 특정내역 이름)은 폰 글 모양 한도 안으로 자른다:
+ * 한 사람. 넣을 내용(c · 메모)은 보낼 줄 그대로이고, 보이기만 하는 칸(이름 · 처방내역 · 상병 · 비트에 있는 메모 · 경고 · 차트 줄 · 특정내역 이름)은 폰 글 모양 한도 안으로 자른다:
  * 한 사람 글이 길다고 그날 목록 전체를 보내지 못하면 안 된다(messages.ts ITEM_LIMITS)
  */
 export async function phoneItem(row: PhoneSource): Promise<PhoneItem> {
   const memo = row.send.only ? '' : row.send.memo
+  const seen = row.send.replaces ?? row.send.appends
   return {
     id: await itemId(row.visitKey),
     c: await contentHash({ ...row.send, memo }),
-    name: cut(maskName(row.name), ITEM_LIMITS.name),
+    name: cut(row.name.trim(), ITEM_LIMITS.name),
     date: row.date,
-    rx: cut([...new Set(row.rxNames)].join(' · '), ITEM_LIMITS.rx),
+    rx: row.rx.slice(0, ITEM_LIMITS.rx).map((line) => ({ name: cut(line.short || line.name, ITEM_LIMITS.rxName), qty: line.qty, benefit: line.benefit })),
+    dx: row.dx.slice(0, ITEM_LIMITS.dx).map((line) => ({ c: cut(line.c, ITEM_LIMITS.dxCode), n: cut(line.n, ITEM_LIMITS.dxName), m: line.m })),
+    ...(seen === undefined ? {} : { old: { how: row.send.replaces === undefined ? 'append' as const : 'replace' as const, text: cut(seen, ITEM_LIMITS.text) } }),
     memo,
     only: row.send.only,
     on: row.warns.length === 0,

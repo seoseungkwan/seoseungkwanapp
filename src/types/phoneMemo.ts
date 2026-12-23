@@ -1,4 +1,4 @@
-import type { ChartLine, VisitExtra } from './precheck'
+import type { ChartLine, RxRow, VisitDxLine, VisitExtra } from './precheck'
 
 /**
  * 폰으로 청구메모 넣기(specs/phone-memo design.md 3절)의 잠긴 글 안 모양.
@@ -12,14 +12,21 @@ export type PhoneSealed = { iv: string; body: string }
 /** 비트 내원내역 창의 기간(YYYY-MM-DD) */
 export type PhonePeriod = { from: string; to: string }
 
-/** 폰 목록 한 사람. id는 내원 열쇠의 SHA-256(차트번호가 보이지 않음), c는 넣을 내용의 해시(design.md 2-4), name은 가린 이름 */
+/** 처방내역 한 줄: 짧은 이름 · 총투여량(못 읽으면 null) · 급여 */
+export type PhoneRx = Pick<RxRow, 'name' | 'qty' | 'benefit'>
+/** 비트에 있는 메모(AC-19107.7): 지우고 바꿀 글(replace) 또는 그 뒤에 붙일 글(append) */
+export type PhoneOld = { how: 'replace' | 'append'; text: string }
+/** 폰 목록 한 사람. id는 내원 열쇠의 SHA-256(차트번호가 보이지 않음), c는 넣을 내용의 해시(design.md 2-4), name은 이름 전체(ADR-106 2차) */
 export type PhoneItem = {
   id: string
   c: string
   name: string
   date: string
-  /** 처방 이름을 ' · '로 이은 글 */
-  rx: string
+  rx: PhoneRx[]
+  /** 그 진료의 상병. 기간에 상병 자료가 없으면 빈 목록 */
+  dx: VisitDxLine[]
+  /** 비트에 다른 메모가 있을 때만 */
+  old?: PhoneOld
   memo: string
   /** 청구메모는 넣었고 특정내역 · 상병만 넣는 사람 */
   only: boolean
@@ -42,7 +49,8 @@ export type PhonePickEdit = { code: string; on: boolean }
 /** 폰 → PC */
 export type PhoneAsk =
   | { k: 'ask'; q: 'state' }
-  | { k: 'list'; day: string }
+  /** fresh = 이미 불러온 날이어도 비트에서 다시 읽는다(AC-19116.3) */
+  | { k: 'list'; day: string; fresh?: true }
   | { k: 'edit'; day: string; id: string; memo?: string; notes?: PhoneNoteEdit[]; picks?: PhonePickEdit[] }
   | { k: 'input'; day: string; at: string; nonce: string; sig: string; all: string[] }
   | { k: 'stop' }

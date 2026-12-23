@@ -128,14 +128,16 @@ export async function openSealed(key: CryptoKey, link: string, side: PhoneSide, 
 
 export type HashNote = { code: string; text: string; ifEmpty?: boolean }
 /** bit.input 한 사람에서 해시에 드는 것. only면 memo는 빈 글 */
-export type HashItem = { visitKey: string; only: boolean; memo: string; notes: readonly HashNote[]; dx: readonly string[] }
+export type HashItem = { visitKey: string; only: boolean; memo: string; notes: readonly HashNote[]; dx: readonly string[]; /** 지우고 바꿀 비트 글 */ replaces?: string; /** 그 뒤에 붙일 비트 글(둘이 함께 오지 않는다) */ appends?: string }
 
 export const itemId = (visitKey: string) => sha256Hex(visitKey)
 
 export function canonOf(item: Omit<HashItem, 'visitKey'>): string {
   const notes = [...item.notes].sort((a, b) => ordinal(a.code, b.code)).map((note) => [note.code, note.text, note.ifEmpty ? '1' : '0'].join('\u001f')).join('\u001d')
   const dx = [...item.dx].sort(ordinal).join('\u001f')
-  return [item.only ? 'x' : 'm', item.only ? '' : item.memo, notes, dx].join('\u001e')
+  // 바꾸거나 붙이는 사람만 비트 글을 끝에 잇는다: 없는 사람의 값은 0.32.0과 같다(AC-19109.3, 도우미 ItemHash.Content와 같다)
+  const seen = item.replaces !== undefined ? [`r\u001f${item.replaces}`] : item.appends !== undefined ? [`a\u001f${item.appends}`] : []
+  return [item.only ? 'x' : 'm', item.only ? '' : item.memo, notes, dx, ...seen].join('\u001e')
 }
 export const contentHash = (item: Omit<HashItem, 'visitKey'>) => sha256Hex(canonOf(item))
 /** "id:c" */

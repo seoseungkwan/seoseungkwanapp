@@ -127,8 +127,8 @@
 - AC-19114.4: Given 오류, When 기록 · 화면에 남기면, Then 번호만이고 풀린 글 · 잠긴 글을 싣지 않는다
 
 ### REQ-19115: 판 맞추기
-- AC-19115.1: Given 도우미 판, When 0.32.0이면, Then LATEST_HELPER · PHONE_HELPER가 '0.32.0'이고 `bit.input` 명령 표에 `remote`가, 표에 `phone.pair` · `phone.off` · `phone.links` · `bit.listPeriod`가 있다
-- AC-19115.2: Given 옛 도우미(0.32.0 아래), When PC 청구 탭을 열면, Then 폰 카드가 없고 폰은 PC가 답하지 않는 것으로 본다
+- AC-19115.1: Given 도우미 판, When 0.32.1이면(2차, 폰 묶음의 바꾸기 · 붙이기), Then LATEST_HELPER · PHONE_HELPER가 '0.32.1'이고 `bit.input` 명령 표에 `remote`가, 표에 `phone.pair` · `phone.off` · `phone.links` · `bit.listPeriod`가 있다
+- AC-19115.2: Given 옛 도우미(0.32.1 아래), When PC 청구 탭을 열면, Then 폰 카드가 없고 폰은 PC가 답하지 않는 것으로 본다
 
 ### REQ-19116: 자동 승인 (2차)
 - AC-19116.1: Given 짝지은 폰의 ③ · ④ · ⑦, When 보면, Then "자동 승인"과 "켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요."와 켜기 단추가 있다. 처음은 꺼짐이고, 고른 값은 그 폰의 짝 기록에 남으며 짝을 끊으면 지워진다(환자 자료가 아니다)
