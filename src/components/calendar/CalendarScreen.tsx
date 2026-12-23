@@ -775,7 +775,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
         <p
           key={toast.n}
           role="status"
-          className={`fixed bottom-6 left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2 rounded-control px-4 py-2.5 text-small ${ds.tone.toast}`}
+          className={`fixed bottom-6 max-md:bottom-[calc(var(--phone-bar)+16px)] left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2 rounded-control px-4 py-2.5 text-small ${ds.tone.toast}`}
         >
           {toast.text}
         </p>

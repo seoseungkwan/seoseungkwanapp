@@ -52,9 +52,9 @@ export const look = {
   required: 'text-caption font-normal text-muted',
   input: pc(ds.input),
   // 안에 그림·단추·단위가 있는 칸: 좌우 12px 대신 그 자리만큼(찾기 칸 왼쪽 36·오른쪽 40, 원 단위 오른쪽 32, [보기] 오른쪽 64)
-  searchInput: swap(pc(ds.input), 'px-3', 'pr-10 pl-9'),
-  suffixInput: swap(pc(ds.input), 'px-3', 'pr-8 pl-3'),
-  secretInput: swap(pc(ds.input), 'px-3', 'pr-16 pl-3'),
+  searchInput: swap(pc(ds.input), 'px-2.5', 'pr-10 pl-9'),
+  suffixInput: swap(pc(ds.input), 'px-2.5', 'pr-8 pl-2.5'),
+  secretInput: swap(pc(ds.input), 'px-2.5', 'pr-16 pl-2.5'),
   textarea: swap(pc(ds.input), 'h-11', 'h-22 resize-y py-2.5'),
   help: ds.help,
   fieldError: ds.fieldError,

@@ -121,7 +121,8 @@ const MOCKB_ANIMATIONS: Array<[string, string]> = [
   ['[data-settled] [data-type]::after', 'none'],
   ['[data-depart]', 'ui-depart 160ms ease-in both'],
   ['[data-arrive]', `ui-arrive 490ms ${UI_EASE} backwards`],
-  ['[data-enter] [data-app-header]', `ui-drop 480ms ${UI_EASE} 80ms backwards`],
+  // 폰 아래 메뉴가 있으면 움직이지 않는다(phone-app — 그 안에 고정된 메뉴의 기준이 바뀌지 않게)
+  ['[data-enter] [data-app-header]:not(:has([data-phone-bar]))', `ui-drop 480ms ${UI_EASE} 80ms backwards`],
   ['[data-enter] [data-tabbar]', `ui-nav-in 620ms ${UI_EASE} 90ms backwards`],
   ['[data-enter] [data-tab]', `ui-tab-in 470ms ${UI_EASE} calc(80ms + var(--i, 0) * 37ms) backwards`],
   ['[data-enter] [data-runner]', `ui-run-in 520ms ${UI_EASE} 320ms backwards`],

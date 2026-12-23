@@ -29,7 +29,7 @@ export function AdjustPanel({ line, name, onSave, onClose }: { line: PayLine; na
     <section role="dialog" aria-label={title} className={`${ds.layer} min-w-0`}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-2">
         <b className="text-body font-semibold text-ink">{title}</b>
-        <button type="button" className={`${ds.button.ghostSmall} ml-auto`} onClick={onClose}>
+        <button type="button" data-back-close="" className={`${ds.button.ghostSmall} ml-auto`} onClick={onClose}>
           닫기
         </button>
       </div>

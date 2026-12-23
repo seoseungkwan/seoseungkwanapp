@@ -27,7 +27,7 @@ export function StickyConnect({ targetId }: { targetId: string }) {
   return (
     <div
       aria-hidden={shown ? undefined : true}
-      className={`sticky bottom-0 -mx-4 -mb-8 border-t border-line bg-surface px-4 py-3 transition duration-200 md:hidden ${shown ? 'visible translate-y-0' : 'invisible translate-y-full'}`}
+      className={`sticky bottom-0 max-md:bottom-(--phone-bar) -mx-4 -mb-8 border-t border-line bg-surface px-4 py-3 transition duration-200 md:hidden ${shown ? 'visible translate-y-0' : 'invisible translate-y-full'}`}
     >
       <Link
         href="/claim/setup?next=dashboard"

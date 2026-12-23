@@ -30,6 +30,10 @@ function keepTabInside(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
+// 폰(768px 미만, specs/phone-app REQ-19303): 아래 메뉴 바로 위에 꽉 찬 폭으로 붙는 판이다. 위 모서리만 둥글고, 길면 판 안에서 밀린다(끝까지 밀어도 뒤 화면은 밀리지 않는다)
+const PHONE_SHEET =
+  'overscroll-contain max-md:top-auto max-md:bottom-(--phone-bar) max-md:left-0 max-md:max-h-[calc(100dvh-var(--phone-bar)-32px)] max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:px-4 max-md:pt-4 max-md:pb-4'
+
 export function ShellDialog({
   id,
   title,
@@ -69,7 +73,7 @@ export function ShellDialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={keepTabInside}
-        className={`${ds.layer} fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-6 pt-5.75 pb-6 text-left whitespace-normal focus:outline-none`}
+        className={`${ds.layer} fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-6 pt-5.75 pb-6 text-left whitespace-normal focus:outline-none ${PHONE_SHEET}`}
       >
         <div className="mb-4.25 flex min-h-7.5 items-center justify-between gap-3">
           <h2 id={titleId} className="min-w-0 truncate text-card-title font-semibold text-ink">

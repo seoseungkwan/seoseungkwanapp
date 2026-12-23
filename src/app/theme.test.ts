@@ -1380,10 +1380,13 @@ describe('AC-202.4·AC-17103.1·AC-17103.2: globals.css 장식은 정한 선택�
     '@media (prefers-reduced-motion: no-preference)',
   ]
 
+  // 폰 앱 틀(specs/phone-app REQ-19301): 아래 메뉴 높이 · 위쪽 띠가 붙지 않음
+  const PHONE_APP = '@media screen and (max-width: 767.98px)'
+
   it('AC-202.4·AC-601.17·AC-4417.4·AC-17103.1·AC-17201.2: layer 밖 선택자는 토큰 블록 넷(:root · [data-paper] · 인쇄 · [data-cal-root])·body·모션 줄이기 블록과 비트 읽는 표시 둘(과 그 @keyframes), 통계 화면 움직임·휴대폰 값, 허용 장식 선택자(시안 B 장식 · @property 둘 포함)뿐이고, 모션 줄이기는 모든 animation·transition을 끈다', () => {
     const outside = outsideLayers(globals())
     const selectors = rules(outside).map(([s]) => s.replace(/\s+/g, ' '))
-    const allowed = new Set([...TOKEN_BLOCKS, 'body', '@media (prefers-reduced-motion: reduce)', ...BIT_READ_RULES, ...ST_RULES, ST_PHONE_HEAD, ...GLOW_RULES, ...MOCKB_RULES])
+    const allowed = new Set([...TOKEN_BLOCKS, 'body', '@media (prefers-reduced-motion: reduce)', ...BIT_READ_RULES, ...ST_RULES, ST_PHONE_HEAD, ...GLOW_RULES, ...MOCKB_RULES, PHONE_APP])
     expect(selectors.filter((s) => !allowed.has(s))).toEqual([])
     expect(selectors.filter((s) => BIT_READ_RULES.includes(s))).toEqual(BIT_READ_RULES)
     expect(selectors.filter((s) => ST_RULES.includes(s))).toEqual(ST_RULES)
@@ -1397,6 +1400,12 @@ describe('AC-202.4·AC-17103.1·AC-17103.2: globals.css 장식은 정한 선택�
     expect(motion).toMatch(/transition:\s*none\s*!important/)
     // 모션 줄이기 블록도 전체 끄기와 멈춘 막대 모양뿐이다
     expect(rules(motion).map(([s]) => s.replace(/\s+/g, ' '))).toEqual(['*, *::before, *::after', '.bit-read-bar::after'])
+  })
+
+  it('AC-19301.6·AC-19301.7: 폰 앱 틀 블록은 화면의 768px 미만 한 곳이고 아래 메뉴 높이와 위쪽 띠 자리 둘뿐이다', () => {
+    const phone = rules(outsideLayers(globals())).filter(([s]) => s.replace(/\s+/g, ' ') === PHONE_APP)
+    expect(phone).toHaveLength(1)
+    expect(rules(phone[0]![1]).map(([s]) => s.replace(/\s+/g, ' '))).toEqual([':has(> [data-app-header])', '[data-app-header]:not(:has([data-view-band]))'])
   })
 
   it('AC-202.4·AC-601.17: 다른 이름의 @keyframes·.bit-read-* 규칙이 layer 안에 숨어 있지 않다', () => {

@@ -273,6 +273,15 @@
 
   /* 시안 B 자간(ui-mockb design.md §1): 본문 -0.018em은 앱 뿌리에, 제목 -0.035em은 h1~h3에. 밝은 울타리 안은 --ls-body · --ls-title이 normal이라 이 명세 전 그대로다
      (자간 em은 선언한 요소에서 길이로 셈해 물려주므로 울타리 뿌리에서 다시 적는다). layer 안이라 화면의 tracking-* · text-* class가 이긴다 */
+  /* 폰 아래 메뉴 높이(specs/phone-app REQ-19301, design.md 2절): 본문 · 아래에 붙는 저장 줄 · 알림 글이 이만큼 비켜 선다. 768px 이상 · 인쇄 · 앱 틀이 없는 화면은 0이고, 폰 값은 아래 폰 블록 한 곳이다 */
+  .app-ui {
+    --phone-bar: 0px;
+  }
+
+  .app-ui > :where(main) {
+    padding-bottom: var(--phone-bar);
+  }
+
   .app-ui {
     letter-spacing: var(--ls-body);
   }
@@ -949,6 +958,18 @@ body {
 [data-app-header] {
   position: sticky;
   isolation: isolate;
+}
+
+/* 폰 앱 틀(specs/phone-app REQ-19301): 앱 틀 뿌리에 아래 메뉴 높이(60px + 폰 손잡이 자리)를 주고, 위쪽 띠는 붙지 않고 내리면 함께 올라간다.
+   다른 의원을 보는 중 띠가 있을 때만 위쪽 띠가 붙어 있다(누구 화면인지 늘 보이게) */
+@media screen and (max-width: 767.98px) {
+  :has(> [data-app-header]) {
+    --phone-bar: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  [data-app-header]:not(:has([data-view-band])) {
+    position: relative;
+  }
 }
 
 [data-app-header]::before {
@@ -1756,8 +1777,9 @@ body {
     animation: ui-arrive 490ms cubic-bezier(.19, .8, .22, 1) backwards;
   }
 
-  /* 첫 진입(26 · 27 · 28 · 34): 머리 띠는 위에서, 탭 줄은 왼쪽에서, 탭은 차례(--i) · 37ms로, 탭 밑줄은 0에서 늘어난다 */
-  [data-enter] [data-app-header] {
+  /* 첫 진입(26 · 27 · 28 · 34): 머리 띠는 위에서, 탭 줄은 왼쪽에서, 탭은 차례(--i) · 37ms로, 탭 밑줄은 0에서 늘어난다.
+     폰(아래 메뉴가 있을 때)은 머리 띠를 움직이지 않는다: 움직임(transform)이 있으면 그 안에 고정된 아래 메뉴가 화면이 아니라 머리 띠를 기준으로 잡힌다 */
+  [data-enter] [data-app-header]:not(:has([data-phone-bar])) {
     animation: ui-drop 480ms cubic-bezier(.19, .8, .22, 1) 80ms backwards;
   }
 

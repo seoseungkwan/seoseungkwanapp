@@ -12,24 +12,25 @@
   - 앞 넷 차례: `/dashboard` `/stats` `/calendar` `/claim` `/patients` `/sunap` `/worklog`, 그다음 탭 띠 차례.
   - 묶음: 숫자(대시보드 · 통계 · AI 리포트) / 환자 · 진료(환자 · 예약 · 청구) / 돈(수납일지 · 수입지출 · ERP 마감) / 의원 일(업무일지 · 내 일정 · MediAi · 공지 · 직원 · 재고 · 주소록 · 서식 · 자료실) / 관리자(컨설팅 · 입지 분석) / 설정. 표에 없는 새 탭은 '의원 일' 끝에 둔다(빠지지 않게).
 - 그림은 `shell/phoneIcons.tsx`(24px 선 그림, 시안 그대로, aria-hidden). 16px 공용 `Icon`은 바꾸지 않는다.
-- 자리: `--phone-bar`(globals.css). 기본 0px, `@media screen and (max-width: 767.98px)`의 `.app-ui`에서 `calc(60px + env(safe-area-inset-bottom, 0px))`. 인쇄(A4 폭도 768 미만)는 0이다.
-  - 본문 `<main>`: `max-md:pb-(--phone-bar)`.
+- 자리: `--phone-bar`(globals.css). 기본 0px(`@layer base`의 `.app-ui`), layer 밖 `@media screen and (max-width: 767.98px)` 블록 하나의 `:has(> [data-app-header])`(앱 틀 뿌리)에서 `calc(60px + env(safe-area-inset-bottom, 0px))`. 인쇄(A4 폭도 768 미만)는 0이다. `theme.test`의 'layer 밖 선택자' 허용 목록에 이 블록 하나를 더한다.
+  - 본문 `<main>`: globals.css `.app-ui > :where(main)`의 아래 여백(AppShell 클래스는 그대로 — 간격 단계 규칙).
   - 아래에 붙는 줄(ERP 코드 설정 · 구글 시트 설정 · 재고 세기 · 엑셀 넣기 · 입고 확인 · 비트 연결 시작): `max-md:bottom-(--phone-bar)`.
   - 알림 글(Toast · 예약 · 구글 캘린더 설정): 폰에서 `calc(var(--phone-bar) + 16px)`.
 - 쌓는 차례: 아래 메뉴는 위쪽 묶음(z 10) 안 z 50이다 → 화면이 여는 창(z 30 이상)은 아래 메뉴를 덮고, 앱 틀 창(z 40 가림막 · z 50 창)은 아래 메뉴를 가리지 않는다.
-- 위쪽 묶음은 globals.css에서 폰이면 `position: relative`(보는 중 띠가 있으면 sticky 그대로). 첫 진입 움직임(`[data-enter] [data-app-header]`의 transform)은 폰에서 끈다 — transform이 있으면 그 안의 fixed(아래 메뉴)가 화면 기준이 아니게 된다.
+- 위쪽 묶음은 globals.css에서 폰이면 `position: relative`(보는 중 띠가 있으면 sticky 그대로). 첫 진입 움직임(`[data-enter] [data-app-header]`의 transform)은 아래 메뉴가 있으면 걸지 않는다(`:not(:has([data-phone-bar]))`) — transform이 있으면 그 안의 fixed(아래 메뉴)가 화면 기준이 아니게 된다.
 
 ## 3. 앱 틀 창 (TASK-2)
 - `ShellDialog`에 `max-md:` 클래스를 더한다(자리 · 폭 · 모서리 · 최대 높이). 올라오는 움직임은 있던 것(ui-rise)을 쓴다.
 - 시험 `shell.test.tsx`의 'ShellDialog에 폰 클래스가 없다'는 이 승인으로 바뀐다 → 기대값을 고치고 까닭을 적는다.
 
 ## 4. 뒤로 가기 (TASK-3)
-- `shell/BackCloses.tsx` + 순수 함수 `shell/backCloses.ts`. AppShell에 한 번 단다.
+- `shell/BackCloses.tsx` + React 없는 `shell/backWatch.ts`. AppShell에 한 번 단다.
 - 크롬의 `CloseWatcher`(안드로이드 뒤로 가기를 '닫아 달라'로 받는 공식 기능, 크롬 126부터)를 쓴다. 주소 기록(history)을 건드리지 않아 Next 이동과 부딪히지 않는다.
 - 열린 창 = 보이는 `[role="dialog"]`. DOM 바뀜을 지켜보다가(MutationObserver, 한 프레임에 한 번) 하나라도 있으면 지킴이 하나를 만들고 없으면 거둔다.
 - 뒤로 가기가 오면 맨 위 창(문서 차례 마지막)에 Esc 글쇠 신호를 보낸다 → 창마다 이미 있는 Esc 규칙(저장 중이면 안 닫힘 · 적던 것 묻기)이 그대로 쓰인다. 창이 `data-back-close` 단추를 가졌으면 그 단추를 누른다(막힌 단추는 누르지 않음).
-- 그 뒤에도 창이 남아 있으면 지킴이를 다시 만든다.
-- 켜는 조건: `(hover: none) and (pointer: coarse)` 이고 `CloseWatcher`가 있을 때만. 글쇠판이 달린 태블릿에서 진짜 Esc가 두 번 먹지 않게, 진짜 Esc 바로 뒤(50ms)의 신호는 버린다.
+- 창이 보이는 동안 지킴이는 늘 하나다: 뒤로 가기를 받으면 창에 알리기 전에 먼저 다시 만들고, 창이 다 닫히면 거둔다. 그래서 닫히지 않는 창에서는 몇 번을 눌러도 앞 화면으로 넘어가지 않는다.
+- 뒤로 가기에 갇히지 않게, 모든 창이 Esc나 `data-back-close` 단추로 닫히는지 시험이 전수로 본다.
+- 켜는 조건: `(pointer: coarse)`(가장 많이 쓰는 누름이 손가락)이고 `CloseWatcher`가 있을 때만. `hover: none`은 보지 않는다 — 펜이 있는 갤럭시 일부가 폰인데도 '올릴 수 있음'이라 답한다. 글쇠판이 달린 태블릿에서 진짜 Esc가 두 번 먹지 않게, 진짜 Esc 바로 뒤(50ms)의 신호는 버린다.
 
 ## 5. 깨진 곳 (TASK-4)
 - 주소록 `parts/look.ts`: `swap(…, 'px-3', …)`이 지금 `ds.input`의 `px-2.5`와 달라 아무것도 안 바꾸고 있었다(그 밖의 같은 자리 바꿈도 함께). 바꿀 이름이 없으면 시험에서 드러나게 시험을 둔다.

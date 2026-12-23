@@ -18,8 +18,8 @@ const DOT_TEXT = '비트에서 불러오면 보이는 칸이 있어요'
 const LEGEND_TEXT = '비트에서 불러오면 보이는 칸'
 
 // 탭 줄: 지금 바로가기 띠 nav 클래스 그대로(StatsToc NAV) + 오른쪽 풀이 자리를 위한 줄 배치(flex · 가운데 · 사이 16px).
-// 붙는 자리는 앱 머리 묶음 아래(117px · 보는 중 162px — shell/headerSize UNDER_HEADER, 768px 미만 48 + 53 = 101px)
-const NAV = `sticky ${UNDER_HEADER} z-9 mt-5 -mx-6 flex items-center gap-4 border-b border-st-line bg-st-canvas px-6 py-2 max-md:top-25.25 max-md:mt-4 max-md:-mx-4 max-md:px-4 max-md:py-1.5`
+// 붙는 자리는 앱 머리 묶음 아래(117px · 보는 중 162px — shell/headerSize UNDER_HEADER, 768px 미만은 맨 위 0)
+const NAV = `sticky ${UNDER_HEADER} z-9 mt-5 -mx-6 flex items-center gap-4 border-b border-st-line bg-st-canvas px-6 py-2 max-md:mt-4 max-md:-mx-4 max-md:px-4 max-md:py-1.5`
 // 탭 칸: 남은 폭을 다 쓰고 넘치면 이 칸 안에서만 옆으로 밀린다(스크롤 막대 숨김)
 const STRIP = 'relative flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]'
 // 탭: 지금 띠 링크와 같은 알약 14px 600 36px. 이름과 점 사이 6px

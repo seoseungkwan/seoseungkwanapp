@@ -89,3 +89,50 @@ export function barFill(options: SlotOptions, label: MenuLabel | null): number {
   const at = orderOf(label)
   return at < 0 || count === 0 ? 0 : (at + 1) / count
 }
+
+// ── 폰(768px 미만) 아래 메뉴 · 전체 메뉴 (specs/phone-app REQ-19301 · REQ-19302). 위 stripGroups · moreGroups의 결과에서만 고른다 → 숨김 · 관리자 · 체험판 규칙이 한 곳이다
+
+/** 그 칸이 가는 주소: 탭의 주소, '공지' 자리는 보이는 첫 항목 */
+export const slotPath = (slot: StripSlot): MenuPath => (slot.kind === 'tab' ? slot.item.path : slot.members[0]!.path)
+
+// 아래 메뉴 앞 넷(AC-19301.1)과, 숨긴 탭이 있을 때 그다음에 넣을 차례(AC-19301.2)
+const PHONE_FIRST: readonly MenuPath[] = ['/dashboard', '/stats', '/calendar', '/claim', '/patients', '/sunap', '/worklog']
+const PHONE_SLOTS = 4
+
+/** 아래 메뉴의 탭 칸([전체] 빼고). 데스크는 데스크 탭 그대로 */
+export function phoneSlots(options: SlotOptions): StripSlot[] {
+  const slots = stripGroups(options).flat()
+  if (options.desk) return slots
+  const first = PHONE_FIRST.flatMap((path) => slots.filter((slot) => slotPath(slot) === path))
+  return [...first, ...slots.filter((slot) => !first.includes(slot))].slice(0, PHONE_SLOTS)
+}
+
+export type PhoneGroup = { title: string; slots: StripSlot[] }
+
+// 전체 메뉴 묶음과 차례(AC-19302.1, 시안). 여기 없는 새 탭은 WORK 끝에 붙는다 — 빠지는 탭이 없게
+const WORK = '의원 일'
+const PHONE_GROUPS: readonly { title: string; paths: readonly MenuPath[] }[] = [
+  { title: '숫자', paths: ['/dashboard', '/stats', '/ai-report'] },
+  { title: '환자 · 진료', paths: ['/patients', '/calendar', '/claim'] },
+  { title: '돈', paths: ['/sunap', '/cashbook', '/erp'] },
+  { title: WORK, paths: ['/worklog', '/schedule', '/mediai', '/notices', '/announce', '/staff', '/inventory', '/contacts', '/forms', '/library'] },
+  { title: '관리자', paths: ['/consulting', '/location'] },
+  { title: '설정', paths: ['/settings'] },
+]
+
+/** 전체 메뉴: 탭 띠와 [더보기]의 모든 탭을 한 번씩(관리자의 컨설팅은 둘 다에 있다). 빈 묶음은 버린다. 데스크는 없다 */
+export function phoneMenuGroups(options: SlotOptions): PhoneGroup[] {
+  if (options.desk) return []
+  const strip = stripGroups(options).flat()
+  const inStrip = strip.map(slotPath)
+  const more = moreGroups(options)
+    .flat()
+    .filter((item) => !inStrip.includes(item.path))
+    .map((item): StripSlot => ({ kind: 'tab', item }))
+  const slots = [...strip, ...more]
+  const known = PHONE_GROUPS.flatMap((group) => group.paths)
+  return PHONE_GROUPS.map(({ title, paths }) => ({
+    title,
+    slots: [...paths.flatMap((path) => slots.filter((slot) => slotPath(slot) === path)), ...(title === WORK ? slots.filter((slot) => !known.includes(slotPath(slot))) : [])],
+  })).filter((group) => group.slots.length > 0)
+}

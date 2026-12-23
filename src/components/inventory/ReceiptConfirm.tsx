@@ -709,7 +709,7 @@ export function ReceiptConfirm({ mode, today, categories, items, initial, photo 
         </div>
       )}
 
-      <div className="sticky bottom-0 z-10 mt-4 border-t border-line bg-surface">
+      <div className="sticky bottom-0 max-md:bottom-(--phone-bar) z-10 mt-4 border-t border-line bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
           <p className="text-small text-ink-2">{savedText}</p>
           <span className="flex flex-wrap items-center gap-2">

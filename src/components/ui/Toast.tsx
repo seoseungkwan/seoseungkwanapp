@@ -39,7 +39,7 @@ export function Toast({ text, tone = 'ok', ms = TOAST_MS, onDone }: ToastProps) 
       role="status"
       aria-live="polite"
       data-toast=""
-      className="fixed inset-x-0 bottom-8.5 z-60 mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-2 rounded-toast border border-toast-edge bg-toast-bg px-5.25 py-3.25 text-body font-medium text-ink"
+      className="fixed inset-x-0 bottom-8.5 max-md:bottom-[calc(var(--phone-bar)+16px)] z-60 mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-2 rounded-toast border border-toast-edge bg-toast-bg px-5.25 py-3.25 text-body font-medium text-ink"
     >
       <span data-pop="" data-icon={ok ? 'check' : 'info'} className={`inline-flex shrink-0 ${ok ? 'text-positive' : 'text-warning'}`}>
         <Icon name={ok ? 'check' : 'info'} />
