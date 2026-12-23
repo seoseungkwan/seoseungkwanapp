@@ -11,7 +11,7 @@ const CHECK = { steps: ['find', 'db', 'registration'].map((name) => ({ name, ok:
 describe('bit.check의 uploadKey', () => {
   it('AC-18203.5: 새 명령 이름 없이 bit.check에 빠져도 되는 칸 하나를 더한다(옛 확장은 명령 이름만 본다)', () => {
     const commands = table.commands as Record<string, { patient: boolean; args: Record<string, { type: string; optional?: boolean; pattern?: string }> }>
-    expect(Object.keys(commands)).toHaveLength(29)
+    expect(Object.keys(commands)).toHaveLength(33) // 폰 명령 넷(phone-memo AC-19115.1)을 더한 수
     expect(commands['bit.check'].patient).toBe(false)
     expect(Object.keys(commands['bit.check'].args)).toEqual(['uploadKey'])
     const { type, optional, pattern } = commands['bit.check'].args.uploadKey!
@@ -31,6 +31,6 @@ describe('bit.check의 uploadKey', () => {
 
   it('AC-18203.1: 열쇠를 아는 도우미는 0.30.0부터다', () => {
     expect(QUIET_HELPER).toBe('0.30.0')
-    expect(LATEST_HELPER).toBe('0.31.6')
+    expect(LATEST_HELPER).toBe('0.32.0')
   })
 })
