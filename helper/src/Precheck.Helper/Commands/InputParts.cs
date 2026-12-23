@@ -32,5 +32,7 @@ internal static class InputParts
             openJournal,
             matcher,
             log: log,
+            phone: PhoneHelperServices.Approvals,
+            openPhoneProgress: _ => ProgressWindow.ForPhone(),
             logCounts: new DiagnosticLog().WriteCounts);
 }

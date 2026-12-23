@@ -400,13 +400,18 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
 
     // ── 내원내역 ───────────────────────────────────────────
 
-    private nint FindListWindow(out string? error)
+    private nint FindListWindow(out string? error) => FindListWindow(out error, out _);
+
+    /// <param name="missing">창이 하나도 없다(여럿인 것과 가른다, spec phone-memo AC-19105.3).</param>
+    private nint FindListWindow(out string? error, out bool missing)
     {
         error = null;
+        missing = false;
         var lists = TopWindows(target.ProcessIds(), UiFingerprint.VisitsWindow);
         if (lists.Count == 0)
         {
             error = "U차트 내원내역 창이 열려 있지 않습니다";
+            missing = true;
             return IntPtr.Zero;
         }
         if (lists.Count > 1)
@@ -420,8 +425,8 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
     /// <summary>원본 ReadListFilter: 조회 기간(dtpFrom ~ dtpTo, 못 읽으면 창 제목)과 처방코드 칸(txtOdrCod). 읽기만 한다.</summary>
     public ListFilter ReadListFilter()
     {
-        var list = FindListWindow(out var error);
-        if (list == IntPtr.Zero) return new ListFilter(null, null, null, null, error);
+        var list = FindListWindow(out var error, out var missing);
+        if (list == IntPtr.Zero) return new ListFilter(null, null, null, null, error, windowMissing: missing);
         var found = FindAllByIds(list, "dtpFrom", "dtpTo", "txtOdrCod", "chkOdrExcept");
         var period = ChartRules.ListPeriod(TextOfFirst(found["dtpFrom"]), TextOfFirst(found["dtpTo"]), GetText(list));
         if (period.Error != null) return period;

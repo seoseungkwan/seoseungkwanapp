@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
 using Precheck.Core.Input;
+using Precheck.Core.Phone;
 
 namespace Precheck.Windows;
 
@@ -10,6 +11,7 @@ namespace Precheck.Windows;
 /// 입력 중 진행 창(목업 화면 5 '입력 중'): 진행 N/M명, 만지지 말라는 한 줄(AC-036.7), [멈추기]. 숫자만 보인다(이름·차트번호·메모 없음, AC-017.6).
 /// 맨 위에 뜨지만 초점을 뺏지 않는다: 자동 입력은 비트 목록이 초점을 가진 동안만 키를 누른다.
 /// [멈추기]는 '지금 사람까지'다(AC-017.5). 창 닫기도 멈추기로 본다.
+/// 폰 묶음(spec phone-memo AC-19110.6)은 ForPhone()으로 연다: 같은 창에 폰 글("폰에서 청구메모를 넣는 중이에요 (3/12명)")과 폰 안내 한 줄을 보인다.
 /// </summary>
 public sealed class ProgressWindow : IProgressWindow
 {
@@ -18,11 +20,15 @@ public sealed class ProgressWindow : IProgressWindow
     private ProgressForm? form;
     private int stop;
 
-    public ProgressWindow()
+    public ProgressWindow() : this(false)
+    {
+    }
+
+    private ProgressWindow(bool phone)
     {
         thread = new Thread(() =>
         {
-            using var created = new ProgressForm(RequestStop);
+            using var created = new ProgressForm(RequestStop, phone);
             form = created;
             created.HandleCreated += (sender, e) => ready.Set();
             Application.Run(created);
@@ -36,6 +42,9 @@ public sealed class ProgressWindow : IProgressWindow
         // [멈추기] 없이 입력하지 않는다: 창이 뜨지 않으면 입력 전에 여기서 멈춘다
         if (!ready.Wait(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("진행 창을 띄우지 못했다");
     }
+
+    /// <summary>폰 묶음 진행 창(AC-19110.6). 숫자는 부르는 쪽이 폰 묶음 전체(from + 한 수 / of)로 준다.</summary>
+    public static ProgressWindow ForPhone() => new ProgressWindow(true);
 
     public bool StopPressed => Volatile.Read(ref stop) != 0;
 
@@ -71,13 +80,15 @@ public sealed class ProgressWindow : IProgressWindow
         private const int WsExTopMost = 0x00000008;
 
         private readonly Action requestStop;
+        private readonly bool phone;
         private readonly Label count;
         private readonly Button stop;
         private bool closing;
 
-        public ProgressForm(Action requestStop)
+        public ProgressForm(Action requestStop, bool phone)
         {
             this.requestStop = requestStop;
+            this.phone = phone;
             Text = ConfirmWindow.Title;
             TopMost = true;
             ShowInTaskbar = true;
@@ -93,7 +104,7 @@ public sealed class ProgressWindow : IProgressWindow
             count = new Label { Text = "입력 준비 중", AutoSize = true, Margin = new Padding(0, 0, 0, 8), UseMnemonic = false };
             var note = new Label
             {
-                Text = "입력 중 이 PC를 만지지 마세요",
+                Text = phone ? PhonePrompt.ProgressNote : "입력 중 이 PC를 만지지 마세요",
                 AutoSize = true,
                 MaximumSize = new Size(320, 0),
                 Margin = new Padding(0, 0, 0, 8),
@@ -129,7 +140,7 @@ public sealed class ProgressWindow : IProgressWindow
 
         public void Show(int done, int total, bool stopped)
         {
-            count.Text = "입력 " + done + "/" + total + "명";
+            count.Text = phone ? PhonePrompt.Progress(done, total) : "입력 " + done + "/" + total + "명";
             if (stopped) ShowStopped();
         }
 

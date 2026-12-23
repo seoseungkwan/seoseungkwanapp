@@ -104,14 +104,20 @@ public sealed class InputRunner
     }
 
     /// <summary>처리기가 다듬은 묶음을 돈다: 열 사람, 미리 뺀 사람, 풀 사람, 묻는 글. 미리 뺀 사람의 줄은 어떻게 끝났는지에 따라 여기서 더한다.</summary>
-    internal InputOutcome Run(InputBatch batch, HospitalRegistration registration, NoAskSwitch? noAsk = null)
+    /// <param name="remote">
+    /// 폰에서 승인한 묶음(spec phone-memo AC-19110.4 · .5): 승인은 처리기가 이미 확인했다. PC 확인 창을 띄우지 않고, 이 도우미의 묻지 않기를 쓰지도 켜지도 않는다
+    /// (비트에 다른 메모가 있는 사람은 건너뜀). 확인 창이 꼭 필요한 묶음(MustAsk)이면 아무도 열지 않고 stopped · E-PHONE-NEED-PC다.
+    /// </param>
+    internal InputOutcome Run(InputBatch batch, HospitalRegistration registration, NoAskSwitch? noAsk = null, bool remote = false)
     {
         if (batch == null) throw new ArgumentNullException(nameof(batch));
         if (registration == null) throw new ArgumentNullException(nameof(registration));
         var items = batch.Remaining;
 
-        // 묶음을 시작할 때의 값이다: 이 묶음의 창에서 막 켠 체크는 다음 묶음부터 친다(AC-037.6)
-        var noAskOn = noAsk != null && noAsk.IsOn;
+        if (remote && batch.MustAsk) return InputCommands.NeedPc();
+
+        // 묶음을 시작할 때의 값이다: 이 묶음의 창에서 막 켠 체크는 다음 묶음부터 친다(AC-037.6). 폰 묶음은 늘 꺼진 것으로 본다
+        var noAskOn = !remote && noAsk != null && noAsk.IsOn;
 
         var fingerprint = ui.CheckFingerprint();
         if (!fingerprint.Ok) return batch.WithExcluded(new InputOutcome(InputStatus.Stopped, InputErrors.UiChanged, null, fingerprint.Problems, null));
@@ -121,7 +127,7 @@ public sealed class InputRunner
         BatchCheck.ValidateCode(batch.Code);
 
         if (stopRequested()) return NotConfirmed(batch);
-        if (!noAskOn || batch.MustAsk)
+        if (!remote && (!noAskOn || batch.MustAsk))
         {
             var text = InputPrompt.Build(items, registration, batch.Excluded.Count, batch.Released.Count, batch.AckRecords != null, batch.Code, noAskOn);
             var answer = confirm.Ask(text, noAskOn, ConfirmTimeout, stopRequested, out var ticked);

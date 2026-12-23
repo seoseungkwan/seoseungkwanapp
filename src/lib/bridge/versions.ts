@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.31.5'
+export const LATEST_HELPER = '0.32.0'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -120,6 +120,12 @@ export const EXTRA_HELPER = '0.31.2'
  * (옛 도우미는 모르는 칸으로 묶음 전체를 거절)
  */
 export const MADE_NOTE_HELPER = '0.31.5'
+/**
+ * 폰으로 청구메모 넣기(spec phone-memo)의 명령 phone.pair · phone.off · phone.links · bit.listPeriod와 bit.input 선택 칸 remote를 아는 도우미.
+ * 이보다 낮으면 PC 청구 탭에 폰 카드를 보이지 않고 폰은 PC가 답하지 않는 것으로 본다(AC-19115.2). 다른 것은 막지 않는다(MIN_HELPER는 그대로).
+ * 크롬 확장 0.6.0은 이 넷을 모르는 명령으로 막으므로 바로 잇기(창구)로 이어진 PC에서만 쓴다
+ */
+export const PHONE_HELPER = '0.32.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

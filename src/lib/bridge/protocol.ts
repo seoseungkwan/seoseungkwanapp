@@ -216,7 +216,50 @@ export function checkResult(cmd: CallCommand, data: unknown): boolean {
       return isFoundCodes(data)
     case 'erp.open':
       return isErpOpened(data)
+    case 'phone.pair':
+      return exactKeys(data, ['paired']) && isBool(data.paired)
+    case 'phone.off':
+      return exactKeys(data, ['ok']) && data.ok === true
+    case 'phone.links':
+      return isPhoneLinks(data)
+    case 'bit.listPeriod':
+      return isListPeriod(data)
   }
+}
+
+// 폰 짝(spec phone-memo design.md 6-1): 짝 id는 소문자 uuid, 이름은 1~20자, 짝지은 때는 도우미가 쓰는 ISO 글자(UTC, 밀리초). 서명 열쇠 등 다른 칸은 받지 않는다
+const PHONE_LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+/** 도우미가 두는 짝 수 끝(PhoneLinkStore.MaxLinks, AC-19105.4) */
+const MAX_PHONE_LINKS = 20
+
+const isUtcTime = (x: unknown): boolean => typeof x === 'string' && UTC_TIME.test(x) && new Date(x).toISOString() === x
+
+function isPhoneLinks(data: Rec): boolean {
+  const links = data.links
+  return (
+    exactKeys(data, ['links']) &&
+    Array.isArray(links) &&
+    links.length <= MAX_PHONE_LINKS &&
+    links.every(
+      (x) =>
+        isRecord(x) &&
+        exactKeys(x, ['link', 'label', 'pairedAt']) &&
+        typeof x.link === 'string' &&
+        PHONE_LINK_ID.test(x.link) &&
+        typeof x.label === 'string' &&
+        x.label.length >= 1 &&
+        x.label.length <= 20 &&
+        isUtcTime(x.pairedAt),
+    )
+  )
+}
+
+/** 비트 내원내역 기간: 둘 다 YYYY-MM-DD이거나 둘 다 null(못 읽음) */
+function isListPeriod(data: Rec): boolean {
+  if (!exactKeys(data, ['from', 'to'])) return false
+  if (data.from === null && data.to === null) return true
+  return typeof data.from === 'string' && isYmd(data.from) && typeof data.to === 'string' && isYmd(data.to)
 }
 
 /** store.save의 답은 {saved: true} 하나뿐이다(AC-004.9) */

@@ -105,7 +105,7 @@ describe('REQ-11315 카톡알림 통로 (C# Precheck.Core.Tests.Bit.KakaoHelperT
     return (kakao.output.match(new RegExp(`^\\s*${prefix} ${ac.replace(/\./g, '\\.')}\\b`, 'gm')) ?? []).length
   }
 
-  it('AC-11315.1 명령 표: contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 명령 이름은 29개다(ERP 마감 넷을 더한 수)', () => {
+  it('AC-11315.1 명령 표: contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 명령 이름은 33개다(ERP 마감 넷 · 폰 넷을 더한 수)', () => {
     expectAc('AC-11315.1')
   })
 

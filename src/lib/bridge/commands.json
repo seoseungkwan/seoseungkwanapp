@@ -120,10 +120,53 @@
                   "extraOnly": { "type": "bool", "optional": true }
                 }
               }
+            },
+            "remote": {
+              "type": "object",
+              "optional": true,
+              "fields": {
+                "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+                "at": { "type": "string", "min": 1, "max": 16, "pattern": "^[0-9]{1,16}$" },
+                "nonce": { "type": "string", "min": 24, "max": 24, "pattern": "^[A-Za-z0-9+/]{22}==$" },
+                "sig": { "type": "string", "min": 88, "max": 88, "pattern": "^[A-Za-z0-9+/]{86}==$" },
+                "all": {
+                  "type": "array",
+                  "min": 1,
+                  "max": 500,
+                  "items": { "type": "string", "min": 129, "max": 129, "pattern": "^[0-9a-f]{64}:[0-9a-f]{64}$" }
+                },
+                "from": { "type": "int", "min": 0, "max": 499 },
+                "of": { "type": "int", "min": 1, "max": 500 }
+              }
             }
           }
         }
       }
+    },
+    "bit.listPeriod": {
+      "patient": false,
+      "args": {}
+    },
+    "phone.pair": {
+      "patient": false,
+      "confirm": true,
+      "args": {
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "pcKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "phoneKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "signKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "label": { "type": "string", "min": 1, "max": 20 }
+      }
+    },
+    "phone.off": {
+      "patient": false,
+      "args": {
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }
+      }
+    },
+    "phone.links": {
+      "patient": false,
+      "args": {}
     },
     "sam.latest": {
       "patient": true,

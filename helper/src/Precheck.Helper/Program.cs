@@ -5,6 +5,7 @@ using Precheck.Core.Closing;
 using Precheck.Core.Contact;
 using Precheck.Core.Erp;
 using Precheck.Core.Input;
+using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 using Precheck.Core.Revenue;
 using Precheck.Core.Revisit;
@@ -46,6 +47,7 @@ internal static class Program
         ClosingCommands.Register(dispatcher, HelperServices.Create());
         ErpCommands.Register(dispatcher, ErpHelperServices.Create());
         SamCommands.Register(dispatcher, SamFolder.Roots);
+        PhoneCommands.Register(dispatcher, PhoneHelperServices.Create(signal));
         return dispatcher;
     }
 

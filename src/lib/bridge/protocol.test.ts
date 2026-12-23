@@ -39,6 +39,7 @@ import {
   LATEST_HELPER,
   MIN_EXTENSION,
   MIN_HELPER,
+  PHONE_HELPER,
   REVISIT_EXTENSION,
   REVISIT_HELPER,
   SHEET_EXTENSION,
@@ -291,11 +292,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6 판 글자 — 도우미 0.31.5(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6·AC-19115.1 판 글자 — 도우미 0.32.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 LATEST_HELPER는 0.31.5이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.31.5')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 AC-19115.1 LATEST_HELPER는 0.32.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.32.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -309,7 +310,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.31.5보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.32.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -341,9 +342,9 @@ describe('AC-11315.1·AC-11315.3 카톡알림 통로 — kind kakao · ask · �
   const TODAY = '2026-12-12'
   const ID = '11111111-2222-4333-8444-555555555555'
 
-  it('AC-11315.1 명령 이름 목록은 29개다(ERP 마감 넷을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
+  it('AC-11315.1 AC-19115.1 명령 이름 목록은 33개다(ERP 마감 넷 · 폰 넷을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
     const names = Object.keys(commands.commands)
-    expect(names).toHaveLength(29)
+    expect(names).toHaveLength(33)
     expect(names.filter((name) => /kakao|solapi/i.test(name))).toEqual([])
     const kinds = names.filter((name) => JSON.stringify((commands.commands as Record<string, unknown>)[name]).includes('"kakao"'))
     expect(kinds).toEqual(['contact.targets'])
@@ -692,5 +693,123 @@ describe('REQ-10806 hello 두 모양(spec helper-direct)', () => {
     ['글자', 'direct'],
   ])('AC-10806.2: %s이면 거절한다(null)', (_name, data) => {
     expect(checkHello(data)).toBeNull()
+  })
+})
+
+// spec phone-memo TASK-3(REQ-19115, design.md 6-1): 도우미 0.32.0이 폰 짝 명령 셋 · 비트 기간 읽기 · bit.input remote를 더한다
+describe('AC-19115.1 폰 명령 — commands.json 모양 · 답 모양 · 판', () => {
+  type Spec = { patient: boolean; send?: boolean; confirm?: boolean; maxDays?: number; args: Record<string, unknown> }
+  const table = commands.commands as Record<string, Spec>
+  const PHONE = ['bit.listPeriod', 'phone.pair', 'phone.off', 'phone.links'] as const
+  const LINK = { type: 'string', min: 36, max: 36, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+  const KEY = { type: 'string', min: 88, max: 88, pattern: '^B[A-Za-z0-9+/]{86}=$' }
+  const DESIGN: Record<(typeof PHONE)[number], Spec> = {
+    'bit.listPeriod': { patient: false, args: {} },
+    'phone.pair': {
+      patient: false,
+      confirm: true,
+      args: { link: LINK, pcKey: KEY, phoneKey: KEY, signKey: KEY, label: { type: 'string', min: 1, max: 20 } },
+    },
+    'phone.off': { patient: false, args: { link: LINK } },
+    'phone.links': { patient: false, args: {} },
+  }
+  const REMOTE = {
+    type: 'object',
+    optional: true,
+    fields: {
+      link: LINK,
+      at: { type: 'string', min: 1, max: 16, pattern: '^[0-9]{1,16}$' },
+      nonce: { type: 'string', min: 24, max: 24, pattern: '^[A-Za-z0-9+/]{22}==$' },
+      sig: { type: 'string', min: 88, max: 88, pattern: '^[A-Za-z0-9+/]{86}==$' },
+      all: { type: 'array', min: 1, max: 500, items: { type: 'string', min: 129, max: 129, pattern: '^[0-9a-f]{64}:[0-9a-f]{64}$' } },
+      from: { type: 'int', min: 0, max: 499 },
+      of: { type: 'int', min: 1, max: 500 },
+    },
+  }
+  const ID = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
+
+  it('AC-19115.1 commands.json에 bit.listPeriod · phone.pair · phone.off · phone.links가 bit.input 바로 뒤에 그 차례로 있고 design.md 6-1 글 그대로다', () => {
+    const names = Object.keys(table)
+    const after = names.indexOf('bit.input') + 1
+    expect(names.slice(after, after + 4)).toEqual([...PHONE])
+    expect(names.filter((c) => c.startsWith('phone.'))).toEqual(['phone.pair', 'phone.off', 'phone.links'])
+    for (const name of PHONE) expect(table[name], name).toEqual(DESIGN[name])
+  })
+
+  it('AC-19115.1 넷 다 환자 자료 아님 · send 아님이고 웹은 숫자 · 상태 명령(call)으로만 안다, 확인 창은 phone.pair 하나', () => {
+    for (const name of PHONE) {
+      expect(isPatient(name), name).toBe(false)
+      expect(isSmallCommand(name), name).toBe(true)
+      expect(isPatientCommand(name), name).toBe(false)
+      expect(isSendCommand(name), name).toBe(false)
+      expect(SMALL_COMMANDS, name).toContain(name)
+      expect(table[name].confirm === true, name).toBe(name === 'phone.pair')
+    }
+    for (const name of ['phone', 'phone.Pair', 'phone.input', 'bit.listperiod']) expect(isSmallCommand(name), name).toBe(false)
+  })
+
+  it('AC-19115.1 bit.input payload에 선택 칸 remote(link · at · nonce · sig · all · from · of)가 맨 끝에 있고 items · code는 그대로다', () => {
+    const fields = commands.commands['bit.input'].args.payload.fields as Record<string, unknown>
+    expect(Object.keys(fields)).toEqual(['code', 'items', 'remote'])
+    expect(fields.remote).toEqual(REMOTE)
+    expect((fields.items as { max: number }).max).toBe(500)
+  })
+
+  it('AC-19115.1 PHONE_HELPER는 0.32.0 = LATEST_HELPER = helper/Directory.Build.props이고 MIN_HELPER 0.3.0 · 확장 0.6.0은 그대로다', () => {
+    expect(PHONE_HELPER).toBe('0.32.0')
+    expect(LATEST_HELPER).toBe(PHONE_HELPER)
+    expect(MIN_HELPER).toBe('0.3.0')
+    const root = new URL('../../../', import.meta.url)
+    expect(readFileSync(new URL('helper/Directory.Build.props', root), 'utf8').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(PHONE_HELPER)
+    expect((JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }).version).toBe('0.6.0')
+  })
+
+  it('AC-19115.1 답 모양: phone.pair {paired} · phone.off {ok:true} · phone.links {links} · bit.listPeriod {from,to}는 받는다', () => {
+    expect(checkResult('phone.pair', { paired: true })).toBe(true)
+    expect(checkResult('phone.pair', { paired: false })).toBe(true)
+    expect(checkResult('phone.off', { ok: true })).toBe(true)
+    expect(checkResult('phone.links', { links: [] })).toBe(true)
+    expect(checkResult('phone.links', { links: [{ link: ID, label: 'Android 폰', pairedAt: '2026-12-23T01:02:03.456Z' }] })).toBe(true)
+    expect(checkResult('bit.listPeriod', { from: '2026-12-01', to: '2026-12-22' })).toBe(true)
+    expect(checkResult('bit.listPeriod', { from: null, to: null })).toBe(true)
+  })
+
+  const LINK_ROW = { link: ID, label: 'Android 폰', pairedAt: '2026-12-23T01:02:03.456Z' }
+  it.each([
+    ['phone.pair', { paired: 'yes' }],
+    ['phone.pair', { paired: true, code: '474582' }],
+    ['phone.pair', {}],
+    ['phone.off', { ok: false }],
+    ['phone.off', { ok: true, link: ID }],
+    ['phone.links', { links: {} }],
+    ['phone.links', { links: [LINK_ROW], more: 1 }],
+    ['phone.links', { links: [{ ...LINK_ROW, signKey: 'B' }] }],
+    ['phone.links', { links: [{ ...LINK_ROW, link: ID.toUpperCase() }] }],
+    ['phone.links', { links: [{ ...LINK_ROW, label: '' }] }],
+    ['phone.links', { links: [{ ...LINK_ROW, label: '스물한 글자가 넘는 아주 긴 폰 이름입니다요' }] }],
+    ['phone.links', { links: [{ ...LINK_ROW, pairedAt: '2026-12-23' }] }],
+    ['phone.links', { links: [{ ...LINK_ROW, pairedAt: 1766400000000 }] }],
+    ['phone.links', { links: Array.from({ length: 21 }, () => LINK_ROW) }],
+    ['bit.listPeriod', { from: '2026-12-01' }],
+    ['bit.listPeriod', { from: '2026-12-01', to: null }],
+    ['bit.listPeriod', { from: '2026-13-01', to: '2026-12-22' }],
+    ['bit.listPeriod', { from: '20261201', to: '20261222' }],
+    ['bit.listPeriod', { from: '2026-12-01', to: '2026-12-22', code: 'LA358' }],
+  ] as const)('AC-19115.1 %s 답 %j는 거절한다', (cmd, data) => {
+    expect(checkResult(cmd, data)).toBe(false)
+  })
+
+  it('AC-19115.1 types/bridge.ts: 인자 · 답 모양(타입 검사 — tsc)', () => {
+    const names: readonly CallCommand[] = PHONE
+    expect(names).toHaveLength(4)
+    expectTypeOf<ArgsOf<'phone.pair'>>().toEqualTypeOf<{ link: string; pcKey: string; phoneKey: string; signKey: string; label: string }>()
+    expectTypeOf<ArgsOf<'phone.off'>>().toEqualTypeOf<{ link: string }>()
+    expectTypeOf<ResultOf<'phone.pair'>>().toEqualTypeOf<{ paired: boolean }>()
+    expectTypeOf<ResultOf<'phone.off'>>().toEqualTypeOf<{ ok: true }>()
+    expectTypeOf<ResultOf<'phone.links'>>().toEqualTypeOf<{ links: { link: string; label: string; pairedAt: string }[] }>()
+    expectTypeOf<ResultOf<'bit.listPeriod'>>().toEqualTypeOf<{ from: string | null; to: string | null }>()
+    const empty: ArgsOf<'phone.links'> = {}
+    const none: ArgsOf<'bit.listPeriod'> = {}
+    expect([empty, none]).toEqual([{}, {}])
   })
 })

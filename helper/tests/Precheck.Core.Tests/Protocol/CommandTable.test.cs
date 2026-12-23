@@ -58,7 +58,8 @@ public class CommandTableTests
     // google-link AC-8511.1: 수납 명령 여덟(sheet.*, 모두 환자 자료 아님)을 더했다
     // revisit-sync AC-9715.1: 리비짓 명령 넷(status·link·ping은 환자 자료 아님, push는 환자 자료 보내기)을 더했다
     // erp-tab AC-11402.1: ERP 마감 명령 셋(closing.*)과 erp.open(모두 환자 자료 아님)을 더했다
-    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open이 있고 환자 자료 여부가 맞다")]
+    // phone-memo AC-19115.1: 폰 짝 명령 셋(phone.*)과 bit.listPeriod(모두 환자 자료 아님)를 더했다
+    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 AC-19115.1 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open + 폰 phone.* 3개 · bit.listPeriod가 있고 환자 자료 여부가 맞다")]
     public void TableHasTwelveCommands()
     {
         var patient = new[] { "claim.month", "claim.memos", "store.load", "store.save", "bit.input", "sam.latest", "contact.targets", "stats.rows",
@@ -67,7 +68,8 @@ public class CommandTableTests
             "revenue.days",
             "sheet.status", "sheet.code", "sheet.link", "sheet.import", "sheet.ping", "sheet.catalog", "sheet.months", "sheet.fill",
             "revisit.status", "revisit.link", "revisit.ping",
-            "closing.codes", "closing.day", "closing.findCodes", "erp.open" };
+            "closing.codes", "closing.day", "closing.findCodes", "erp.open",
+            "phone.pair", "phone.off", "phone.links", "bit.listPeriod" };
 
         Assert.Equal(patient.Concat(notPatient).OrderBy(n => n, StringComparer.Ordinal),
             Table.Names.OrderBy(n => n, StringComparer.Ordinal));
@@ -670,12 +672,12 @@ public class CommandTableTests
         Assert.Equal(expected, Check("contact.targets", args));
     }
 
-    [Fact(DisplayName = "AC-11315.1 새 명령 이름은 없다: 명령 29개(ERP 마감 넷을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
+    [Fact(DisplayName = "AC-11315.1 AC-19115.1 카톡 명령 이름은 없다: 명령 33개(ERP 마감 넷 · 폰 넷을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
     public void KakaoAddsNoCommandName()
     {
         using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var names = doc.RootElement.GetProperty("commands").EnumerateObject().Select(p => p.Name).ToList();
-        Assert.Equal(29, names.Count);
+        Assert.Equal(33, names.Count);
         Assert.DoesNotContain(names, name => name.IndexOf("kakao", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("solapi", StringComparison.OrdinalIgnoreCase) >= 0);
         Assert.False(Table.Has("kakao.send"));
         var ask = doc.RootElement.GetProperty("commands").GetProperty("contact.targets").GetProperty("args").GetProperty("ask");

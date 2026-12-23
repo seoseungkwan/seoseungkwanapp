@@ -152,17 +152,23 @@ public sealed class ChartRead
     public string? WorkDateError { get; }
 }
 
-/// <summary>내원내역의 조회 기간(원본 range_bridge ListFilter). Code는 처방코드 칸, 칸이 없으면 null. CodeExcept는 제외 체크, 칸이 없거나 못 읽으면 null(AC-036.2).</summary>
+/// <summary>
+/// 내원내역의 조회 기간(원본 range_bridge ListFilter). Code는 처방코드 칸, 칸이 없으면 null. CodeExcept는 제외 체크, 칸이 없거나 못 읽으면 null(AC-036.2).
+/// WindowMissing은 내원내역 창이 하나도 없어 읽지 못했다는 뜻이다(창이 여럿이거나 날짜를 못 읽은 것과 다르다, spec phone-memo AC-19105.3).
+/// </summary>
 public sealed class ListFilter
 {
-    public ListFilter(string? from, string? to, string? code, bool? codeExcept, string? error)
+    public ListFilter(string? from, string? to, string? code, bool? codeExcept, string? error, bool windowMissing = false)
     {
         From = from;
         To = to;
         Code = code;
         CodeExcept = codeExcept;
         Error = error;
+        WindowMissing = windowMissing;
     }
+
+    public bool WindowMissing { get; }
 
     public string? From { get; }
     public string? To { get; }
