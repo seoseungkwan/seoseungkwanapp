@@ -90,7 +90,7 @@ export function createPoller(deps: PollerDeps) {
       deps.ticks.start(ms, () => void tick())
       void tick()
     },
-    /** 간격 바꾸기(폰: 답을 기다릴 때 2초 · 그 밖 5초). 같은 간격이면 그대로 */
+    /** 간격 바꾸기(폰: 답을 기다릴 때 1초 · 그 밖 5초). 같은 간격이면 그대로 */
     setInterval(ms: number): void {
       if (!run || run.ms === ms) return
       run.ms = ms

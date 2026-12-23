@@ -1369,4 +1369,66 @@ describe('REQ-19119 기다림 줄이기', () => {
     expect(drawn).toHaveBeenCalledTimes(1)
     expect(last(h)).toMatchObject({ devices: [{ seen: '2026-12-23T01:00:00.000Z' }] })
   })
+
+  it('AC-19119.1 PC 시계가 뒤로 당겨지면 연락이 멈춘 기기를 계속 1초마다 묻지 않는다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await flush()
+    h.setPolled({ otherSeen: seenAt(1000) })
+    await h.ticks.fire()
+    expect(every(h)).toEqual([1000])
+    h.clock.now -= 600_000
+    await h.ticks.fire()
+    expect(every(h)).toEqual([4000])
+  })
+
+  it('AC-19119.2 1초마다 보다가 읽기가 늦게 끝나 겹쳐도, 짝이 지어진 뒤 도우미 창을 다시 띄우지 않는다', async () => {
+    const h = await setup()
+    await h.relay.start()
+    await h.relay.connect()
+    h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    // 첫 시계의 읽기가 늦는 동안 다음 시계가 짝을 다 짓는다
+    const meet = await h.server.readLink(LINK)
+    let late!: () => void
+    h.server.readLink.mockImplementationOnce(() => new Promise((resolve) => (late = () => resolve(meet))))
+    await h.ticks.fire()
+    await h.ticks.fire()
+    h.resolvePair(true)
+    await vi.waitFor(() => expect(last(h)).toMatchObject({ k: 'on' }))
+    late()
+    await flush()
+    expect(h.call.mock.calls.filter(([cmd]) => cmd === 'phone.pair')).toHaveLength(1)
+  })
+
+  it('AC-19119.3 연락이 멈추면 그리지 않고 둔 마지막 연락 때를 한 번 그린다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await flush()
+    const lastMet = '2026-12-23T00:59:55.000Z'
+    h.setPolled({ otherSeen: lastMet })
+    await h.ticks.fire()
+    const drawn = vi.fn()
+    h.relay.subscribe(drawn)
+    h.clock.now += 15_000
+    await h.ticks.fire()
+    await h.ticks.fire()
+    expect(drawn).toHaveBeenCalledTimes(1)
+    expect(last(h)).toMatchObject({ devices: [{ seen: lastMet }] })
+  })
+
+  it('AC-19119.3 다른 기기 때문에 그렸으면 그때 그린 연락 때부터 30초를 센다', async () => {
+    const h = await setup({ paired: true, tablet: true })
+    await h.relay.start()
+    await flush()
+    const from = Date.parse('2026-12-23T00:59:30.000Z')
+    h.setPolled({ otherSeen: new Date(from + 29_000).toISOString() })
+    await h.ticks.fire()
+    h.setTabPolled({ state: 'on', otherSeen: seenAt(1000), msgs: [] }) // 태블릿의 첫 연락: 두 기기를 다시 그린다
+    await h.ticks.fire()
+    const drawn = vi.fn()
+    h.relay.subscribe(drawn)
+    h.setPolled({ otherSeen: new Date(from + 31_000).toISOString() })
+    await h.ticks.fire()
+    expect(drawn).not.toHaveBeenCalled()
+  })
 })

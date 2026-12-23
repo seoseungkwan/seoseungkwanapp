@@ -145,6 +145,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   const draw = () => {
     if (!shown) view = NONE
     else if (devices.size > 0) {
+      for (const device of devices.values()) device.drawn = device.seen
       view = {
         k: 'on',
         devices: [...devices.values()].map(({ record: { link, label, pairedAt }, seen }) => ({ link, label, pairedAt, seen })),
@@ -168,7 +169,9 @@ export function createPhoneRelay(deps: RelayDeps) {
   }
 
   /** 그 기기가 연락하는 동안은 1초, 아니면 4초마다 묻는다(AC-19119.1). 서버가 준 때는 바뀌었는지만 본다: 이 PC 시계가 틀려도 된다 */
-  const pace = (device: Device) => device.poller.setInterval(device.metAt !== null && now() - device.metAt < NEAR_MS ? POLL_MS.pcNear : POLL_MS.pc)
+  const pace = (device: Device) => device.poller.setInterval(near(device) ? POLL_MS.pcNear : POLL_MS.pc)
+  /** 음수는 이 PC 시계가 뒤로 당겨진 것이다: 멀어진 것으로 본다 */
+  const near = ({ metAt }: Device) => metAt !== null && now() >= metAt && now() - metAt < NEAR_MS
   /** 카드의 마지막 연락 글자가 달라질 만큼 바뀌었나 */
   const moved = (drawn: string | null, seen: string | null) => drawn !== seen && !(drawn && seen && Math.abs(Date.parse(seen) - Date.parse(drawn)) < REDRAW_MS)
 
@@ -183,15 +186,13 @@ export function createPhoneRelay(deps: RelayDeps) {
         if (device.seen !== state.otherSeen) device.metAt = now()
         device.seen = state.otherSeen
         pace(device)
-        const fresh = moved(device.drawn, device.seen) || unread
+        // 연락이 멈추면 더 바뀌지 않는다: 그리지 않고 둔 마지막 때를 그린다
+        const fresh = moved(device.drawn, device.seen) || (!near(device) && device.drawn !== device.seen) || unread
         if (unread) {
           unread = false
           code = null
         }
-        if (fresh) {
-          device.drawn = device.seen
-          draw()
-        }
+        if (fresh) draw()
         flushRun() // 2초가 안 돼 미룬 진행 수를 시계마다 보낸다(마지막 수는 늘 간다)
       },
       onOff: () => void goneOff(device),
@@ -464,16 +465,18 @@ export function createPhoneRelay(deps: RelayDeps) {
   }
 
   /**
-   * 기다리는 짝 보기(4초마다): 폰이 열쇠를 넣으면(meet) 먼저 PC 열쇠 · 한 번 값을 드러내고(phone_link_reveal, design.md 2-2),
+   * 기다리는 짝 보기(1초마다): 폰이 열쇠를 넣으면(meet) 먼저 PC 열쇠 · 한 번 값을 드러내고(phone_link_reveal, design.md 2-2),
    * 서버가 받으면 도우미 창을 띄운다(AC-19104.5). 드러내기가 거절 · 실패하거나 도우미가 거절하면 짝을 끊고 열쇠를 지우고 ①.
    * 비트에 넣는 중이면 드러내기만 하고(폰은 드러내기를 60초만 기다린다) 창은 넣기가 끝난 뒤 시계에 띄운다(AC-19118.6)
    */
   type Met = { phone: { phoneKey: string; signKey: string; label: string } | null; shown: boolean }
   async function watch(wait: PcWait, g: number, met: Met) {
-    if (g !== attempt || pairing) return
+    /** 이 짝은 끝났다(취소 · 이어짐): 늦게 끝난 읽기가 도우미 창을 또 띄우지 않게 */
+    const over = () => g !== attempt || waiting !== wait
+    if (over() || pairing) return
     if (now() - waitFrom > WAIT_MS) return void relay.cancel()
     const row = await deps.server.readLink(wait.link).catch(() => undefined)
-    if (g !== attempt || pairing || row === undefined) return
+    if (over() || pairing || row === undefined) return
     if (row === null || row.state === 'off') {
       stopWait()
       await deps.keys.drop('pc', wait.link).catch(() => undefined)
