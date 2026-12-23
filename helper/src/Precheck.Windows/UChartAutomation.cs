@@ -17,7 +17,7 @@ namespace Precheck.Windows;
 
 /// <summary>
 /// 비트 화면 자동 입력의 윈도우 부분. 원본 vendor/range_bridge의 UChartAutomation·RangeAutomation을 옮겼다(기간 입력 다리. 하루 입력도 이 길로 된다).
-/// 내원내역 날짜는 바꾸지 않는다: 사람이 띄워 둔 기간을 읽고, 차트번호로 검색된 줄을 위에서부터 열어 환자와 진료일(dtpWorkDate)이 맞는 줄에서 멈춘다.
+/// 내원내역 날짜는 묶음을 다 담지 않을 때만 첫 사람 앞에서 한 번 맞춘다(SetListPeriod, input-period REQ-19101. 원본은 바꾸지 않았다). 차트번호로 검색된 줄을 위에서부터 열어 환자와 진료일(dtpWorkDate)이 맞는 줄에서 멈춘다.
 /// 원본 판단 규칙·문구는 Core ChartRules·VisitOpener·InputRunner에 있고 여기는 Win32·FlaUI만 한다.
 /// 원본과 다른 점:
 /// · 저장 안 한 처방 창: 원본 ConfirmUnsavedPrescription은 열기를 기다릴 때만 [확인]을 눌렀다. 우리는 사람 시작·쓰기 직전에도 누르고(자리마다 3번까지), 쓰다 멈춘 사람은 누르지 않는다(AC-017.12).
@@ -80,6 +80,9 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
     private const uint WM_SETTEXT = 12u;
     private const uint WM_GETTEXT = 13u;
     private const uint WM_GETTEXTLENGTH = 14u;
+    private const uint WM_KEYDOWN = 256u;
+    private const uint WM_KEYUP = 257u;
+    private const uint WM_CHAR = 258u;
     private const uint WM_COMMAND = 273u;
     private const uint CB_GETCOUNT = 326u;
     private const uint CB_GETCURSEL = 327u;
@@ -438,6 +441,81 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
             codeBox.Count == 0 ? null : GetText(codeBox[0]).Trim(),
             exceptBox.Count == 0 ? (bool?)null : IsChecked(exceptBox[0]),
             null);
+    }
+
+    private const string DatesLocked = "내원내역의 날짜 칸이 잠겨 있습니다";
+    private const string OtherWindow = "비트에 다른 창이 떠 있습니다. 그 창을 닫고 다시 눌러 주세요";
+
+    /// <summary>
+    /// 내원내역의 시작 · 끝 날짜 칸을 맞춘다(input-period AC-19101.6). 맞췄으면 null, 못 맞췄으면 까닭. 넣는 차례는 Core PeriodTyper에 있다.
+    /// 키는 그 칸 창에만 보내는 말이다: 마우스 · 전체 키보드 · 초점을 쓰지 않고, 비트에 다른 창이 뜨면 그 창을 누르지 않고 멈춘다.
+    /// DTM_SETSYSTEMTIME은 비트 메모리에 자리를 잡아야 하고 비트가 바뀐 줄 몰라서 쓰지 않는다. 모두 합쳐 30초까지만 한다.
+    /// </summary>
+    public string? SetListPeriod(string from, string to, Func<bool> stop)
+    {
+        var list = FindListWindow(out var error);
+        if (list == IntPtr.Zero) return error;
+        if (IsIconic(list)) return "내원내역 창이 최소화되어 있습니다";
+        if (!IsWindowEnabled(list)) return OtherWindow;
+
+        var found = FindAllByIds(list, "dtpFrom", "dtpTo");
+        // 여럿이면 ReadListFilter가 읽는 칸(첫 칸)과 화면에 보이는 칸이 다를 수 있다: 고르지 않고 멈춘다
+        if (found["dtpFrom"].Count != 1 || found["dtpTo"].Count != 1) return "내원내역 창에서 날짜 칸을 찾지 못했습니다";
+        var start = found["dtpFrom"][0];
+        var end = found["dtpTo"][0];
+        if (!IsDatePicker(start) || !IsDatePicker(end)) return "내원내역의 날짜 칸이 아는 모양이 아닙니다";
+        if (!IsWindowEnabled(start) || !IsWindowEnabled(end)) return DatesLocked;
+
+        var until = clock.NowMs + 30000;
+        bool Ready(nint box) => !stop() && clock.NowMs < until && IsWindowEnabled(list) && IsWindowEnabled(box) && !IsIconic(list);
+        var done = PeriodTyper.SetPeriod(new DateCell(start, () => Ready(start)), new DateCell(end, () => Ready(end)), from, to, clock);
+        var settled = done && WaitListTitle(list);
+        if (!IsWindowEnabled(list)) return OtherWindow;
+        if (!IsWindowEnabled(start) || !IsWindowEnabled(end)) return DatesLocked;
+        if (!done) return "내원내역의 날짜 칸에 날짜가 들어가지 않았습니다";
+        return settled ? null : "비트가 내원내역 목록을 아직 읽고 있습니다";
+    }
+
+    private static bool IsDatePicker(nint h) => GetCls(h).IndexOf("SysDateTimePick32", StringComparison.Ordinal) >= 0;
+
+    /// <summary>날짜를 바꾸면 비트가 목록을 다시 읽을 수 있다: 창 제목(기간 · 사람 수)이 0.3초 그대로일 때까지 10초까지 기다린다. 끝내 안 멎거나 답이 없으면 false.</summary>
+    private bool WaitListTitle(nint list)
+    {
+        var until = clock.NowMs + 10000;
+        var shown = TryGetText(list);
+        var since = clock.NowMs;
+        while (shown == null || clock.NowMs - since < 300)
+        {
+            if (clock.NowMs >= until) return false;
+            clock.Sleep(50);
+            var now = TryGetText(list);
+            if (now != null && string.Equals(now, shown, StringComparison.Ordinal)) continue;
+            shown = now;
+            since = clock.NowMs;
+        }
+        return true;
+    }
+
+    /// <summary>날짜 칸 창 하나. 키마다 보내도 되는지(ready) 먼저 보고, 10초 안에 답이 없으면 false다.</summary>
+    private sealed class DateCell : IDateCell
+    {
+        private readonly nint box;
+        private readonly Func<bool> ready;
+
+        public DateCell(nint box, Func<bool> ready)
+        {
+            this.box = box;
+            this.ready = ready;
+        }
+
+        public string? Text() => TryGetText(box);
+
+        public bool Key(int vk) => Send(WM_KEYDOWN, vk, 1) && Send(WM_KEYUP, vk, unchecked((int)0xC0000001));
+
+        public bool Chars(string digits) => digits.All(digit => Send(WM_CHAR, digit, 1));
+
+        private bool Send(uint message, int w, int l) =>
+            ready() && SendMessageTimeout(box, message, w, l, SMTO_ABORTIFHUNG, 10000u, out _) != IntPtr.Zero;
     }
 
     private static string? TextOfFirst(List<nint> list) => list.Count == 0 ? null : GetText(list[0]);

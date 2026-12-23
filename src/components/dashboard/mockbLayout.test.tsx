@@ -17,6 +17,7 @@ import { readBitDays, type ReadResult } from './live/readBitDays'
 import { saveBitDays } from './live/saveBitDays'
 import { StatusHeader } from './live/ReadStatus'
 import { RuleAlert } from './notices/RuleAlert'
+import { METRIC_ROW, METRIC_ROW_SALES } from './summary/DailySection'
 import { recentSpark } from './summary/view'
 import { WarrantyNotice } from './warranty/WarrantyNotice'
 
@@ -176,13 +177,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
+describe('하루 분석 줄의 매출 카드 · 처방 묶음 줄 (dash-money)', () => {
   const GROUPS = { lines: [{ name: '충격파', key: 'g1' }], defs: [], pt: null }
   const saved = { kind: 'data' as const, days: DAYS }
   const SALES = { total: 7_290_000, pay: 4_060_000, non: 3_230_000 }
   const at = (ymd: string, total: number) => [ymd, { total, pay: null, non: null }] as const
   const settle = () => act(async () => {})
-  const revenueCard = () => (region('오늘 매출 · 처방 묶음').querySelector('div.grid') as HTMLElement).children[0] as HTMLElement
+  const revenueCard = () => metricCards()[6]!
   /** 마지막 비트 읽기에 넘긴 것 */
   const asked = () => vi.mocked(readBitDays).mock.calls.at(-1)![0]
   beforeEach(() => {
@@ -190,12 +191,16 @@ describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
     vi.mocked(saveBitDays).mockReset().mockResolvedValue(true)
   })
 
-  it('AC-18704.1·AC-18703.2: 오늘 하루 바로 아래 · Q 띠 앞에 있고, 저장된 매출을 날짜 고르기가 되는 100일만큼 읽는다', async () => {
+  it('AC-18704.1·AC-18703.2: 매출은 하루 분석 줄의 일곱째 칸(지난주 칸 다음), 묶음 줄은 바로 아래 · Q 띠 앞이고, 저장된 매출을 날짜 고르기가 되는 100일만큼 읽는다', async () => {
     onBitPc()
     render(<BitDashboard today={TODAY} initial={saved} groups={GROUPS} rules={(place) => <RuleAlert place={place} />} />)
     await settle()
     await settle()
-    expectOrder(todaySection(), region('오늘 매출 · 처방 묶음'), qBand())
+    expectOrder(todaySection(), region('오늘 처방 묶음'), qBand())
+    expect(metricCards()).toHaveLength(7)
+    expect(metricCards()[5]!.textContent).toContain('지난주 같은 요일보다')
+    hasAll(metricRow(), METRIC_ROW_SALES)
+    expect(within(todaySection()).getByText('숫자 7개와 보고 문장에 적용')).toBeTruthy()
     expect(listDaySales).toHaveBeenCalledExactlyOnceWith({ from: '2026-07-25', to: TODAY })
     expect(spoken(revenueCard())).toBe('오늘 매출100만원')
   })
@@ -206,7 +211,8 @@ describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
     await settle()
     fireEvent.click(within(screen.getByRole('group', { name: '날짜 고르기' })).getByRole('button', { name: '이전 날' }))
     fireEvent.click(within(screen.getByRole('group', { name: '날짜 고르기' })).getByRole('button', { name: '이전 날' }))
-    expect(spoken(region('10월 31일 매출 · 처방 묶음'))).toContain('매출200만원')
+    expect(spoken(region('10월 31일 하루 분석'))).toContain('매출200만원')
+    expect(region('10월 31일 처방 묶음')).toBeTruthy()
   })
 
   it('AC-18703.3·AC-18702.3: 비트에서 읽은 오늘 매출이 오면 그 값을 보이고, 날 줄이 저장된 뒤 오늘 줄에 실어 한 번 더 저장한다', async () => {
@@ -293,6 +299,9 @@ describe('오늘 매출 · 처방 묶음 줄 (dash-money)', () => {
     await settle()
     expect(listDaySales).not.toHaveBeenCalled()
     expect(region('오늘 처방 묶음')).toBeTruthy()
+    expect(metricCards()).toHaveLength(6)
+    hasAll(metricRow(), METRIC_ROW)
+    expect(within(todaySection()).getByText('숫자 6개와 보고 문장에 적용')).toBeTruthy()
   })
 })
 
@@ -340,7 +349,7 @@ describe('대시보드 차례 (AC-17204.1)', () => {
     const titleRow = todaySection().firstElementChild as HTMLElement
     expect(within(titleRow).getByRole('heading', { level: 2, name: '오늘 하루 분석' })).toBeTruthy()
     expect(within(titleRow).getByRole('group', { name: '날짜 고르기' })).toBeTruthy()
-    expect(within(titleRow).getByText('숫자 6개와 보고 문장에 적용')).toBeTruthy()
+    expect(within(titleRow).getByText('숫자 7개와 보고 문장에 적용')).toBeTruthy()
     const flow = region('기간별 흐름')
     const head = flow.firstElementChild as HTMLElement
     for (const name of ['최근 7일', '최근 30일', '최근 90일']) expect(within(head).getByRole('button', { name })).toBeTruthy()
@@ -411,25 +420,26 @@ describe('대시보드 차례 (AC-17204.1)', () => {
   })
 })
 
-describe('숫자 카드 여섯 (AC-17204.2)', () => {
-  it('AC-17204.2: 떨어진 숫자 카드 여섯 — 격자 1.17fr repeat(4,1fr) 1.25fr · 사이 13px, 첫 칸 featured, 칸마다 마우스 빛(data-track)', async () => {
+describe('숫자 카드 여섯 + 매출 (AC-17204.2)', () => {
+  it('AC-17204.2·AC-18704.1: 떨어진 숫자 카드 여섯과 매출 카드 — 격자 1.1fr repeat(4,1fr) 1.3fr 1.45fr · 사이 13px, 첫 칸 · 매출 칸 featured, 칸마다 마우스 빛(data-track)', async () => {
     await dataBoard()
-    hasAll(metricRow(), 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25')
+    hasAll(metricRow(), 'grid grid-cols-[1.1fr_repeat(4,1fr)_1.3fr_1.45fr] gap-3.25')
     const cards = metricCards()
-    expect(cards).toHaveLength(6)
+    expect(cards).toHaveLength(7)
     for (const card of cards) {
       expect(card.hasAttribute('data-track')).toBe(true)
       hasAll(card, ds.metric.card)
     }
     expect(cards[0]!.hasAttribute('data-featured')).toBe(true)
     hasAll(cards[0]!, ds.metric.featured)
-    for (const card of cards.slice(1)) expect(card.hasAttribute('data-featured')).toBe(false)
-    expect(cards.map((card) => card.querySelector('p')?.textContent)).toEqual(['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다'])
+    for (const card of cards.slice(1, 6)) expect(card.hasAttribute('data-featured')).toBe(false)
+    expect(cards[6]!.hasAttribute('data-featured')).toBe(true)
+    expect(cards.map((card) => card.querySelector('p')?.textContent)).toEqual(['오늘 환자 수', '신환', '90일초진', '재진', '물리치료', '지난주 같은 요일보다', '오늘 매출'])
     expect(spoken(cards[0]!)).toBe('오늘 환자 수70명')
     expect(spoken(cards[1]!)).toBe('신환10명')
   })
 
-  it('AC-17204.2: 마지막 칸(지난주 같은 요일보다)은 늘었으면 좋음 테두리, 줄었으면 나쁨 테두리다', async () => {
+  it('AC-17204.2: 지난주 같은 요일보다 칸은 늘었으면 좋음 테두리, 줄었으면 나쁨 테두리다', async () => {
     await dataBoard()
     const last = metricCards()[5]!
     hasAll(last, ds.edge.positive)
@@ -443,11 +453,33 @@ describe('숫자 카드 여섯 (AC-17204.2)', () => {
     hasAll(metricCards()[5]!, ds.edge.negative)
   })
 
+  it('AC-18704.1: 일곱 칸이면 증감 글은 768px 이상에서 한 단계 작고 화살표와 한 줄이다. 매출 칸이 없으면(통계 탭 숨김) 예전 크기 그대로다', async () => {
+    await dataBoard()
+    hasAll(metricCards()[5]!.children[1]!, 'text-heading flex-wrap md:flex-nowrap md:text-title')
+    cleanup()
+    reads.length = 0
+    render(
+      <HiddenTabsProvider hidden={['/stats']}>
+        <BitDashboard today={TODAY} initial={{ kind: 'none' }} />
+      </HiddenTabsProvider>,
+    )
+    await answer({ kind: 'days', days: [...DAYS] })
+    hasAll(metricCards()[5]!.children[1]!, 'text-heading flex-wrap')
+    expect(tokens(metricCards()[5]!.children[1]!)).not.toContain('md:text-title')
+    cleanup()
+    // 바뀐 것이 없으면 짧은 글이라 줄이지 않는다
+    reads.length = 0
+    drawBoard()
+    await answer({ kind: 'days', days: [day(TODAY, 10, 60), day('2026-10-26', 10, 60)] })
+    expect(metricCards()[5]!.textContent).toContain('변화 없음')
+    expect(tokens(metricCards()[5]!.children[1]!)).not.toContain('md:text-title')
+  })
+
   it('AC-17204.2: 작은 선은 손에 든 진료일 최근 7개의 같은 숫자로 신환 · 90일초진 · 재진 · 물리치료 칸에만 그리고, 모르면 그리지 않는다', async () => {
     await dataBoard()
     const cards = metricCards()
     // 이 자료는 90일초진을 모른다(first90 없음) → 90일초진 칸은 값도 선도 없다. 물리치료는 묶음을 모른다(groups 없음)
-    expect(cards.map((card) => card.querySelector('svg polyline') !== null)).toEqual([false, true, false, true, false, false])
+    expect(cards.map((card) => card.querySelector('svg polyline') !== null)).toEqual([false, true, false, true, false, false, false])
     expect(recentSpark(DAYS, TODAY, (row) => row.totals.newPatients)).toEqual([7, 7, 8, 6, 10])
     expect(recentSpark(DAYS, TODAY, (row) => row.totals.first90)).toBeNull()
     expect(recentSpark([day(TODAY, 1, 2)], TODAY, (row) => row.totals.newPatients)).toBeNull()
@@ -459,7 +491,7 @@ describe('숫자 카드 여섯 (AC-17204.2)', () => {
     drawBoard()
     await answer({ kind: 'days', days: [day('2026-10-26', 7, 60)] })
     const cards = metricCards()
-    expect(cards).toHaveLength(6)
+    expect(cards).toHaveLength(7)
     expect(cards[0]!.textContent).toBe('오늘 환자 수–자료 없음')
     for (const card of cards) hasAll(card, ds.metric.card)
   })
@@ -485,13 +517,13 @@ describe('머리말 오른쪽 세로 칸 (AC-17204.3)', () => {
 })
 
 describe('읽는 중 뼈대 · 다시 읽음 알림 띠 (AC-17204.4)', () => {
-  it('AC-17204.4: 뼈대는 새 배치의 카드 자리 모양(머리말 · 숫자 카드 여섯 · 두 칸 · AI · 그래프)이고 토막마다 data-glint다 — 글자는 읽기 글 하나', () => {
+  it('AC-17204.4: 뼈대는 새 배치의 카드 자리 모양(머리말 · 숫자 카드 일곱 · 두 칸 · AI · 그래프)이고 토막마다 data-glint다 — 글자는 읽기 글 하나', () => {
     const { container } = render(<DashboardSkeleton />)
     const parts = Array.from(container.querySelectorAll('[data-part]')).map((el) => el.getAttribute('data-part'))
     expect(parts).toEqual(['header', 'numbers', 'board', 'main', 'side', 'ai', 'charts'])
     const numbers = container.querySelector('[data-part="numbers"]') as HTMLElement
-    hasAll(numbers, 'grid grid-cols-[1.17fr_repeat(4,1fr)_1.25fr] gap-3.25')
-    expect(numbers.children).toHaveLength(6)
+    hasAll(numbers, METRIC_ROW_SALES)
+    expect(numbers.children).toHaveLength(7)
     for (const cell of Array.from(numbers.children)) hasAll(cell, ds.metric.card)
     const bones = container.querySelectorAll('[data-glint]')
     expect(bones.length).toBeGreaterThan(10)
@@ -515,8 +547,8 @@ describe('읽는 중 뼈대 · 다시 읽음 알림 띠 (AC-17204.4)', () => {
 describe('등장 차례 (AC-17204.5)', () => {
   it('AC-17204.5: 숫자 카드는 160 + i·83ms, Q 띠 540 · 보고 590 · 흐름 640 · 재고 690 · 무상 수리 740ms, 나머지는 790 + i·50ms로 떠오른다', async () => {
     await dataBoard()
-    expect(metricCards().map((card) => card.hasAttribute('data-rise'))).toEqual([true, true, true, true, true, true])
-    expect(metricCards().map(riseDelay)).toEqual(['160ms', '243ms', '326ms', '409ms', '492ms', '575ms'])
+    expect(metricCards().map((card) => card.hasAttribute('data-rise'))).toEqual([true, true, true, true, true, true, true])
+    expect(metricCards().map(riseDelay)).toEqual(['160ms', '243ms', '326ms', '409ms', '492ms', '575ms', '160ms'])
     expect(riseDelay(riseOf(qBand()))).toBe('540ms')
     expect(riseDelay(reportCard())).toBe('590ms')
     expect(riseDelay(riseOf(region('기간별 흐름')))).toBe('640ms')

@@ -11,7 +11,7 @@ import { DashboardSkeleton } from '@/components/dashboard/live/DashboardSkeleton
 import { LOOKBACK_DAYS, readBitDays, type ReadResult } from '@/components/dashboard/live/readBitDays'
 import { readDashboardGroups, type DashboardGroups } from '@/components/dashboard/live/rxGroups'
 import { queryLocation } from '@/components/location/clients'
-import { RoleProvider } from '@/components/shell/role'
+import { HiddenTabsProvider, RoleProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { addDays } from '@/lib/analytics/dates'
 import { errorInfo } from '@/lib/errors'
@@ -451,6 +451,16 @@ describe('AC-601.14·AC-516.1: 저장 숫자를 한 번 읽어 처음 자료로 
     const html = withoutIds(container.innerHTML)
     cleanup()
     expect(html).toBe(markupOf(<DashboardSkeleton />))
+  })
+
+  it('AC-18704.1: 통계 탭이 숨겨진 계정의 뼈대는 매출 자리가 없는 여섯 칸이다', () => {
+    onBitPc()
+    const { container } = render(
+      <HiddenTabsProvider hidden={['/stats']}>
+        <LiveDashboard today={TODAY} />
+      </HiddenTabsProvider>,
+    )
+    expect(container.querySelector('[data-part="numbers"]')!.children).toHaveLength(6)
   })
 
   it('AC-601.14·AC-516.1: 줄이 있으면 { kind: "data", days }를 처음 자료로 넘긴다 — 비트 PC가 아니면 저장 숫자만 그린다', async () => {
@@ -1251,11 +1261,11 @@ describe('고시·공지 맨 위 띠 둘 (rule-auto TASK-11 · AC-7816.1~AC-7816
     vi.mocked(ruleChangeAlerts).mockImplementation(pendingRead)
   })
 
-  /** 숫자 카드 두 줄('오늘 하루 분석' → '오늘 매출 · 처방 묶음', dash-money AC-18704.1) 바로 아래에 있는 것 */
+  /** 숫자 카드 두 줄('오늘 하루 분석' → '오늘 처방 묶음', dash-money AC-18704.1) 바로 아래에 있는 것 */
   const underNumbers = () => {
-    const money = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
-    expect(money).toBe(screen.getByRole('region', { name: '오늘 매출 · 처방 묶음' }))
-    return money.nextElementSibling as HTMLElement
+    const groups = screen.getByRole('region', { name: '오늘 하루 분석' }).nextElementSibling as HTMLElement
+    expect(groups).toBe(screen.getByRole('region', { name: '오늘 처방 묶음' }))
+    return groups.nextElementSibling as HTMLElement
   }
 
   // 시안 B 배치(ui-mockb AC-17204.1, design.md §5 5): 숫자가 있으면 띠 묶음은 숫자 카드(오늘 하루 분석) 바로 아래 · 두 칸 앞이다. 숫자가 없는 화면은 지금처럼 맨 위

@@ -6,7 +6,7 @@ namespace Precheck.Core.Input;
 /// <summary>
 /// 비트 화면과의 경계. 윈도우에서는 Precheck.Windows.UChartAutomation(FlaUI·Win32), 시험에서는 가짜.
 /// 메모 칸을 바꾸는 길은 ReplaceMemoSelection·SetMemoValue 둘뿐이고 InputRunner(MemoWriter)만 부른다.
-/// 내원내역 기간·날짜를 고치는 길은 없다: 사람이 띄워 둔 기간을 읽기만 한다(원본 range_bridge).
+/// 내원내역의 두 날짜 칸을 고치는 길은 SetListPeriod 하나이고, [확인] 뒤 첫 사람 앞에서 한 번만 부른다(input-period REQ-19101).
 /// </summary>
 public interface IChartUi : IDisposable
 {
@@ -33,6 +33,9 @@ public interface IChartUi : IDisposable
 
     /// <summary>내원내역의 조회 기간·처방코드 칸(원본 ReadListFilter).</summary>
     ListFilter ReadListFilter();
+
+    /// <summary>내원내역의 시작 · 끝 날짜 칸을 이 기간으로 맞춘다(input-period AC-19101.6). 맞췄으면 null, 못 맞췄으면 까닭. stop이 참이면 다음 키를 보내지 않고 끝낸다. 다른 칸은 고치지 않는다.</summary>
+    string? SetListPeriod(string from, string to, Func<bool> stop);
 
     /// <summary>메모 칸 글. 읽지 못했으면 null이다. 빈칸과 다르다.</summary>
     string? ReadMemo();

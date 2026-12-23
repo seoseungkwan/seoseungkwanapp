@@ -146,7 +146,7 @@ describe('REQ-017 윈도우 부분 (이 서버에서는 빌드와 글자만, 실
     expect(readFileSync(path.join(WINDOWS_DIR, 'UChartAutomation.cs'), 'utf8')).not.toContain('절대 누르지 않는다')
   })
 
-  it('AC-017.3 여러 날 입력은 내원내역 날짜를 바꾸지 않는다: dtpFrom·dtpTo·dtpWorkDate에 쓰는 코드가 없다', () => {
+  it('AC-017.3 칸에 글을 통째로 넣는 곳은 검색칸 하나뿐이다: 내원내역 날짜는 SetListPeriod가 키로만 맞추고(input-period AC-19101.6), 차트의 dtpWorkDate에는 쓰지 않는다', () => {
     const code = windowsCode('UChartAutomation.cs')
     expect(code).toContain('"dtpFrom"')
     expect(code).toContain('"dtpTo"')
