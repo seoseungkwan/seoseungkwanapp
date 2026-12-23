@@ -65,3 +65,10 @@
 - Files: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts, helper/tests/input-period.dotnet.test.ts, public/helper-update/latest.json
 - Tests: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts
 - TDD: exempt
+
+## TASK-10: 짝 숫자 먼저 잠그기 (검토 고침 R4)
+- REQ: REQ-19101, REQ-19102, REQ-19104, REQ-19105
+- Files: supabase/migrations/20261223100000_phone_memo.sql, supabase/phoneMemo.rls.test.ts, src/lib/phoneMemo/crypto.ts, src/lib/phoneMemo/crypto.test.ts, src/lib/phoneLink/**, src/workers/phone/**, src/workers/phone.worker.ts, src/workers/phoneClient.ts, src/components/claim/phone/pc/**, src/components/claim/phone/mobile/**, src/lib/bridge/commands.json, src/lib/bridge/protocol.ts, src/lib/bridge/protocol.test.ts, src/types/bridge.ts, helper/src/Precheck.Core/Phone/**, helper/src/Precheck.Core/Protocol/**, helper/src/Precheck.Helper/**, helper/tests/**
+- Tests: supabase/phoneMemo.rls.test.ts, src/lib/phoneMemo/crypto.test.ts, src/lib/phoneLink/server.test.ts, src/lib/phoneLink/keys.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/lib/bridge/protocol.test.ts, helper/tests/phone-core.dotnet.test.ts
+- TDD: required
+- 완료: AC-19101.1 · AC-19101.5 · AC-19101.11 · AC-19102.1 · AC-19102.5 · AC-19104.4 · AC-19104.5 · AC-19105.1 시험 통과(웹 · 도우미 같은 시험 값)

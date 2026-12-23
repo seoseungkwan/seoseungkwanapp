@@ -24,13 +24,19 @@
 - 공개 열쇠 글자 = raw 65바이트(04 ‖ X ‖ Y)의 표준 base64(패딩 있음, 88자). DB 검사: `^B[A-Za-z0-9+/]{86}=$`.
 - 잠금 열쇠: ECDH 공유 비트 256 → HKDF-SHA256(salt = UTF-8 짝 id(소문자 uuid), info = UTF-8 `ssk-phone-memo/1`) → AES-GCM 256(`extractable: false`). 두 쪽이 각자 만든다. 서버 · 도우미는 못 만든다.
 
-### 2-2. 짝 숫자 (AC-19102.1)
-- `d = SHA-256(UTF-8("ssk-phone-pair/1\n" + link + "\n" + pcKey + "\n" + phoneKey + "\n" + signKey))`
+### 2-2. 짝 숫자 (AC-19102.1 · AC-19102.5, 먼저 잠그기 — 검토 고침 R4)
+- 서버를 쥔 사람이 가운데 끼어 두 쪽 숫자를 맞추지 못하게, PC는 열쇠를 먼저 잠가(commit) 두고 폰 열쇠를 본 뒤에야 드러낸다(reveal).
+  - PC [폰 연결하기]: PC 열쇠(ECDH)와 한 번 값 `pcNonce`(무작위 16바이트 base64, 24자)를 만들고 `commit = base64(SHA-256(UTF-8("ssk-phone-commit/1\n" + pcKey + "\n" + pcNonce)))`(44자)만 `phone_link_open`에 넣는다.
+  - 폰 join: 그 줄의 commit을 기억하고 폰 열쇠 · 서명 열쇠를 넣는다(`meet`).
+  - PC: `meet`을 본 뒤에만 `phone_link_reveal(link, pcKey, pcNonce)` → `phone.pair`(도우미가 숫자를 스스로 셈함).
+  - 폰: 줄에 pcKey · pcNonce가 나타나면 join 때 본 commit과 다시 셈한 값이 같을 때만 숫자를 보인다. 다르면 짝 `off` · 열쇠 지움 · E-PHONE-BAD, 60초 안에 안 나타나면 짝 `off` · E-PHONE-NO-PC. 그동안 폰은 ① 화면에 [이 폰 연결]이 눌리지 않는 채로 둔다(새 글자 없음).
+- `d = SHA-256(UTF-8("ssk-phone-pair/2\n" + link + "\n" + pcKey + "\n" + phoneKey + "\n" + signKey + "\n" + pcNonce))`
 - `code = (d[0..4]를 big-endian uint32로) % 1000000`, 6자리 앞 0 채움. 보일 때 `"482 913"`(앞 3 · 빈칸 · 뒤 3).
 - 시험 값: link `6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5`,
   pcKey `BBucq/11jWcdzfH7NgjJvNRYU/oVDnJZdsGc8z8m2ot2Bt89gKX1Xg225rW1b6W42ncUgoqJX0hkXDaRsfiLe60=`,
   phoneKey `BCAbS4Xn4LEntEdornC0ZYOI9BpzzVuTGyY/WV3yLAh1XqA1VEYKsb1+VbJL6mQoVB0TPQMF/0vQLhcejdxHcRk=`,
-  signKey `BGq3xxVuhrvOcp6uSwI7BUX+yGOEbgLbwwkgLPMNVSfMRxgbEZiAsV004bCnwecw8r746IGHq8Fvna6q6I1YIaI=` → `474582`.
+  signKey `BGq3xxVuhrvOcp6uSwI7BUX+yGOEbgLbwwkgLPMNVSfMRxgbEZiAsV004bCnwecw8r746IGHq8Fvna6q6I1YIaI=`,
+  pcNonce `AAECAwQFBgcICQoLDA0ODw==` → commit `MeOKbG1aSgVx0nFDX6v4NshGh6BArYpAbDurCF4rtI0=`, 숫자 `888517` (옛 판 `ssk-phone-pair/1` · 한 번 값 없음은 `474582`였다).
 
 ### 2-3. 글 잠그기 (AC-19102.2)
 - AES-GCM, IV 12바이트 무작위(base64 16자), AAD = UTF-8 `"ssk-phone-memo/1\n" + link + "\n" + side`(side = 보낸 쪽 `pc` | `phone`). 평문 = UTF-8 JSON `{ "k": 종류, ... }`(3절). 잠긴 글 = base64.
@@ -106,7 +112,7 @@
 - 폰이 부른 불러오기는 날짜 칸에 머문다(`nextPage 'dates'`): 카드가 보이게. 사람이 돌아와 결과 · 메모를 누르면 그대로 있다.
 
 ### 4-5. 짝짓기 (PC)
-- [폰 연결하기] → `keys.makePc()` → `phone_link_open(pcKey)` → 카드 ②. 시계마다 `phone_links` 그 줄을 읽어 `meet`이면 `phone.pair`(도우미 창) → 참이면 `phone_link_on` · 열쇠 저장 → ③. 거짓 · 오류면 `phone_link_off` · 열쇠 지움 → ①.
+- [폰 연결하기] → `keys.makePc()`(PC 열쇠 + 한 번 값) → `phone_link_open(commit)`(2-2) → 카드 ②. 시계마다 `phone_links` 그 줄을 읽어 `meet`이면 `phone_link_reveal(pcKey, pcNonce)` → `phone.pair`(도우미 창, pcNonce 함께) → 참이면 `phone_link_on` · 열쇠 저장 → ③. 거짓 · 오류면 `phone_link_off` · 열쇠 지움 → ①.
 
 ## 5. 폰 쪽
 
@@ -114,7 +120,7 @@
 - `ClaimEntry`의 `no-extension` 모양에서 `isPhoneScreen()`(`(pointer: coarse)` 이고 너비 768 미만)이면 `ClaimOffline` 대신 `PhoneMemo`, 그 아래에 건수 줄과 `OutsideCounts`를 그대로 둔다(AC-19113.1). PC는 그대로(AC-19113.2).
 
 ### 5-2. 화면 상태 (`components/claim/phone/PhoneMemo.tsx`)
-- `start`(①) → [이 폰 연결] → `keys.makePhone()`(이전 짝은 `off` · 지움) → `phone_links` 그 병원 10분 안 `wait` 줄을 읽어 `phone_link_join` → `pair`(②, 숫자) → 줄이 `on`이면 열쇠 저장 `home`(③) / `off`면 ①.
+- `start`(①) → [이 폰 연결] → `keys.makePhone()`(이전 짝은 `off` · 지움) → `phone_links` 그 병원 10분 안 `wait` 줄을 읽어 commit을 기억하고 `phone_link_join` → 줄에 pcKey · pcNonce가 나타나 commit과 맞으면 `pair`(②, 숫자, 2-2) → 줄이 `on`이면 열쇠 저장 `home`(③) / `off`면 ①.
 - `home`(③) → 들어올 때 `ask state` · 2초마다 poll(답 기다림), 그 밖 5초. PC 마지막 연락 2분 넘으면 `away`(⑧).
 - `list`(④) → 카드 누르면 `edit`(④-2) → [저장] `edit` 글 → 새 `list`가 오면 ④.
 - [n명 비트에 넣기] → `confirm`(⑤) → [넣기] → phone.worker가 승인 서명 · 잠금 → `run`(⑥) → `done`(⑦) → [다른 날 넣기] → ③.
@@ -128,7 +134,7 @@
 ## 6. 도우미 (0.32.0)
 
 ### 6-1. 명령 표 (`src/lib/bridge/commands.json`)
-- `phone.pair` (patient false, confirm true): `link`(uuid 모양) · `pcKey` · `phoneKey` · `signKey`(2-1 모양) · `label`(1~20자) → `{ paired: bool }`
+- `phone.pair` (patient false, confirm true): `link`(uuid 모양) · `pcKey` · `phoneKey` · `signKey`(2-1 모양) · `pcNonce`(16바이트 base64, 24자, 2-2) · `label`(1~20자) → `{ paired: bool }`
 - `phone.off` (patient false): `link` → `{ ok: true }`
 - `phone.links` (patient false): 없음 → `{ links: { link, label, pairedAt }[] }`
 - `bit.listPeriod` (patient false): 없음 → `{ from: string|null, to: string|null }`
@@ -147,7 +153,7 @@
 
 ## 7. 서버 (SQL `supabase/migrations/20261223100000_phone_memo.sql`)
 - 두 표 RLS 켬, 기본 권한 회수. `phone_links`만 select(그 병원 원장 · 보는 중 아님, restrictive). `phone_msgs`는 권한 없음.
-- 함수(security definer, `search_path = ''`, authenticated만 execute): `phone_link_open` · `phone_link_join` · `phone_link_on` · `phone_link_off` · `phone_msg_send` · `phone_poll`. 모두 `my_hospital_id()`가 있고 `admin_view_hospital_id()`가 null일 때만.
+- 함수(security definer, `search_path = ''`, authenticated만 execute): `phone_link_open` · `phone_link_join` · `phone_link_reveal` · `phone_link_on` · `phone_link_off` · `phone_msg_send` · `phone_poll`. 모두 `my_hospital_id()`가 있고 `admin_view_hospital_id()`가 null일 때만.
 - 지우기: `phone_msg_send`가 넣기 전에 그 짝의 1시간 지난 글을 지운다(ADR-062 '넣을 때 DB가 지운다'와 같은 꼴). 끊긴 짝의 글은 다음 짝짓기 때(`phone_link_open`) 그 병원 `off` 줄의 글을 지운다.
 
 ## 8. 울타리 (REQ-19114)
@@ -215,3 +221,7 @@
 ### PC 이어 주기 (TASK-6)
 - PC 카드 상태는 `none`(옛 도우미 · 확장 길 · 관리자 보기 · 확인 중) · `off` · `wait` · `on`(넣는 중이면 run). 청구 탭을 다시 열었을 때 기다리던 짝(wait)이면 끊고 처음으로 간다
 - 넣는 중 제목 "폰에서 넣는 중 · {done} / {total}명"은 ClaimEntry가 그리는 청구 제목(flow.ts `ClaimHeadline`에 phone 종류를 더함)이다
+
+### 검토 고침 (2026-12-23, 코덱스 검토 둘 + 독립 검토)
+- 1단계(나란히): 도우미 — 묶음 끝에서 누른 멈추기 · 멈춘 승인 닫기 · 다른 병원 등록 뒤 옛 짝 무효 · 원격 사람은 그 차트 · 날짜 내원에 그 내원번호가 있을 때만. PC Worker — 특정내역 코드 모양(한글 · _ · -) · 긴 글 자르기 · 개인정보 모양 글이 든 사람은 보내지 않고 확인 필요로 셈 · 끝 알림 `code` · `left`(멈춘 까닭 · 남은 수) · 저장 실패면 다음 묶음 멈춤 · 묶음마다 다시 대조 · 500명 넘으면 E-PHONE-TOO-BIG · 넣는 중 고치기는 E-PHONE-BUSY, 고치기는 저장된 뒤에만 성공 · `phone_poll`은 짝 줄을 잠그고 상태를 본다. 화면 — PC 탭을 다시 열어도 처리한 글 번호 뒤부터 · 보내기 차례 줄 · 진행은 2초에 한 번 + 묶음 끝 · 보내기 실패 다시 해 보기 · 폰 넣기 동안 PC 화면도 일하는 중 · 설정 새로 맞춤 확인 · 특정내역 · 상병 설정을 폰 길에도 보냄 · 남의 도우미 짝은 지우지 않음 · 진행 뒤 오류도 받음.
+- 2단계: 짝 숫자 먼저 잠그기(2-2, AC-19101.11 · AC-19102.5, TASK-10). 표 `phone_links`에 `pc_commit` · `pc_nonce`를 더하고 `pc_key`는 드러내기 전까지 비어 있다. 이 SQL은 운영 DB에 넣기 전이라 같은 파일을 고친다.

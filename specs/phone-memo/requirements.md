@@ -23,22 +23,24 @@
 ## 요구사항
 
 ### REQ-19101: 서버 표와 함수
-- AC-19101.1: Given 표 `phone_links`, When 만들면, Then 칸은 id · 병원 · 만든 사람 · 상태(`wait` · `meet` · `on` · `off`) · PC 공개 열쇠 · 폰 공개 열쇠 · 폰 서명 공개 열쇠 · 폰 이름(20자까지) · 만든 때 · 만난 때 · 짝지은 때 · 끝난 때 · PC 마지막 연락 · 폰 마지막 연락뿐이고, 공개 열쇠는 P-256 공개 열쇠 base64(88자) 모양만 받으며, 병원을 지우면 함께 지워진다
+- AC-19101.1: Given 표 `phone_links`, When 만들면, Then 칸은 id · 병원 · 만든 사람 · 상태(`wait` · `meet` · `on` · `off`) · PC 잠금 값 · PC 공개 열쇠 · PC 한 번 값 · 폰 공개 열쇠 · 폰 서명 공개 열쇠 · 폰 이름(20자까지) · 만든 때 · 만난 때 · 짝지은 때 · 끝난 때 · PC 마지막 연락 · 폰 마지막 연락뿐이고, 공개 열쇠는 P-256 공개 열쇠 base64(88자) 모양만, PC 잠금 값은 SHA-256 base64(44자) · PC 한 번 값은 16바이트 base64(24자) 모양만 받으며(PC 공개 열쇠 · 한 번 값은 `meet` 뒤 드러내기 전까지 비어 있음, 검토 고침 R4), 병원을 지우면 함께 지워진다
 - AC-19101.2: Given 표 `phone_msgs`, When 만들면, Then 칸은 번호 · 짝 · 병원 · 보낸 쪽(`pc` · `phone`) · 잠금 IV(base64 16자) · 잠긴 글(base64, 2,000,000자까지) · 넣은 때뿐이고, 평문 칸이 없으며, 짝이나 병원을 지우면 함께 지워진다
 - AC-19101.3: Given anon · authenticated, When 두 표를 바로 넣기 · 고치기 · 지우기 하거나 `phone_msgs`를 바로 읽으면, Then 모두 막힌다(42501). `phone_links`는 승인된 그 병원 원장만 자기 병원 줄을 읽는다
 - AC-19101.4: Given 데스크 · 승인 전 · 로그인 안 함 · 관리자 보는 중, When 함수를 부르면, Then 거절(42501)이다
-- AC-19101.5: Given 원장, When `phone_link_open(PC 열쇠)`, Then 그 병원의 `wait` · `meet` 줄은 `off`가 되고 새 `wait` 줄의 id를 돌려준다
+- AC-19101.5: Given 원장, When `phone_link_open(PC 잠금 값)`, Then 그 병원의 `wait` · `meet` 줄은 `off`가 되고 새 `wait` 줄의 id를 돌려준다(PC 공개 열쇠는 아직 넣지 않는다)
 - AC-19101.6: Given 10분 안에 만든 `wait` 줄, When 폰이 `phone_link_join(id, 폰 열쇠, 서명 열쇠, 이름)`, Then `meet`이 되고 참이다. 10분이 지났거나 `wait`가 아니거나 다른 병원 줄이면 거짓이고 아무것도 바뀌지 않는다
 - AC-19101.7: Given `meet` 줄, When PC가 `phone_link_on(id)`, Then `on`이 되고 참이다. 그 병원의 `on` 줄이 5개를 넘으면 가장 오래된 것부터 `off`가 된다
 - AC-19101.8: Given 어느 상태든, When `phone_link_off(id)`, Then `off`가 되고 끝난 때가 적힌다. 끝난 짝에는 글을 넣을 수도 읽을 수도 없다
 - AC-19101.9: Given `on` 짝, When `phone_msg_send(id, 쪽, iv, 글)`, Then 줄 번호를 돌려주고 그 쪽 마지막 연락을 적는다. 넣을 때 그 짝의 1시간 지난 글은 DB가 지운다. 1시간 안에 그 짝 글이 300개면 거절(54000)이다
 - AC-19101.10: Given `on` 짝, When `phone_poll(id, 쪽, 번호)`, Then 내 쪽 마지막 연락을 적고 상태 · 상대 마지막 연락 · 상대가 넣은 그 번호 뒤의 글(차례대로 50개까지)을 돌려준다. `on`이 아니면 상태와 빈 글 목록만 준다
+- AC-19101.11: Given `meet` 짝, When 그 병원 원장이 `phone_link_reveal(id, PC 열쇠, 한 번 값)`, Then PC 열쇠 · 한 번 값이 비어 있고 둘의 잠금 값(design.md 2-2)이 PC 잠금 값과 같을 때만 넣고 참이다. `meet`이 아니거나 이미 드러냈거나 잠금 값이 다르거나 다른 병원 줄이면 거짓이고 아무것도 바뀌지 않는다(검토 고침 R4)
 
 ### REQ-19102: 잠금 · 서명 · 짝 숫자 (웹과 도우미가 같은 답)
-- AC-19102.1: Given 같은 짝 id · PC 열쇠 · 폰 열쇠 · 서명 열쇠, When 짝 숫자를 만들면, Then 웹과 도우미가 같은 6자리(design.md 2-2)를 내고 열쇠가 하나라도 다르면 다른 숫자다
+- AC-19102.1: Given 같은 짝 id · PC 열쇠 · 폰 열쇠 · 서명 열쇠 · PC 한 번 값, When 짝 숫자를 만들면, Then 웹과 도우미가 같은 6자리(design.md 2-2)를 내고 하나라도 다르면 다른 숫자다
 - AC-19102.2: Given 한쪽이 잠근 글, When 같은 짝의 상대가 풀면, Then 원래 글이 나오고, 다른 짝 · 다른 쪽 이름 · 고친 글이면 풀리지 않는다(오류, 글 없음)
 - AC-19102.3: Given 넣을 사람 줄, When 내용 해시를 만들면, Then 웹(Worker)과 도우미가 같은 값(design.md 2-4 시험 값)을 낸다
 - AC-19102.4: Given 폰이 서명한 승인 글, When 도우미가 서명 열쇠로 확인하면, Then 맞고, 글 한 자 · 기관기호 · 짝 id가 다르면 틀리다(design.md 2-5 시험 값)
+- AC-19102.5: Given PC 열쇠 · 한 번 값, When 잠금 값을 만들면, Then 웹이 design.md 2-2 시험 값과 같은 44자를 내고, 폰은 드러난 둘이 join 때 본 잠금 값과 다르면 숫자를 보이지 않는다(서버가 가운데 끼어 숫자를 맞추지 못하게, 검토 고침 R4)
 
 ### REQ-19103: 열쇠 보관
 - AC-19103.1: Given 짝짓기, When 열쇠를 만들면, Then 비밀 열쇠는 꺼낼 수 없는(non-extractable) WebCrypto 열쇠로 그 브라우저 IndexedDB에만 두고, 서버로는 공개 열쇠만 간다
@@ -49,13 +51,13 @@
 - AC-19104.1: Given 폰 청구 탭(짝 없음), When 열면, Then 시안 ① 글자 그대로와 [이 폰 연결]이 있다
 - AC-19104.2: Given PC 청구 탭(짝 없음, 도우미가 PHONE_HELPER 이상), When 열면, Then '폰으로 넣기' 카드에 시안 PC ① 글자와 [폰 연결하기]가 있다. 도우미가 낮으면 카드가 없다
 - AC-19104.3: Given PC [폰 연결하기], When 누르면, Then 새 짝(`wait`)을 만들고 카드가 시안 PC ② 글자와 [취소]로 바뀐다
-- AC-19104.4: Given PC가 기다리는 중, When 폰이 [이 폰 연결]을 누르면, Then 폰은 그 병원의 10분 안 `wait` 짝에 열쇠를 넣고 시안 ② 화면에 짝 숫자를 "482 913" 꼴(세 자리 띄고 세 자리)로 보인다. 기다리는 짝이 없으면 시안에 없는 글자 '짝 없음'을 보인다
-- AC-19104.5: Given 폰이 열쇠를 넣었다, When PC가 그것을 보면, Then 도우미 `phone.pair`를 불러 도우미가 스스로 만든 숫자를 도우미 창(시안 PC ② 글자 그대로, [연결] · [취소])에 띄운다
+- AC-19104.4: Given PC가 기다리는 중, When 폰이 [이 폰 연결]을 누르면, Then 폰은 그 병원의 10분 안 `wait` 짝에 열쇠를 넣고 PC가 PC 열쇠 · 한 번 값을 드러내기를 기다린 뒤(그동안 ① [이 폰 연결]은 눌리지 않는 채), 그 둘이 join 때 본 PC 잠금 값과 맞을 때만 시안 ② 화면에 짝 숫자를 "482 913" 꼴(세 자리 띄고 세 자리)로 보인다. 맞지 않으면 짝을 `off`로 하고 열쇠를 지우고 E-PHONE-BAD, 60초 안에 드러내지 않으면 짝을 `off`로 하고 E-PHONE-NO-PC다. 기다리는 짝이 없으면 시안에 없는 글자 '짝 없음'을 보인다
+- AC-19104.5: Given 폰이 열쇠를 넣었다(`meet`), When PC가 그것을 보면, Then PC는 그때 처음 `phone_link_reveal`로 PC 열쇠 · 한 번 값을 드러내고 도우미 `phone.pair`를 불러 도우미가 스스로 만든 숫자를 도우미 창(시안 PC ② 글자 그대로, [연결] · [취소])에 띄운다
 - AC-19104.6: Given 도우미 창 [연결], When 누르면, Then 도우미가 짝을 저장하고 PC가 `phone_link_on`을 부르며, 폰은 시안 ③으로 · PC 카드는 시안 PC ③으로 바뀐다
 - AC-19104.7: Given 도우미 창 [취소] · 5분 지남 · 폰 [취소] · PC [취소], When 일어나면, Then 짝을 `off`로 하고 두 화면이 처음(시안 ① · PC ①)으로 돌아간다. 도우미는 아무것도 저장하지 않는다
 
 ### REQ-19105: 도우미 짝 명령 (도우미 0.32.0)
-- AC-19105.1: Given `phone.pair {link, pcKey, phoneKey, signKey, label}`, When 받으면, Then 숫자를 스스로 셈해 창을 띄우고 [연결]이면 짝(id · 서명 열쇠 · 이름 · 짝지은 때)을 그 PC에 DPAPI로 저장하고 `{paired: true}`, 아니면 `{paired: false}`이다. 열쇠 모양이 틀리면 E-HELPER-BAD-MESSAGE이고 창을 띄우지 않는다
+- AC-19105.1: Given `phone.pair {link, pcKey, pcNonce, phoneKey, signKey, label}`, When 받으면, Then 숫자를 스스로 셈해 창을 띄우고 [연결]이면 짝(id · 서명 열쇠 · 이름 · 짝지은 때)을 그 PC에 DPAPI로 저장하고 `{paired: true}`, 아니면 `{paired: false}`이다. 열쇠 모양이 틀리면 E-HELPER-BAD-MESSAGE이고 창을 띄우지 않는다
 - AC-19105.2: Given `phone.off {link}`, When 받으면, Then 그 짝을 지우고 `{ok: true}`이다(없어도 참). `phone.links {}`는 저장된 짝 id · 이름 · 짝지은 때만 준다
 - AC-19105.3: Given `bit.listPeriod {}`, When 받으면, Then 비트 내원내역 창의 기간 `{from, to}`(YYYY-MM-DD, 못 읽으면 null)만 준다. 비트 창이 없으면 E-BIT-LIST-WINDOW다
 - AC-19105.4: Given 저장된 짝이 20개, When 하나 더 저장하면, Then 가장 오래된 것을 뺀다. 저장 파일이 깨졌으면 빈 목록으로 보고 다시 짓게 한다
