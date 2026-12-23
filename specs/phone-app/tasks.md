@@ -1,4 +1,4 @@
-# 작업 분할: 폰 앱답게 (1차)
+# 작업 분할: 폰 앱답게
 
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 시험 자료는 모두 지어낸 값이다.
@@ -33,4 +33,20 @@
 - AC: AC-19305.1, AC-19305.2, AC-19305.3, AC-19305.4
 - Files: src/components/contacts/**, src/components/shell/headerSize.ts, src/components/shell/headerSize.test.ts, src/components/stats/**, src/components/admin/compare/stats/**, src/components/staff/schedule/**, src/components/staff/roster/**
 - Tests: src/components/shell/phoneFixes.test.tsx
+- TDD: required
+
+## TASK-5: 폰 대시보드 머리 · 숫자 · 챙길 것 · 처방 묶음
+- Step: Phase 3
+- REQ: REQ-19306, REQ-19307, REQ-19308
+- AC: AC-19306.1, AC-19306.2, AC-19306.3, AC-19306.4, AC-19307.1, AC-19307.2, AC-19308.1
+- Files: src/components/dashboard/**, src/components/shell/usePhone.ts
+- Tests: src/components/dashboard/phone/phoneBoard.test.tsx, src/components/dashboard/phone/todo.test.tsx
+- TDD: required
+
+## TASK-6: 접어 둔 것 · 뼈대
+- Step: Phase 4
+- REQ: REQ-19309
+- AC: AC-19309.1, AC-19309.2, AC-19309.3, AC-19309.4
+- Files: src/components/dashboard/**
+- Tests: src/components/dashboard/phone/fold.test.tsx
 - TDD: required

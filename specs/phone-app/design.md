@@ -1,4 +1,4 @@
-# 설계: 폰 앱답게 (1차)
+# 설계: 폰 앱답게
 
 ## 1. 폰인지 아는 법
 - `shell/usePhone.ts`: `matchMedia('(width < 48rem)')`를 `useSyncExternalStore`로 본다. 서버 · 첫 그림 · matchMedia 없는 곳은 거짓(=지금 화면).
@@ -39,7 +39,16 @@
 - `UNDER_HEADER`: 폰 값 `max-md:top-0`, 보는 중 띠가 있으면 45 + 48 = 93px(`top-23.25`). `StatsTabBar`의 폰 값 101px도 0으로.
 - 직원 `schedule/parts.tsx` SEG_GROUP에서 단추가 줄지 않게(`max-md:w-max`와 단추 `max-md:shrink-0`), `roster/MemberCard.tsx` 두 칸 격자는 폰에서 한 열.
 
-## 6. 확인
+## 6. 대시보드 (TASK-5 · TASK-6)
+- 짜임이 크게 달라 CSS로 숨기지 않고 `usePhone`으로 고른다. `BitDashboard`가 폰이면 머리(`StatusHeader`) 대신 `PhoneHead`, 몸(`DataBoard`) 대신 `PhoneBoard`를 놓는다. 읽기 · 상태 · 고른 날은 BitDashboard 그대로라 폭을 오가도 다시 읽지 않는다. 숫자는 브라우저에서 읽은 뒤에만 그리므로 첫 그림이 어긋나지 않는다.
+- 새 파일은 `components/dashboard/phone/`: `PhoneHead` · `PhoneBoard` · `Todo`(목록과 한 줄) · `Fold`(접는 줄) · `PhoneSkeleton`.
+- 셈은 새로 쓰지 않는다: 숫자 칸은 `DailySection`의 `dayCells`, 매출은 `MoneySection`의 `salesView`, 처방 묶음은 `rxView`로 뽑아 PC 카드와 폰 목록이 같이 쓴다.
+- 챙길 것: 알림 부품 넷(RuleAlert · InventoryAlertCard · WarrantyNotice · NoticesCard)에 폰 모양을 더해 읽기 · 거르기 · 링크를 그대로 쓴다. 줄(`TodoRow`)이 놓이면 목록(`TodoList`)에 알려 수를 세고, 수가 0이면 목록을 숨긴다. 부품마다 읽기가 끝나는 때가 달라서다.
+- 읽은 때: 비트에서 읽었으면 "오전 9:25 읽음", 저장 숫자면 "마지막 저장 …"(오늘이면 시각만), 의사랑은 "마지막 올림 …". 날 줄마다 저장된 때가 달라 '마지막'을 붙인다.
+- 접는 줄은 처음 펼 때 안을 놓고, 그 뒤 접으면 `hidden`으로 두어 상태를 지킨다. 기간별 흐름의 고른 기간은 지금처럼 `useFlow` 하나다.
+- 사전점검 카드 · 기능 목차는 훅이 없는 `DashboardHome` 안이라 `max-md:hidden`으로 숨긴다. 뼈대가 보이는 동안의 재고 칸(맨 위)도 폰에서는 숨긴다(숫자가 오면 챙길 것으로 옮겨 가 화면이 튀므로).
+
+## 7. 확인
 - '폰 전용 모양 없음'을 지키던 옛 시험(contacts AC-6505.1 · mediai AC-13005.1 · AC-13006.1 · staff AC-7611.4 · 의원 비교 AC-12513.6 · 앱 틀 창 AC-17107.5 · AC-2702.4)은 이번에 승인받은 클래스 하나씩만 글자 그대로 예외로 두고, 그 밖의 폰 모양은 계속 막는다.
 - 시험: TASK마다 새 시험 + 앱 틀 시험 전체. 마무리는 앱 틀(공용)이라 큰 고침으로 보고 전체 시험을 돌린다.
 - 올린 뒤 운영 체험판을 412 × 915 손가락 화면으로 열어 모든 탭에서 아래 메뉴 · 문서 폭 412 · 가려진 것이 없는지 보고, 1440 폭은 올리기 전 사진과 견준다.
