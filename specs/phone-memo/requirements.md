@@ -61,6 +61,7 @@
 - AC-19105.2: Given `phone.off {link}`, When 받으면, Then 그 짝을 지우고 `{ok: true}`이다(없어도 참). `phone.links {}`는 저장된 짝 id · 이름 · 짝지은 때만 준다
 - AC-19105.3: Given `bit.listPeriod {}`, When 받으면, Then 비트 내원내역 창의 기간 `{from, to}`(YYYY-MM-DD, 못 읽으면 null)만 준다. 비트 창이 없으면 E-BIT-LIST-WINDOW다
 - AC-19105.4: Given 저장된 짝이 20개, When 하나 더 저장하면, Then 가장 오래된 것을 뺀다. 저장 파일이 깨졌으면 빈 목록으로 보고 다시 짓게 한다
+- AC-19105.5: Given 짝을 지을 때 도우미에 등록된 기관기호, When 그 뒤 도우미를 다른 병원으로 다시 등록하면, Then 옛 기관기호로 지은 짝은 `phone.links`에 나오지 않고, 그 짝의 원격 승인은 E-PHONE-NOT-PAIRED로 거절하며 그 짝을 지운다. 등록이 없을 때 `phone.pair`는 E-PHONE-NOT-PAIRED이고 창을 띄우지 않는다(검토 고침 H3)
 
 ### REQ-19106: 폰 날짜 고르기와 PC 상태
 - AC-19106.1: Given 짝지은 폰, When 청구 탭을 열면, Then 시안 ③ 글자 그대로이고, 비트 PC 줄은 PC 마지막 연락으로 "켜짐 · 방금 답함"(1분 안) 또는 "켜짐 · n분 전 답함"을, 비트 내원내역 줄은 PC가 알린 기간("12월 1일 ~ 12월 23일")을 보인다
