@@ -82,6 +82,8 @@ export function createPhoneRelay(deps: RelayDeps) {
   /** 청구 탭을 연 차례 · 짝짓기 차례: 늦게 온 답은 버린다. 둘을 나눠 이어진 기기가 끊겨도 기다리던 짝짓기는 이어진다 */
   let life = 0
   let attempt = 0
+  /** 청구 탭을 떠났다: 아직 처리하지 않은 글은 번호를 남기지 않고 두어 다시 연 화면이 한다 */
+  let left = false
   /** 카드를 보일 수 있다: 도우미가 phone.links에 답했고 관리자 보는 중이 아니다 */
   let shown = false
   /** 이어진 기기(짝 id로, 이은 차례). autoDay = 그 기기가 저절로 부른 목록(auto)을 마지막으로 보낸 날. 사람이 부른 목록을 보내면 없다: 그 목록의 넣기만 첫 묶음 앞에 다시 본다(AC-19116.6) */
@@ -163,7 +165,7 @@ export function createPhoneRelay(deps: RelayDeps) {
 
   /** 처리하기 전에 그 글 번호를 열쇠 상자에 남긴다. 남기지 못하면 처리하지 않는다(다시 열었을 때 두 번 넣지 않게) */
   async function take(device: Device, msg: PolledMsg) {
-    if (!isOn(device)) return
+    if (left || !isOn(device)) return
     if (!(await deps.keys.markRead(device.record.link, msg.id).catch(() => false)) || !isOn(device)) return
     await handle(device, msg)
   }
@@ -179,9 +181,9 @@ export function createPhoneRelay(deps: RelayDeps) {
   async function goneOff(device: Device) {
     const { link } = device.record
     forget(device)
-    await deps.call('phone.off', { link }).catch(() => null)
-    await deps.keys.drop('pc', link).catch(() => undefined)
     draw()
+    // 도우미는 넣는 중 · 짝 창이면 늦게 답한다: 기다리지 않고 열쇠부터 지운다
+    await Promise.all([deps.call('phone.off', { link }).catch(() => null), deps.keys.drop('pc', link).catch(() => undefined)])
   }
 
   /** 잠가 보낸다(보내기 차례 줄에 선다). Worker가 잠그지 못하면 그 번호를 오류 글로 보낸다 */
@@ -275,13 +277,14 @@ export function createPhoneRelay(deps: RelayDeps) {
     if (blocked() || (about === 'input' && device.autoDay === day && (await inUse()))) failed = 'E-PHONE-BUSY'
     else if (!(await deps.load(day).catch(() => false))) failed = 'E-CLAIM-PARTIAL'
     if (failed === null) return isOn(device)
-    await say(device, { k: 'error', code: failed, about }, about)
+    void say(device, { k: 'error', code: failed, about }, about)
     return false
   }
 
   async function handle(device: Device, msg: PolledMsg) {
     const { link, key } = device.record
-    const refuse = (failed: string, about: PhoneAbout) => say(device, { k: 'error', code: failed, about }, about)
+    // 거절은 보내기 줄에만 세우고 기다리지 않는다: 다시 보내는 동안 다른 기기의 [멈추기]가 밀리지 않게(AC-19118.4)
+    const refuse = (failed: string, about: PhoneAbout) => void say(device, { k: 'error', code: failed, about }, about)
     const open = () => {
       // 고치기 · 목록 · 넣기는 Worker의 특정내역 · 상병 설정을 쓴다: 날짜 칸에 머문 PC도 메모 칸과 같은 설정을 먼저 알린다(U7)
       deps.prepare?.()
@@ -289,11 +292,10 @@ export function createPhoneRelay(deps: RelayDeps) {
     }
     let opened = await open()
     if (!isOn(device)) return
-    if (opened.ok && opened.cmd.k === 'edit' && (opened.cmd.ok || opened.cmd.code === 'E-PHONE-GONE') && !deps.has(opened.cmd.day)) {
-      const saved = opened.cmd.ok
+    if (opened.ok && opened.cmd.k === 'edit' && !opened.cmd.ok && opened.cmd.code === 'E-PHONE-GONE' && !deps.has(opened.cmd.day)) {
+      // Worker는 불러온 기간 밖의 날을 저장하지 않고 돌려보낸다: 그날을 다시 읽고 같은 글을 한 번 더 연다
       if (!(await bring(device, opened.cmd.day, 'edit'))) return
-      // 아무것도 고치지 못했으면 같은 글을 한 번 더 연다. 고쳤으면(비트 자료는 불러온 기간보다 넓게 읽어 둔다) 새 목록만 보낸다
-      if (!saved) opened = await open()
+      opened = await open()
       if (!isOn(device)) return
     }
     if (!opened.ok) {
@@ -413,9 +415,11 @@ export function createPhoneRelay(deps: RelayDeps) {
 
   /**
    * 기다리는 짝 보기(4초마다): 폰이 열쇠를 넣으면(meet) 먼저 PC 열쇠 · 한 번 값을 드러내고(phone_link_reveal, design.md 2-2),
-   * 서버가 받으면 도우미 창을 띄운다(AC-19104.5). 드러내기가 거절 · 실패하거나 도우미가 거절하면 짝을 끊고 열쇠를 지우고 ①
+   * 서버가 받으면 도우미 창을 띄운다(AC-19104.5). 드러내기가 거절 · 실패하거나 도우미가 거절하면 짝을 끊고 열쇠를 지우고 ①.
+   * 비트에 넣는 중이면 드러내기만 하고(폰은 드러내기를 60초만 기다린다) 창은 넣기가 끝난 뒤 시계에 띄운다(AC-19118.6)
    */
-  async function watch(wait: PcWait, g: number) {
+  type Met = { phone: { phoneKey: string; signKey: string; label: string } | null; shown: boolean }
+  async function watch(wait: PcWait, g: number, met: Met) {
     if (g !== attempt || pairing) return
     if (now() - waitFrom > WAIT_MS) return void relay.cancel()
     const row = await deps.server.readLink(wait.link).catch(() => undefined)
@@ -428,29 +432,24 @@ export function createPhoneRelay(deps: RelayDeps) {
       draw()
       return
     }
-    if (row.state !== 'meet' || !row.phoneKey || !row.signKey || !row.label) return
-    // 비트에 넣는 중이면 도우미 창이 그 화면을 가린다: 끝난 뒤 다음 시계에 띄운다(AC-19118.6)
-    if (inputOn() || deps.channel.inputBusy()) return
+    if (!met.phone) {
+      if (row.state !== 'meet' || !row.phoneKey || !row.signKey || !row.label) return
+      met.phone = { phoneKey: row.phoneKey, signKey: row.signKey, label: row.label } // 먼저 잡아 겹친 시계가 두 번 드러내지 않게
+      try {
+        // 그새 짝이 바뀜 · 이미 드러냄 · 잠금 값이 다름(거짓): 도우미 창을 띄우지 않는다
+        met.shown = await deps.server.reveal(wait.link, wait.pcKey, wait.pcNonce)
+      } catch (error) {
+        if (g === attempt) await relay.cancel(linkCodeOf(error))
+        return
+      }
+      if (g !== attempt) return
+      if (!met.shown) return void relay.cancel()
+    }
+    // 비트에 넣는 중이면 도우미 창이 그 화면을 가린다: 끝난 뒤 다음 시계에 띄운다
+    if (!met.shown || inputOn() || deps.channel.inputBusy()) return
     pairing = true
     stopWait()
-    const phone = { phoneKey: row.phoneKey, signKey: row.signKey, label: row.label }
-    let revealed: boolean
-    try {
-      revealed = await deps.server.reveal(wait.link, wait.pcKey, wait.pcNonce)
-    } catch (error) {
-      pairing = false
-      if (g === attempt) await relay.cancel(linkCodeOf(error))
-      return
-    }
-    if (g !== attempt) {
-      pairing = false
-      return
-    }
-    // 그새 짝이 바뀜 · 이미 드러냄 · 잠금 값이 다름: 도우미 창을 띄우지 않는다
-    if (!revealed) {
-      pairing = false
-      return void relay.cancel()
-    }
+    const { phone } = met
     let paired = false
     /** 도우미가 거절한 번호(등록 없음 E-PHONE-NOT-PAIRED 등). 번호 없는 실패 · [취소]는 null */
     let refused: string | null = null
@@ -493,6 +492,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     async start() {
       const g = ++life
       attempt++
+      left = false
       let links: { link: string }[]
       try {
         const answer: unknown = (await deps.call('phone.links', {}))?.links
@@ -576,8 +576,9 @@ export function createPhoneRelay(deps: RelayDeps) {
       code = null
       draw()
       waitFrom = now()
+      const met: Met = { phone: null, shown: false }
       waitTicks = deps.makeTicks()
-      waitTicks.start(POLL_MS.pc, () => void watch(wait, g))
+      waitTicks.start(POLL_MS.pc, () => void watch(wait, g, met))
     },
     /** PC [취소] · 기다림 10분 지남 · 도우미 창 [취소](AC-19104.7). 짝짓기가 오류로 끝났으면 그 번호를 보인다(AC-19104.5 · AC-19105.1) */
     async cancel(failed: string | null = null) {
@@ -593,10 +594,10 @@ export function createPhoneRelay(deps: RelayDeps) {
       const device = devices.get(link)
       if (!device) return
       forget(device)
-      await deps.call('phone.off', { link }).catch(() => null)
-      await endPair(pairDeps, 'pc', link).catch(() => undefined)
       code = null
       draw()
+      // 도우미는 넣는 중 · 짝 창이면 늦게 답한다: 기다리지 않고 서버 짝을 끊고 열쇠를 지운다
+      await Promise.all([deps.call('phone.off', { link }).catch(() => null), endPair(pairDeps, 'pc', link).catch(() => undefined)])
     },
     /** 카드 [멈추기](AC-19111.1): 다음 묶음을 보내지 않는다 */
     stop() {
@@ -609,6 +610,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     dispose() {
       life++
       attempt++
+      left = true
       stopWait()
       for (const device of devices.values()) device.poller.stop()
       subs.clear()

@@ -58,6 +58,8 @@ const replyLimit = AWAY_MS
 const replied = new Set<PhoneView['waiting']>(['state', 'list', 'edit', 'input'])
 /** 자동 확인 사이(AC-19116.3) */
 const AUTO_MS = 5 * 60_000
+/** ③에서 PC 상태를 모를 때 다시 묻는 사이(AC-19118.8). 서버 한도는 1시간 300글 */
+const REASK_MS = 20_000
 /** 자동 승인을 켜 둔 채 다음 확인에 다시 보내는 넣기 오류(AC-19116.5) */
 const RETRY: ReadonlySet<string> = new Set(['E-PHONE-BUSY', 'E-PHONE-CHANGED'])
 const errorOf = (error: unknown) => error instanceof PhoneWorkerError ? error.code : linkCodeOf(error)
@@ -452,7 +454,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     } else if (view.page.kind === 'home') {
       update({ time, seen: lastSeen })
       // 첫 상태 요청을 보내지 못했다면 통신이 돌아왔을 때 재시도한다. 넣기 · 고치기는 자동으로 다시 보내지 않는다.
-      if (firstAsk === null && !view.waiting) void send(ask)
+      // 상태를 거절받았으면(다른 기기 · PC가 넣는 중) 날짜를 고를 수 없어 잠시 뒤 다시 묻는다(AC-19118.8)
+      if (!view.waiting && (firstAsk === null || (view.info === null && time - statedAt >= REASK_MS))) void send(ask)
     }
   }
 

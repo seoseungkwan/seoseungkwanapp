@@ -156,6 +156,8 @@ export type DatePick = { label: string; open(): void }
 export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks'>
 /** 이 탭의 누름 · 키가 이만큼 안이면 사람이 쓰는 중이다(AC-19107.1) */
 const PHONE_BUSY_MS = 2 * 60_000
+/** 폰이 부른 불러오기가 화면에 그려지기를 기다려 보는 수(25ms씩) */
+const PHONE_DRAW_TRIES = 40
 /** 그날이 불러온 기간 안인가 */
 const inLoaded = (visible: DateRange | undefined, day: string): visible is DateRange => visible !== undefined && day >= visible.from && day <= visible.to
 /** 마지막 연락 글("n분 전")을 다시 그리는 간격 */
@@ -427,9 +429,9 @@ export function ClaimScreen({
             const visible = phoneResult.current?.visible
             const inside = inLoaded(visible, day)
             await loadNow.current(inside ? visible : { from: day, to: day }, inside ? pageNow.current : 'dates', true)
-            // 이어서 넣을 때 '불러오는 중'이 남아 바쁨으로 보이지 않게 화면이 한 번 그려질 때까지 기다린다(AC-19118.5)
-            await new Promise<void>((done) => setTimeout(done, 0))
-            return true // 그날이 들었는지는 Worker가 목록을 만들 때 다시 본다(E-CLAIM-PARTIAL)
+            // 결과가 화면에 그려진 뒤에 그날이 들었는지 본다. 이어서 넣을 때 '불러오는 중'이 남아 바쁨으로 보이지도 않는다(AC-19118.5)
+            for (let n = 0; n === 0 || (n < PHONE_DRAW_TRIES && busy.current); n++) await new Promise<void>((done) => setTimeout(done, n && 25))
+            return inLoaded(phoneResult.current?.visible, day)
           },
         })
       : null,

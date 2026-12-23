@@ -1765,7 +1765,9 @@ export function createPrecheckJobs(deps: {
         if (inputRun) return refuse('E-PHONE-BUSY')
         const visitKey = phoneIds.get(link)?.get(msg.id)
         const visit = visitKey ? current?.visits.find((row) => row.key === visitKey) : undefined
-        if (!visitKey || !visit || visit.date !== msg.day) return refuse('E-PHONE-GONE')
+        // 비트 자료는 불러온 기간보다 넓게 읽어 둔다: 기간 밖의 날은 저장해도 새 목록을 못 보내 "못 했다"가 되므로 저장하지 않는다.
+        // PC가 그날을 다시 읽고 같은 글을 한 번 더 연다(AC-19118.5)
+        if (!visitKey || !visit || visit.date !== msg.day || !memoContext || !inRange(msg.day, memoContext.visible)) return refuse('E-PHONE-GONE')
         // 저장할 수 없으면 고치지 않는다: 고친 글이 이 화면 메모리에만 남는데 폰은 저장된 줄 안다(AC-018.17)
         if (!deps.toPort || storeBlocked || !work.months.has(visit.month)) return refuse('E-STORE-FAILED')
         const first = nextTicket

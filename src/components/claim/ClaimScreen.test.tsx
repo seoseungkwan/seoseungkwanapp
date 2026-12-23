@@ -3452,6 +3452,30 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'list' }))
   })
 
+  it('AC-19118.5 고치려는 날이 불러온 기간에 없으면 그날을 읽고 같은 글을 다시 연다. 읽지 못하면 E-CLAIM-PARTIAL이다', async () => {
+    const gone = { k: 'edit' as const, day: '2026-10-28', ok: false as const, code: 'E-PHONE-GONE' }
+    const link = bridge()
+    const live = await livePhone()
+    const opens = [gone, { k: 'edit' as const, day: '2026-10-28', ok: true as const }]
+    const worker = fakeWorker({ ...live.answers, phoneOpen: (m) => ({ type: 'phoneOpen', ask: m.ask, ok: true, cmd: opens.shift()! }) })
+    const view = render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} />)
+    await screen.findByText('연결됨')
+    await live.say(gone)
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'list', day: '2026-10-28' }))
+    expect(worker.of('phoneOpen')).toHaveLength(2)
+    expect(worker.of('check').at(-1)?.visible).toEqual({ from: '2026-10-28', to: '2026-10-28' })
+    view.unmount()
+
+    const broken = bridge({ month: () => Promise.reject(new BridgeError('E-BIT-DB')) })
+    const other = await livePhone()
+    const stuck = fakeWorker({ ...other.answers, phoneOpen: (m) => ({ type: 'phoneOpen', ask: m.ask, ok: true, cmd: gone }) })
+    render(<ClaimScreen channel={claimChannel(stuck)} call={phoneCall(broken, [PHONE_LINK]) as never} stream={broken.stream as never} phone={other.make} />)
+    await screen.findByText('연결됨')
+    await other.say(gone)
+    await waitFor(() => expect(sealedLast(stuck)).toEqual({ k: 'error', code: 'E-CLAIM-PARTIAL', about: 'edit' }))
+    expect(stuck.of('phoneOpen')).toHaveLength(1)
+  })
+
   it('AC-19109.3 날짜 칸에 머문 PC도 폰 글을 풀기 전에 메모 칸과 같은 특정내역 · 상병 설정(noteCodes)을 Worker에 알린다. 옛 도우미면 알리지 않는다', async () => {
     const link = bridge()
     const live = await livePhone()

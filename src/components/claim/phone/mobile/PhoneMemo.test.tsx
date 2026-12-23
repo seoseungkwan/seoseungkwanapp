@@ -175,6 +175,39 @@ async function showList(items = [kim, park, lee]) {
   return p
 }
 
+describe('AC-19118.8 PC 상태를 모르는 ③', () => {
+  const BUSY: PcSay = { k: 'error', code: 'E-PHONE-BUSY', about: 'state' }
+  const asks = (p: Awaited<ReturnType<typeof phone>>) => p.client.seal.mock.calls.filter(([, , ask]) => ask.k === 'ask').length
+
+  it('AC-19118.8 상태 물음에 E-PHONE-BUSY를 받으면 20초마다 저절로 다시 묻고, PC가 비면 날짜를 고르고 불러올 수 있다', async () => {
+    const p = await phone(true)
+    await p.reply(BUSY)
+    expect(screen.getByRole('alert').textContent).toContain('E-PHONE-BUSY')
+    expect(asks(p)).toBe(1)
+    await p.tick(10_000)
+    expect(asks(p)).toBe(1)
+    p.row.pcSeen = new Date(p.now()).toISOString()
+    await p.tick(10_000)
+    await waitFor(() => expect(asks(p)).toBe(2))
+    await p.reply(BUSY)
+    p.row.pcSeen = new Date(p.now()).toISOString()
+    await p.tick(20_000)
+    await waitFor(() => expect(asks(p)).toBe(3))
+    await p.reply(state(PERIOD))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(button('12월 22일 메모 불러오기').disabled).toBe(false)
+  })
+
+  it('AC-19118.8 상태를 받은 ③에서는 저절로 다시 묻지 않는다(자동 승인이 꺼져 있을 때)', async () => {
+    const p = await home()
+    for (let n = 0; n < 5; n++) {
+      p.row.pcSeen = new Date(p.now()).toISOString()
+      await p.tick(30_000)
+    }
+    expect(asks(p)).toBe(1)
+  })
+})
+
 describe('① 처음 · ② 짝 숫자', () => {
   it('AC-19104.1 짝이 없으면 처음 한 번 할 일과 잠금 안내를 시안 그대로 보인다', async () => {
     const p = await phone(false)

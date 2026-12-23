@@ -743,4 +743,19 @@ describe('REQ-19118 폰 · 태블릿 함께', { timeout: 60_000 }, () => {
     const ask = await phoneSend(made, { k: 'edit', day: DAY, id: items[0].id, memo: '태블릿' }, undefined, TAB)
     expect(openAnswer(made, ask).at(-1)).toMatchObject({ cmd: { ok: false, code: 'E-PHONE-GONE' } })
   })
+
+  it('AC-19118.5 그날이 불러온 기간 밖이면(넓게 읽어 둔 자료에는 있어도) 저장하지 않고 E-PHONE-GONE이고, 그날을 다시 부르면 같은 고치기가 된다', async () => {
+    const { made } = await readyWith(1)
+    const { items } = await listOf(made)
+    const edit = { k: 'edit' as const, day: DAY, id: items[0].id, memo: '폰에서 고친 글' }
+    await tell(made, { type: 'check', check: 2, load: 1, visible: { from: '2026-10-13', to: '2026-10-13' }, settings: SETTINGS })
+    const saves = () => made.sent.filter((m) => m.cmd === 'store.save').length
+    const before = saves()
+    expect(await phoneEdit(made, edit)).toMatchObject({ cmd: { k: 'edit', ok: false, code: 'E-PHONE-GONE' } })
+    expect(saves()).toBe(before)
+    await tell(made, { type: 'check', check: 3, load: 1, visible: RANGE, settings: SETTINGS })
+    expect((await listOf(made)).items[0].memo).toBe(items[0].memo)
+    expect(await phoneEdit(made, edit)).toMatchObject({ cmd: { k: 'edit', ok: true } })
+    expect((await listOf(made)).items[0].memo).toBe('폰에서 고친 글')
+  })
 })

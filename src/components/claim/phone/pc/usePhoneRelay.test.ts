@@ -1062,15 +1062,6 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
     expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }])
   })
 
-  it('AC-19118.5 고치기는 됐는데 그날이 불러온 기간 밖이면 그날을 다시 읽고 목록을 보낸다. 같은 글을 두 번 열지 않는다', async () => {
-    const h = await both()
-    h.state.has = false
-    await h.phoneSays({ k: 'edit', day: DAY, ok: true })
-    expect(h.load.mock.calls).toEqual([[DAY]])
-    expect(h.channel.ask.mock.calls.filter(([m]) => m.type === 'phoneOpen')).toHaveLength(1)
-    expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }])
-  })
-
   it('AC-19118.5 그날이 불러온 기간에 있는데 사람을 못 찾으면 다시 읽지 않고, PC를 쓰는 중 · 읽기 실패면 그 번호로 답한다', async () => {
     const h = await both()
     await h.phoneSays({ k: 'edit', day: DAY, ok: false, code: 'E-PHONE-GONE' })
@@ -1105,15 +1096,31 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
     expect(auto.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
   })
 
-  it('AC-19118.6 넣는 중에 새 기기가 열쇠를 넣으면 넣기가 끝난 뒤에 도우미 창을 띄운다', async () => {
+  it('AC-19118.6 넣는 중에 새 기기가 열쇠를 넣으면 PC 열쇠는 바로 한 번 드러내고(폰은 60초만 기다린다) 도우미 창은 넣기가 끝난 뒤에 띄운다', async () => {
     const { h, meet } = await adding()
     h.setInputBusy(true)
     await meet()
-    expect(h.server.reveal).not.toHaveBeenCalled()
+    await h.ticks.fire()
+    expect(h.server.reveal.mock.calls.map(([link]) => link)).toEqual([TAB])
     expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
     h.setInputBusy(false)
     await h.ticks.fire()
-    expect(h.call).toHaveBeenCalledWith('phone.pair', expect.objectContaining({ link: TAB }))
+    expect(h.server.reveal).toHaveBeenCalledTimes(1)
+    expect(h.call).toHaveBeenCalledWith('phone.pair', expect.objectContaining({ link: TAB, label: 'Android 태블릿' }))
+    h.resolvePair(true)
+    await vi.waitFor(() => expect(labels(h)).toEqual(['Android 폰', 'Android 태블릿']))
+  })
+
+  it('AC-19118.6 넣기가 길어 새 기기가 짝을 끊으면 창을 띄우지 않고 이어진 기기는 그대로다', async () => {
+    const { h, meet } = await adding()
+    h.setInputBusy(true)
+    await meet()
+    h.others.set(TAB, { ...h.others.get(TAB)!, state: 'off' })
+    await h.ticks.fire()
+    h.setInputBusy(false)
+    await h.ticks.fire()
+    expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
+    expect(last(h)).toMatchObject({ k: 'on', devices: [{ link: LINK }], adding: false })
   })
 
   it('AC-19118.6 도우미 짝 창이 떠 있는 동안 이어진 기기의 상태 · 목록 · 넣기는 E-PHONE-BUSY고, 창이 닫히면 다시 된다', async () => {
@@ -1130,5 +1137,72 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
     await flush()
     await h.phoneSays({ k: 'list', day: DAY })
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: DAY })
+  })
+
+  it('AC-19118.3 두 기기의 글을 합쳐 하나씩 처리한다: 폰 목록을 읽는 동안 태블릿 목록은 기다린다', async () => {
+    const h = await both()
+    let release!: (ok: boolean) => void
+    h.load.mockImplementationOnce(() => new Promise<boolean>((resolve) => (release = resolve)))
+    await h.phoneSays({ k: 'list', day: DAY })
+    await h.tabSays({ k: 'list', day: '2026-12-21' })
+    expect(h.load.mock.calls).toEqual([[DAY]])
+    expect(h.sentTo).toEqual([])
+    release(true)
+    await flush()
+    expect(h.load.mock.calls).toEqual([[DAY], ['2026-12-21']])
+    expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }, { k: 'list', day: '2026-12-21' }])
+    expect(h.sentTo).toEqual([[LINK, 'list'], [TAB, 'list']])
+  })
+
+  it('AC-19118.4 폰 넣기를 시작하는 중(설정 확인)에도 태블릿의 상태 · 목록 · 넣기는 E-PHONE-BUSY고, 시킨 폰의 상태는 답한다', async () => {
+    const h = await both()
+    let release!: (ok: boolean) => void
+    vi.mocked(h.deps.fresh!).mockImplementationOnce(() => new Promise<boolean>((resolve) => (release = resolve)))
+    await h.phoneSays({ k: 'input', day: DAY, count: 7 })
+    expect(h.inputs).toHaveLength(0)
+    await h.tabSays({ k: 'ask' })
+    busyTo(h, 'state')
+    await h.tabSays({ k: 'list', day: DAY })
+    busyTo(h, 'list')
+    await h.tabSays({ k: 'input', day: DAY, count: 2 })
+    busyTo(h, 'input')
+    expect(h.load).not.toHaveBeenCalled()
+    await h.phoneSays({ k: 'ask' })
+    expect(h.sentTo.at(-1)).toEqual([LINK, 'state'])
+    release(true)
+    await flush()
+    expect(h.inputs).toHaveLength(1)
+    expect(h.inputs[0].options).toEqual({ phone: LINK })
+  })
+
+  it('AC-19118.4 태블릿에 보낼 거절 글이 서버에서 막혀 있어도 폰의 [멈추기]는 바로 듣는다', async () => {
+    const h = await phoneRuns()
+    h.server.send.mockImplementationOnce(() => new Promise<never>(() => undefined))
+    await h.tabSays({ k: 'ask' })
+    expect(last(h)).toMatchObject({ run: { stopping: false } })
+    await h.phoneSays({ k: 'stop' })
+    expect(last(h)).toMatchObject({ run: { stopping: true } })
+  })
+
+  it('AC-19118.1 [연결 끊기]는 도우미가 바빠 답이 늦어도 카드에서 바로 사라지고 서버도 바로 끊는다', async () => {
+    const h = await both()
+    h.call.mockImplementation(async (cmd: string) => (cmd === 'phone.off' ? new Promise(() => undefined) : { ok: true }))
+    void h.relay.disconnect(LINK)
+    expect(labels(h)).toEqual(['Android 태블릿'])
+    await flush()
+    expect(h.server.off.mock.calls).toEqual([[LINK]])
+    expect((await h.keys.pcs()).map((one) => one.link)).toEqual([TAB])
+  })
+
+  it('AC-19112.1 청구 탭을 떠나면 아직 처리하지 않은 글은 옛 화면이 하지 않고, 다시 연 화면이 한 번만 한다', async () => {
+    const h = await both()
+    let release!: (ok: boolean) => void
+    h.load.mockImplementationOnce(() => new Promise<boolean>((resolve) => (release = resolve)))
+    await h.phoneSays({ k: 'list', day: DAY }, { k: 'input', day: DAY, count: 7 })
+    h.relay.dispose()
+    release(true)
+    await flush()
+    expect(h.inputs).toHaveLength(0)
+    expect(await h.keys.load('pc', LINK)).toMatchObject({ read: 101 })
   })
 })
