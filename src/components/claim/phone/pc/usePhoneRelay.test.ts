@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
 import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys'
 import type { LinkRow, PollReply } from '@/lib/phoneLink/server'
+import type { Progress } from '@/types/bridge'
 import type { TickSource } from '@/workers/tickClient'
 import type { PhoneCmd, PhoneSealWhat, PrecheckToScreen } from '@/types/precheck'
 import { createPhoneRelay, type RelayDeps, type RelayView } from './usePhoneRelay'
@@ -123,7 +124,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     keptMemo: () => null,
     keepMemo: vi.fn(),
   }
-  const progress = new Set<(p: { id: number; done: number; total: number }) => void>()
+  const progress = new Set<(p: Progress) => void>()
   const ticks = manualTicks()
   const clock = { now: NOW }
   let msgId = 100
@@ -183,7 +184,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     },
     setPolled: (next: Partial<PollReply>) => (polled = { ...polled, ...next }),
     part: (from: number, total: number) => parts.forEach((fn) => fn({ type: 'inputPart', run: inputs.at(-1)!.run, from, total })),
-    progress: (done: number, total: number) => progress.forEach((fn) => fn({ id: 1, done, total })),
+    progress: (done: number, total: number) => progress.forEach((fn) => fn({ id: 'run-1', done, total })),
   }
 }
 const last = (h: Harness) => h.relay.view()
