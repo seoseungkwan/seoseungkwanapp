@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import commands from './commands.json'
 import { EXTENSION_ID } from './extensionId'
-import type { ArgsOf, CallCommand, CommandName, PatientSendCommand, ResultOf, SheetCommand } from '@/types/bridge'
+import type { ArgsOf, CallCommand, CommandName, ErpFillState, PatientSendCommand, ResultOf, SheetCommand } from '@/types/bridge'
 import type { FillJob } from '@/lib/erp/fillJob'
 import {
   CODE_PATTERN,
@@ -39,6 +39,7 @@ import {
   LATEST_HELPER,
   MIN_EXTENSION,
   MIN_HELPER,
+  PHONE_ERP_HELPER,
   PHONE_HELPER,
   REVISIT_EXTENSION,
   REVISIT_HELPER,
@@ -292,11 +293,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6·AC-19115.1 판 글자 — 도우미 0.32.1(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6·AC-19115.1 판 글자 — 도우미 0.33.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 AC-19115.1 LATEST_HELPER는 0.32.1이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.32.1')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 AC-19115.1 LATEST_HELPER는 0.33.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.33.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -310,7 +311,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.32.1보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.33.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -342,9 +343,9 @@ describe('AC-11315.1·AC-11315.3 카톡알림 통로 — kind kakao · ask · �
   const TODAY = '2026-12-12'
   const ID = '11111111-2222-4333-8444-555555555555'
 
-  it('AC-11315.1 AC-19115.1 명령 이름 목록은 33개다(ERP 마감 넷 · 폰 넷을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
+  it('AC-11315.1 AC-19115.1 AC-19406.2 명령 이름 목록은 36개다(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
     const names = Object.keys(commands.commands)
-    expect(names).toHaveLength(33)
+    expect(names).toHaveLength(36)
     expect(names.filter((name) => /kakao|solapi/i.test(name))).toEqual([])
     const kinds = names.filter((name) => JSON.stringify((commands.commands as Record<string, unknown>)[name]).includes('"kakao"'))
     expect(kinds).toEqual(['contact.targets'])
@@ -606,9 +607,10 @@ describe('AC-11402.1 ERP 마감 명령 셋과 erp.open — commands.json 모양'
     'erp.open': { patient: false, args: { job: { type: 'json', of: 'object' } } },
   }
 
-  it('AC-11402.1 commands.json 맨 끝에 closing.codes·closing.day·closing.findCodes·erp.open이 있고 인자 모양은 design.md 2-2와 같다', () => {
+  // spec phone-erp AC-19406.2: 폰으로 채우기 명령 셋이 erp.open 뒤에 더해져 맨 끝에서 넷이 아니라 일곱째부터다
+  it('AC-11402.1 AC-19406.2 commands.json 끝(erp.fill 셋 바로 앞)에 closing.codes·closing.day·closing.findCodes·erp.open이 있고 인자 모양은 design.md 2-2와 같다', () => {
     const names = Object.keys(table)
-    expect(names.slice(-4)).toEqual([...NAMES])
+    expect(names.slice(-7, -3)).toEqual([...NAMES])
     expect(names.indexOf('closing.codes')).toBe(names.indexOf('revisit.push') + 1)
     for (const name of NAMES) expect(table[name], name).toEqual(DESIGN[name])
   })
@@ -755,12 +757,13 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     expect((fields.items as { max: number }).max).toBe(500)
   })
 
-  it('AC-19115.1 PHONE_HELPER는 0.32.1 = LATEST_HELPER = helper/Directory.Build.props이고 MIN_HELPER 0.3.0 · 확장 0.6.0은 그대로다', () => {
+  it('AC-19115.1 AC-19406.2 PHONE_HELPER는 0.32.1 그대로이고, PHONE_ERP_HELPER 0.33.0 = LATEST_HELPER = helper/Directory.Build.props이며 MIN_HELPER 0.3.0 · 확장 0.6.0은 그대로다', () => {
     expect(PHONE_HELPER).toBe('0.32.1')
-    expect(LATEST_HELPER).toBe(PHONE_HELPER)
+    expect(PHONE_ERP_HELPER).toBe('0.33.0')
+    expect(LATEST_HELPER).toBe(PHONE_ERP_HELPER)
     expect(MIN_HELPER).toBe('0.3.0')
     const root = new URL('../../../', import.meta.url)
-    expect(readFileSync(new URL('helper/Directory.Build.props', root), 'utf8').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(PHONE_HELPER)
+    expect(readFileSync(new URL('helper/Directory.Build.props', root), 'utf8').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(PHONE_ERP_HELPER)
     expect((JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }).version).toBe('0.6.0')
   })
 
@@ -813,6 +816,98 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     expectTypeOf<ResultOf<'bit.listPeriod'>>().toEqualTypeOf<{ from: string | null; to: string | null; idle: number | null }>()
     const empty: ArgsOf<'phone.links'> = {}
     const none: ArgsOf<'bit.listPeriod'> = {}
+    expect([empty, none]).toEqual([{}, {}])
+  })
+})
+
+// spec phone-erp TASK-2(REQ-19403 · 19404 · 19406, design.md 4절): 도우미 0.33.0이 폰에서 시킨 채우기 명령 셋을 더한다. 답에는 셈 · 날짜 · 걸음만 있다
+describe('AC-19404.2 AC-19406.2 폰으로 ERP 채우기 명령 — commands.json 모양 · 답 모양', () => {
+  type Spec = { patient: boolean; send?: boolean; confirm?: boolean; maxDays?: number; args: Record<string, unknown> }
+  const table = commands.commands as Record<string, Spec>
+  const FILL = ['erp.fill', 'erp.fillState', 'erp.fillStop'] as const
+  const RUN = { id: 'job-1', from: '2026-12-01', to: '2026-12-04', days: 3, i: 2, of: 3, day: '2026-12-02', step: 'save' }
+  const REPORT = { s: 'done', days: 3, cells: 46, skipped: 1, failed: 0, missed: 0, why: 'none' }
+  const END = { id: 'job-1', at: 1_766_400_000_000, from: '2026-12-01', to: '2026-12-04', days: 3, blank: 2, report: REPORT }
+  const run = (over: Record<string, unknown>) => ({ v: 1, state: 'run', run: { ...RUN, ...over } })
+  const end = (over: Record<string, unknown>) => ({ v: 1, state: 'end', end: { ...END, ...over } })
+
+  it('AC-19406.2 commands.json 맨 끝에 erp.fill · erp.fillState · erp.fillStop이 있고, 승인 네 칸은 bit.input remote와 같은 모양이다', () => {
+    expect(Object.keys(table).slice(-3)).toEqual([...FILL])
+    const remote = commands.commands['bit.input'].args.payload.fields.remote.fields
+    expect(table['erp.fill']).toEqual({
+      patient: false,
+      args: { job: { type: 'string', min: 2, max: 2_000_000 }, link: remote.link, at: remote.at, nonce: remote.nonce, sig: remote.sig },
+    })
+    expect(table['erp.fillState']).toEqual({ patient: false, args: {} })
+    expect(table['erp.fillStop']).toEqual({ patient: false, args: {} })
+  })
+
+  it('AC-19406.2 셋 다 환자 자료 아님 · 보내기 아님 · 확인 창 없음이고 웹은 숫자 · 상태 명령(call)으로만 안다', () => {
+    for (const name of FILL) {
+      expect(isPatient(name), name).toBe(false)
+      expect(isSmallCommand(name), name).toBe(true)
+      expect(isPatientCommand(name), name).toBe(false)
+      expect(isSendCommand(name), name).toBe(false)
+      expect(SMALL_COMMANDS, name).toContain(name)
+      expect(table[name], name).not.toHaveProperty('confirm')
+    }
+    for (const name of ['erp.Fill', 'erp.fillstate', 'erp.state', 'erp.stop']) expect(isSmallCommand(name), name).toBe(false)
+  })
+
+  it('AC-19404.2 답 모양: erp.fill {v,started,browser} · erp.fillState none · run · end(결과 모름은 report null) · erp.fillStop {v,ok}은 받는다', () => {
+    for (const browser of ['chrome', 'edge']) expect(checkResult('erp.fill', { v: 1, started: true, browser })).toBe(true)
+    expect(checkResult('erp.fillStop', { v: 1, ok: true })).toBe(true)
+    expect(checkResult('erp.fillState', { v: 1, state: 'none' })).toBe(true)
+    for (const step of ['scan', 'fill', 'save']) expect(checkResult('erp.fillState', run({ step }))).toBe(true)
+    expect(checkResult('erp.fillState', run({ i: 0, of: 0, day: null, step: 'open' }))).toBe(true)
+    expect(checkResult('erp.fillState', end({}))).toBe(true)
+    expect(checkResult('erp.fillState', end({ report: null }))).toBe(true)
+    for (const s of ['done', 'failed', 'blocked', 'stopped', 'login', 'hospital', 'elsewhere']) expect(checkResult('erp.fillState', end({ report: { ...REPORT, s } })), s).toBe(true)
+  })
+
+  it.each([
+    ['erp.fill', { v: 1, started: true }],
+    ['erp.fill', { v: 1, started: false, browser: 'chrome' }],
+    ['erp.fill', { v: 1, opened: true, browser: 'chrome' }],
+    ['erp.fill', { v: 1, started: true, browser: 'firefox' }],
+    ['erp.fill', { v: 1, started: true, browser: 'chrome', hospital: '샘플정형외과의원' }],
+    ['erp.fillStop', { v: 1, ok: false }],
+    ['erp.fillStop', { ok: true }],
+    ['erp.fillState', { v: 2, state: 'none' }],
+    ['erp.fillState', { v: 1, state: 'won' }],
+    ['erp.fillState', { v: 1, state: 'none', run: RUN }],
+    ['erp.fillState', { v: 1, state: 'none', busy: true }],
+    ['erp.fillState', { v: 1, state: 'run' }],
+    ['erp.fillState', { v: 1, state: 'run', end: END }],
+    ['erp.fillState', { ...run({}), end: END }],
+    ['erp.fillState', run({ hospital: '샘플정형외과의원' })],
+    ['erp.fillState', run({ id: '' })],
+    ['erp.fillState', run({ id: 'x'.repeat(65) })],
+    ['erp.fillState', run({ from: '2026-13-01' })],
+    ['erp.fillState', run({ day: '20261202' })],
+    ['erp.fillState', run({ i: -1 })],
+    ['erp.fillState', run({ of: 1.5 })],
+    ['erp.fillState', run({ step: 'won' })],
+    ['erp.fillState', end({ at: '2026-12-23' })],
+    ['erp.fillState', end({ blank: -1 })],
+    ['erp.fillState', end({ report: { ...REPORT, s: 'won' } })],
+    ['erp.fillState', end({ report: { ...REPORT, why: '화면 글' } })],
+    ['erp.fillState', end({ report: { ...REPORT, cells: '46' } })],
+    ['erp.fillState', end({ report: { ...REPORT, values: ['98765'] } })],
+    ['erp.fillState', end({ report: undefined })],
+  ] as const)('AC-19404.9 %s 답 %j는 거절한다(정해 둔 칸 밖 · 틀린 꼴)', (cmd, data) => {
+    expect(checkResult(cmd, data)).toBe(false)
+  })
+
+  it('AC-19404.2 types/bridge.ts: 인자 · 답 모양(타입 검사 — tsc)', () => {
+    const names: readonly CallCommand[] = FILL
+    expect(names).toHaveLength(3)
+    expectTypeOf<ArgsOf<'erp.fill'>>().toEqualTypeOf<{ job: string; link: string; at: string; nonce: string; sig: string }>()
+    expectTypeOf<ResultOf<'erp.fill'>>().toEqualTypeOf<{ v: 1; started: true; browser: 'chrome' | 'edge' }>()
+    expectTypeOf<ResultOf<'erp.fillState'>>().toEqualTypeOf<ErpFillState>()
+    expectTypeOf<ResultOf<'erp.fillStop'>>().toEqualTypeOf<{ v: 1; ok: true }>()
+    const empty: ArgsOf<'erp.fillState'> = {}
+    const none: ArgsOf<'erp.fillStop'> = {}
     expect([empty, none]).toEqual([{}, {}])
   })
 })

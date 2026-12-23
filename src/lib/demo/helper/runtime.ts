@@ -67,6 +67,10 @@ const DEFAULTS: Bit = {
   }),
   // 창을 열지 않고 연 것처럼 답한다
   'erp.open': () => ({ small: { v: 1, opened: true, browser: 'chrome' } }),
+  // 폰에서 시킨 채우기도 같다: 넘긴 것처럼 답하고 실제로 채우는 것은 늘 없음
+  'erp.fill': () => ({ small: { v: 1, started: true, browser: 'chrome' } }),
+  'erp.fillState': () => ({ small: { v: 1, state: 'none' } }),
+  'erp.fillStop': () => ({ small: { v: 1, ok: true } }),
 }
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {

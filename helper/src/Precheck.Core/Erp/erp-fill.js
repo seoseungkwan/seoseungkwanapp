@@ -1087,6 +1087,14 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       auto.report(`report:${JSON.stringify(report)}`);
       signal("drop");
     }
+    function step(i, of, date, name) {
+      if (date !== void 0) auto?.step?.(`step:${i}:${of}:${date}:${name}`);
+    }
+    function halt() {
+      if (!auto || ended) return;
+      if (flow?.phase === "running") flow.halt = true;
+      else finish("stopped");
+    }
     function setBusy(on) {
       if (on === busy) return;
       busy = on;
@@ -1140,7 +1148,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       f.phase = "scanning";
       const total = days.open.length;
       const progress = (done) => {
-        if (flow === f) dock.show({ kind: "scanning", total, done, ...auto ? { auto: true } : {} });
+        if (flow !== f) return;
+        dock.show({ kind: "scanning", total, done, ...auto ? { auto: true } : {} });
+        step(done + 1, total, days.open[done], "scan");
       };
       progress(0);
       if (total > 0) {
@@ -1174,11 +1184,23 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       f.phase = "running";
       f.halt = false;
       setBusy(true);
+      const deps = depsFor(f);
+      let day = "";
+      const mark = (name) => step(rest.indexOf(day) + 1, rest.length, day, name);
       const out = await runRange(
         rest,
-        depsFor(f),
+        {
+          ...deps,
+          save(which) {
+            if (which === "w1") mark("save");
+            return deps.save(which);
+          }
+        },
         (saved, current) => {
-          if (flow === f) dock.show({ kind: "running", total: prior.total, saved, current, stopping: f.halt, ...auto ? { auto: true } : {} });
+          if (flow !== f) return;
+          dock.show({ kind: "running", total: prior.total, saved, current, stopping: f.halt, ...auto ? { auto: true } : {} });
+          day = current;
+          mark("fill");
         },
         () => f.halt,
         prior,
@@ -1266,7 +1288,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const hide = auto ? () => flow ? finish("elsewhere") : void 0 : leave;
     win.addEventListener("pagehide", hide);
     watch();
-    return { stop: end };
+    return { stop: end, halt };
   }
   function sskErpFillStart(raw, channel, third, fourth) {
     const given = isWindow(third) ? third : fourth;
@@ -1283,16 +1305,27 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       } catch {
       }
     };
-    const report = (text2) => {
-      if (typeof channel !== "function" || !text2.startsWith("report:")) return;
+    const line = (head) => (text2) => {
+      if (typeof channel !== "function" || !text2.startsWith(head)) return;
       try {
         channel(text2);
       } catch {
       }
     };
-    const auto = options ? { skipConfirmed: options.skipConfirmed, report } : void 0;
+    const auto = options ? { skipConfirmed: options.skipConfirmed, report: line("report:"), ...options.steps ? { step: line("step:") } : {} } : void 0;
+    let page = null;
+    let halted = false;
+    if (options?.steps) {
+      ;
+      win.sskErpFillHalt = () => {
+        halted = true;
+        page?.halt();
+      };
+    }
     const begin = () => {
-      if (!win.document.getElementById(HOST_ID)) startPage(win, job, signal, auto ? { auto } : {});
+      if (win.document.getElementById(HOST_ID)) return;
+      page = startPage(win, job, signal, auto ? { auto } : {});
+      if (halted) page.halt();
     };
     if (win.document.readyState === "loading") win.addEventListener("DOMContentLoaded", begin, { once: true });
     else begin();
@@ -1303,7 +1336,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   function readAutoOptions(value) {
     if (typeof value !== "object" || value === null) return null;
     const o = value;
-    return o.auto === true ? { skipConfirmed: o.skipConfirmed === true } : null;
+    return o.auto === true ? { skipConfirmed: o.skipConfirmed === true, steps: o.steps === true } : null;
   }
   return __toCommonJS(main_exports);
 })();

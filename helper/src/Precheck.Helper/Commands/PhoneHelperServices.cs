@@ -20,7 +20,7 @@ internal static class PhoneHelperServices
 
     private static readonly Lazy<RemoteApprovals> SharedApprovals = new Lazy<RemoteApprovals>(() => new RemoteApprovals(SharedLinks.Value));
 
-    /// <summary>bit.input의 폰 묶음 승인 검사(두 모드 같은 것).</summary>
+    /// <summary>bit.input 폰 묶음과 erp.fill의 승인 검사(두 모드 같은 것).</summary>
     public static RemoteApprovals Approvals => SharedApprovals.Value;
 
     public static PhoneServices Create(HostSignal? signal) =>

@@ -181,6 +181,15 @@ public static class RemoteSignature
         return "ssk-phone-input/1\n" + link + "\n" + institution + "\n" + at + "\n" + nonce + "\n" + PhoneKeys.Hex(PhoneKeys.Sha256(string.Join("\n", sorted)));
     }
 
+    /// <summary>
+    /// ERP 채우기 승인 서명 글(spec phone-erp design.md 3절). 머리가 청구메모 승인과 달라 서로 바꿔 쓸 수 없고, 끝은 폰에서 본 쪽지 글 그대로의 해시다.
+    /// </summary>
+    public static string ErpText(string link, string institution, string at, string nonce, string jobText)
+    {
+        if (jobText == null) throw new ArgumentNullException(nameof(jobText));
+        return "ssk-phone-erp/1\n" + link + "\n" + institution + "\n" + at + "\n" + nonce + "\n" + PhoneKeys.Hex(PhoneKeys.Sha256(jobText));
+    }
+
     /// <summary>서명 열쇠(공개 열쇠 글)로 확인한다. 열쇠 · 서명 모양이 틀리거나 맞지 않으면 거짓(예외 없음).</summary>
     public static bool Verify(string signKey, string text, string sig)
     {

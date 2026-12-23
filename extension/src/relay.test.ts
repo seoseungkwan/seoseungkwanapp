@@ -115,15 +115,19 @@ describe('AC-9715.1 리비짓 명령 revisit.* 넷은 통과한다', () => {
 })
 
 // spec erp-tab TASK-2: 확장 코드·판은 그대로다. 이 명령들은 늘 바로 잇기(route direct)로 보내고, 다음에 확장을 새로 묶으면 확장 길도 넘겨준다
-describe('AC-11402.1 ERP 마감 명령 closing.* 셋과 erp.open은 통과한다', () => {
+// spec phone-erp AC-19406.2: 폰에서 시킨 채우기 명령 셋(erp.fill · fillState · fillStop)도 같다(이미 깔린 0.6.0은 이 이름을 몰라 바로 잇기로만 쓴다)
+describe('AC-11402.1 AC-19406.2 ERP 마감 명령 closing.* 셋과 erp.*는 통과한다', () => {
   const ERP_ARGS: Record<string, Record<string, unknown>> = {
     'closing.codes': {},
     'closing.day': { date: '2026-11-09', groups: [{ key: 'carm', codes: ['CARM1'] }] },
     'closing.findCodes': { text: 'CARM' },
     'erp.open': { job: { v: 1 } },
+    'erp.fill': { job: '{"v":1}', link: '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: 'A' },
+    'erp.fillState': {},
+    'erp.fillStop': {},
   }
 
-  it('AC-11402.1 명령 표에 closing.* 셋과 erp.open이 있다', () => {
+  it('AC-11402.1 AC-19406.2 명령 표에 closing.* 셋과 erp.open · erp.fill 셋이 있다', () => {
     expect(Object.keys(commands.commands).filter((c) => c.startsWith('closing.') || c.startsWith('erp.'))).toEqual(Object.keys(ERP_ARGS))
   })
 
@@ -136,8 +140,8 @@ describe('AC-11402.1 ERP 마감 명령 closing.* 셋과 erp.open은 통과한다
     expect(msg).toEqual(before)
   })
 
-  it('AC-11402.1 비슷한 이름(closing.month·closing.Day·erp.fill)은 여전히 E-BRIDGE-REJECTED', () => {
-    for (const cmd of ['closing.month', 'closing.Day', 'closing', 'erp.fill', 'erp', 'erp.open ']) {
+  it('AC-11402.1 비슷한 이름(closing.month·closing.Day·erp.fil)은 여전히 E-BRIDGE-REJECTED', () => {
+    for (const cmd of ['closing.month', 'closing.Day', 'closing', 'erp.fil', 'erp.Fill', 'erp', 'erp.open ']) {
       expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
     }
   })
@@ -157,8 +161,8 @@ describe('AC-11315.1 카톡알림 contact.targets kind kakao는 지금 확장(0.
     }
   })
 
-  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 33개(ERP 마감 넷 · erp-tab TASK-2, 폰 넷 · phone-memo AC-19115.1을 더한 수)', () => {
-    expect(Object.keys(commands.commands)).toHaveLength(33)
+  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 36개(ERP 마감 넷 · erp-tab TASK-2, 폰 넷 · phone-memo AC-19115.1, 폰으로 ERP 채우기 셋 · phone-erp AC-19406.2를 더한 수)', () => {
+    expect(Object.keys(commands.commands)).toHaveLength(36)
     for (const cmd of ['kakao.send', 'kakao.status', 'kakao']) expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
   })
 })

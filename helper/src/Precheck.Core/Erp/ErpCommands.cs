@@ -19,7 +19,7 @@ public sealed class ErpOpenResult
 
     public static ErpOpenResult Opened(string browser) => new ErpOpenResult(null, browser ?? throw new ArgumentNullException(nameof(browser)));
 
-    /// <summary>정해 둔 네 번호 밖의 글자는 E-ERP-OPEN으로 바꾼다(모르는 글자를 답 · 기록에 싣지 않는다).</summary>
+    /// <summary>정해 둔 번호 밖의 글자는 E-ERP-OPEN으로 바꾼다(모르는 글자를 답 · 기록에 싣지 않는다).</summary>
     public static ErpOpenResult Failed(string? code) => new ErpOpenResult(ErpErrors.IsKnown(code) ? code : ErpErrors.Open, null);
 }
 

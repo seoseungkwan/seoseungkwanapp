@@ -62,7 +62,7 @@ public sealed class RemoteRequest
 }
 
 /// <summary>
-/// 폰 묶음 승인 검사(spec phone-memo REQ-19110, design.md 2-5 · 6-2). 도우미 프로세스마다 하나다(창구 모드는 연결이 바뀌어도 같은 것).
+/// 폰 묶음 승인 검사(spec phone-memo REQ-19110, design.md 2-5 · 6-2)와 ERP 채우기 승인 검사(CheckErp, spec phone-erp AC-19403.4). 도우미 프로세스마다 하나다(창구 모드는 연결이 바뀌어도 같은 것).
 /// - 짝: 저장된 짝(PhoneLinkStore)이 없으면 E-PHONE-NOT-PAIRED. 짝지은 때의 기관기호가 지금 등록(institution)과 다르면(다른 병원으로 다시 등록함)
 ///   서명을 보기 전에 그 짝을 지우고 E-PHONE-NOT-PAIRED다(AC-19105.5).
 /// - 서명: 저장된 서명 열쇠로 (짝 id · 등록 기관기호 · at · nonce · all)을 확인한다. 틀리면 E-PHONE-SIGN.
@@ -113,26 +113,14 @@ public sealed class RemoteApprovals
 
         lock (gate)
         {
-            var link = links.Find(remote.Link) ?? throw new HelperException(PhoneErrors.NotPaired);
-            if (!link.BelongsTo(institution))
-            {
-                // 옛 등록(다른 병원)에서 지은 짝: 이 등록으로는 받지 않고 지운다(AC-19105.5). 이미 쓸 수 없는 짝이라 서명을 보지 않는다
-                Forget(link.Link);
-                throw new HelperException(PhoneErrors.NotPaired);
-            }
+            var link = Paired(remote.Link, institution);
             var text = RemoteSignature.Text(link.Link, institution, remote.At, remote.Nonce, remote.All);
             if (!RemoteSignature.Verify(link.SignKey, text, remote.Sig)) throw new HelperException(PhoneErrors.Sign);
 
             current.TryGetValue(link.Link, out var held);
             var same = held != null && !held.Closed && held.At == at && string.Equals(held.Nonce, remote.Nonce, StringComparison.Ordinal) && string.Equals(held.Text, text, StringComparison.Ordinal)
                 && string.Equals(held.SignKey, link.SignKey, StringComparison.Ordinal) && remote.From == held.Accepted.Count;
-            if (!same)
-            {
-                var skew = Math.Abs(now().ToUnixTimeMilliseconds() - at);
-                if (skew > (long)MaxSkew.TotalMilliseconds) throw new HelperException(PhoneErrors.Sign);
-                var last = Math.Max(link.LastAt ?? long.MinValue, held != null && held.SignKey == link.SignKey ? held.At : long.MinValue);
-                if (at <= last) throw new HelperException(PhoneErrors.Sign);
-            }
+            if (!same) RequireFresh(link, held, at);
 
             var all = new HashSet<string>(remote.All, StringComparer.Ordinal);
             var accepted = same ? held!.Accepted : new HashSet<string>(StringComparer.Ordinal);
@@ -153,6 +141,53 @@ public sealed class RemoteApprovals
             }
             foreach (var person in people) accepted.Add(person);
         }
+    }
+
+    /// <summary>
+    /// ERP 채우기 승인(spec phone-erp AC-19403.4)을 확인하고 받는다. 짝 · 병원 · 때는 청구메모와 같은 규칙이고(때 칸도 하나라 서로 늦어지기만 한다), 서명 글의 머리가 달라
+    /// 서로 바꿔 쓸 수 없다. 승인 하나는 쪽지 하나 · 한 번이다. 진행 중인 청구메모 묶음은 건드리지 않는다.
+    /// </summary>
+    /// <param name="link">짝 id.</param>
+    /// <param name="at">폰 시계 ms 정수 글자.</param>
+    /// <param name="nonce">한 번 값.</param>
+    /// <param name="sig">폰 서명.</param>
+    /// <param name="jobText">폰이 보고 서명한 쪽지 글. 받은 글자 그대로여야 한다(다시 쓴 글이 아니다).</param>
+    /// <param name="institution">이 PC 등록 기관기호.</param>
+    /// <param name="ready">다 맞은 뒤, 때를 파일에 남기기 바로 앞에 부른다. 던지면 이 승인을 쓰지 않은 것으로 둔다(창이 바쁨 등).</param>
+    public void CheckErp(string link, string at, string nonce, string sig, string jobText, string institution, Action? ready = null)
+    {
+        if (institution == null) throw new ArgumentNullException(nameof(institution));
+        if (!long.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var when)) throw new HelperException(ErrorCodes.BadMessage);
+
+        lock (gate)
+        {
+            var pair = Paired(link, institution);
+            if (!RemoteSignature.Verify(pair.SignKey, RemoteSignature.ErpText(pair.Link, institution, at, nonce, jobText), sig)) throw new HelperException(PhoneErrors.Sign);
+            current.TryGetValue(pair.Link, out var held);
+            RequireFresh(pair, held, when);
+            ready?.Invoke();
+            // 창을 열기 전에 파일에 남긴다: 남기지 못하면(E-STORE-FAILED · 그새 끊은 짝) 열지 않는다
+            if (!links.MarkApproved(pair.Link, when)) throw new HelperException(PhoneErrors.NotPaired);
+        }
+    }
+
+    /// <summary>저장된 짝(gate 안에서 부른다). 없으면 E-PHONE-NOT-PAIRED.</summary>
+    private PhoneLink Paired(string id, string institution)
+    {
+        var link = links.Find(id) ?? throw new HelperException(PhoneErrors.NotPaired);
+        if (link.BelongsTo(institution)) return link;
+        // 옛 등록(다른 병원)에서 지은 짝: 이 등록으로는 받지 않고 지운다(AC-19105.5). 이미 쓸 수 없는 짝이라 서명을 보지 않는다
+        Forget(link.Link);
+        throw new HelperException(PhoneErrors.NotPaired);
+    }
+
+    /// <summary>새 승인의 때(gate 안에서 부른다): PC 시계와 10분 안이고 그 짝에서 앞서 받은 승인 때(파일 · 메모리)보다 늦다. 아니면 E-PHONE-SIGN.</summary>
+    private void RequireFresh(PhoneLink link, Current? held, long at)
+    {
+        var skew = Math.Abs(now().ToUnixTimeMilliseconds() - at);
+        if (skew > (long)MaxSkew.TotalMilliseconds) throw new HelperException(PhoneErrors.Sign);
+        var last = Math.Max(link.LastAt ?? long.MinValue, held != null && held.SignKey == link.SignKey ? held.At : long.MinValue);
+        if (at <= last) throw new HelperException(PhoneErrors.Sign);
     }
 
     /// <summary>

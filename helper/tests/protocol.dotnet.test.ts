@@ -78,7 +78,7 @@ describe('REQ-001 도우미 메시지 틀 (C# Precheck.Core.Tests.Protocol)', ()
   })
 
   // spec erp-tab: ERP 마감 명령 셋과 erp.open(design.md 2-2)을 명령 표에 더한다. erp.open 처리기 시험은 erp-window.dotnet.test.ts
-  it('AC-11402.1 명령 표 끝의 closing.codes·closing.day·closing.findCodes·erp.open은 patient:false·send 아님·confirm 없음이고, 표 밖 인자·잘못된 코드 글자는 처리기 전에 E-HELPER-BAD-MESSAGE', () => {
+  it('AC-11402.1 명령 표 끝(erp.fill 셋 바로 앞)의 closing.codes·closing.day·closing.findCodes·erp.open은 patient:false·send 아님·confirm 없음이고, 표 밖 인자·잘못된 코드 글자는 처리기 전에 E-HELPER-BAD-MESSAGE', () => {
     expectAc('AC-11402.1')
   })
 
@@ -105,7 +105,7 @@ describe('REQ-11315 카톡알림 통로 (C# Precheck.Core.Tests.Bit.KakaoHelperT
     return (kakao.output.match(new RegExp(`^\\s*${prefix} ${ac.replace(/\./g, '\\.')}\\b`, 'gm')) ?? []).length
   }
 
-  it('AC-11315.1 명령 표: contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 명령 이름은 33개다(ERP 마감 넷 · 폰 넷을 더한 수)', () => {
+  it('AC-11315.1 명령 표: contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 명령 이름은 36개다(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수)', () => {
     expectAc('AC-11315.1')
   })
 

@@ -48,10 +48,16 @@ public sealed class ErpWindowHostParts
 /// 관을 쥔다 — 웹 화면을 닫거나 창구가 다시 켜져도 ERP 창과 채우기는 그대로 돈다.
 /// 이 윈도 사용자 · 이 로그인에 하나(뮤텍스). 이름 있는 관으로 <c>{job}</c>을 받아 <c>{code, browser}</c>로 답한다(code가 비면 열림). 창이 닫히면 끝나고,
 /// 첫 쪽지를 60초 안에 못 받아도 끝난다. 쪽지는 이 프로세스와 그 창의 기억에만 있고 파일 · 기록 · 명령 줄에 남기지 않는다.
+/// 폰으로 채우기(spec phone-erp design.md 5절): <c>{job, fill:true}</c>면 사람 누름 없이 채우는 글을 넣고 <c>{code, browser, fill:true}</c>로,
+/// <c>{ask:'state'}</c> · <c>{ask:'stop'}</c>이면 창을 켜지 않고 <c>{state, busy, run?, end?}</c>로 답한다. 채우기 하나의 셈(FillRun)은 창이 있는 동안만 지닌다.
 /// </summary>
 public static class ErpWindowHost
 {
     public const string ErpFlag = "--erp";
+
+    /// <summary>관 글 {ask}의 값: 지금 상태 · 멈추기. 둘 다 창을 켜지 않고 지금 상태로 답한다.</summary>
+    public const string AskState = "state";
+    public const string AskStop = "stop";
 
     public const int ExitOk = 0;
     public const int ExitCrashed = 1;
@@ -126,12 +132,58 @@ public static class ErpWindowHost
         }
     }
 
+    /// <summary>폰으로 채우기: 승인은 폰 서명으로 이미 받았다. 확정된 날은 건너뛰고 걸음을 알린다(AC-19404.1 · .2).</summary>
+    private static readonly FillOptions PhoneFill = new FillOptions { Auto = true, SkipConfirmed = true, Steps = true };
+
+    /// <summary>관으로 받은 글 하나: {job} · {job, fill:true} · {ask}. 모르는 글이면 Ask · Job이 비어 E-ERP-JOB이 된다.</summary>
+    private sealed class Request
+    {
+        /// <summary>state · stop, 아니면 null.</summary>
+        public string? Ask { get; private set; }
+
+        /// <summary>FillJobCheck가 다시 쓴 쪽지. 틀렸으면 null.</summary>
+        public string? Job { get; private set; }
+
+        public bool Fill { get; private set; }
+
+        public static Request Read(byte[] utf8Json)
+        {
+            var request = new Request();
+            try
+            {
+                using var json = JsonDocument.Parse(utf8Json);
+                var root = json.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return request;
+                if (root.TryGetProperty("ask", out var ask))
+                {
+                    var word = ask.ValueKind == JsonValueKind.String ? ask.GetString() : null;
+                    if (word == AskState || word == AskStop) request.Ask = word;
+                    return request;
+                }
+                if (root.TryGetProperty("fill", out var fill))
+                {
+                    if (fill.ValueKind != JsonValueKind.True) return request;
+                    request.Fill = true;
+                }
+                if (root.TryGetProperty("job", out var job)) request.Job = FillJobCheck.Read(job);
+            }
+            catch (JsonException)
+            {
+                // JSON이 아니다
+            }
+            return request;
+        }
+    }
+
     private sealed class Host
     {
         private readonly ErpWindowHostParts parts;
         private IErpBrowser? browser;
         private CdpClient? cdp;
         private ErpWindow? window;
+
+        /// <summary>폰에서 시킨 채우기(도는 것 또는 마지막 결과). 바꾸는 것은 관 스레드뿐이고 신호 스레드는 읽기만 한다.</summary>
+        private volatile FillRun? fill;
 
         public Host(ErpWindowHostParts parts)
         {
@@ -155,6 +207,7 @@ public static class ErpWindowHost
                         WaitHandle.WaitAny(signals, parts.TickEvery);
                         if (cdp != null && cdp.IsClosed) return;
                         window?.Tick();
+                        DropSilent();
                     }
                     server.EndWaitForConnection(connecting);
                 }
@@ -185,44 +238,102 @@ public static class ErpWindowHost
             var request = ErpPipe.ReadFrame(server, ErpPipe.MaxFrame, PeerWait);
             if (request == null) return true;
 
-            var job = Job(request);
+            var asked = Request.Read(request);
             var existed = window != null;
+            DropSilent();
+            if (asked.Ask != null)
+            {
+                if (asked.Ask == AskStop) StopFill();
+                if (existed && cdp!.IsClosed) return false;
+                Answer(server, Status().Frame());
+                return true;
+            }
             var kind = "";
-            var code = job == null ? ErpErrors.Job : Open(job, out kind);
+            var code = asked.Job == null ? ErpErrors.Job : asked.Fill ? Fill(asked.Job, out kind) : Open(asked.Job, null, out kind);
             // 있던 창이 막 닫혔다: 답하지 않고 끊으면 부르는 쪽이 새 도우미를 켜 새 창을 연다
             if (existed && cdp!.IsClosed) return false;
-            parts.Log?.Invoke(ErpCommands.OpenName, code);
-            if (ErpPipe.WriteFrame(server, JsonSerializer.SerializeToUtf8Bytes(new { code = code ?? "", browser = kind }), PeerWait))
-            {
-                // 답을 다 읽고 끊을 때까지(먼저 닫으면 답이 사라질 수 있다)
-                ErpPipe.ReadFrame(server, 0, PeerWait);
-            }
-            return window != null || job == null;
+            if (asked.Fill) parts.Log?.Invoke(ErpFillCommands.FillName, code);
+            else parts.Log?.Invoke(ErpCommands.OpenName, code);
+            Answer(server, asked.Fill
+                ? JsonSerializer.SerializeToUtf8Bytes(new { code = code ?? "", browser = kind, fill = true })
+                : JsonSerializer.SerializeToUtf8Bytes(new { code = code ?? "", browser = kind }));
+            return window != null || asked.Job == null;
         }
 
-        private static string? Job(byte[] request)
+        private static void Answer(NamedPipeServerStream server, byte[] answer)
         {
-            try
+            // 답을 다 읽고 끊을 때까지(먼저 닫으면 답이 사라질 수 있다)
+            if (ErpPipe.WriteFrame(server, answer, PeerWait)) ErpPipe.ReadFrame(server, 0, PeerWait);
+        }
+
+        // ---- 폰으로 채우기(spec phone-erp design.md 5절) ------------------------------------------------
+
+        private FillStatus Status()
+        {
+            var busy = window != null && window.IsBusy;
+            return fill?.Status(busy) ?? FillStatus.Idle(busy);
+        }
+
+        /// <summary>사람 누름 없이 채우는 글을 넣고 연다. 못 열면 앞 결과를 그대로 둔다.</summary>
+        private string? Fill(string job, out string kind)
+        {
+            kind = "";
+            var before = fill;
+            if (before != null && before.IsLive) return ErpErrors.Busy;
+            // 여는 동안 온 신호도 받게 먼저 둔다
+            var run = FillRun.Of(job, parts.Window.Now);
+            fill = run;
+            var code = Open(job, PhoneFill, out kind);
+            if (code == null) run.Opened();
+            else fill = before;
+            return code;
+        }
+
+        private void StopFill()
+        {
+            var run = fill;
+            if (run != null && run.Stop()) window?.Halt();
+        }
+
+        /// <summary>신호가 없는 채우기를 놓는다: 결과 모름으로 끝내고 넣은 프로그램을 뺀다(AC-19404.6).</summary>
+        private void DropSilent()
+        {
+            var run = fill;
+            if (run != null && run.TimedOut() && run.End(null)) window?.Drop();
+        }
+
+        /// <summary>걸음(브라우저 읽기 스레드). 멈추기를 부탁한 뒤에 온 걸음이면 다른 스레드에서 다시 부탁한다.</summary>
+        private void OnStepped(ErpWindow from, FillStep step)
+        {
+            var run = fill;
+            if (run == null || !run.Step(step)) return;
+            ThreadPool.QueueUserWorkItem(_ =>
             {
-                using var json = JsonDocument.Parse(request);
-                return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("job", out var job) ? FillJobCheck.Read(job) : null;
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
+                if (run.IsLive) from.Halt();
+            });
+        }
+
+        private void OnReported(ErpWindow from, ErpReport report)
+        {
+            fill?.End(report);
+            // 떠난 것(elsewhere)으로 먼저 끝나고 새로 열린 로그인 화면이 알릴 수도 있다: 결과는 처음 것이고 창은 앞으로 가져온다
+            if (report.NeedsLogin) from.ToFront();
         }
 
         /// <summary>쪽지를 창에 넣는다. 창이 없으면 크롬 → 엣지 차례로 켠다. 열렸으면 null, 아니면 오류 번호.</summary>
-        private string? Open(string job, out string kind)
+        /// <param name="job">쪽지.</param>
+        /// <param name="options">null이면 사람이 여는 쪽지다: 폰이 시킨 것이 도는 중이면(열기 · 살펴보기 포함) 바꾸지 않는다.</param>
+        /// <param name="kind">연 브라우저.</param>
+        private string? Open(string job, FillOptions? options, out string kind)
         {
             kind = browser?.Kind ?? "";
-            if (window != null) return window.Open(job);
+            if (options == null && fill?.IsLive == true) return ErpErrors.Busy;
+            if (window != null) return window.Open(job, options);
             foreach (var choice in parts.FindBrowsers())
             {
                 if (!Start(choice)) continue;
                 kind = browser!.Kind;
-                var code = window!.Open(job);
+                var code = window!.Open(job, options);
                 // 켜졌는데 넣지 못한 창은 빈 화면이다: 남기지 않고 닫는다
                 if (code != null) Close();
                 return code;
@@ -238,7 +349,11 @@ public static class ErpWindowHost
             try
             {
                 cdp.Call("Browser.getVersion", null, null, parts.BrowserWait);
-                window = new ErpWindow(cdp, parts.Window);
+                var made = new ErpWindow(cdp, parts.Window);
+                made.Stepped += step => OnStepped(made, step);
+                made.Reported += report => OnReported(made, report);
+                made.Lost += () => fill?.End(null);
+                window = made;
                 return true;
             }
             catch (CdpException)

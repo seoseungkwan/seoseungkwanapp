@@ -363,6 +363,24 @@
       "args": {
         "job": { "type": "json", "of": "object" }
       }
+    },
+    "erp.fill": {
+      "patient": false,
+      "args": {
+        "job": { "type": "string", "min": 2, "max": 2000000 },
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "at": { "type": "string", "min": 1, "max": 16, "pattern": "^[0-9]{1,16}$" },
+        "nonce": { "type": "string", "min": 24, "max": 24, "pattern": "^[A-Za-z0-9+/]{22}==$" },
+        "sig": { "type": "string", "min": 88, "max": 88, "pattern": "^[A-Za-z0-9+/]{86}==$" }
+      }
+    },
+    "erp.fillState": {
+      "patient": false,
+      "args": {}
+    },
+    "erp.fillStop": {
+      "patient": false,
+      "args": {}
     }
   }
 }

@@ -320,14 +320,14 @@ describe('REQ-11416 배선 · 울타리 (글자 · 빌드)', () => {
     expect(setters.map(([name]) => name)).toEqual([])
   })
 
-  it('AC-11416.6 AC-11416.8 쪽지를 파일에 적지 않고(파일 쓰기 없음), 기록에는 erp.open과 오류 번호만 넘긴다', () => {
+  it('AC-11416.6 AC-11416.8 쪽지를 파일에 적지 않고(파일 쓰기 없음), 기록에는 erp.open(폰으로 채우기는 erp.fill)과 오류 번호만 넘긴다', () => {
     for (const [name, text] of erpFiles()) {
       expect(text, name).not.toMatch(/File\.(?:Write|Append|Create|Open)|StreamWriter|FileStream|Console\.|Trace\.|Debug\./)
     }
     const host = code('Precheck.Windows', 'Erp', 'ErpWindowHost.cs')
     const logs = [...host.matchAll(/Log\??(?:\.Invoke)?\(([^)]*)\)/g)].map((m) => m[1])
     expect(logs.length).toBeGreaterThan(0)
-    for (const args of logs) expect(args).toMatch(/^ErpCommands\.OpenName, (?:code|ErpErrors\.\w+|null)$/)
+    for (const args of logs) expect(args).toMatch(/^(?:ErpCommands\.OpenName|ErpFillCommands\.FillName), (?:code|ErpErrors\.\w+|null)$/)
   })
 
   it('AC-11416.2 scripts/erp-window-try.ps1은 손으로만 돌리고(시험 · 명령 · CI 어디서도 부르지 않음) 실제 ERP에 붙지 않는다', () => {

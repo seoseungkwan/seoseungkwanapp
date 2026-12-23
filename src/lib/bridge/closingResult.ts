@@ -2,7 +2,7 @@
 // 옮겼다. 도우미가 새것 하나뿐이라 overlap·overlap.shared는 꼭 있어야 하고, 통로의 다른 답 검사처럼 정해 둔 칸 밖의 칸(차트번호·이름 등)이 하나라도 있으면
 // 거부해 화면에 닿지 않게 한다. 숫자는 정수만 본다(금액은 확정하지 못한 날 음수일 수 있다). 칸 이름은 types/closing.ts · 도우미 Precheck.Core/Closing 모델과 같다
 import { isYmd } from '@/lib/analytics/dates'
-import type { ResultOf } from '@/types/bridge'
+import type { ErpFillReport, ErpFillStep, ResultOf } from '@/types/bridge'
 import { GROUP_KEYS, type AgeBand, type ClosingCodes, type ClosingDay, type FoundCodes, type MoneyKey } from '@/types/closing'
 
 type Rec = Record<string, unknown>
@@ -35,6 +35,9 @@ const isWholeOrNull = (x: unknown): boolean => x === null || isWhole(x)
 const isCount = (x: unknown): boolean => isWhole(x) && x >= 0
 const isBool = (x: unknown): boolean => typeof x === 'boolean'
 const isText = (x: unknown): boolean => typeof x === 'string'
+const isOne = (x: unknown): boolean => x === 1
+const isTrue = (x: unknown): boolean => x === true
+const isBrowser = (x: unknown): boolean => x === 'chrome' || x === 'edge'
 /** 처방 코드: 빈 글자가 아님. 설정에 넣을 수 있는 꼴(CODE_PATTERN)인지는 고르는 화면이 본다 */
 const isCode = (x: unknown): boolean => typeof x === 'string' && x !== ''
 const isName = (x: unknown): boolean => x === null || typeof x === 'string'
@@ -93,5 +96,64 @@ export function isFoundCodes(x: unknown): x is FoundCodes {
 
 /** erp.open 답인가: 도우미가 ERP 화면을 연 브라우저 하나 */
 export function isErpOpened(x: unknown): x is ResultOf<'erp.open'> {
-  return shaped(x, { v: (v) => v === 1, opened: (v) => v === true, browser: (v) => v === 'chrome' || v === 'edge' })
+  return shaped(x, { v: isOne, opened: isTrue, browser: isBrowser })
 }
+
+// 폰에서 시킨 채우기(spec phone-erp AC-19404.9): 셈 · 날짜 · 걸음만 받는다. 병원 이름 · 칸 값 같은 다른 칸이 있으면 거절한다
+const FILL_STEPS: readonly ErpFillStep[] = ['open', 'scan', 'fill', 'save']
+const REPORT_STATUS: readonly ErpFillReport['s'][] = ['done', 'failed', 'blocked', 'stopped', 'login', 'hospital', 'elsewhere']
+const REPORT_WHY: readonly ErpFillReport['why'][] = [
+  'dialog',
+  'todayOnly',
+  'noSaveBar',
+  'readOnly',
+  'noSaveButton',
+  'dateChanged',
+  'cellsMissing',
+  'unexpected',
+  'draft',
+  'load',
+  'w1',
+  'w2',
+  'none',
+]
+const isOneOf = (list: readonly string[]) => (x: unknown): boolean => typeof x === 'string' && list.includes(x)
+const isDay = (x: unknown): boolean => typeof x === 'string' && isYmd(x)
+/** 쪽지 이름표(1~64자)와 기간 · 진료 있는 날 수: 도는 것과 끝난 것이 같이 쓴다 */
+const JOB_FACTS = { id: (x: unknown) => typeof x === 'string' && x.length >= 1 && x.length <= 64, from: isDay, to: isDay, days: isCount }
+
+/** erp.fill 답인가: 넘긴 브라우저 하나 */
+export function isErpFillStarted(x: unknown): x is ResultOf<'erp.fill'> {
+  return shaped(x, { v: isOne, started: isTrue, browser: isBrowser })
+}
+
+/** erp.fillStop 답인가 */
+export function isErpFillStopped(x: unknown): x is ResultOf<'erp.fillStop'> {
+  return shaped(x, { v: isOne, ok: isTrue })
+}
+
+/** erp.fillState 답인가: 없음 · 도는 중(run) · 끝(end, 결과를 모르면 report가 null) */
+export function isErpFillState(x: unknown): x is ResultOf<'erp.fillState'> {
+  if (!isRecord(x)) return false
+  switch (x.state) {
+    case 'none':
+      return shaped(x, { v: isOne, state: isText })
+    case 'run':
+      return shaped(x, {
+        v: isOne,
+        state: isText,
+        run: (v) => shaped(v, { ...JOB_FACTS, i: isCount, of: isCount, day: (d) => d === null || isDay(d), step: isOneOf(FILL_STEPS) }),
+      })
+    case 'end':
+      return shaped(x, {
+        v: isOne,
+        state: isText,
+        end: (v) => shaped(v, { ...JOB_FACTS, at: isCount, blank: isCount, report: (r) => r === null || isFillReport(r) }),
+      })
+    default:
+      return false
+  }
+}
+
+const isFillReport = (x: unknown): boolean =>
+  shaped(x, { s: isOneOf(REPORT_STATUS), ...each(['days', 'cells', 'skipped', 'failed', 'missed'], isCount), why: isOneOf(REPORT_WHY) })

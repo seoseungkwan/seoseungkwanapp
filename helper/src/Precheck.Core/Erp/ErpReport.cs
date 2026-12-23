@@ -14,6 +14,11 @@ public sealed class FillOptions
 
     /// <summary>ERP에서 확정된 날은 건너뛴다(저절로 시작한 회차). [지금 채우기]는 false.</summary>
     public bool SkipConfirmed { get; set; }
+
+    /// <summary>
+    /// 날마다 step: 신호를 보내고 멈추는 문(sskErpFillHalt)을 둔다(폰으로 채우기, spec phone-erp design.md 5절). 거짓이면 넣는 글이 지금과 한 글자도 다르지 않다.
+    /// </summary>
+    public bool Steps { get; set; }
 }
 
 /// <summary>
@@ -68,6 +73,16 @@ public sealed class ErpReport
 
     /// <summary>정해 둔 까닭 하나.</summary>
     public string Why { get; }
+
+    /// <summary>로그인 화면이라 끝났다: 그 창을 앞으로 가져와 사람이 로그인하게 한다(spec phone-erp AC-19404.5).</summary>
+    public bool NeedsLogin => Status == "login";
+
+    /// <summary>마감일지 화면을 떠나(로그인 · 다른 화면 · 다른 병원) 끝났다. 이때 셈은 늘 0이라 그 전에 저장한 날을 세지 않는다.</summary>
+    public bool LeftPage => NeedsLogin || Status == "elsewhere" || Status == "hospital";
+
+    /// <summary>폰에 보일 보고(spec phone-erp AC-19405.3): 건너뛴 날에서 쪽지의 진료 0건 날을 뺀다(그 날은 처음부터 채울 날이 아니다). 자동 마감은 쓰지 않는다.</summary>
+    internal ErpReport WithoutZeroDays(int zeroDays) =>
+        zeroDays == 0 ? this : new ErpReport(Status, Days, Cells, Math.Max(0, Skipped - zeroDays), Failed, Missed, Why);
 
     /// <summary>`report:` 뒤 JSON을 다시 본다. 모양이 아니면 null.</summary>
     public static ErpReport? Parse(string? json)
