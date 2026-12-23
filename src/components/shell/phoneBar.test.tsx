@@ -155,13 +155,14 @@ describe('REQ-19301 아래 고정 메뉴', () => {
   it('AC-19301.7: 아래에 붙는 저장 줄과 알림 글은 아래 메뉴 위에 선다', () => {
     const STICKY = [
       'dashboard/briefing/StickyConnect.tsx',
-      'erp/settings/SettingsPanel.tsx',
       'gsheet/settings/SheetSettings.tsx',
       'inventory/CountTool.tsx',
       'inventory/ExcelImport.tsx',
       'inventory/ReceiptConfirm.tsx',
     ]
     for (const file of STICKY) expect(source(`components/${file}`), file).toMatch(/sticky bottom-0 max-md:bottom-\(--phone-bar\)/)
+    // ERP 마감은 폭 앞말을 쓰지 않는 폴더다(AC-11420.2) — 768px 이상에서 이 값은 0px이라 그대로다
+    expect(source('components/erp/settings/SettingsPanel.tsx')).toContain('sticky bottom-(--phone-bar) ')
     for (const file of ['ui/Toast.tsx', 'calendar/CalendarScreen.tsx', 'gcalSettings/frame/notice.tsx']) {
       expect(source(`components/${file}`), file).toContain('max-md:bottom-[calc(var(--phone-bar)+16px)]')
     }

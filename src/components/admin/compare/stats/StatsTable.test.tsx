@@ -493,7 +493,10 @@ describe('AC-12512.4 이름을 누르면 의원 칸이 줄을 선다', () => {
 
 describe('AC-12513.6 색은 토큰만 · 폰 전용 모양 없음', () => {
   it('AC-12513.6: 파일에 색 값 · max-md 같은 폰 모양 · 새 움직임이 없다', () => {
-    const source = readFileSync(join(process.cwd(), 'src/components/admin/compare/stats/StatsTable.tsx'), 'utf8')
+    // 붙는 머리 줄의 폰 자리 하나만 예외(specs/phone-app AC-19305.2)
+    const all = readFileSync(join(process.cwd(), 'src/components/admin/compare/stats/StatsTable.tsx'), 'utf8')
+    expect(all.split(' max-md:top-13.25 ')).toHaveLength(2)
+    const source = all.replace(' max-md:top-13.25 ', ' ')
     expect(source).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/)
     expect(source).not.toMatch(/\b(?:max-|min-)?(?:sm|md|lg|xl):/)
     expect(source).not.toMatch(/animate-|duration-|transition-/)

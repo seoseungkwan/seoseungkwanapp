@@ -272,9 +272,9 @@ describe('AC-9101.5: 모양·붙는 자리는 지금 바로가기 띠 그대로'
     expect(tokens(nav).filter((t) => SEE_THROUGH.test(t) || SHADOW.test(t))).toEqual([])
   })
 
-  // 옛 바로가기 띠(StatsToc, stats-board AC-10027.8로 지움)의 nav 클래스 그대로
+  // 옛 바로가기 띠(StatsToc, stats-board AC-10027.8로 지움)의 nav 클래스 그대로. 폰 붙는 자리만 화면 맨 위다(위쪽 띠가 붙지 않음, phone-app AC-19305.2)
   const TOC_NAV =
-    'sticky top-29.25 group-has-[[data-view-band]]/app:top-40.5 z-9 mt-5 -mx-6 border-b border-st-line bg-st-canvas px-6 py-2 max-md:top-25.25 max-md:mt-4 max-md:-mx-4 max-md:px-4 max-md:py-1.5'
+    'sticky top-29.25 group-has-[[data-view-band]]/app:top-40.5 z-9 mt-5 -mx-6 border-b border-st-line bg-st-canvas px-6 py-2 max-md:top-0 max-md:mt-4 max-md:-mx-4 max-md:px-4 max-md:py-1.5'
   it('AC-9101.5·AC-17202.1: nav 클래스는 옛 바로가기 띠(StatsToc) nav 클래스를 모두 가진다(붙는 자리만 117px 머리 기준, 오른쪽 풀이 자리를 위한 줄 배치만 더함)', () => {
     const { nav } = draw()
     expect(tokens(nav)).toEqual(expect.arrayContaining(TOC_NAV.split(' ')))

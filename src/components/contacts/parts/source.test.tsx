@@ -92,7 +92,8 @@ describe('AC-6505.1: 그려진 부품에 폰 전용 모양(화면 폭으로 바�
         <ShortNotice notice={{ text: '저장했어요.', n: 1 }} />
       </>,
     )
-    expect(widthClasses(container)).toEqual([])
+    // 공용 알림 글(Toast)만 폰 아래 메뉴 위로 비켜 선다(specs/phone-app AC-19301.7)
+    expect(widthClasses(container)).toEqual(['max-md:bottom-[calc(var(--phone-bar)+16px)]'])
   })
 
   it('AC-6505.1: 자세히(열린 칸·확인 창 포함)는 min-[1200px]: 두 칸만', () => {

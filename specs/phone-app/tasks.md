@@ -7,7 +7,7 @@
 - Step: Phase 1
 - REQ: REQ-19301, REQ-19302
 - AC: AC-19301.1, AC-19301.2, AC-19301.3, AC-19301.4, AC-19301.5, AC-19301.6, AC-19301.7, AC-19302.1, AC-19302.2, AC-19302.3, AC-19302.4
-- Files: src/components/shell/**, src/app/globals.css, src/app/*.test.ts, src/components/ui/Toast.tsx, src/components/ui/*.test.tsx, src/components/calendar/CalendarScreen.tsx, src/components/gcalSettings/frame/notice.tsx, src/components/erp/settings/SettingsPanel.tsx, src/components/gsheet/settings/SheetSettings.tsx, src/components/inventory/CountTool.tsx, src/components/inventory/ExcelImport.tsx, src/components/inventory/ReceiptConfirm.tsx, src/components/dashboard/briefing/StickyConnect.tsx, src/components/mediai/MediaiScreen.tsx
+- Files: src/components/shell/**, src/app/globals.css, src/app/*.test.ts, src/components/ui/Toast.tsx, src/components/ui/*.test.tsx, src/components/calendar/CalendarScreen.tsx, src/components/gcalSettings/frame/notice.tsx, src/components/erp/settings/SettingsPanel.tsx, src/components/gsheet/settings/SheetSettings.tsx, src/components/inventory/CountTool.tsx, src/components/inventory/ExcelImport.tsx, src/components/inventory/ReceiptConfirm.tsx, src/components/dashboard/briefing/StickyConnect.tsx, src/components/mediai/*.test.ts, src/components/mediai/*.test.tsx, src/components/mediai/MediaiScreen.tsx
 - Tests: src/components/shell/phoneBar.test.tsx, src/components/shell/phoneSlots.test.ts
 - TDD: required
 
@@ -15,7 +15,7 @@
 - Step: Phase 2
 - REQ: REQ-19303
 - AC: AC-19303.1
-- Files: src/components/shell/**
+- Files: src/components/shell/**, src/components/ui/classes.test.ts
 - Tests: src/components/shell/phoneSheet.test.tsx
 - TDD: required
 

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-app",
-  "approved_at": "2026-12-23T01:41:55Z",
+  "approved_at": "2026-12-23T01:51:48Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "07e1aca93ac8199e83b2a41781fc40a60cd6173e74c7e8ae98cf83dab3bd1cf7",
+  "spec_sha256": "1c378f21060602eba15ff1f2ba82949e485b3e14833eef72da0d6515f4bd5a2f",
   "scope": [
     "src/app/*.test.ts",
     "src/app/globals.css",
@@ -19,6 +19,8 @@
     "src/components/inventory/CountTool.tsx",
     "src/components/inventory/ExcelImport.tsx",
     "src/components/inventory/ReceiptConfirm.tsx",
+    "src/components/mediai/*.test.ts",
+    "src/components/mediai/*.test.tsx",
     "src/components/mediai/MediaiScreen.tsx",
     "src/components/shell/**",
     "src/components/shell/backCloses.test.tsx",
@@ -34,6 +36,7 @@
     "src/components/staff/schedule/**",
     "src/components/stats/**",
     "src/components/ui/*.test.tsx",
-    "src/components/ui/Toast.tsx"
+    "src/components/ui/Toast.tsx",
+    "src/components/ui/classes.test.ts"
   ]
 }

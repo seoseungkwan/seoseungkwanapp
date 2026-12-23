@@ -1063,7 +1063,7 @@ describe('MoreMenu', () => {
     // 지금 항목이 없는 /dashboard → 첫 항목(직원)
     expect(document.activeElement).toBe(moreLinks()[0])
     expect(moreLinks()[0]!.firstElementChild?.textContent).toBe(PANEL_PATHS[0]![0])
-    expect(motionOf(p)).toEqual(['-translate-x-1/2', '-translate-y-1/2'])
+    expect(motionOf(p)).toEqual(['-translate-x-1/2', '-translate-y-1/2', 'max-md:translate-x-0', 'max-md:translate-y-0'])
     hasAll(moreButton().querySelector('svg') as SVGElement, 'transition rotate-180')
     await user.click(within(p).getByRole('button', { name: '닫기' }))
     expect(panel()).toBeNull()
@@ -1153,8 +1153,9 @@ describe('MoreMenu', () => {
     expect(panel()).toBeNull()
   })
 
-  // 시안 B(ui-mockb AC-17202.7): 옛 판 자리(단추 아래 오른쪽 320px · 폰 nav 전체 폭)는 화면 가운데 창 하나가 됐다 — 모든 폭에서 같고 폰만 다른 배치가 없다
-  it('AC-2702.4·AC-17202.7: 판 자리 — 모든 폭에서 흐린 가림막(창 전체) 위 화면 가운데 창(폭 min(490px, 88%) · ds.layer)이고, 묶음 목록은 두 칸 격자(사이 8px)다. 폰만 다른 배치가 없다', async () => {
+  // 시안 B(ui-mockb AC-17202.7): 옛 판 자리(단추 아래 오른쪽 320px · 폰 nav 전체 폭)는 화면 가운데 창 하나가 됐다.
+  // 폰 배치는 specs/phone-app AC-19303.1(사용자 승인 2026-12-23)로 다시 생겼다 — 아래 메뉴 위에 붙는 판, 클래스는 phoneSheet.test가 본다
+  it('AC-2702.4·AC-17202.7: 판 자리 — 768px 이상에서 흐린 가림막(창 전체) 위 화면 가운데 창(폭 min(490px, 88%) · ds.layer)이고, 묶음 목록은 두 칸 격자(사이 8px)다', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     await user.click(moreButton())
@@ -1168,7 +1169,7 @@ describe('MoreMenu', () => {
     hasAll(scrim() as HTMLElement, 'fixed inset-0 z-40')
     // 옛 떠 있는 판 자리 · 폰 판 class는 없다
     hasNone(p, 'absolute top-full right-0 md:right-3 md:w-80 md:max-w-[calc(100vw-3rem)] max-md:inset-x-0 max-md:border-b max-md:rounded-none lg:hidden')
-    expect(classesOf(p).filter((c) => /^(?:max-md|md|lg):/.test(c))).toEqual([])
+    expect(classesOf(p).filter((c) => /^(?:md|lg):/.test(c))).toEqual([])
     // 제목 '더보기'(aria-labelledby)
     const title = document.getElementById(p.getAttribute('aria-labelledby') as string) as HTMLElement
     expect(title.tagName).toBe('H2')

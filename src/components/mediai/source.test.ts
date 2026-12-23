@@ -25,6 +25,9 @@ const CONSOLE = /\bconsole\s*\./
 const HTML = /dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/
 const COLOR = /\[#|\b(?:rgba?|hsla?)\(/
 
+/** 물어보기 틀의 폰 높이 한 곳만 예외 — 위쪽 띠 48px과 아래 메뉴를 뺀 나머지(specs/phone-app AC-19301.7, 사용자 승인 2026-12-23) */
+const PHONE_FRAME = 'max-md:h-[calc(100dvh-48px-var(--phone-bar))]'
+
 describe('MediAi 탭 소스', () => {
   it('AC-13005.1: 빈 검사가 아니고 규칙이 잡아야 할 것을 잡는다', () => {
     const names = ['MediaiScreen.tsx', 'AskView.tsx', 'useAsk.ts', 'Paper.tsx', 'BookView.tsx', 'PutDialog.tsx', 'SmallDialogs.tsx', 'texts.ts']
@@ -35,8 +38,11 @@ describe('MediAi 탭 소스', () => {
   })
 
   it.each(SOURCES)('AC-13005.1: %s에 폭에 따라 바뀌는 클래스 · 임의 색이 없다', (rel) => {
+    const text = code(rel)
+    expect(text.split(PHONE_FRAME).length - 1).toBe(rel === 'src/components/mediai/MediaiScreen.tsx' ? 1 : 0)
     expect(
-      code(rel)
+      text
+        .replace(PHONE_FRAME, '')
         .split('\n')
         .filter((line) => WIDTH_PREFIX.test(line) || COLOR.test(line)),
     ).toEqual([])

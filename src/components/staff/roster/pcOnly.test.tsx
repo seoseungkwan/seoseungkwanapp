@@ -16,6 +16,7 @@ import { RosterScreen } from './RosterScreen'
 // 명단 화면은 폰 전용 모양이 없다 (staff AC-7611.4, design.md 6절 '폰 모양 없음'). 폰에서도 PC 화면 그대로이고 넓은 표만 그 칸이 옆으로 밀린다.
 // ① 이 폴더 소스(시험 파일 밖)에 폭 경계 접두와 ds 단추 묶음 틀(폰에서 칸 나눔)이 없다
 // ② 명단·퇴사 목록·카드·더하기 칸·엑셀 미리 보기·처음 안내·지우기 창을 그려 모든 요소 class에 폭 경계 접두 + 모양 클래스가 없다(ds 손가락 크기는 괜찮다)
+// 예외 하나: 직원 상세의 두 칸은 폰에서 한 줄로 쌓는다(specs/phone-app AC-19305.4, 사용자 승인 2026-12-23)
 // 사람·번호는 지어낸 것이다
 
 vi.mock('@/components/staff/useStaffBase', () => ({ useStaffBase: vi.fn() }))
@@ -32,6 +33,9 @@ const BREAKPOINT = /^(?:2xl|xl|lg|md|sm|max-(?:sm|md|lg|xl)|min-\[.*\]|max-\[.*\
 // 폭에 따라 칸 나눔·쌓임·폭이 바뀌는 모양 클래스
 const SHAPE = /^(?:grid|grid-cols-.+|flex|flex-col|flex-row|block|hidden|w-full|col-span-.+)$/
 
+/** 직원 상세 두 칸의 폰 쌓기(phone-app AC-19305.4) */
+const STACK = 'max-md:grid-cols-1'
+
 /** 그린 화면에서 폭 경계 접두 + 모양 클래스를 모은다(ds 손가락 크기 max-md:h-11 같은 것은 모양이 아니라 통과) */
 function phoneShapes(): string[] {
   const found: string[] = []
@@ -40,7 +44,7 @@ function phoneShapes(): string[] {
       const parts = token.split(':')
       if (parts.length < 2) continue
       const base = parts[parts.length - 1]!.replace(/^!/, '')
-      if (parts.slice(0, -1).some((v) => BREAKPOINT.test(v)) && SHAPE.test(base)) found.push(`<${el.tagName.toLowerCase()}> ${token}`)
+      if (parts.slice(0, -1).some((v) => BREAKPOINT.test(v)) && SHAPE.test(base) && token !== STACK) found.push(`<${el.tagName.toLowerCase()}> ${token}`)
     }
   }
   return found
@@ -137,7 +141,9 @@ describe('AC-7611.4: 명단 화면은 폰 전용 모양이 없다', () => {
     const files = readdirSync(DIR).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
     expect(files.length).toBeGreaterThan(5)
     for (const name of files) {
-      const text = readFileSync(join(DIR, name), 'utf8')
+      const all = readFileSync(join(DIR, name), 'utf8')
+      expect(all.split(STACK).length - 1, name).toBe(name === 'MemberCard.tsx' ? 1 : 0)
+      const text = all.replace(STACK, '')
       expect(BREAKPOINT_IN_SOURCE.exec(text)?.[0] ?? null, name).toBeNull()
       expect(text.includes('segment.group'), name).toBe(false)
     }

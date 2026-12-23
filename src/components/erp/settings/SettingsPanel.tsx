@@ -261,7 +261,7 @@ function Frame({ emr, firstTime, source, form, children }: FrameProps) {
         <div aria-live="polite">{source}</div>
       </div>
       {children}
-      <div className="sticky bottom-0 max-md:bottom-(--phone-bar) z-5 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-line bg-surface py-3">
+      <div className="sticky bottom-(--phone-bar) z-5 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-line bg-surface py-3">
         <div className="min-w-0 flex-1 text-small text-ink-2">
           {trouble !== null && (
             <p role="alert" className="font-medium text-negative">
