@@ -46,9 +46,7 @@ export type RelayDeps = {
   onProgress?(fn: (progress: Progress) => void): () => void
   /** PC에서 사람이 청구 탭을 쓰는 중인가(입력 · 불러오기 · 비트 메모 읽기 중, AC-19107.1) */
   busy(): boolean
-  /** 그날이 불러온 기간 안인가 */
-  loaded(day: string): boolean
-  /** 그날만 [자료 불러오기]처럼 불러온다. 되면 참 */
+  /** [자료 불러오기]처럼 비트에서 다시 읽는다: 그날이 불러온 기간 안이면 그 기간, 아니면 그날만. 되면 참 */
   load(day: string): Promise<boolean>
   /** PC [비트에 입력] 앞과 같은 설정 확인(ClaimScreen checkFresh): 불러온 뒤 설정이 그대로면 참. 없으면 늘 참 */
   fresh?(): Promise<boolean>
@@ -68,6 +66,8 @@ const SEND_TRIES = 3
 const SEND_GAP_MS = 1500
 /** Worker가 고치기를 못 했는데 번호를 주지 않았을 때: 그새 PC 자료가 바뀌었다(대상 없음) */
 const EDIT_FAILED = 'E-PHONE-CHANGED'
+/** 폰이 저절로 부른 목록은 그 PC의 마우스 · 키보드를 이만큼(초) 쓰지 않았을 때만(AC-19116.6): 청구 탭의 2분(PHONE_BUSY_MS)과 같다 */
+const IDLE_SECONDS = 120
 const daySelection = (day: string): InputSelection => ({ mode: 'date', from: day, to: day, typed: '', chip: '', kind: 'day', day, rangeFrom: day, rangeTo: day })
 
 export function createPhoneRelay(deps: RelayDeps) {
@@ -220,6 +220,12 @@ export function createPhoneRelay(deps: RelayDeps) {
     return { k: 'state', period, institution, ready: period !== null && registered }
   }
 
+  /** 그 PC를 사람이 쓰는 중인가. 못 재면(도우미가 답하지 않음 · 내원내역 창 없음) 쓰는 중으로 본다 */
+  async function inUse(): Promise<boolean> {
+    const listed = await deps.call('bit.listPeriod', {}).catch(() => null)
+    return listed === null || listed.idle === null || listed.idle < IDLE_SECONDS
+  }
+
   async function handle(msg: PolledMsg) {
     const mine = record
     if (!mine) return
@@ -239,9 +245,9 @@ export function createPhoneRelay(deps: RelayDeps) {
         return say(link, key, await stateWhat(), 'state')
       case 'list': {
         if (inputOn() || deps.busy() || deps.channel.inputBusy()) return say(link, key, { k: 'error', code: 'E-PHONE-BUSY', about: 'list' }, 'list')
-        // 불러온 뒤 설정이 바뀌었으면 그날을 새 설정으로 다시 불러온다(PC [비트에 입력] 앞과 같은 확인, U6)
-        const ready = deps.loaded(cmd.day) && (await fresh())
-        if (!ready && !(await deps.load(cmd.day).catch(() => false))) return say(link, key, { k: 'error', code: 'E-CLAIM-PARTIAL', about: 'list' }, 'list')
+        if (cmd.auto && (await inUse())) return say(link, key, { k: 'error', code: 'E-PHONE-BUSY', about: 'list' }, 'list')
+        // 늘 다시 읽는다: 그새 비트에 적힌 메모 · 새 환자 · 바뀐 설정이 든다(AC-19107.1)
+        if (!(await deps.load(cmd.day).catch(() => false))) return say(link, key, { k: 'error', code: 'E-CLAIM-PARTIAL', about: 'list' }, 'list')
         return say(link, key, { k: 'list', day: cmd.day }, 'list')
       }
       case 'edit': {

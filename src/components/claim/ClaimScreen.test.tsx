@@ -3402,6 +3402,25 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     expect(worker.of('loadStart')).toHaveLength(0)
   })
 
+  it('AC-19107.1 폰이 이미 불러온 기간 안의 날을 부르면 그 기간을 다시 읽고(PC에서 고른 것은 남긴다) 보던 칸으로 돌아온다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} />)
+    await screen.findByText('연결됨')
+    // 누름(pointerdown)이 없는 fireEvent만 쓴다: 2분 안에 누른 것으로 보지 않는다
+    fireEvent.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    const visible = worker.of('check').at(-1)!.visible
+    expect(worker.of('loadStart').at(-1)).not.toHaveProperty('keepChoices')
+    await live.say({ k: 'list', day: visible.to })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'list', day: visible.to }))
+    expect(worker.of('loadStart')).toHaveLength(2)
+    expect(worker.of('loadStart').at(-1)).toMatchObject({ keepEdits: true, keepChoices: true })
+    expect(worker.of('check').at(-1)!.visible).toEqual(visible)
+    expect(await screen.findByRole('heading', { level: 2, name: '환자' })).toBeTruthy()
+  })
+
   it('AC-19107.1 PC 메모 칸이 비트 메모를 읽는 중이면(누르고 2분이 지나도) 폰 목록을 불러오지 않고 E-PHONE-BUSY', async () => {
     let memos = 0
     const link = bridge({ memos: () => (++memos === 1 ? Promise.resolve({ id: 'memos-1', count: 1 }) : new Promise(() => undefined)) })

@@ -39,7 +39,7 @@ const chartLine = (key: string, text: string) => (data: MonthData) => {
 
 type Jobs = ReturnType<typeof createPrecheckJobs>
 type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; runs: number; ids: number; acked: Set<number> }
-type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void }
+type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void; /** 비트에 있는 메모: 내원번호 → 글 */ bit?: Record<string, string> }
 
 let pcKey: CryptoKey
 let phoneKey: CryptoKey
@@ -55,21 +55,29 @@ async function stream(jobs: Jobs, id: string, text: string) {
   await jobs.fromPort({ type: 'end', id, count: 1, bytes: Buffer.byteLength(text, 'utf8'), sha256: createHash('sha256').update(text, 'utf8').digest('hex') })
 }
 const tell = (made: Made, message: PrecheckFromScreen) => made.jobs.fromScreen(message)
-const memosJson = () => JSON.stringify({ version: 1, period: RANGE, truncated: false, invalidRows: 0, rows: [] } satisfies ClaimMemosJson)
+const memosJson = (bit: Record<string, string> = {}) => {
+  const visits = (JSON.parse(MONTH) as MonthData).s83
+  const rows = Object.entries(bit).map(([key, m]) => ({ v: key, p: visits.find((r) => r['내원번호'] === key)!['차트번호'], d: DAY, m }))
+  return JSON.stringify({ version: 1, period: RANGE, truncated: false, invalidRows: 0, rows } satisfies ClaimMemosJson)
+}
 const storeJson = (work: Partial<StoreMonthJson>) => JSON.stringify({ months: { '2026-10': { drafts: {}, done: {}, journal: {}, ...work } } } satisfies StoreLoadJson)
 
+/** [자료 불러오기] 한 번(폰이 부른 다시 읽기면 keepChoices) */
+async function loadInto(made: Made, load: number, options: Options, start: { keepChoices?: true } = {}) {
+  await tell(made, { type: 'loadStart', load, ...start })
+  await stream(made.jobs, `month${load}`, monthText(options.month))
+  await tell(made, { type: 'month', id: `month${load}`, load })
+  await stream(made.jobs, `memos${load}`, memosJson(options.bit))
+  await tell(made, { type: 'loadPart', part: 'memos', id: `memos${load}`, load })
+  await stream(made.jobs, `store${load}`, storeJson(options.store ?? {}))
+  await tell(made, { type: 'loadPart', part: 'store', id: `store${load}`, load })
+  await tell(made, { type: 'check', check: load, load, visible: RANGE, settings: SETTINGS })
+}
 async function ready(options: Options = {}): Promise<Made> {
   const posts: PrecheckToScreen[] = []
   const sent: PrecheckToPort[] = []
   const made: Made = { jobs: createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m), today: () => '2026-12-23' }), posts, sent, asks: 0, runs: 0, ids: 0, acked: new Set() }
-  await tell(made, { type: 'loadStart', load: 1 })
-  await stream(made.jobs, 'month1', monthText(options.month))
-  await tell(made, { type: 'month', id: 'month1', load: 1 })
-  await stream(made.jobs, 'memos1', memosJson())
-  await tell(made, { type: 'loadPart', part: 'memos', id: 'memos1', load: 1 })
-  await stream(made.jobs, 'store1', storeJson(options.store ?? {}))
-  await tell(made, { type: 'loadPart', part: 'store', id: 'store1', load: 1 })
-  await tell(made, { type: 'check', check: 1, load: 1, visible: RANGE, settings: SETTINGS })
+  await loadInto(made, 1, options)
   if (options.extras) await tell(made, { type: 'noteCodes', on: true, codes: CODES })
   posts.length = 0
   sent.length = 0
@@ -162,6 +170,7 @@ describe('AC-19112.5 폰 글 풀기', { timeout: 60_000 }, () => {
     const made = await ready()
     expect(await phoneSays(made, { k: 'ask', q: 'state' })).toMatchObject({ ok: true, cmd: { k: 'ask' } })
     expect(await phoneSays(made, { k: 'list', day: DAY })).toMatchObject({ ok: true, cmd: { k: 'list', day: DAY } })
+    expect(await phoneSays(made, { k: 'list', day: DAY, auto: true })).toMatchObject({ ok: true, cmd: { k: 'list', day: DAY, auto: true } })
     expect(await phoneSays(made, { k: 'stop' })).toMatchObject({ ok: true, cmd: { k: 'stop' } })
     const input = await phoneSays(made, approve([{ id: 'a'.repeat(64), c: 'b'.repeat(64) }]))
     expect(input).toEqual({ type: 'phoneOpen', ask: made.asks, ok: true, cmd: { k: 'input', day: DAY, count: 1 } })
@@ -178,7 +187,7 @@ describe('AC-19112.5 폰 글 풀기', { timeout: 60_000 }, () => {
 })
 
 describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
-  it('AC-19107.1 · AC-19107.6 그날 넣을 줄을 잠가 주고, c는 [비트에 입력]이 보낼 줄의 해시이며 차트번호 · 실명이 없다', async () => {
+  it('AC-19107.1 · AC-19107.6 그날 넣을 줄을 잠가 주고, c는 [비트에 입력]이 보낼 줄의 해시이며 차트번호가 없다. 이름 전체 · 상병 · 처방내역이 PC 줄과 같다(AC-19107.2)', async () => {
     const { made, keys } = await readyWith(3)
     const list = await listOf(made)
     expect(list.items).toHaveLength(3)
@@ -189,12 +198,55 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
       const row = view.targets.batch.find((r) => r.key === key)!
       const item = list.items.find((it) => it.id === createHash('sha256').update(key).digest('hex'))!
       expect(item.c).toBe(await contentHash({ only: false, memo: row.text, notes: [], dx: [] }))
-      expect(item.name).not.toBe(row.name)
-      expect(item.name[0]).toBe(row.name[0])
+      expect(item.name).toBe(row.name)
+      expect(item.rx).toEqual(row.rxRows.map((rx) => ({ name: rx.short || rx.name, qty: rx.qty, benefit: rx.benefit })))
+      expect(item.dx).toEqual((row.dxLines ?? []).map(({ c, n, m }) => ({ c, n, m })))
+      expect('old' in item).toBe(false)
       expect(JSON.stringify(item)).not.toContain(row.chart)
       expect(item.date).toBe(DAY)
       expect(i).toBeLessThan(3)
     }
+  })
+
+  it('AC-19107.7 비트에 다른 메모가 있는 사람은 그 글(old)과 함께 오고, 그 글이 c에 든다. PC에서 [바꾸지 않기]를 누른 사람은 오지 않고 확인 필요로 센다', async () => {
+    const { keys } = await readyWith(3)
+    const bit = { [keys[0]]: '직원이 넣은 다른 메모', [keys[1]]: '바꾸지 않을 메모' }
+    const { made } = await readyWith(3, { bit })
+    const before = await listOf(made)
+    await tell(made, { type: 'memoApprove', visitKey: keys[1], approved: false })
+    const list = await listOf(made)
+    const row = (await viewOf(made)).targets.batch.find((r) => r.key === keys[0])!
+    const item = list.items.find((it) => it.id === createHash('sha256').update(keys[0]).digest('hex'))!
+    expect(item.old).toEqual({ how: 'replace', text: '직원이 넣은 다른 메모' })
+    expect(item.c).toBe(await contentHash({ only: false, memo: row.text, notes: [], dx: [], replaces: '직원이 넣은 다른 메모' }))
+    expect(list.items).toHaveLength(2)
+    expect(list.items.map((it) => it.id)).not.toContain(createHash('sha256').update(keys[1]).digest('hex'))
+    expect(list.counts.check).toBe(before.counts.check + 1)
+  })
+
+  it('AC-19107.7 PC에서 [뒤에 붙이기]를 고른 사람은 old가 append다', async () => {
+    const { keys } = await readyWith(2)
+    const { made } = await readyWith(2, { bit: { [keys[0]]: '앞에 있던 메모' } })
+    await tell(made, { type: 'memoApprove', visitKey: keys[0], approved: 'append' })
+    const item = (await listOf(made)).items.find((it) => it.old)!
+    expect(item.old).toEqual({ how: 'append', text: '앞에 있던 메모' })
+  })
+
+  it('AC-19107.1 폰이 부른 다시 읽기(keepChoices)는 PC에서 고른 [바꾸지 않기] · [뒤에 붙이기]를 지우지 않는다. PC [자료 불러오기]는 지금처럼 지운다', async () => {
+    const { keys } = await readyWith(3)
+    const bit = { [keys[0]]: '바꾸지 않을 메모', [keys[1]]: '앞에 있던 메모' }
+    const view = await viewOf(await ready())
+    const options: Options = { bit, store: { done: Object.fromEntries(view.targets.batch.map((r) => r.key).slice(3).map((key) => [key, true as const])) } }
+    const made = await ready(options)
+    await tell(made, { type: 'memoApprove', visitKey: keys[0], approved: false })
+    await tell(made, { type: 'memoApprove', visitKey: keys[1], approved: 'append' })
+    await loadInto(made, 2, options, { keepChoices: true })
+    const kept = await listOf(made)
+    expect(kept.items).toHaveLength(2)
+    expect(kept.items.find((it) => it.old)?.old?.how).toBe('append')
+    await loadInto(made, 3, options)
+    const again = await listOf(made)
+    expect(again.items.filter((it) => it.old).map((it) => it.old!.how)).toEqual(['replace', 'replace'])
   })
 
   it('AC-19107.3 규칙 경고가 있는 사람은 꺼진 채로 경고 글과 함께 온다', async () => {
@@ -349,7 +401,7 @@ describe('AC-19107 폰 목록 거르기', { timeout: 120_000 }, () => {
 })
 
 describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
-  it('AC-19109.3 · AC-19109.4 승인한 사람만, replaces · appends 없이, remote를 실어 5명씩 보낸다', async () => {
+  it('AC-19109.3 · AC-19109.4 승인한 사람만 remote를 실어 5명씩 보낸다. 비트에 메모가 없으면 replaces · appends도 없다', async () => {
     const { made } = await readyWith(7)
     const list = await listOf(made)
     await phoneSays(made, approve(list.items))
@@ -370,6 +422,23 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     const result = lastDone(made)
     expect(result).toMatchObject({ status: 'finished', entered: 7 })
     expect(made.posts.filter((m) => m.type === 'inputDone')).toHaveLength(1)
+  })
+
+  it('AC-19109.3 비트에 다른 메모가 있는 사람은 PC [비트에 입력]처럼 그 글을 replaces로 싣는다. 본 뒤 비트 글이 바뀌었으면 보내지 않는다', async () => {
+    const { keys } = await readyWith(2)
+    const { made } = await readyWith(2, { bit: { [keys[0]]: '직원이 넣은 다른 메모' } })
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const sent = inputs(made)[0].payload.items
+    expect(sent.find((item) => item.visitKey === keys[0])?.replaces).toBe('직원이 넣은 다른 메모')
+    expect(sent.find((item) => item.visitKey === keys[1])?.replaces).toBeUndefined()
+
+    const { made: other } = await readyWith(2, { bit: { [keys[0]]: '그새 바뀐 메모' } })
+    await listOf(other)
+    await phoneSays(other, approve(list.items))
+    await pressPhone(other)
+    expect(inputs(other)[0].payload.items.map((item) => item.visitKey)).toEqual([keys[1]])
   })
 
   it('AC-19109.3 폰에서 본 뒤 PC에서 바뀐 사람은 보내지 않고 까닭을 남긴다', async () => {
@@ -396,7 +465,7 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     expect(first.payload.remote?.of).toBe(1)
   })
 
-  it('AC-19109.6 끝나면 폰에 가린 이름 · 날짜 · 까닭으로 알린다', async () => {
+  it('AC-19109.6 끝나면 폰에 이름 · 날짜 · 까닭으로 알린다', async () => {
     const { made } = await readyWith(2)
     const list = await listOf(made)
     await phoneSays(made, approve(list.items))
@@ -406,6 +475,7 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     await answer(made, first.ticket, [{ visitKey: first.payload.items[0].visitKey, result: '완료', reason: '' }, { visitKey: first.payload.items[1].visitKey, result: '건너뜀', reason: '이미 있음' }])
     const done = await pcSays(made, { k: 'done' })
     expect(done).toEqual({ k: 'done', entered: 1, stopped: false, code: null, left: 0, lines: [{ id: await itemId(first.payload.items[1].visitKey), name: list.items.find((i) => i.id === createHash('sha256').update(first.payload.items[1].visitKey).digest('hex'))!.name, date: DAY, reason: '비트에 다른 메모가 있어 건너뜀' }] })
+    expect(JSON.stringify(done)).toContain(first.payload.items[1].name)
     expect(JSON.stringify(done)).not.toContain(first.payload.items[1].chart)
   })
 

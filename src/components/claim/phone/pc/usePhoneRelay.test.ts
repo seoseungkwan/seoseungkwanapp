@@ -90,7 +90,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
       return reply
     }),
   }
-  const helper = { links: (options.helperLinks ?? (options.paired ? [LINK] : [])).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23' } as { from: string | null; to: string | null } }
+  const helper = { links: (options.helperLinks ?? (options.paired ? [LINK] : [])).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23', idle: 600 } as { from: string | null; to: string | null; idle: number | null } }
   let pairDone: ((value: { paired: boolean }) => void) | null = null
   let pairFail: ((error: unknown) => void) | null = null
   const call = vi.fn(async (cmd: string): Promise<unknown> => {
@@ -164,11 +164,8 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   const ticks = manualTicks()
   const clock = { now: NOW }
   let msgId = 100
-  const state = { busy: false, fresh: true, loaded: new Set<string>(['2026-12-22']) }
-  const load = vi.fn(async (day: string) => {
-    state.loaded.add(day)
-    return true
-  })
+  const state = { busy: false, fresh: true, loads: true }
+  const load = vi.fn(async () => state.loads)
   const deps: RelayDeps = {
     keys,
     server: server as unknown as RelayDeps['server'],
@@ -180,7 +177,6 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
       return () => void progress.delete(fn)
     },
     busy: () => state.busy,
-    loaded: (day) => state.loaded.has(day),
     load,
     fresh: vi.fn(async () => state.fresh),
     prepare: vi.fn(),
@@ -505,27 +501,28 @@ describe('AC-19112.5 · AC-19107.1 폰 글 이어 주기', () => {
 
   it('AC-19106.1 비트 내원내역 기간을 못 읽으면 기간 없음 · 준비 안 됨', async () => {
     const h = await setup({ paired: true })
-    h.helper.period = { from: null, to: null }
+    h.helper.period = { from: null, to: null, idle: 600 }
     await h.relay.start()
     await h.phoneSays({ k: 'ask' })
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'state', period: null, institution: '12345678', ready: false })
   })
 
-  it('AC-19107.1 불러온 날이면 바로 목록을 잠가 보낸다', async () => {
+  it('AC-19107.1 이미 불러온 날이어도 늘 비트에서 다시 읽은 뒤 목록을 잠가 보낸다', async () => {
     const h = await setup({ paired: true })
     await h.relay.start()
     await h.phoneSays({ k: 'list', day: '2026-12-22' })
-    expect(h.load).not.toHaveBeenCalled()
+    expect(h.load).toHaveBeenCalledWith('2026-12-22')
+    expect(h.load).toHaveBeenCalledTimes(1)
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
     expect(h.server.send).toHaveBeenLastCalledWith(LINK, 'pc', SEALED)
   })
 
-  it('AC-19107.1 불러온 기간에 없는 날이면 그날만 불러온 뒤 목록을 보낸다', async () => {
+  it('AC-19107.1 불러오지 못하면 목록 대신 E-CLAIM-PARTIAL', async () => {
     const h = await setup({ paired: true })
+    h.state.loads = false
     await h.relay.start()
     await h.phoneSays({ k: 'list', day: '2026-12-21' })
-    expect(h.load).toHaveBeenCalledWith('2026-12-21')
-    expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-21' })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-CLAIM-PARTIAL', about: 'list' })
   })
 
   it('AC-19107.1 PC에서 사람이 쓰는 중이면 불러오지 않고 E-PHONE-BUSY', async () => {
@@ -581,13 +578,31 @@ describe('AC-19112.5 · AC-19107.1 폰 글 이어 주기', () => {
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
   })
 
-  it('AC-19109.3 PC 설정이 바뀌었으면(PC [비트에 입력] 앞과 같은 확인) 폰 목록은 그날을 새 설정으로 다시 불러온 뒤 보낸다', async () => {
+  it('AC-19116.6 폰이 저절로 부른 목록(auto)은 그 PC를 2분 넘게 쓰지 않았을 때만 불러온다. 쓰는 중이거나 모르면 E-PHONE-BUSY, 사람이 부른 목록은 지금처럼', async () => {
     const h = await setup({ paired: true })
-    h.state.fresh = false
     await h.relay.start()
-    await h.phoneSays({ k: 'list', day: '2026-12-22' })
-    expect(h.load).toHaveBeenCalledWith('2026-12-22')
-    expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
+    for (const idle of [0, 119, null]) {
+      h.helper.period = { from: '2026-12-01', to: '2026-12-23', idle }
+      await h.phoneSays({ k: 'list', day: '2026-12-23', auto: true })
+      expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'list' })
+    }
+    expect(h.load).not.toHaveBeenCalled()
+    h.helper.period = { from: '2026-12-01', to: '2026-12-23', idle: 120 }
+    await h.phoneSays({ k: 'list', day: '2026-12-23', auto: true })
+    expect(h.load).toHaveBeenCalledTimes(1)
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-23' })
+    h.helper.period = { from: '2026-12-01', to: '2026-12-23', idle: 0 }
+    await h.phoneSays({ k: 'list', day: '2026-12-23' })
+    expect(h.load).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-19116.6 기간 읽기가 실패하면(내원내역 창 없음 등) 저절로 부른 목록은 불러오지 않는다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    h.call.mockRejectedValue(new BridgeError('E-BIT-LIST-WINDOW'))
+    await h.phoneSays({ k: 'list', day: '2026-12-23', auto: true })
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'list' })
   })
 
   it('AC-19107.1 목록 · 오류 · 상태 보내기가 실패하면 세 번까지 해 보고, 그래도 안 되면 PC 카드에 그 번호를 보인다. 다음에 보내지면 거둔다', async () => {

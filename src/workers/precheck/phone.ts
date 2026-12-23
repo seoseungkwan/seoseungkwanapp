@@ -17,13 +17,14 @@ export const PHONE_ALREADY = '비트에 다른 메모가 있어 건너뜀'
 const MAX_REASON = 500
 
 /**
- * 폰으로 보내면 안 되는 글이 든 사람(ADR-106: 차트번호 · 주민번호 · 전화는 보내지 않음): 메모 · 특정내역 · 비트에 있는 글 · 차트 줄 · 경고 글에
+ * 폰으로 보내면 안 되는 글이 든 사람(ADR-106: 차트번호 · 주민번호 · 전화는 보내지 않음): 메모 · 특정내역 · 비트에 있는 메모와 글 · 차트 줄 · 경고 글에
  * 전화 · 주민번호 · 메일 모양(lib/forms/private · lib/precheck/memo/learn과 같은 검사)이나 그 사람 이름 · 차트번호(autoJobs loadForbidden)가 있다
  */
 export function privateSource(source: PhoneSource, forbidden: readonly string[]): boolean {
   const hit = personalTest(forbidden)
   const texts = [
     source.send.memo,
+    source.send.replaces ?? source.send.appends ?? '',
     ...source.send.notes.map((note) => note.text),
     ...(source.extra?.notes ?? []).flatMap((note) => [note.text, note.inBit ?? '', note.made ?? '']),
     ...source.chart.map((line) => line.text),
@@ -53,16 +54,8 @@ export const daySelection = (day: string): InputSelection => ({ mode: 'date', fr
 
 type SendItem = { visitKey: string; memo?: string; replaces?: string; appends?: string; notes?: readonly { code: string; text: string; ifEmpty?: true }[]; dx?: readonly string[]; extraOnly?: true }
 
-/** 폰 묶음에는 바꾸기 · 붙이기를 싣지 않는다(AC-19109.3): 비트에 다른 메모가 있으면 도우미가 건너뛴다 */
-export function plainItem<T extends SendItem>(item: T): T {
-  const copy = { ...item }
-  delete copy.replaces
-  delete copy.appends
-  return copy
-}
-
-/** 해시에 드는 것 */
-export const hashItem = (item: SendItem): HashItem => ({ visitKey: item.visitKey, only: item.extraOnly === true, memo: item.extraOnly ? '' : (item.memo ?? ''), notes: item.notes ?? [], dx: item.dx ?? [] })
+/** 해시에 드는 것. 바꾸거나 붙일 비트 글도 든다: 폰에서 본 비트 글이 아니면 넣지 않는다(AC-19109.3) */
+export const hashItem = (item: SendItem): HashItem => ({ visitKey: item.visitKey, only: item.extraOnly === true, memo: item.extraOnly ? '' : (item.memo ?? ''), notes: item.notes ?? [], dx: item.dx ?? [], ...(item.replaces === undefined ? {} : { replaces: item.replaces }), ...(item.appends === undefined ? {} : { appends: item.appends }) })
 
 /** "id:c" */
 export const pairOfItem = (item: SendItem) => pairOf(hashItem(item))

@@ -401,7 +401,7 @@ export type PhoneSealWhat =
  * 푼 폰 글에서 화면이 할 일. 환자 글자가 없다(날짜 · 종류 · 수만). edit은 그 PC에 저장했다는 답이 온 뒤에 성공이고, 고치지 못했으면 번호다:
  * E-PHONE-BUSY(넣는 중 · 새로 불러오는 중) · E-PHONE-GONE(목록에 없는 사람) · E-STORE-FAILED 또는 도우미가 준 저장 번호
  */
-export type PhoneCmd = { k: 'ask' } | { k: 'list'; day: string } | { k: 'edit'; day: string; ok: true } | { k: 'edit'; day: string; ok: false; code: string } | { k: 'input'; day: string; count: number } | { k: 'stop' }
+export type PhoneCmd = { k: 'ask' } | { k: 'list'; day: string; auto?: true } | { k: 'edit'; day: string; ok: true } | { k: 'edit'; day: string; ok: false; code: string } | { k: 'input'; day: string; count: number } | { k: 'stop' }
 /** 빠지는 까닭(AC-018.26): 이미 입력됨 · 메모 없음 · 확인 표시 · 직접 입력 · 다른 메모 · 읽지 못함 · 지난번 건너뜀 */
 export type LeftReason = 'done' | 'nomemo' | 'mark' | 'manual' | 'diff' | 'unread' | 'held'
 /** 증상 줄 종류: 메모 분석(memo/engine analyze의 k)이 본 것. 호소·검사·진단·영상·시술·처치·계획 */
@@ -583,7 +583,8 @@ export type CheckSettings = {
  *     통로가 바뀌면(화면을 떠나면) 진행 중인 묶음의 답은 오지 않는다. 결과는 도우미 작업 저장에 있어 다음 store.load로 읽는다(AC-018.5·AC-017.9).
  */
 export type PrecheckFromScreen =
-  | { type: 'loadStart'; load: number; keepEdits?: true }
+  // keepChoices = 폰이 부른 다시 읽기: PC에서 고른 [바꾸지 않기] · [뒤에 붙이기] · [이 메모로 바꾸기]를 지우지 않는다(phone-memo AC-19107.1)
+  | { type: 'loadStart'; load: number; keepEdits?: true; keepChoices?: true }
   | { type: 'month'; id: string; load: number }
   | { type: 'loadPart'; part: 'memos' | 'store'; id: string; load: number }
   | { type: 'memoReloadStart'; run: number }

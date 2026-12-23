@@ -63,7 +63,7 @@ export type ClaimChannel = {
   /** 답을 기다리는 불러오기를 버린다(화면을 떠날 때). loadStart를 보내지 않으므로 맡긴 결과가 남는다 */
   cancelPress(): void
   /** 새 불러오기: 새 번호로 loadStart를 보내고 그 번호를 돌려준다. Worker는 전에 불러온 달을 버린다. keepEdits는 아직 저장하지 못한 고친 메모를 남긴다(AC-018.2·AC-018.17) */
-  startLoad(options?: { keepEdits?: boolean }): number
+  startLoad(options?: { keepEdits?: boolean; keepChoices?: boolean }): number
   lastLoad(): number | null
   /** 새 점검 번호(1씩) */
   nextCheck(): number
@@ -165,7 +165,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
       keptClaim = null
       keptMemoState = null
       busy = false
-      worker.postMessage({ type: 'loadStart', load, ...(options?.keepEdits ? { keepEdits: true as const } : {}) } satisfies PrecheckFromScreen, [])
+      worker.postMessage({ type: 'loadStart', load, ...(options?.keepEdits ? { keepEdits: true as const } : {}), ...(options?.keepChoices ? { keepChoices: true as const } : {}) } satisfies PrecheckFromScreen, [])
       return load
     },
     lastLoad: () => latestLoad,
@@ -300,7 +300,7 @@ const NO_COPY: readonly string[] = [...NO_HELPER_YET, 'E-BIT-HOSPITAL-MISMATCH']
  * store.load는 달과 설정 사본을 따로 부른다(AC-013.9): 도우미는 파일 하나만 막혀도 호출 전체를 같은 번호로 거절해 어느 파일인지 알 수 없다.
  * 끝난 stream은 번호가 옛 번호여도 물어 Worker가 모아 둔 글자를 찾아 가게 한다. 답을 보기 전에 번호부터 본다: 옛 불러오기면 어떤 답이든 버린다
  */
-export async function runClaimLoad(channel: ClaimChannel, stream: ClaimStream, visible: DateRange, onStep: (step: LoadStep) => void = () => {}, options?: { keepEdits?: boolean; onStart?(load: number): void }): Promise<LoadResult> {
+export async function runClaimLoad(channel: ClaimChannel, stream: ClaimStream, visible: DateRange, onStep: (step: LoadStep) => void = () => {}, options?: { keepEdits?: boolean; keepChoices?: boolean; onStart?(load: number): void }): Promise<LoadResult> {
   const load = channel.startLoad(options)
   options?.onStart?.(load)
   const replaced = () => channel.lastLoad() !== load
@@ -366,7 +366,7 @@ export async function pressClaimLoad(
   call: DatesCall,
   visible: DateRange,
   onStep: (step: LoadStep) => void,
-  options: { keepEdits?: boolean; hold(load: number, visits: HeldVisits): void },
+  options: { keepEdits?: boolean; keepChoices?: boolean; hold(load: number, visits: HeldVisits): void },
 ): Promise<LoadResult> {
   const press = channel.nextPress()
   let visits: HeldVisits = null
@@ -377,7 +377,7 @@ export async function pressClaimLoad(
     // 묻지 못한 불러오기다. 진료 수는 0이고 줄이 없는 날을 건드리지 않는다(AC-019.3·AC-019.4)
   }
   if (channel.lastPress() !== press) return { status: 'replaced' }
-  return runClaimLoad(channel, stream, visible, onStep, { keepEdits: options.keepEdits, onStart: (load) => options.hold(load, visits) })
+  return runClaimLoad(channel, stream, visible, onStep, { keepEdits: options.keepEdits, keepChoices: options.keepChoices, onStart: (load) => options.hold(load, visits) })
 }
 
 export type MemoReloadResult = { status: 'ok' } | { status: 'failed'; code: string } | { status: 'replaced' }

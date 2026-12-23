@@ -406,7 +406,9 @@ export function ClaimScreen({
   }
   const phoneResult = useRef(result)
   phoneResult.current = result
-  const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage) => Promise<void>>(async () => undefined)
+  const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage, keepChoices: boolean) => Promise<void>>(async () => undefined)
+  const pageNow = useRef(page)
+  pageNow.current = page
   const { relay: phoneRelay, view: phoneView } = usePhoneRelay(
     phone
       ? () => ({
@@ -417,12 +419,11 @@ export function ClaimScreen({
           busy: () => busy.current || bitNow.current || Date.now() - touched.current < PHONE_BUSY_MS,
           fresh: () => freshNow.current(),
           prepare: () => tellPhoneCodes.current(),
-          loaded: (day) => {
-            const visible = phoneResult.current?.visible
-            return visible !== undefined && day >= visible.from && day <= visible.to
-          },
           load: async (day) => {
-            await loadNow.current({ from: day, to: day }, 'dates')
+            // 불러온 기간 안이면 그 기간을 다시 읽고 보던 칸으로 돌아온다: PC에서 불러 둔 것을 폰이 하루치로 바꾸지 않는다(AC-19107.1)
+            const visible = phoneResult.current?.visible
+            const inside = visible !== undefined && day >= visible.from && day <= visible.to
+            await loadNow.current(inside ? visible : { from: day, to: day }, inside ? pageNow.current : 'dates', true)
             return true // 그날이 들었는지는 Worker가 목록을 만들 때 다시 본다(E-CLAIM-PARTIAL)
           },
         })
@@ -637,7 +638,7 @@ export function ClaimScreen({
 
   /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다 */
   loadNow.current = load
-  async function load(visible: DateRange, nextPage: ClaimPage = 'result') {
+  async function load(visible: DateRange, nextPage: ClaimPage = 'result', keepChoices = false) {
     // 폰이 시킨 입력 중에는 불러오지 않는다: Worker의 달을 버리면 넣던 줄이 사라진다(PC 입력 중과 같다)
     const relayNow = phoneRelay?.view()
     if (relayNow?.k === 'on' && relayNow.run) return
@@ -649,7 +650,7 @@ export function ClaimScreen({
     setBrokenMonths([])
     setPage('dates')
     setRun({ kind: 'loading', step: 'month' })
-    const loaded = await pressClaimLoad(channel, stream, call, visible, (step) => setRun({ kind: 'loading', step }), { keepEdits: true, hold })
+    const loaded = await pressClaimLoad(channel, stream, call, visible, (step) => setRun({ kind: 'loading', step }), { keepEdits: true, keepChoices, hold })
     if (loaded.status === 'replaced') return
     if (loaded.status === 'failed') {
       // 불러오는 중에 도우미가 사라지면 그 자리 멈춤 안내다(AC-9315.1)

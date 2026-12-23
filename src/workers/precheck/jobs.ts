@@ -27,11 +27,11 @@ import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEM
 import { draftLines, drugTablesOf, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, valueKindsOf, visitCodes, visitDrugs, visitRegions, type DrugTables, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
 import { itemId, openSealed, seal } from '@/lib/phoneMemo/crypto'
-import { maskName, phoneItems, type PhoneSource } from '@/lib/phoneMemo/list'
+import { phoneItems, type PhoneSource } from '@/lib/phoneMemo/list'
 import { CHUNK, mergeEnds } from '@/lib/phoneMemo/merge'
 import { isPhoneCode, MAX_ITEMS, readPcSay, readPhoneAsk, readPhoneItem } from '@/lib/phoneMemo/messages'
 import type { PcSay, PhoneSealed } from '@/types/phoneMemo'
-import { daySelection, pairOfItem, PHONE_CHANGED, phoneReason, plainItem, privateSource } from './phone'
+import { daySelection, pairOfItem, PHONE_CHANGED, phoneReason, privateSource } from './phone'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
 // 통로 포트: chunk·end·abort → assemble로 모은다. sent → 설정 사본·달 칸 저장·입력 묶음의 답. 화면: loadStart(번호 load로 새 불러오기 시작, 옛 달을 버림) · month(그 불러오기의 id를 점검용 모양으로) · loadPart(claim.memos·store.load의 id를 받아 둠) · memoReloadStart(비트 메모 다시 불러오기 번호 run) · ruleList(설정 화면용 규칙 목록) · check(점검) · excel(엑셀 바이트) · memoView·editMemo·memoApprove·memoSaveRetry·storeBlock·buildInputBatch·inputExcel(메모 칸, TASK-18) · memoCopied·memoUndone(복사로 완료·완료 풀기, REQ-3104). 화면이 지킬 약속은 types/precheck.ts.
@@ -1541,7 +1541,7 @@ export function createPrecheckJobs(deps: {
   // ── 폰으로 넣기(specs/phone-memo design.md 4-1 · 4-3) ──
 
   /**
-   * 지금 그날 폰으로 보낼 줄(AC-19107.1 · AC-19109.3): [비트에 입력](그날 고르기)이 보낼 줄에서 바꾸기 · 붙이기를 뗀 것.
+   * 지금 그날 폰으로 보낼 줄(AC-19107.1 · AC-19109.3): [비트에 입력](그날 고르기)이 보낼 줄 그대로(바꾸기 · 붙이기까지, 2차).
    * 특정내역 · 상병만 넣는 사람은 메모가 이미 비트에 들어간(완료 · 같은 글) 사람뿐이다: 메모가 없거나 다른 까닭으로 빠진 사람에게 폰이 "청구메모는 이미 들어가 있어요"를 보이면 안 된다(AC-19107.4).
    * dropped는 그래서 빼고 아직 세지 않은 사람(메모 없음 줄)이다. 넣을 사람이 한 번 묶음 한도(500명)를 넘으면 inputTargets가 묶음을 비우므로 빈 목록 대신 E-PHONE-TOO-BIG
    */
@@ -1561,12 +1561,12 @@ export function createPrecheckJobs(deps: {
     const done = keysOf('done')
     const nomemo = keysOf('nomemo')
     const all = built?.items ?? []
-    const items = all.filter((item) => !item.extraOnly || done.has(item.visitKey)).map((item) => plainItem(item))
+    const items = all.filter((item) => !item.extraOnly || done.has(item.visitKey))
     return { targets, built, items, dropped: all.filter((item) => item.extraOnly && nomemo.has(item.visitKey)).length }
   }
 
   /**
-   * 폰 목록(AC-19107.1 · AC-19107.6): 지금 [비트에 입력](그날 고르기)이 보낼 줄 그대로, 바꾸기 · 붙이기 없이.
+   * 폰 목록(AC-19107.1 · AC-19107.6): 지금 [비트에 입력](그날 고르기)이 보낼 줄 그대로.
    * 전화 · 주민번호 · 메일 모양이나 그 사람 이름 · 차트번호가 든 사람(ADR-106), 폰 글 모양 한도를 넘는 사람은 보내지 않고 확인 필요(PC에서 빼 둔 수)로 센다:
    * 한 사람 때문에 그날 목록 전체를 보내지 못하면 안 된다
    */
@@ -1583,7 +1583,7 @@ export function createPrecheckJobs(deps: {
       const row = rowOf.get(item.visitKey)
       const visit = visitOf.get(item.visitKey)
       if (!row || !visit) continue
-      const source: PhoneSource = { visitKey: item.visitKey, name: visit.name, date: visit.date, rxNames: row.rxNames, send: { only: item.extraOnly === true, memo: item.extraOnly ? '' : item.memo, notes: item.notes ?? [], dx: item.dx ?? [] }, warns: warnsOf.get(item.visitKey) ?? [], ...(row.extra ? { extra: row.extra } : {}), today: compareYmd(visit.date, today()) >= 0, manual: row.sameDay > 1 || row.foundByPc, chart: [...row.chartLines] }
+      const source: PhoneSource = { visitKey: item.visitKey, name: visit.name, date: visit.date, rx: row.rxRows, dx: row.dxLines ?? [], send: { only: item.extraOnly === true, memo: item.extraOnly ? '' : item.memo, notes: item.notes ?? [], dx: item.dx ?? [], ...(item.extraOnly ? {} : { replaces: item.replaces, appends: item.appends }) }, warns: warnsOf.get(item.visitKey) ?? [], ...(row.extra ? { extra: row.extra } : {}), today: compareYmd(visit.date, today()) >= 0, manual: row.sameDay > 1 || row.foundByPc, chart: [...row.chartLines] }
       if (privateSource(source, loadForbidden([visit]))) check += 1
       else sources.push(source)
     }
@@ -1599,7 +1599,7 @@ export function createPrecheckJobs(deps: {
   }
 
   /**
-   * 끝 글(AC-19109.6 · AC-19109.7): 이번에 넣으러 보냈거나 바뀌어 뺀 사람 가운데 폰에 알릴 사람(완료가 아니거나 특정내역 · 상병을 넣지 못함)만, 가린 이름 · 날짜 · 까닭.
+   * 끝 글(AC-19109.6 · AC-19109.7): 이번에 넣으러 보냈거나 바뀌어 뺀 사람 가운데 폰에 알릴 사람(완료가 아니거나 특정내역 · 상병을 넣지 못함)만, 이름 · 날짜 · 까닭.
    * code는 멈춘(또는 다 끝났지만 번호가 있는) 까닭 번호, left는 넣지 못하고 남은 사람(PC [이어서 하기]의 사람) 가운데 lines에 없는 수다 —
    * 도우미가 묶음 가운데서 멈춰 미처리로 돌려준 사람은 lines에 한 번만 나오고 다시 세지 않는다(폰 확인 필요 = lines + left, AC-19109.7)
    */
@@ -1609,7 +1609,7 @@ export function createPrecheckJobs(deps: {
       const reason = mine.has(line.key) ? phoneReason(line) : null
       return reason === null ? [] : [{ line, reason }]
     })
-    const lines = await Promise.all(shown.map(async ({ line, reason }) => ({ id: await itemId(line.key), name: maskName(line.name ?? '').slice(0, 40), date: line.date ?? `${line.month}-01`, reason })))
+    const lines = await Promise.all(shown.map(async ({ line, reason }) => ({ id: await itemId(line.key), name: (line.name ?? '').slice(0, 40), date: line.date ?? `${line.month}-01`, reason })))
     const listed = new Set(shown.map(({ line }) => line.key))
     const left = [...lastLeft].filter((key) => !listed.has(key)).length
     return { k: 'done', entered: result.entered, lines, stopped: result.status !== 'finished', code: isPhoneCode(result.code) ? result.code : null, left }
@@ -1757,7 +1757,7 @@ export function createPrecheckJobs(deps: {
       case 'ask':
         return answer({ k: 'ask' })
       case 'list':
-        return answer({ k: 'list', day: msg.day })
+        return answer({ k: 'list', day: msg.day, ...(msg.auto ? { auto: true as const } : {}) })
       case 'edit': {
         // 답은 그 PC에 저장했다는 답이 온 뒤에 성공이다(AC-19108.2). 고치지 못했으면 번호로 답한다
         const refuse = (code: string) => answer({ k: 'edit', day: msg.day, ok: false, code })
@@ -2141,9 +2141,12 @@ export function createPrecheckJobs(deps: {
         lastLearn.clear()
         waitFrom.clear() // 같은 진료 가리기는 이 불러오기 안에서만이다(claim-memo-tune AC-9403.3·AC-9406.1)
         missFrom.clear()
-        approved.clear()
-        declined.clear()
-        appended.clear() // 새 불러오기에서 저절로 붙이지 않는다(AC-6611.2)
+        // 폰이 부른 다시 읽기는 PC에서 고른 것을 남긴다: 자동 승인이 [바꾸지 않기]를 누른 메모를 지우면 안 된다(phone-memo AC-19107.1). 비트 글이 바뀐 승인 · 붙이기는 견줄 때 풀린다(visitMemos · withAppend)
+        if (m.keepChoices !== true) {
+          approved.clear()
+          declined.clear()
+          appended.clear() // 새 불러오기에서 저절로 붙이지 않는다(AC-6611.2)
+        }
         held.clear()
         foundByPc.clear()
         afterEntry.clear()

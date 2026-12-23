@@ -1072,7 +1072,7 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     fix: '비트 PC 청구 탭에서 [폰 연결하기]를 먼저 누르고 10분 안에 [이 폰 연결]을 눌러 주세요.',
   },
   'E-PHONE-BUSY': {
-    what: 'PC에서 청구 탭을 쓰는 중이에요',
+    what: 'PC를 쓰는 중이에요',
     fix: 'PC에서 하던 일이 끝나면 다시 해 주세요.',
   },
   'E-PHONE-NEED-PC': {
