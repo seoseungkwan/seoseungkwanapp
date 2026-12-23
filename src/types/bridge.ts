@@ -10,13 +10,16 @@ import type { RevisitLink, RevisitPing, RevisitStatus } from './revisit'
  * 숫자·상태 명령: 답은 result 하나(모양을 검사해 돌려준다, AC-004.6). hello는 Bridge.hello()로만 부른다.
  * revisit.status·link·ping(spec revisit-sync design.md 3-9)은 환자 자료 아님 — 숫자·참거짓·짧은 글자만(lib/revisit/reply가 본다)
  * closing.codes·day·findCodes와 erp.open(spec erp-tab design.md 2-2)도 환자 자료 아님 — 날짜별 집계·처방 코드·채울 숫자 쪽지뿐(closingResult가 본다)
+ * erp.fill·fillState·fillStop(spec phone-erp design.md 4절, PHONE_ERP_HELPER부터)도 환자 자료 아님 — 폰이 서명한 쪽지 글·날짜·셈·걸음뿐
  * phone.pair·off·links와 bit.listPeriod(spec phone-memo design.md 6-1, PHONE_HELPER부터)도 환자 자료 아님 — 짝 id·공개 열쇠·폰 이름·짝지은 때·비트 내원내역 기간뿐
  */
 export type SmallCommand = 'bit.check' | 'bit.register' | 'claim.dates'
   | 'revenue.days'
   | 'revisit.status' | 'revisit.link' | 'revisit.ping'
-  | ClosingCommand | 'erp.open'
+  | ClosingCommand | 'erp.open' | ErpFillCommand
   | PhoneCommand | 'bit.listPeriod'
+/** 폰에서 시킨 ERP 채우기(spec phone-erp): 시작은 폰 서명이 맞아야 하고, 상태 묻기 · 멈추기는 창을 켜지 않는다 */
+export type ErpFillCommand = 'erp.fill' | 'erp.fillState' | 'erp.fillStop'
 /** 폰 짝 명령(spec phone-memo): 짓기는 그 PC 도우미 창 [연결]로만 된다 */
 export type PhoneCommand = 'phone.pair' | 'phone.off' | 'phone.links'
 /** 환자 자료 명령: 답은 늘 chunk … end(통로는 풀지 않는다, AC-004.5) */
@@ -88,6 +91,10 @@ export type ArgsMap = {
   'closing.findCodes': { text: string }
   // 도우미가 ERP 창을 열고 쪽지를 싣는다. 부르기 전에 readFillJob을 지난 것만 넘긴다(도우미도 다시 본다)
   'erp.open': { job: FillJob }
+  // job은 폰이 서명한 쪽지 글(JSON 글자) 그대로다. 글자가 하나라도 다르면 도우미가 E-PHONE-SIGN으로 거절한다. 나머지 넷은 bit.input remote의 link · at · nonce · sig와 같은 꼴
+  'erp.fill': { job: string; link: string; at: string; nonce: string; sig: string }
+  'erp.fillState': Empty
+  'erp.fillStop': Empty
   // 짝 id(소문자 uuid) · 공개 열쇠 셋(raw 65바이트 base64) · PC 한 번 값(16바이트 base64 24자, 잠금 값에 쓴 것) · 폰 이름(1~20자).
   // 도우미가 짝 숫자(ssk-phone-pair/2)를 스스로 셈해 창에 보인다(spec phone-memo AC-19105.1 · design.md 2-2)
   'phone.pair': { link: string; pcKey: string; phoneKey: string; signKey: string; pcNonce: string; label: string }
@@ -121,6 +128,10 @@ export type ResultMap = {
   'closing.day': ClosingDay
   'closing.findCodes': FoundCodes
   'erp.open': { v: 1; opened: true; browser: 'chrome' | 'edge' }
+  // 창을 열고 넘겼다(끝난 것이 아니다): 어디까지 했는지는 erp.fillState로 묻는다
+  'erp.fill': { v: 1; started: true; browser: 'chrome' | 'edge' }
+  'erp.fillState': ErpFillState
+  'erp.fillStop': { v: 1; ok: true }
   'phone.pair': { paired: boolean }
   'phone.off': { ok: true }
   'phone.links': { links: PhoneLinkRow[] }
@@ -128,6 +139,37 @@ export type ResultMap = {
   /** idle = 그 PC의 마우스 · 키보드를 쓰지 않은 초(못 재면 null, 도우미 0.32.1부터) */
   'bit.listPeriod': { from: string | null; to: string | null; idle: number | null }
 } & Record<SheetCommand, SheetResult>
+/** 지금 걸음: open 창 여는 중(아직 첫 신호 없음) · scan 살펴보기 · fill 칸 채우기 · save 저장 */
+export type ErpFillStep = 'open' | 'scan' | 'fill' | 'save'
+/** 도는 채우기. id = 쪽지 이름표, days = 진료가 있는 날 수, i·of = 지금 걸음에서 몇째 · 모두(모르면 0), day = 지금 날(모르면 null) */
+export type ErpFillRun = { id: string; from: string; to: string; days: number; i: number; of: number; day: string | null; step: ErpFillStep }
+/** 끝난 채우기의 셈(erp-fill의 report에서 skipped만 진료 0건 날을 뺀 것): days 저장한 날 · cells 넣은 칸 · skipped 건너뛴 날(확정 등) · failed 저장 못 한 날 · missed 넣지 못한 칸 · why 첫 까닭 */
+export type ErpFillReport = {
+  s: 'done' | 'failed' | 'blocked' | 'stopped' | 'login' | 'hospital' | 'elsewhere'
+  days: number
+  cells: number
+  skipped: number
+  failed: number
+  missed: number
+  why:
+    | 'dialog'
+    | 'todayOnly'
+    | 'noSaveBar'
+    | 'readOnly'
+    | 'noSaveButton'
+    | 'dateChanged'
+    | 'cellsMissing'
+    | 'unexpected'
+    | 'draft'
+    | 'load'
+    | 'w1'
+    | 'w2'
+    | 'none'
+}
+/** 끝난 채우기. at = 끝난 때(ms), blank = 진료 있는 날들의 빈칸 수, report가 null이면 결과를 모른다(창이 닫힘 · 신호 없음 · 채우다 로그인 화면으로 바뀜) */
+export type ErpFillEnd = { id: string; at: number; from: string; to: string; days: number; blank: number; report: ErpFillReport | null }
+/** 폰에서 시킨 채우기의 지금(ERP 창이 있는 동안만 기억한다) */
+export type ErpFillState = { v: 1; state: 'none' } | { v: 1; state: 'run'; run: ErpFillRun } | { v: 1; state: 'end'; end: ErpFillEnd }
 /** 도우미에 저장된 폰 짝 한 줄(서명 열쇠 · 마지막 승인 때는 도우미 밖으로 나오지 않는다). pairedAt은 ISO 글자(UTC) */
 export type PhoneLinkRow = { link: string; label: string; pairedAt: string }
 export type ResultOf<C extends CallCommand> = ResultMap[C]

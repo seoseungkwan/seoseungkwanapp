@@ -39,7 +39,7 @@ public static class FillScript
     /// <summary>쪽지(FillJobCheck가 다시 쓴 JSON)를 실은 글.</summary>
     public static string Build(string jobJson) => Build(jobJson, Load(), Origin);
 
-    /// <summary>ERP 자동 마감(spec erp-auto design.md 8절): 부르는 줄에 셋째 인자 {auto, skipConfirmed}를 붙인다. options가 null이면 Build(jobJson)과 같다.</summary>
+    /// <summary>ERP 자동 마감(spec erp-auto design.md 8절): 부르는 줄에 셋째 인자 {auto, skipConfirmed}를 붙인다(폰으로 채우기만 steps를 더한다, spec phone-erp design.md 5절). options가 null이면 Build(jobJson)과 같다.</summary>
     public static string Build(string jobJson, FillOptions? options) => Build(jobJson, Load(), Origin, options);
 
     /// <summary>프로그램과 주소를 바꿔 끼운 글. 시험과 scripts/erp-window-try.ps1(가짜 ERP 화면)만 쓴다 — 도우미에는 이리로 오는 길이 없다.</summary>
@@ -59,5 +59,5 @@ public static class FillScript
     }
 
     private static string Third(FillOptions? options) => options == null ? ""
-        : ", {\"auto\":" + (options.Auto ? "true" : "false") + ",\"skipConfirmed\":" + (options.SkipConfirmed ? "true" : "false") + "}";
+        : ", {\"auto\":" + (options.Auto ? "true" : "false") + ",\"skipConfirmed\":" + (options.SkipConfirmed ? "true" : "false") + (options.Steps ? ",\"steps\":true" : "") + "}";
 }

@@ -40,6 +40,8 @@ public sealed class ErpWindowParts
 /// (Runtime.executionContextsCleared), 그 자리가 없어지거나 화면이 죽으면, 탭이 닫히거나 떨어지면(Target.detachedFromTarget) 곧바로 풀린다.
 /// 쪽지: 여기에는 두지 않는다(브라우저에 넣은 프로그램의 번호만 든다). drop이거나, 마지막으로 바쁨이 풀린 때(없으면 넣은 때)부터 30분이 지나면 프로그램을 뺀다 →
 /// 그 뒤 연 화면에는 나오지 않는다.
+/// 폰으로 채우기(FillOptions.Steps, spec phone-erp design.md 5절)만: 걸음(step:)을 Stepped로 알리고, 결과 없이 끊기면 프로그램을 바로 빼고 Lost로 알리며,
+/// 멈추기(Halt)는 그 자리에서 한 줄을 돌려 부탁한다. 사람이 연 쪽지 · ERP 자동 마감에서는 이 셋이 없다.
 /// </summary>
 public sealed class ErpWindow : IDisposable
 {
@@ -47,6 +49,10 @@ public sealed class ErpWindow : IDisposable
     public static readonly TimeSpan KeepJob = TimeSpan.FromMinutes(30);
 
     private const string FirstTabUrl = "about:blank";
+
+    /// <summary>채우는 화면에 멈추기를 부탁하는 한 줄(erp-fill이 steps일 때만 두는 문). 없으면 아무 일도 없다.</summary>
+    private const string HaltLine = "globalThis.sskErpFillHalt?.()";
+
     private static readonly TimeSpan FirstTabPoll = TimeSpan.FromMilliseconds(100);
 
     private readonly CdpClient browser;
@@ -64,6 +70,9 @@ public sealed class ErpWindow : IDisposable
     private int? busyContext;
     private DateTimeOffset idleSince;
 
+    /// <summary>지금 넣은 쪽지가 폰으로 채우기(Steps)다.</summary>
+    private bool stepped;
+
     /// <summary>새 쪽지를 넣었고 아직 새 화면이 열리지 않았다: 지금 화면(앞 쪽지)이 보내는 drop은 새 쪽지를 지우지 않는다.</summary>
     private bool switching;
 
@@ -76,6 +85,15 @@ public sealed class ErpWindow : IDisposable
 
     /// <summary>erp-fill auto가 report:를 보냈다(그때 넣은 프로그램은 지운 뒤). 브라우저 읽기 스레드가 아닌 곳에서 부른다.</summary>
     public event Action<ErpReport>? Reported;
+
+    /// <summary>erp-fill이 걸음(step:)을 보냈다(FillOptions.Steps일 때만). 브라우저 읽기 스레드에서 온 차례대로 부르므로, 받는 쪽은 거기서 브라우저를 부르지 않는다.</summary>
+    public event Action<FillStep>? Stepped;
+
+    /// <summary>
+    /// Steps로 넣은 채우기가 결과 없이 끊겼다(탭 닫힘 · 화면 죽음 · 채우던 자리가 없어짐). 다시 열린 화면에서 혼자 채우지 않게 넣은 프로그램은 바로 빼고 그 화면도 멈춘다.
+    /// Stepped와 같은 스레드에서 부른다.
+    /// </summary>
+    public event Action? Lost;
 
     /// <summary>채우고 저장하는 중인가.</summary>
     public bool IsBusy
@@ -120,6 +138,7 @@ public sealed class ErpWindow : IDisposable
                     {
                         old = script;
                         script = added;
+                        stepped = options?.Steps == true;
                         idleSince = parts.Now();
                         switching = true;
                     }
@@ -140,6 +159,73 @@ public sealed class ErpWindow : IDisposable
                 // 반쯤 넣은 것을 남기지 않는다. 앞 쪽지도 함께 잊는다(웹이 다시 누르면 새로 넣는다)
                 if (tab != null && added != null) Abandon(tab, added);
                 return ErpErrors.Open;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 지금 화면의 채우기에 멈추기를 부탁한다(채우는 중이면 그날 저장까지 하고, 살펴보는 중이면 바로 멈춘다). 새 부르기 이름 없이, 새 화면에 넣는 글과 같은 길로
+    /// 한 줄을 지금 화면에도 바로 돌리고(runImmediately) 곧 뺀다. 그 칸을 모르는 옛 브라우저면 아무 일도 없다. 부탁을 보냈으면 true.
+    /// </summary>
+    public bool Halt()
+    {
+        lock (work)
+        {
+            string? tab;
+            lock (state) tab = session;
+            if (tab == null) return false;
+            try
+            {
+                Remove(tab, Add(tab, HaltLine, now: true));
+                return true;
+            }
+            catch (CdpException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 신호가 없는 채우기를 놓는다(spec phone-erp AC-19404.6): 넣은 프로그램을 빼 다음 화면에서 뒤늦게 혼자 채우지 않게 하고, 지금 화면이 깨어나도 멈추게 부탁한다.
+    /// 그 화면의 늦은 걸음 · 결과는 버린다. 바쁨도 풀려 새 쪽지를 받는다.
+    /// </summary>
+    public void Drop()
+    {
+        lock (work)
+        {
+            string? tab;
+            string? old;
+            lock (state)
+            {
+                tab = session;
+                old = script;
+                script = null;
+                stepped = false;
+                switching = true;
+                Release();
+            }
+            if (tab == null) return;
+            if (old != null) Abandon(tab, old);
+            Halt();
+        }
+    }
+
+    /// <summary>그 창을 앞으로 가져온다(사람이 로그인하게). 못 하면 그대로 둔다.</summary>
+    public void ToFront()
+    {
+        lock (work)
+        {
+            string? tab;
+            lock (state) tab = session;
+            if (tab == null) return;
+            try
+            {
+                Call("Page.bringToFront", null, tab);
+            }
+            catch (CdpException)
+            {
+                // 창이 닫혔거나 답이 없다: 폰에는 결과가 그대로 간다
             }
         }
     }
@@ -256,11 +342,15 @@ public sealed class ErpWindow : IDisposable
         return null;
     }
 
-    private string Add(string tab, string source) =>
+    /// <param name="tab">우리 탭.</param>
+    /// <param name="source">새 화면마다 돌 글.</param>
+    /// <param name="now">지금 화면에서도 바로 돌린다(멈추기 한 줄만).</param>
+    private string Add(string tab, string source, bool now = false) =>
         Text(Call("Page.addScriptToEvaluateOnNewDocument", w =>
         {
             w.WriteString("source", source);
             w.WriteString("worldName", FillScript.WorldName);
+            if (now) w.WriteBoolean("runImmediately", true);
         }, tab), "identifier");
 
     private void Remove(string tab, string identifier) =>
@@ -307,34 +397,46 @@ public sealed class ErpWindow : IDisposable
     {
         if (e.Method == "Target.detachedFromTarget")
         {
-            var lost = Field(e.Params, "sessionId");
+            var closed = Field(e.Params, "sessionId");
+            bool cut;
             lock (state)
             {
-                if (session == null || lost != session) return;
+                if (session == null || closed != session) return;
+                cut = stepped && script != null;
                 session = null;
                 script = null;
                 switching = false;
                 Release();
             }
+            if (cut) Lost?.Invoke();
             return;
         }
 
         string? dropped = null;
         ErpReport? report = null;
+        FillStep? step = null;
+        var lost = false;
+        // 화면을 떠났다: 프로그램을 빼기 전에 새 화면이 먼저 열려 거기서 처음부터 또 돌 수 있다(폰으로 채우기만 막는다)
+        var left = false;
         lock (state)
         {
             if (session == null || e.SessionId != session) return;
             switch (e.Method)
             {
                 case "Runtime.executionContextsCleared":
+                    // 살펴보는 중에 새로 열린 화면에서는 처음부터 다시 살펴본다. 채우던 중이면 끊긴 것이다
+                    lost = busy && !switching;
                     switching = false;
                     Release();
                     break;
                 case "Inspector.targetCrashed":
+                    lost = true;
                     Release();
                     break;
                 case "Runtime.executionContextDestroyed":
-                    if (busyContext != null && Number(e.Params, "executionContextId") == busyContext) Release();
+                    if (busyContext == null || Number(e.Params, "executionContextId") != busyContext) return;
+                    lost = true;
+                    Release();
                     break;
                 case "Runtime.bindingCalled":
                     if (Field(e.Params, "name") != FillScript.BindingName) return;
@@ -345,8 +447,17 @@ public sealed class ErpWindow : IDisposable
                         report = ErpReport.Parse(payload.Substring(ErpReport.Prefix.Length));
                         if (report == null || switching) return;
                         Release();
+                        left = stepped && report.LeftPage;
                         dropped = script;
                         script = null;
+                        break;
+                    }
+                    if (payload != null && payload.StartsWith(FillStep.Prefix, StringComparison.Ordinal))
+                    {
+                        if (!stepped || script == null || switching) return;
+                        step = FillStep.Parse(payload);
+                        // 오래 살펴보는 동안에는 낡은 쪽지가 아니다
+                        if (step != null) idleSince = parts.Now();
                         break;
                     }
                     switch (payload)
@@ -367,7 +478,17 @@ public sealed class ErpWindow : IDisposable
                     }
                     break;
             }
+            // 끊긴 것을 다루는 것은 폰으로 채우기뿐이다. 사람이 연 쪽지는 새로 연 화면에서 다시 보인다
+            lost &= stepped && script != null;
+            if (lost)
+            {
+                left = e.Method != "Inspector.targetCrashed";
+                dropped = script;
+                script = null;
+            }
         }
+        if (step != null) Stepped?.Invoke(step);
+        if (lost) Lost?.Invoke();
         // 여기(읽기 스레드)서 부르면 답을 읽을 사람이 없다
         var tab = e.SessionId!;
         if (report != null)
@@ -377,12 +498,30 @@ public sealed class ErpWindow : IDisposable
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 if (gone != null) Abandon(tab, gone);
+                if (left) HaltLeftover();
                 Reported?.Invoke(done);
             });
             return;
         }
         if (dropped == null) return;
-        ThreadPool.QueueUserWorkItem(_ => Abandon(tab, dropped));
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Abandon(tab, dropped);
+            if (left) HaltLeftover();
+        });
+    }
+
+    /// <summary>빠진 프로그램이 새로 열린 화면에서 이미 돌고 있으면 멈춘다. 그새 새 쪽지를 넣었으면(그 화면은 곧 바뀐다) 하지 않는다.</summary>
+    private void HaltLeftover()
+    {
+        lock (work)
+        {
+            lock (state)
+            {
+                if (script != null) return;
+            }
+            Halt();
+        }
     }
 
     /// <summary>바쁨을 푼다. 풀린 때부터 30분을 센다(이미 풀려 있으면 시계를 되감지 않는다).</summary>

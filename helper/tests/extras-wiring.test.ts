@@ -94,10 +94,10 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
   })
 
   // EXTRA_HELPER는 이 칸을 처음 제대로 쓰는 판에 둔다: 새 판이 깔리는 몇 분 동안 칸이 사라지지 않는다(0.31.2는 비트에 다른 글이 있으면 넘어갈 뿐이다)
-  it('AC-18505.3 도우미 판은 0.32.1이고 웹의 LATEST_HELPER와 같으며 EXTRA_HELPER는 0.31.2 · MADE_NOTE_HELPER는 0.31.5 그대로다', () => {
-    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.32.1')
+  it('AC-18505.3 도우미 판은 0.33.0이고 웹의 LATEST_HELPER와 같으며 EXTRA_HELPER는 0.31.2 · MADE_NOTE_HELPER는 0.31.5 그대로다', () => {
+    expect(raw('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.33.0')
     const versions = readFileSync(path.join(HELPER, '..', 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
-    expect(versions).toContain("LATEST_HELPER = '0.32.1'")
+    expect(versions).toContain("LATEST_HELPER = '0.33.0'")
     expect(versions).toContain("EXTRA_HELPER = '0.31.2'")
     expect(versions).toContain("MADE_NOTE_HELPER = '0.31.5'")
   })

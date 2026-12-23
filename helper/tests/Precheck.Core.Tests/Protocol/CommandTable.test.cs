@@ -59,7 +59,8 @@ public class CommandTableTests
     // revisit-sync AC-9715.1: 리비짓 명령 넷(status·link·ping은 환자 자료 아님, push는 환자 자료 보내기)을 더했다
     // erp-tab AC-11402.1: ERP 마감 명령 셋(closing.*)과 erp.open(모두 환자 자료 아님)을 더했다
     // phone-memo AC-19115.1: 폰 짝 명령 셋(phone.*)과 bit.listPeriod(모두 환자 자료 아님)를 더했다
-    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 AC-19115.1 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open + 폰 phone.* 3개 · bit.listPeriod가 있고 환자 자료 여부가 맞다")]
+    // phone-erp AC-19406.2: 폰에서 시킨 채우기 명령 셋(erp.fill · fillState · fillStop, 모두 환자 자료 아님)을 더했다
+    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 AC-19115.1 AC-19406.2 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open + 폰 phone.* 3개 · bit.listPeriod + 폰으로 ERP 채우기 erp.fill · fillState · fillStop이 있고 환자 자료 여부가 맞다")]
     public void TableHasTwelveCommands()
     {
         var patient = new[] { "claim.month", "claim.memos", "store.load", "store.save", "bit.input", "sam.latest", "contact.targets", "stats.rows",
@@ -69,6 +70,7 @@ public class CommandTableTests
             "sheet.status", "sheet.code", "sheet.link", "sheet.import", "sheet.ping", "sheet.catalog", "sheet.months", "sheet.fill",
             "revisit.status", "revisit.link", "revisit.ping",
             "closing.codes", "closing.day", "closing.findCodes", "erp.open",
+            "erp.fill", "erp.fillState", "erp.fillStop",
             "phone.pair", "phone.off", "phone.links", "bit.listPeriod" };
 
         Assert.Equal(patient.Concat(notPatient).OrderBy(n => n, StringComparer.Ordinal),
@@ -672,12 +674,12 @@ public class CommandTableTests
         Assert.Equal(expected, Check("contact.targets", args));
     }
 
-    [Fact(DisplayName = "AC-11315.1 AC-19115.1 카톡 명령 이름은 없다: 명령 33개(ERP 마감 넷 · 폰 넷을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
+    [Fact(DisplayName = "AC-11315.1 AC-19115.1 카톡 명령 이름은 없다: 명령 36개(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
     public void KakaoAddsNoCommandName()
     {
         using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var names = doc.RootElement.GetProperty("commands").EnumerateObject().Select(p => p.Name).ToList();
-        Assert.Equal(33, names.Count);
+        Assert.Equal(36, names.Count);
         Assert.DoesNotContain(names, name => name.IndexOf("kakao", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("solapi", StringComparison.OrdinalIgnoreCase) >= 0);
         Assert.False(Table.Has("kakao.send"));
         var ask = doc.RootElement.GetProperty("commands").GetProperty("contact.targets").GetProperty("args").GetProperty("ask");
@@ -828,13 +830,13 @@ public class CommandTableTests
 
     private static string ClosingArgs(params string[] groups) => "{\"date\":\"2026-11-09\",\"groups\":[" + string.Join(",", groups) + "]}";
 
-    [Fact(DisplayName = "AC-11402.1 commands.json의 마감 명령 셋과 erp.open은 revisit.push 뒤(표 맨 끝)에 있고 모두 환자 자료 아님·보내기 아님·확인 창 없음이다")]
+    [Fact(DisplayName = "AC-11402.1 commands.json의 마감 명령 셋과 erp.open은 revisit.push 뒤(표 끝, 폰으로 채우기 erp.fill 셋 바로 앞)에 있고 모두 환자 자료 아님·보내기 아님·확인 창 없음이다")]
     public void ErpCommandsEndTheTable()
     {
         using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var commands = doc.RootElement.GetProperty("commands");
         var names = commands.EnumerateObject().Select(p => p.Name).ToArray();
-        Assert.Equal(ErpNames, names.Skip(names.Length - 4).ToArray());
+        Assert.Equal(ErpNames, names.Skip(names.Length - 7).Take(4).ToArray());
         Assert.Equal(Array.IndexOf(names, "revisit.push") + 1, Array.IndexOf(names, "closing.codes"));
         foreach (var name in ErpNames)
         {

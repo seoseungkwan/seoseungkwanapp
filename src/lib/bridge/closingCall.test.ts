@@ -157,10 +157,10 @@ describe('AC-11402.1 화면 통로로 마감 명령 셋과 erp.open 부르기', 
     ])
   })
 
-  it('AC-11402.1 표에 없는 명령(closing.month·erp.fill)은 보내지 않고 거절한다', async () => {
+  it('AC-11402.1 표에 없는 명령(closing.month·erp.close)은 보내지 않고 거절한다', async () => {
     const t = await ready()
     const call = t.screen.call as unknown as (cmd: string, args: unknown) => Promise<unknown>
-    for (const cmd of ['closing.month', 'closing.Day', 'erp.fill']) {
+    for (const cmd of ['closing.month', 'closing.Day', 'erp.close']) {
       await expect(call(cmd, {}), cmd).rejects.toMatchObject({ code: 'E-BRIDGE-REJECTED' })
     }
     expect(t.port.sent).toHaveLength(1)

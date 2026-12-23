@@ -9,6 +9,9 @@
 //     'running' 채우고 저장하기 시작 · 'idle' 멈춤 · 끝 · 화면 안 이동으로 그만둠 · 'drop' 닫음(쪽지를 지워 달라)
 //   ERP 자동 마감(spec erp-auto design.md 8절)이 셋째 인자 {auto:true, skipConfirmed}를 주면 승인 없이 채우고, 끝나거나 멈추면
 //   'report:{s, days, cells, skipped, failed, missed, why}' 하나 → 'drop'으로 끝난다(칸 값 · 병원 이름 · 화면 글 없음, 쪽지 하나는 이 문서에서 한 번만)
+//   폰으로 채우기(spec phone-erp design.md 5절)가 거기에 steps:true를 더하면 그때만 두 가지가 더 있다:
+//   · 날마다 'step:<몇째>:<모두>:<YYYY-MM-DD>:<scan|fill|save>' — scan은 살펴볼 날, fill은 그날 채우기 시작, save는 첫 저장 바로 앞
+//   · 이 자리에 멈추는 문 globalThis.sskErpFillHalt() — 채우는 중이면 그날 두 저장까지 하고, 그 전이면 바로 report stopped로 끝난다. 끝난 뒤에는 아무 일도 없다
 // - 새 화면마다 처음(document_start)에 넣어도 된다: 문서가 준비된 뒤 시작한다. 맨 위 창이고 주소가 ERP일 때만 돈다
 //
 // 흐름: 로그인 화면 · 다른 화면이면 안내만(주소로만 안다, 로그인 칸은 찾지도 읽지도 않음) → 마감일지 화면이면 저절로 살펴보기(scanRange) →
@@ -29,7 +32,12 @@ export type Signal = 'running' | 'idle' | 'drop'
  * ERP 자동 마감(spec erp-auto design.md 8절)이 넣은 쪽지. 승인 없이 채우고, 끝나거나 멈추면 report(`report:{…}`) 하나 → 'drop'으로 끝난다.
  * report는 sskErpFillStart가 같은 신호 통로로 보낸다
  */
-export type AutoOptions = { skipConfirmed: boolean; report: (text: string) => void }
+export type AutoOptions = {
+  skipConfirmed: boolean
+  report: (text: string) => void
+  /** 폰으로 채우기(steps:true)에만 있다: 걸음 한 줄 */
+  step?: (text: string) => void
+}
 
 /** report:의 상태 */
 export type ReportStatus = 'done' | 'failed' | 'blocked' | 'stopped' | 'login' | 'hospital' | 'elsewhere'
@@ -54,7 +62,7 @@ export type ReportWhy = (typeof REPORT_WHY)[number]
 export type Report = { s: ReportStatus; days: number; cells: number; skipped: number; failed: number; missed: number; why: ReportWhy }
 
 /** 이 문서에서 이미 report를 보낸 쪽지 번호(쪽 안 기억, 저장소 아님) */
-type UsedWindow = Window & { sskErpFillUsed?: string[] }
+type UsedWindow = Window & { sskErpFillUsed?: string[]; sskErpFillHalt?: () => void }
 
 /** 화면 안 이동을 보는 간격 */
 export const WATCH_MS = 500
@@ -79,13 +87,16 @@ type Place = 'login' | 'closing' | 'opening' | 'late' | 'elsewhere'
  */
 type Flow = { phase: 'scanning' | 'confirm' | 'running' | 'paused' | 'done'; scan?: ScanSummary; run?: RunSummary; halt: boolean }
 
-/** 안내를 만들고 화면을 지킨다. stop()은 안내를 떼고 보기를 멈춘다(신호는 보내지 않음). open은 [마감일지 열기](시험이 바꿔 끼움) */
+/**
+ * 안내를 만들고 화면을 지킨다. stop()은 안내를 떼고 보기를 멈춘다(신호는 보내지 않음). open은 [마감일지 열기](시험이 바꿔 끼움).
+ * halt()는 auto의 멈추기다: 채우는 중이면 지금 날의 두 저장까지 하고, 그 전이면 바로 stopped로 끝난다
+ */
 export function startPage(
   win: Window,
   job: FillJob,
   signal: (word: Signal) => void,
   options: { open?: () => void; auto?: AutoOptions } = {},
-): { stop(): void } {
+): { stop(): void; halt(): void } {
   const doc = win.document
   const auto = options.auto
   const open = options.open ?? (() => win.location.assign(ERP_URL))
@@ -129,6 +140,18 @@ export function startPage(
     end()
     auto.report(`report:${JSON.stringify(report)}`)
     signal('drop')
+  }
+
+  /** 폰으로 채우기: 지금 걸음. date가 없으면(다 끝남) 보내지 않는다 */
+  function step(i: number, of: number, date: string | undefined, name: 'scan' | 'fill' | 'save') {
+    if (date !== undefined) auto?.step?.(`step:${i}:${of}:${date}:${name}`)
+  }
+
+  /** auto: 멈추기. 저장하다 만 날이 생기지 않게 채우는 중에는 표시만 하고, runRange가 다음 날짜를 바꾸기 전에 본다 */
+  function halt() {
+    if (!auto || ended) return
+    if (flow?.phase === 'running') flow.halt = true
+    else finish('stopped')
   }
 
   function setBusy(on: boolean) {
@@ -197,7 +220,9 @@ export function startPage(
     f.phase = 'scanning'
     const total = days.open.length
     const progress = (done: number) => {
-      if (flow === f) dock.show({ kind: 'scanning', total, done, ...(auto ? { auto: true as const } : {}) })
+      if (flow !== f) return
+      dock.show({ kind: 'scanning', total, done, ...(auto ? { auto: true as const } : {}) })
+      step(done + 1, total, days.open[done], 'scan')
     }
     progress(0)
     // 막 열린 화면은 지금 날을 불러오는 중일 수 있다: 다 그려진 뒤 시작하고, 오늘만 여는 계정이면 날마다 기다리지 않고 바로 알린다
@@ -236,11 +261,23 @@ export function startPage(
     f.phase = 'running'
     f.halt = false
     setBusy(true)
+    const deps = depsFor(f)
+    let day = ''
+    const mark = (name: 'fill' | 'save') => step(rest.indexOf(day) + 1, rest.length, day, name)
     const out = await runRange(
       rest,
-      depsFor(f),
+      {
+        ...deps,
+        save(which) {
+          if (which === 'w1') mark('save')
+          return deps.save(which)
+        },
+      },
       (saved, current) => {
-        if (flow === f) dock.show({ kind: 'running', total: prior.total, saved, current, stopping: f.halt, ...(auto ? { auto: true as const } : {}) })
+        if (flow !== f) return
+        dock.show({ kind: 'running', total: prior.total, saved, current, stopping: f.halt, ...(auto ? { auto: true as const } : {}) })
+        day = current
+        mark('fill')
       },
       () => f.halt,
       prior,
@@ -342,11 +379,11 @@ export function startPage(
   // 다른 사이트 · 새로고침으로 떠날 때. 뒤로 가기로 이 화면이 그대로 되살아나면 보기(0.5초)가 처음부터 다시 시작한다
   win.addEventListener('pagehide', hide)
   watch()
-  return { stop: end }
+  return { stop: end, halt }
 }
 
 /** 도우미가 부르는 문(머리 글의 약속). 쪽지가 틀리거나 ERP 맨 위 창이 아니면 아무것도 하지 않는다.
- * 셋째 인자는 ERP 자동 마감 옵션 {auto:true, skipConfirmed}(spec erp-auto design.md 8절). 시험은 셋째(옛 길) · 넷째 자리에 창을 준다 */
+ * 셋째 인자는 ERP 자동 마감 옵션 {auto:true, skipConfirmed}(spec erp-auto design.md 8절), 폰으로 채우기는 steps:true를 더한다. 시험은 셋째(옛 길) · 넷째 자리에 창을 준다 */
 export function sskErpFillStart(raw: unknown, channel: unknown, third?: unknown, fourth?: Window): void {
   const given = isWindow(third) ? third : fourth
   const win = given ?? window
@@ -364,18 +401,31 @@ export function sskErpFillStart(raw: unknown, channel: unknown, third?: unknown,
       // 도우미와 끊겼다: 알릴 곳이 없을 뿐 화면 일은 그대로 한다
     }
   }
-  const report = (text: string) => {
-    if (typeof channel !== 'function' || !text.startsWith('report:')) return
+  const line = (head: 'report:' | 'step:') => (text: string) => {
+    if (typeof channel !== 'function' || !text.startsWith(head)) return
     try {
       channel(text)
     } catch {
       // 도우미와 끊겼다
     }
   }
-  const auto: AutoOptions | undefined = options ? { skipConfirmed: options.skipConfirmed, report } : undefined
+  const auto: AutoOptions | undefined = options
+    ? { skipConfirmed: options.skipConfirmed, report: line('report:'), ...(options.steps ? { step: line('step:') } : {}) }
+    : undefined
+  // 멈추는 문은 문서가 준비되기 전에도 받는다: 그때 부른 것은 기억했다가 시작하자마자 멈춘다
+  let page: ReturnType<typeof startPage> | null = null
+  let halted = false
+  if (options?.steps) {
+    ;(win as UsedWindow).sskErpFillHalt = () => {
+      halted = true
+      page?.halt()
+    }
+  }
   // 한 문서에 하나만: 이미 안내가 있으면 두지 않는다(둘이 함께 채우고 저장하지 않게). 새 쪽지는 도우미가 화면을 다시 열어 넣는다
   const begin = () => {
-    if (!win.document.getElementById(HOST_ID)) startPage(win, job, signal, auto ? { auto } : {})
+    if (win.document.getElementById(HOST_ID)) return
+    page = startPage(win, job, signal, auto ? { auto } : {})
+    if (halted) page.halt()
   }
   if (win.document.readyState === 'loading') win.addEventListener('DOMContentLoaded', begin, { once: true })
   else begin()
@@ -385,9 +435,9 @@ function isWindow(value: unknown): value is Window {
   return typeof value === 'object' && value !== null && 'document' in value && 'location' in value
 }
 
-/** {auto:true, skipConfirmed?}만 auto다. 그 밖(없음 · 다른 모양)은 사람 길 */
-function readAutoOptions(value: unknown): { skipConfirmed: boolean } | null {
+/** {auto:true, skipConfirmed?, steps?}만 auto다. 그 밖(없음 · 다른 모양)은 사람 길 */
+function readAutoOptions(value: unknown): { skipConfirmed: boolean; steps: boolean } | null {
   if (typeof value !== 'object' || value === null) return null
-  const o = value as { auto?: unknown; skipConfirmed?: unknown }
-  return o.auto === true ? { skipConfirmed: o.skipConfirmed === true } : null
+  const o = value as { auto?: unknown; skipConfirmed?: unknown; steps?: unknown }
+  return o.auto === true ? { skipConfirmed: o.skipConfirmed === true, steps: o.steps === true } : null
 }

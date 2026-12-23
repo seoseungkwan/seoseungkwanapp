@@ -14,6 +14,7 @@ import {
   MIN_EXTENSION,
   MIN_HELPER,
   PATIENT_HELPER,
+  PHONE_ERP_HELPER,
   PHONE_HELPER,
   REVISIT_EXTENSION,
   REVISIT_HELPER,
@@ -126,12 +127,13 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.30.0 = 0.28.0 + bit.check 선택 칸 uploadKey(올리기 열쇠)와 때맞춰 켜는 조용한 올리기(quiet-upload). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 QUIET_HELPER
   // 도우미 0.32.0 = 0.31.5 + 폰으로 청구메모 넣기(phone-memo): 명령 phone.pair · phone.off · phone.links · bit.listPeriod와 bit.input 선택 칸 remote. MIN · 다른 최소 판은 그대로, 새 최소 판 PHONE_HELPER
   // 도우미 0.32.1 = 0.32.0 + 폰 묶음의 바꾸기 · 붙이기(phone-memo 2차 AC-19110.3): 비트 글이 승인 해시에 든다. 명령 · 답의 칸은 그대로, PHONE_HELPER만 0.32.1
+  // 도우미 0.33.0 = 0.32.1 + 폰으로 ERP 마감일지 채우기(phone-erp): 명령 erp.fill · erp.fillState · erp.fillStop. 다른 명령 · 답의 칸은 그대로, 새 최소 판 PHONE_ERP_HELPER
   // 도우미 0.31.5 = 0.30.0 + 청구메모와 함께 특정내역 · 상병 넣기(dx-input, bit.input 선택 칸 notes · dx · extraOnly). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 EXTRA_HELPER = 0.31.2
   // 도우미 0.31.6 = 0.31.5 + 청구메모를 넣기 전에 내원내역 날짜를 저절로 맞추기(input-period). 명령 · 답의 칸과 다른 최소 판은 그대로
   // 도우미 0.31.7 = 0.31.6 + 번호가 짧은 환자의 줄을 셈해 바로 열기(memo-input-speed REQ-18307). 명령 · 답의 칸과 다른 최소 판은 그대로
-  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1 지금 값은 도우미 최소 0.3.0·최신 0.32.1, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1·AC-19406.2 지금 값은 도우미 최소 0.3.0·최신 0.33.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.32.1')
+    expect(LATEST_HELPER).toBe('0.33.0')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -142,23 +144,31 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1 도우미 0.32.1: LATEST_HELPER는 0.32.1(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.32.1')
+  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1·AC-19406.2 도우미 0.33.0: LATEST_HELPER는 0.33.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.33.0')
     expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
     expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
   })
 
-  // 폰으로 청구메모 넣기(phone-memo)가 보는 최소 판. 이보다 낮은 도우미면 PC 청구 탭에 폰 카드가 없다(AC-19115.2). 0.32.0을 내보낼 때 PHONE = LATEST
-  it('AC-19115.1 PHONE_HELPER는 0.32.1이고 LATEST_HELPER(= helper/Directory.Build.props 판)와 같으며 MIN_HELPER 0.3.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
+  // 폰으로 청구메모 넣기(phone-memo)가 보는 최소 판. 이보다 낮은 도우미면 PC 청구 탭에 폰 카드가 없다(AC-19115.2). 0.32.0을 내보낼 때 PHONE = LATEST였고 0.33.0부터는 이하다
+  it('AC-19115.1 AC-19406.2 PHONE_HELPER는 0.32.1 그대로이고 LATEST_HELPER 이하이며 MIN_HELPER 0.3.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
     expect(PHONE_HELPER).toBe('0.32.1')
-    expect(compareVersions(PHONE_HELPER, LATEST_HELPER)).toBe(0)
+    expect(compareVersions(PHONE_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(MIN_HELPER).toBe('0.3.0')
     expect(compareVersions(MIN_HELPER, PHONE_HELPER)).toBeLessThan(0)
-    const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(PHONE_HELPER)
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
+  })
+
+  // 폰으로 ERP 마감일지 채우기(phone-erp)가 보는 최소 판. 이보다 낮으면 PC는 erp.fill 셋을 부르지 않는다(AC-19406.1). 청구메모(PHONE_HELPER)는 막지 않는다
+  it('AC-19406.2 PHONE_ERP_HELPER는 0.33.0이고 LATEST_HELPER(= helper/Directory.Build.props 판)와 같으며 PHONE_HELPER 0.32.1보다 높다. 0.32.1 도우미도 그대로 이어지고(ok) 새 판만 알린다', () => {
+    expect(PHONE_ERP_HELPER).toBe('0.33.0')
+    expect(compareVersions(PHONE_ERP_HELPER, LATEST_HELPER)).toBe(0)
+    expect(compareVersions(PHONE_HELPER, PHONE_ERP_HELPER)).toBeLessThan(0)
+    const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(PHONE_ERP_HELPER)
+    expect(checkVersions({ web: WEB_VERSIONS, link: 'direct', helper: ok(PHONE_HELPER) })).toEqual({ status: 'ok', helperUpdateAvailable: true })
   })
 
   // 통계 보드(stats-board) 새 열쇠 카드가 보는 최소 판. 이보다 낮으면 그 카드만 '도우미를 업데이트하면 보여요', 다른 것은 막지 않는다

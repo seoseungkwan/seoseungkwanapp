@@ -604,8 +604,8 @@ describe('REQ-002 도우미 설치 파일 (helper/install/)', () => {
 describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코드 싣기)', () => {
   const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
 
-  it('AC-11325.6 AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.32.1이다(수납 구글 코드는 0.14.0부터 실림)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.32.1')
+  it('AC-11325.6 AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.33.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.33.0')
   })
 
   // claim-learn 0.15.0은 확장을 올리지 않았다. revisit-sync 0.16.0은 명령 표에 리비짓 명령 넷을 더해 확장도 0.6.0으로 다시 묶는다. 0.16.1·0.17.0·0.18.0·0.18.1은 명령 표가 그대로라 확장도 0.6.0 그대로.
@@ -614,8 +614,8 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
   // 0.31.6은 화면의 날짜 칸만 맞춘다(input-period) — 확장 0.6.0 그대로
   // 0.31.7은 목록에서 여는 줄만 고른다(memo-input-speed) — 확장 0.6.0 그대로
   // 0.32.0은 폰 명령 phone.* 셋 · bit.listPeriod(phone-memo)를 더했다 — 확장 0.6.0은 다시 묶지 않아 그 넷은 바로 잇기(창구)로만 간다
-  it('AC-11325.6 AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.32.1과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 카톡 talks · talk · patient는 있는 명령의 ask 안이라 다시 묶지 않음)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.32.1')
+  it('AC-11325.6 AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.33.0과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 카톡 talks · talk · patient는 있는 명령의 ask 안이라 다시 묶지 않음)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.33.0')
     expect((JSON.parse(read('extension/manifest.json')) as { version: string }).version).toBe('0.6.0')
   })
 
@@ -625,9 +625,9 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
     expect(table.commands['contact.targets'].args.kind.values).toContain('lastvisit')
   })
 
-  it('AC-11315.1 도우미가 싣는 명령 표(commands.json)의 contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 kakao.* 명령 이름은 없다(명령 33개(ERP 마감 넷 · 폰 넷을 더한 수))', () => {
+  it('AC-11315.1 도우미가 싣는 명령 표(commands.json)의 contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 kakao.* 명령 이름은 없다(명령 36개(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수))', () => {
     const table = JSON.parse(read(COMMANDS)) as { commands: Record<string, { args: Record<string, unknown> }> }
-    expect(Object.keys(table.commands)).toHaveLength(33)
+    expect(Object.keys(table.commands)).toHaveLength(36)
     expect(Object.keys(table.commands).filter((c) => c.startsWith('kakao'))).toEqual([])
     const args = table.commands['contact.targets'].args
     expect((args.kind as { values: string[] }).values).toContain('kakao')

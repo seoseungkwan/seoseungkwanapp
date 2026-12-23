@@ -55,6 +55,10 @@ describe('AC-14005.1 연결된 도우미', () => {
     expect(await demo.ask('bit.register')).toEqual({ registered: true })
     expect(await demo.ask('claim.dates', period)).toEqual({ days: [{ date: '2026-12-01', visits: 3, memoInBit: 3 }] })
     expect(await demo.ask('erp.open', { job: {} })).toMatchObject({ opened: true })
+    // 폰에서 시킨 채우기(phone-erp AC-19406.2)도 창을 열지 않고 답만 준다: 채우는 것은 없음
+    expect(await demo.ask('erp.fill', { job: '{}' })).toEqual({ v: 1, started: true, browser: 'chrome' })
+    expect(await demo.ask('erp.fillState')).toEqual({ v: 1, state: 'none' })
+    expect(await demo.ask('erp.fillStop')).toEqual({ v: 1, ok: true })
   })
 
   it('AC-14005.1: 큰 답은 256KB 아래 조각으로 오고 조각 수 · 바이트 · 해시가 맞는다', async () => {

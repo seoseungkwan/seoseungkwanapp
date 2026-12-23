@@ -48,6 +48,7 @@ internal static class Program
         ErpCommands.Register(dispatcher, ErpHelperServices.Create());
         SamCommands.Register(dispatcher, SamFolder.Roots);
         PhoneCommands.Register(dispatcher, PhoneHelperServices.Create(signal));
+        ErpFillCommands.Register(dispatcher, ErpHelperServices.CreateFiller(), PhoneHelperServices.Approvals, HelperServices.RegisteredInstitution);
         return dispatcher;
     }
 
