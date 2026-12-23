@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { PhoneItem } from '@/types/phoneMemo'
 import { phoneUi, shortDay } from '../phone/mobile/phoneUi'
@@ -57,9 +57,17 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onS
   onSave(changes: PhoneChanges): void
 }) {
   const draft = useDraft(item)
-  const { dirty, extra } = draft
+  const { extra } = draft
+  /** 적고 [코드 넣기]를 누르지 않은 상병 코드가 있다. 되돌리면 그 칸도 새로 그린다 */
+  const [typing, setTyping] = useState(false)
+  const [round, setRound] = useState(0)
+  const pane = useRef<HTMLElement>(null)
+  const dirty = draft.dirty || typing
   useEffect(() => {
     onDirty(dirty)
+    // [저장] 줄이 생기며 쓰던 칸을 가리면 그 칸이 보이게 민다(낮은 태블릿)
+    const now = document.activeElement
+    if (dirty && now && pane.current?.contains(now)) now.scrollIntoView?.({ block: 'nearest' })
     return () => onDirty(false)
   }, [dirty, onDirty])
   const step = (label: ReactNode, go?: () => void) => (
@@ -67,7 +75,7 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onS
   )
 
   return (
-    <section aria-label="고른 사람" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-5 pt-4">
+    <section ref={pane} aria-label="고른 사람" className="flex min-h-0 min-w-0 scroll-pb-24 flex-col gap-3 overflow-y-auto px-5 pt-4">
       <div className="flex shrink-0 items-center justify-between gap-3">
         <h2 className="min-w-0 text-title font-semibold break-words text-ink">{item.name} <small className="text-body font-normal text-muted">{shortDay(item.date)}</small></h2>
         <div className="flex shrink-0 gap-2">{step('‹ 앞 분', onPrev)}{step('다음 분 ›', onNext)}</div>
@@ -89,20 +97,21 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onS
           </div>
         )}
         <div className="flex flex-col gap-1.5">
-          <span className="text-caption font-semibold text-accent-strong">넣을 메모{!dirty && ' (바로 고칠 수 있어요)'}</span>
+          <span className="text-caption font-semibold text-accent-strong">넣을 메모{!dirty && !locked && ' (바로 고칠 수 있어요)'}</span>
           {item.only && <span className="text-small text-muted">{ONLY_EXTRA}</span>}
           <MemoArea memo={draft.memo} readOnly={locked} rows={4} onChange={draft.setMemo} />
         </div>
       </div>
       {extra && (
-        <ExtraBoxes phone wide name={item.name} extra={extra} manual={item.manual} today={item.today}
-          locked={locked} onNote={draft.changeNote} onPick={draft.pick} />
+        <ExtraBoxes key={round} phone wide name={item.name} extra={extra} manual={item.manual} today={item.today}
+          locked={locked} onNote={draft.changeNote} onPick={draft.pick} onTyping={setTyping} />
       )}
       {dirty ? (
         <div className="sticky bottom-0 mt-auto flex shrink-0 items-center justify-end gap-2 border-t border-line bg-canvas py-3">
-          <p className={`${phoneUi.note} mr-auto`}>고친 글은 그 PC에 저장돼요. 저장하거나 되돌리면 다른 분을 볼 수 있어요.</p>
-          <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={saving} onClick={draft.reset}>되돌리기</button>
-          <button type="button" className={`${phoneUi.primary} ${small}`} disabled={locked || draft.over} onClick={() => onSave(draft.changes)}>저장</button>
+          <p className={`${phoneUi.note} mr-auto`}>{typing ? '적던 상병 코드는 [코드 넣기]를 누르거나 지워 주세요.' : '고친 글은 그 PC에 저장돼요. 저장하거나 되돌리면 다른 분을 볼 수 있어요.'}</p>
+          <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={saving}
+            onClick={() => { draft.reset(); setRound(round + 1) }}>되돌리기</button>
+          <button type="button" className={`${phoneUi.primary} ${small}`} disabled={locked || typing || draft.over} onClick={() => onSave(draft.changes)}>저장</button>
         </div>
       ) : <div className="h-1 shrink-0" />}
     </section>

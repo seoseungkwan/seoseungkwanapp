@@ -120,8 +120,9 @@ function PickRow({ pick, locked, full, phone, onPick }: { pick: ExtraPick; locke
   )
 }
 
-function DxBox({ picks, locked, today, phone, onPick }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; phone: boolean; onPick(code: string, on: boolean): void | Promise<void> }) {
+function DxBox({ picks, locked, today, phone, onPick, onTyping }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; phone: boolean; onPick(code: string, on: boolean): void | Promise<void>; onTyping?(typing: boolean): void }) {
   const [text, setText] = useState('')
+  useEffect(() => onTyping?.(text !== ''), [text, onTyping])
   const [error, setError] = useState<string | null>(null)
   /** 방금 적어 넣은 코드: 답을 받고도 목록에 없으면 그 까닭을 보인다(AC-18503.4) */
   const [asked, setAsked] = useState<string | null>(null)
@@ -175,7 +176,7 @@ function DxBox({ picks, locked, today, phone, onPick }: { picks: readonly ExtraP
   )
 }
 
-export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, wide = false, onNote, onRemake, onPick }: {
+export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, wide = false, onNote, onRemake, onPick, onTyping }: {
   name: string
   extra: VisitExtra
   /** 같은 날 진료가 여럿이라(또는 도우미가 그렇다고 해서) 비트에서 직접 넣어야 하는 사람(AC-18505.2) */
@@ -193,6 +194,8 @@ export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, 
   onRemake?(code: string): void
   /** 고르거나 뺀다. 답을 받은 뒤 끝나는 약속이면 [코드 넣기]가 그때 결과를 본다 */
   onPick(code: string, on: boolean): void | Promise<void>
+  /** 상병 코드를 적고 [코드 넣기]를 아직 누르지 않았나(AC-19117.3) */
+  onTyping?(typing: boolean): void
 }) {
   return (
     <section aria-label={`${name} 특정내역 · 상병`} className={wide ? 'grid shrink-0 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] items-start gap-3' : 'flex shrink-0 flex-col gap-2'}>
@@ -208,7 +211,7 @@ export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, 
       {extra.medicaid ? (
         <p className={`${boxClass} text-small text-ink-2`}>보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>
       ) : (
-        <DxBox picks={extra.picks} locked={locked} today={today} phone={phone} onPick={onPick} />
+        <DxBox picks={extra.picks} locked={locked} today={today} phone={phone} onPick={onPick} onTyping={onTyping} />
       )}
     </section>
   )

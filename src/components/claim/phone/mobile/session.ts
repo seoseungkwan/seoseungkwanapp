@@ -101,6 +101,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let batch: string[] = []
   /** 고치는 중 · 확인 창(AC-19116.3) */
   let held = false
+  /** 고치는 중(AC-19117.6): 연락이 끊겨도 목록과 쓰던 글을 두고 ⑧로 가지 않는다 */
+  let drafting = false
+  /** 고치는 중에 끊겨 E-PHONE-AWAY를 보이고 있다: 연락이 돌아오면 지운다 */
+  let lost = false
 
   function update(change: Partial<PhoneView>) {
     if (closed) return
@@ -126,6 +130,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     autoSent.clear()
     batch = []
     held = false
+    drafting = false
+    lost = false
     view = initial()
   }
 
@@ -148,6 +154,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     if (request.k === 'stop') autoOff()
     if (request.k === 'ask') statedAt = now()
     asked = now()
+    lost = false
     update({ waiting, error: null })
     try {
       const sealed = request.k === 'input'
@@ -204,7 +211,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     checkedAt = null
     autoFrom = from
     update({ auto: true })
-    autoSend()
+    // 켜는 동안 고치기 시작했으면 보내지 않는다. autoSend 안에서 막지 않는다: [저장] 뒤에 온 목록은 아직 고치는 중으로 남아 있어도 보내야 한다
+    if (!held) autoSend()
     autoCheck()
   }
 
@@ -363,7 +371,18 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   function contact(otherSeen: string | null, error: ErrorCode | null = null) {
     const time = now()
     lastSeen = otherSeen ?? lastSeen
-    if (isAway(lastSeen, time)) {
+    const away = isAway(lastSeen, time)
+    /** PC는 살아 있어도 보낸 요청에 답이 없다 */
+    const silent = replied.has(view.waiting) && time - asked > replyLimit
+    if (lost && !away) {
+      lost = false
+      update({ error: null })
+    }
+    if (drafting && view.page.kind === 'list' && (away || silent)) {
+      // ⑧로 넘기면 쓰던 글이 사라지고, 돌아왔을 때 자동 승인이 고치기 전 글을 보낸다(AC-19117.6)
+      lost = away
+      update({ time, seen: lastSeen, waiting: silent ? null : view.waiting, error: 'E-PHONE-AWAY' })
+    } else if (away) {
       stalled = false
       names.clear()
       resume = null
@@ -372,7 +391,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       update({ error })
     } else if (stalled) {
       update({ time })
-    } else if (replied.has(view.waiting) && time - asked > replyLimit) {
+    } else if (silent) {
       // PC는 살아 있지만 보낸 요청에 답이 없다: ⑧. "n분째"와 "마지막 답"은 요청을 보낸 때부터 센다. 넣기는 다시 보내지 않는다
       stalled = true
       names.clear()
@@ -521,9 +540,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     toggleAll(items: readonly PhoneItem[], on: boolean) {
       update({ choices: new Map([...view.choices, ...items.map((item) => [item.id, on ? seenOf(item) : null] as const)]) })
     },
-    /** 고치는 중 · 확인 창이 열린 동안은 저절로 부르지 않는다 */
-    hold(on: boolean) {
+    /** 고치는 중(draft) · 확인 창이 열린 동안은 저절로 부르지 않는다 */
+    hold(on: boolean, draft = false) {
       held = on
+      drafting = draft
     },
     close() {
       closed = true

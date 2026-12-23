@@ -248,12 +248,18 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   const editing = edit?.listId === page.id ? items.find((item) => item.id === edit.id) : null
   const selected = items.filter((item) => isOn(view.choices, item))
   const all = selected.length === items.length
-  const held = !!editing || dirty || confirm
+  const drafting = !!editing || dirty
+  const held = drafting || confirm
   const split = useSplit(held)
   useEffect(() => {
-    session.hold(held)
+    session.hold(held, drafting)
     return () => session.hold(false)
-  }, [session, held])
+  }, [session, held, drafting])
+  // 두 칸은 위에 붙는 묶음 바로 아래를 꽉 채운다: 목록이 오면 그 자리로 한 번 민다(design.md 3차)
+  const panes = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (split) panes.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
+  }, [split])
   const insert = () => void session.send({ k: 'input', day, items: selected.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
@@ -282,10 +288,12 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   if (split) {
     const at = Math.max(0, items.findIndex((item) => item.id === picked))
     const shown = items[at]
+    // 누르지 않고 보이던 첫 사람도 고른 것이다: 새 목록의 차례가 바뀌어도 그 사람을 이어 보인다(AC-19117.4)
+    if (picked !== shown.id) setPicked(shown.id)
     const go = (to: number) => items[to] && (() => setPicked(items[to].id))
     return (
-      <div data-split="" data-wide-page="" className="flex min-h-0 flex-1 flex-col overflow-clip rounded-card border border-line">
-        <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[392px_minmax(0,1fr)]">
+      <div ref={panes} data-split="" data-wide-page="" className="flex min-h-0 flex-1 flex-col overflow-clip rounded-card border border-line">
+        <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[clamp(340px,31%,392px)_minmax(0,1fr)]">
           <div inert={!!view.waiting || held} className={`flex min-h-0 flex-col border-r border-line ${dirty ? 'opacity-40' : ''}`}>
             <div className="flex flex-col gap-2.5 border-b border-line px-3.5 pt-4 pb-3">
               <h1 className="text-title font-semibold text-ink">{title}</h1>
@@ -307,7 +315,8 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
             onPrev={go(at - 1)} onNext={go(at + 1)} onDirty={setDirty}
             onSave={(changes) => session.send({ k: 'edit', day, id: shown.id, ...changes })} />
         </div>
-        <div inert={held} className={`flex items-center gap-5 border-t border-line px-4 py-3 ${dirty ? 'opacity-40' : ''}`}>
+        {/* 고치는 중에는 붙이지 않는다: 잠긴 줄이 [저장] 줄을 가리지 않게 */}
+        <div data-foot="" inert={held} className={`flex items-center gap-5 border-t border-line bg-canvas px-4 py-3 ${dirty ? 'opacity-40' : 'sticky bottom-0 z-10'}`}>
           <div className="min-w-0 flex-1"><AutoRow wide view={view} session={session} /></div>
           <div className="w-56 shrink-0 lg:w-72">{insertButton}</div>
         </div>
@@ -399,8 +408,8 @@ export function PhoneMemo({ keys, server, client, ticks, now }: PhonePorts) {
   }, [keys, server, client, ticks, now])
 
   return (
-    // 한 줄 모양은 720 너비로 가운데. 태블릿 두 칸은 앱 폭을 다 쓰고, 위 묶음(117)과 여백을 뺀 화면 높이에 맞춰 아래 [넣기] 줄이 늘 보인다
-    <section className="mx-auto flex min-h-[calc(100svh-12rem)] w-full max-w-180 min-w-0 flex-col gap-3.5 text-ink has-[[data-split]]:h-[max(30rem,calc(100dvh-165px))] has-[[data-split]]:min-h-0 has-[[data-split]]:max-w-none" aria-busy={!screen}>
+    // 한 줄 모양은 720 너비로 가운데. 태블릿 두 칸은 앱 폭을 다 쓰고, 위에 붙는 묶음(117)과 위아래 8을 뺀 화면 높이를 꽉 채운다
+    <section className="mx-auto flex min-h-[calc(100svh-12rem)] w-full max-w-180 min-w-0 flex-col gap-3.5 text-ink has-[[data-split]]:h-[max(22rem,calc(100dvh-133px))] has-[[data-split]]:min-h-0 has-[[data-split]]:max-w-none scroll-mt-[125px]" aria-busy={!screen}>
       {screen?.view.error && <ErrorCard code={screen.view.error} />}
       {screen && <Content {...screen} />}
     </section>
