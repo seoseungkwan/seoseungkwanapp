@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { BridgeError } from '@/lib/bridge/protocol'
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
 import { PhoneLinkError } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys'
@@ -60,7 +61,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     const wait = await keys.waitPc(await keys.makePc(), LINK)
     await keys.finishPc(wait, { ...phone, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })
   }
-  let row: LinkRow | null = options.row === null ? null : { state: options.paired ? 'on' : 'wait', phoneKey: null, signKey: null, label: null, pairedAt: options.paired ? '2026-12-23T00:30:00.000Z' : null, pcSeen: null, phoneSeen: '2026-12-23T00:59:30.000Z', ...options.row }
+  let row: LinkRow | null = options.row === null ? null : { state: options.paired ? 'on' : 'wait', pcKey: null, pcNonce: null, phoneKey: null, signKey: null, label: null, pairedAt: options.paired ? '2026-12-23T00:30:00.000Z' : null, pcSeen: null, phoneSeen: '2026-12-23T00:59:30.000Z', ...options.row }
   let polled: PollReply = { state: 'on', otherSeen: '2026-12-23T00:59:30.000Z', msgs: [] }
   /** 다른 짝 id의 서버 줄(다른 브라우저 짝). 없으면 이 짝 줄과 같다 */
   const others = new Map<string, LinkRow | null>()
@@ -72,6 +73,11 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     findWaiting: vi.fn(async () => null),
     join: vi.fn(async () => true),
     readLink: vi.fn(async (link: string) => (others.has(link) ? others.get(link)! : row)),
+    /** 드러내기: 참이면 서버 줄에 PC 열쇠 · 한 번 값이 들어간다 */
+    reveal: vi.fn(async (_link: string, pcKey: string, pcNonce: string) => {
+      if (row) row = { ...row, pcKey, pcNonce }
+      return true
+    }),
     on: vi.fn(async () => true),
     off: vi.fn(async () => true),
     send: vi.fn(async (_link: string, _side: string, sealed: object) => {
@@ -86,12 +92,17 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   }
   const helper = { links: (options.helperLinks ?? (options.paired ? [LINK] : [])).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23' } as { from: string | null; to: string | null } }
   let pairDone: ((value: { paired: boolean }) => void) | null = null
+  let pairFail: ((error: unknown) => void) | null = null
   const call = vi.fn(async (cmd: string): Promise<unknown> => {
     if (cmd === 'phone.links') {
       if (options.links === 'fail') throw new Error('E-EXT-UNKNOWN')
       return { links: helper.links }
     }
-    if (cmd === 'phone.pair') return new Promise((resolve) => (pairDone = resolve))
+    if (cmd === 'phone.pair')
+      return new Promise((resolve, reject) => {
+        pairDone = resolve
+        pairFail = reject
+      })
     if (cmd === 'phone.off') return { ok: true }
     if (cmd === 'bit.listPeriod') return helper.period
     if (cmd === 'bit.check') return { registered: true, steps: [{ ok: true }], institutionCode: '12345678' }
@@ -217,6 +228,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     },
     setRow: (next: Partial<LinkRow> | null) => (row = next === null ? null : { ...row!, ...next }),
     resolvePair: (paired: boolean) => pairDone?.({ paired }),
+    rejectPair: (error: unknown) => pairFail?.(error),
     phoneSays: async (...cmds: PhoneCmd[]) => {
       opened.push(...cmds)
       polled = { ...polled, msgs: cmds.map(() => ({ id: ++msgId, iv: SEALED.iv, body: SEALED.body })) }
@@ -259,20 +271,84 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(last(h)).toEqual({ k: 'wait' })
   })
 
-  it('AC-19104.5 · AC-19104.6 폰이 열쇠를 넣으면 도우미 phone.pair를 부르고, [연결]이면 phone_link_on · 열쇠 저장 · 연결됨', async () => {
+  it('AC-19104.5 · AC-19104.6 폰이 열쇠를 넣으면 먼저 PC 열쇠 · 한 번 값을 드러내고(phone_link_reveal) 도우미 phone.pair를 부르고, [연결]이면 phone_link_on · 열쇠 저장 · 연결됨', async () => {
     const h = await setup()
     await h.relay.start()
     await h.relay.connect()
+    expect(h.server.reveal).not.toHaveBeenCalled()
     h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
     await h.ticks.fire()
     const pc = await h.keys.load('pc')
-    expect(h.call).toHaveBeenCalledWith('phone.pair', { link: LINK, pcKey: pc!.pcKey, phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    if (pc?.stage !== 'wait') throw new Error('wait')
+    expect(h.server.reveal).toHaveBeenCalledTimes(1)
+    expect(h.server.reveal).toHaveBeenCalledWith(LINK, pc.pcKey, pc.pcNonce)
+    expect(h.call).toHaveBeenCalledWith('phone.pair', { link: LINK, pcKey: pc.pcKey, pcNonce: pc.pcNonce, phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    // 드러내기가 도우미 창보다 먼저다
+    expect(h.server.reveal.mock.invocationCallOrder[0]).toBeLessThan(h.call.mock.invocationCallOrder[h.call.mock.calls.findIndex(([cmd]) => cmd === 'phone.pair')])
+    // 도우미 창을 기다리는 동안 시계가 또 돌아도 다시 드러내지 않는다
+    await h.ticks.fire()
+    expect(h.server.reveal).toHaveBeenCalledTimes(1)
     h.setRow({ state: 'on', pairedAt: '2026-12-23T01:00:00.000Z' })
     h.resolvePair(true)
     // 잠금 열쇠 만들기(진짜 WebCrypto)는 작은 기다림보다 오래 걸릴 수 있다
     await vi.waitFor(async () => expect((await h.keys.load('pc'))?.stage).toBe('on'))
     expect(h.server.on).toHaveBeenCalledWith(LINK)
     expect(last(h)).toMatchObject({ k: 'on', label: 'Android 폰' })
+  })
+
+  it('AC-19104.5 드러내기가 거절되면(그새 짝이 바뀜 · 이미 드러냄 · 잠금 값이 다름) 도우미 창을 띄우지 않고 짝을 off로 하고 열쇠를 지우고 처음으로', async () => {
+    const h = await setup()
+    await h.relay.start()
+    await h.relay.connect()
+    h.server.reveal.mockResolvedValueOnce(false)
+    h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    await h.ticks.fire()
+    expect(h.server.reveal).toHaveBeenCalledTimes(1)
+    expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
+    expect(h.server.off).toHaveBeenCalledWith(LINK)
+    expect(await h.keys.load('pc')).toBeNull()
+    expect(last(h)).toEqual({ k: 'off', code: null })
+    await h.ticks.fire()
+    expect(h.server.reveal).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-19104.5 드러내기를 서버에 못 보내면(E-PHONE-LINK) 도우미 창을 띄우지 않고 끊고 그 번호를 PC ①에 보인다', async () => {
+    const h = await setup()
+    await h.relay.start()
+    await h.relay.connect()
+    h.server.reveal.mockRejectedValueOnce(new PhoneLinkError('E-PHONE-LINK'))
+    h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    await h.ticks.fire()
+    expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
+    expect(h.server.off).toHaveBeenCalledWith(LINK)
+    expect(await h.keys.load('pc')).toBeNull()
+    expect(last(h)).toEqual({ k: 'off', code: 'E-PHONE-LINK' })
+  })
+
+  it('AC-19105.1 도우미가 phone.pair를 오류로 거절하면(등록 없음 E-PHONE-NOT-PAIRED 등) 짝을 off로 하고 열쇠를 지우고 그 번호를 PC ①에 보인다', async () => {
+    const h = await setup()
+    await h.relay.start()
+    await h.relay.connect()
+    h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    await h.ticks.fire()
+    h.rejectPair(new BridgeError('E-PHONE-NOT-PAIRED'))
+    await flush()
+    expect(h.server.off).toHaveBeenCalledWith(LINK)
+    expect(h.server.on).not.toHaveBeenCalled()
+    expect(await h.keys.load('pc')).toBeNull()
+    expect(last(h)).toEqual({ k: 'off', code: 'E-PHONE-NOT-PAIRED' })
+
+    // 번호 없는 실패는 번호 없이 처음으로
+    const odd = await setup()
+    await odd.relay.start()
+    await odd.relay.connect()
+    odd.setRow({ state: 'meet', phoneKey: odd.phone.phoneKey, signKey: odd.phone.signKey, label: 'Android 폰' })
+    await odd.ticks.fire()
+    odd.rejectPair(new Error('boom'))
+    await flush()
+    expect(odd.server.off).toHaveBeenCalledWith(LINK)
+    expect(await odd.keys.load('pc')).toBeNull()
+    expect(odd.relay.view()).toEqual({ k: 'off', code: null })
   })
 
   it('AC-19104.7 도우미 창 [취소]면 짝을 off로 하고 열쇠를 지우고 처음으로', async () => {

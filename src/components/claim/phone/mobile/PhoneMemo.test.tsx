@@ -6,7 +6,7 @@ import { errorInfo } from '@/lib/errors'
 import { createPhoneKeys, type KeyBox, type KeyRecord, type KeyRole } from '@/lib/phoneLink/keys'
 import { AWAY_MS, POLL_MS } from '@/lib/phoneLink/poll'
 import type { LinkRow, PhoneServer, PolledMsg } from '@/lib/phoneLink/server'
-import { pairCode } from '@/lib/phoneMemo/crypto'
+import { pairCode, pcCommit } from '@/lib/phoneMemo/crypto'
 import type { PcSay, PhoneAsk, PhoneItem, PhonePeriod, PhoneSealed } from '@/types/phoneMemo'
 import type { PhoneClient } from '@/workers/phoneClient'
 import type { TickSource } from '@/workers/tickClient'
@@ -74,6 +74,7 @@ async function phone(paired: boolean) {
   const record = paired ? await keys.finishPhone((await keys.makePhone()).draft, LINK, pc.pcKey) : null
   const row: LinkRow = {
     state: paired ? 'on' : 'wait', pcSeen: new Date(time).toISOString(), phoneSeen: null,
+    pcKey: paired ? pc.pcKey : null, pcNonce: paired ? pc.pcNonce : null,
     phoneKey: record?.phoneKey ?? null, signKey: record?.signKey ?? null,
     label: paired ? '가상 폰' : null, pairedAt: paired ? new Date(time).toISOString() : null,
   }
@@ -84,7 +85,9 @@ async function phone(paired: boolean) {
   const server = {
     open: vi.fn<PhoneServer['open']>(),
     on: vi.fn<PhoneServer['on']>(),
-    findWaiting: vi.fn<PhoneServer['findWaiting']>().mockResolvedValue({ id: LINK, pcKey: pc.pcKey }),
+    reveal: vi.fn<PhoneServer['reveal']>(),
+    // 기다리는 짝은 PC 잠금 값만 준다(PC 열쇠 · 한 번 값은 PC가 드러낼 때 줄에 들어온다)
+    findWaiting: vi.fn<PhoneServer['findWaiting']>(async () => ({ id: LINK, pcCommit: await pcCommit(pc.pcKey, pc.pcNonce) })),
     join: vi.fn<PhoneServer['join']>(async (_, phoneKey, signKey, label) => {
       Object.assign(row, { state: 'meet', phoneKey, signKey, label })
       return true
@@ -174,14 +177,25 @@ describe('① 처음 · ② 짝 숫자', () => {
     expect(p.server.join).not.toHaveBeenCalled()
   })
 
-  it('AC-19104.4 기다리는 짝에 공개 열쇠 둘을 넣고 그 짝의 숫자를 세 자리씩 보인다', async () => {
+  it('AC-19104.4 기다리는 짝에 공개 열쇠 둘을 넣고, PC가 드러낸 열쇠가 잠금 값과 맞으면 그 짝의 숫자를 세 자리씩 보인다', async () => {
     const p = await phone(false)
     click('이 폰 연결')
-    expect(await screen.findByText('PC 화면의 숫자와 같은지 보세요')).toBeTruthy()
+    await waitFor(() => expect(p.server.join).toHaveBeenCalledTimes(1))
     expect(p.server.findWaiting).toHaveBeenCalledTimes(1)
     expect(p.server.join).toHaveBeenCalledExactlyOnceWith(LINK, expect.any(String), expect.any(String), expect.stringMatching(/^.{1,20}$/u))
+    // PC가 열쇠를 드러내기 전: ①에 머물고 [이 폰 연결]은 잠긴다. 숫자는 아직 없다
+    await p.tick()
+    await p.tick(30_000)
+    expect(button('이 폰 연결').disabled).toBe(true)
+    expect(screen.queryByText('PC 화면의 숫자와 같은지 보세요')).toBeNull()
+    expect(p.server.off).not.toHaveBeenCalled()
+    // PC가 드러냈다(서버 줄에 PC 열쇠 · 한 번 값)
+    p.row.pcKey = p.pc.pcKey
+    p.row.pcNonce = p.pc.pcNonce
+    await p.tick()
+    expect(await screen.findByText('PC 화면의 숫자와 같은지 보세요')).toBeTruthy()
     const [, phoneKey, signKey] = p.server.join.mock.calls[0]
-    const code = await pairCode(LINK, p.pc.pcKey, phoneKey, signKey)
+    const code = await pairCode(LINK, p.pc.pcKey, phoneKey, signKey, p.pc.pcNonce)
     expect(exact(code.slice(0, 3) + ' ' + code.slice(3))).toBeTruthy()
     expect(exact('PC에서 [연결]을 누르기를 기다리는 중…')).toBeTruthy()
     expect(exact('숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요. 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.')).toBeTruthy()
@@ -206,9 +220,44 @@ describe('① 처음 · ② 짝 숫자', () => {
     expect(p.server.join).not.toHaveBeenCalled()
   })
 
+  it('AC-19104.4 PC가 드러낸 열쇠 · 한 번 값이 잠금 값과 다르면 숫자를 보이지 않고 짝을 끊고 E-PHONE-BAD 카드와 함께 ①로 돌아간다', async () => {
+    const p = await phone(false)
+    click('이 폰 연결')
+    await waitFor(() => expect(p.server.join).toHaveBeenCalledTimes(1))
+    // 가운데 서버가 다른 PC 열쇠를 넣었다
+    p.row.pcKey = (await p.keys.makePc()).pcKey
+    p.row.pcNonce = p.pc.pcNonce
+    await p.tick()
+    const alert = within(await screen.findByRole('alert'))
+    expect(alert.getByText('오류 번호 E-PHONE-BAD')).toBeTruthy()
+    expect(screen.queryByText('PC 화면의 숫자와 같은지 보세요')).toBeNull()
+    expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK)
+    expect(await p.keys.load('phone')).toBeNull()
+    expect(button('이 폰 연결').disabled).toBe(false)
+  })
+
+  it('AC-19104.4 PC가 60초 안에 열쇠를 드러내지 않으면 짝을 끊고 E-PHONE-NO-PC 카드와 함께 ①로 돌아간다', async () => {
+    const p = await phone(false)
+    click('이 폰 연결')
+    await waitFor(() => expect(p.server.join).toHaveBeenCalledTimes(1))
+    await p.tick(59_999)
+    expect(button('이 폰 연결').disabled).toBe(true)
+    expect(p.server.off).not.toHaveBeenCalled()
+    await p.tick(1)
+    const alert = within(await screen.findByRole('alert'))
+    expect(alert.getByText('오류 번호 E-PHONE-NO-PC')).toBeTruthy()
+    expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK)
+    expect(screen.queryByText('PC 화면의 숫자와 같은지 보세요')).toBeNull()
+    expect(button('이 폰 연결').disabled).toBe(false)
+  })
+
   it('AC-19104.7 폰에서 취소하면 아직 열쇠가 저장되지 않은 짝도 off로 하고 ①로 돌아간다', async () => {
     const p = await phone(false)
     click('이 폰 연결')
+    await waitFor(() => expect(p.server.join).toHaveBeenCalledTimes(1))
+    p.row.pcKey = p.pc.pcKey
+    p.row.pcNonce = p.pc.pcNonce
+    await p.tick()
     fireEvent.click(await screen.findByRole('button', { name: '취소' }))
     expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
     expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK)

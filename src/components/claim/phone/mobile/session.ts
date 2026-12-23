@@ -1,7 +1,7 @@
 import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type PhoneKeys, type PhoneOn } from '@/lib/phoneLink/keys'
-import { checkPair, endPair, joinPhone, type PhoneJoin } from '@/lib/phoneLink/pair'
+import { checkPair, checkReveal, endPair, joinPhone, type PhoneJoin } from '@/lib/phoneLink/pair'
 import { AWAY_MS, createPoller, isAway, POLL_MS } from '@/lib/phoneLink/poll'
 import { createPhoneServer, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { ErrorCode } from '@/types/errors'
@@ -280,6 +280,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     }
   }
 
+  /**
+   * [이 폰 연결](AC-19104.4): 열쇠를 넣은 뒤 PC가 열쇠를 드러낼 때까지 ①에서 [이 폰 연결]을 잠근 채 기다린다(새 글 없음).
+   * 드러낸 열쇠가 잠금 값과 맞으면 ②에 숫자를 보이고, 다르거나(E-PHONE-BAD) 60초 안에 오지 않으면(E-PHONE-NO-PC) 짝을 끊고 ①에서 그 번호를 보인다
+   */
   async function join() {
     if (view.waiting || closed) return
     update({ waiting: 'pair', error: null })
@@ -287,21 +291,37 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       const pair = await joinPhone(deps, phoneLabel())
       if (closed) return
       joining = pair
-      update({ page: { kind: 'pair', code: pair.code }, waiting: null })
-      const until = now() + pairLimit
+      const since = now()
+      /** PC가 드러내 잠금 값과 맞춰 본 PC 열쇠(②에 숫자를 보인 뒤부터 있음) */
+      let pcKey: string | null = null
+      let until = Number.POSITIVE_INFINITY
       let checking = false
       ticks.start(POLL_MS.phoneWait, async () => {
         if (checking || closed || joining !== pair) return
-        if (now() >= until) return disconnect()
+        if (pcKey && now() >= until) return disconnect()
         checking = true
+        const verified = pcKey
         try {
+          if (!verified) {
+            const step = await checkReveal(deps, pair, since, now())
+            if (closed || joining !== pair) return
+            if (step.k === 'off') {
+              reset()
+              update({})
+            } else if (step.k === 'code') {
+              pcKey = step.pcKey
+              until = now() + pairLimit
+              update({ page: { kind: 'pair', code: step.code }, waiting: null, error: null })
+            }
+            return
+          }
           const row = await server.readLink(pair.link)
           if (closed || joining !== pair) return
           if (row?.state === 'off') {
             reset()
             update({})
           } else if (row?.state === 'on') {
-            const record = await keys.finishPhone(pair.draft, pair.link, pair.pcKey)
+            const record = await keys.finishPhone(pair.draft, pair.link, verified)
             if (closed) return
             if (joining !== pair) {
               // 열쇠를 만드는 사이 [취소]를 누른 경우 방금 저장한 그 짝만 지운다.
@@ -313,7 +333,13 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
             await connected(record, row.pcSeen ?? row.pairedAt)
           }
         } catch (error) {
-          if (joining === pair) update({ error: errorOf(error) })
+          if (joining !== pair) return
+          const code = errorOf(error)
+          if (!verified && (code === 'E-PHONE-BAD' || code === 'E-PHONE-NO-PC')) {
+            // checkReveal이 짝을 끊고 열쇠를 지웠다: ①로 돌아가 그 번호를 보인다
+            reset()
+            update({ error: code })
+          } else update({ error: code })
         } finally {
           checking = false
         }

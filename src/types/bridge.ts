@@ -88,8 +88,9 @@ export type ArgsMap = {
   'closing.findCodes': { text: string }
   // 도우미가 ERP 창을 열고 쪽지를 싣는다. 부르기 전에 readFillJob을 지난 것만 넘긴다(도우미도 다시 본다)
   'erp.open': { job: FillJob }
-  // 짝 id(소문자 uuid) · 공개 열쇠 셋(raw 65바이트 base64) · 폰 이름(1~20자). 도우미가 짝 숫자를 스스로 셈해 창에 보인다(spec phone-memo AC-19105.1)
-  'phone.pair': { link: string; pcKey: string; phoneKey: string; signKey: string; label: string }
+  // 짝 id(소문자 uuid) · 공개 열쇠 셋(raw 65바이트 base64) · PC 한 번 값(16바이트 base64 24자, 잠금 값에 쓴 것) · 폰 이름(1~20자).
+  // 도우미가 짝 숫자(ssk-phone-pair/2)를 스스로 셈해 창에 보인다(spec phone-memo AC-19105.1 · design.md 2-2)
+  'phone.pair': { link: string; pcKey: string; phoneKey: string; signKey: string; pcNonce: string; label: string }
   'phone.off': { link: string }
   'phone.links': Empty
   'bit.listPeriod': Empty

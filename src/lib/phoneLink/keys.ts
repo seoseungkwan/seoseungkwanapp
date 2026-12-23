@@ -1,15 +1,18 @@
-import { deriveKey, isPublicKey, makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
+import { deriveKey, isNonce, isPublicKey, makeEcdh, makeSigner, publicOf, toB64 } from '@/lib/phoneMemo/crypto'
 import { isLinkId, PhoneLinkError } from './errors'
 
-// 폰 짝 열쇠 보관(specs/phone-memo REQ-19103, design.md 2-1 · 4-5 · 5-2). 이 브라우저 IndexedDB에만 둔다.
+// 폰 짝 열쇠 보관(specs/phone-memo REQ-19103, design.md 2-1 · 2-2 · 4-5 · 5-2). 이 브라우저 IndexedDB에만 둔다.
 // 비밀 열쇠(ECDH · ECDSA)와 잠금 열쇠(AES-GCM)는 꺼낼 수 없는 CryptoKey 그대로 넣는다(structured clone). 글자로 꺼내지 않는다(AC-19103.1).
-// 밖(서버)으로 줄 수 있는 것은 공개 열쇠 글자뿐이다. 한 브라우저에 쪽마다 짝 하나(폰 하나에 PC 하나, AC-19103.3).
+// 밖(서버)으로 줄 수 있는 것은 공개 열쇠 글자와, 기다리는 PC의 한 번 값(폰이 열쇠를 넣은 뒤 드러냄)뿐이다. 한 브라우저에 쪽마다 짝 하나(폰 하나에 PC 하나, AC-19103.3).
 // 저장소를 못 쓰면(체험판 · IndexedDB 없음) 읽기는 없음(null), 저장 · 지우기는 E-PHONE-LINK로 거절한다.
 
 export type KeyRole = 'pc' | 'phone'
 
-/** PC가 [폰 연결하기]로 연 짝을 기다리는 중: 내 ECDH 비밀 열쇠와 공개 열쇠 */
-export type PcWait = { role: 'pc'; stage: 'wait'; link: string; ecdh: CryptoKey; pcKey: string }
+/**
+ * PC가 [폰 연결하기]로 연 짝을 기다리는 중: 내 ECDH 비밀 열쇠 · 공개 열쇠 · 한 번 값(무작위 16바이트 base64 24자).
+ * 서버에는 처음에 둘의 잠금 값만 넣고, 폰이 열쇠를 넣으면 둘을 드러낸다(design.md 2-2). 짝이 되면 한 번 값은 버린다
+ */
+export type PcWait = { role: 'pc'; stage: 'wait'; link: string; ecdh: CryptoKey; pcKey: string; pcNonce: string }
 /**
  * PC 짝: 폰 공개 열쇠 둘 · 이름 · 짝지은 때 · 잠금 열쇠. read = 마지막으로 처리한 폰 글 번호(숫자만, 없으면 아직 없음):
  * 청구 탭을 다시 열면 그 뒤 글부터 받아 지난 한 시간의 고치기 · 넣기를 다시 처리하지 않는다(fix-round1 U1)
@@ -20,8 +23,8 @@ export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKe
 export type KeyRecord = PcWait | PcOn | PhoneOn
 export type RecordOf<R extends KeyRole> = Extract<KeyRecord, { role: R }>
 
-/** 아직 짝 id가 없는 PC 열쇠(화면 메모리에만) */
-export type PcDraft = { ecdh: CryptoKey; pcKey: string }
+/** 아직 짝 id가 없는 PC 열쇠와 한 번 값(화면 메모리에만) */
+export type PcDraft = { ecdh: CryptoKey; pcKey: string; pcNonce: string }
 /** PC가 [연결]하기 전 폰 열쇠(화면 메모리에만). PC가 짝을 켜면 finishPhone으로 둔다 */
 export type PhoneDraft = { ecdh: CryptoKey; sign: CryptoKey; phoneKey: string; signKey: string }
 /** 짝이 된 폰의 공개 쪽(서버 phone_links 줄) */
@@ -49,7 +52,7 @@ const isRead = (x: unknown): x is number => Number.isSafeInteger(x) && (x as num
 function readRecord(role: KeyRole, x: unknown): KeyRecord | null {
   if (!isObj(x) || x.role !== role || !isLinkId(x.link) || typeof x.pcKey !== 'string' || !isPublicKey(x.pcKey) || !isKey(x.ecdh, 'private', 'ECDH')) return null
   const { link, ecdh, pcKey } = x
-  if (role === 'pc' && x.stage === 'wait') return { role, stage: 'wait', link, ecdh, pcKey }
+  if (role === 'pc' && x.stage === 'wait') return typeof x.pcNonce === 'string' && isNonce(x.pcNonce) ? { role, stage: 'wait', link, ecdh, pcKey, pcNonce: x.pcNonce } : null
   if (x.stage !== 'on' || typeof x.phoneKey !== 'string' || !isPublicKey(x.phoneKey) || typeof x.signKey !== 'string' || !isPublicKey(x.signKey) || !isKey(x.key, 'secret', 'AES-GCM')) return null
   const { phoneKey, signKey, key } = x
   if (role === 'pc') {
@@ -95,23 +98,23 @@ export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number 
   return {
     load,
     drop,
-    /** PC [폰 연결하기]: 새 ECDH 한 쌍. 서버에는 pcKey만 보낸다 */
+    /** PC [폰 연결하기]: 새 ECDH 한 쌍과 한 번 값(무작위 16바이트). 서버에는 처음에 둘의 잠금 값(pcCommit)만 보낸다 */
     async makePc(): Promise<PcDraft> {
       const pair = await makeEcdh()
-      return { ecdh: pair.privateKey, pcKey: await publicOf(pair.publicKey) }
+      return { ecdh: pair.privateKey, pcKey: await publicOf(pair.publicKey), pcNonce: toB64(crypto.getRandomValues(new Uint8Array(16))) }
     },
-    /** 서버가 준 짝 id로 기다리는 열쇠를 둔다(앞 PC 짝 기록은 바뀐다) */
+    /** 서버가 준 짝 id로 기다리는 열쇠 · 한 번 값을 둔다(앞 PC 짝 기록은 바뀐다) */
     async waitPc(draft: PcDraft, link: string): Promise<PcWait> {
-      if (!isLinkId(link) || !isPublicKey(draft.pcKey)) throw new PhoneLinkError('E-PHONE-LINK')
-      return keep({ role: 'pc', stage: 'wait', link, ecdh: draft.ecdh, pcKey: draft.pcKey })
+      if (!isLinkId(link) || !isPublicKey(draft.pcKey) || !isNonce(draft.pcNonce)) throw new PhoneLinkError('E-PHONE-LINK')
+      return keep({ role: 'pc', stage: 'wait', link, ecdh: draft.ecdh, pcKey: draft.pcKey, pcNonce: draft.pcNonce })
     },
-    /** 도우미 창 [연결] · phone_link_on 뒤: 잠금 열쇠를 만들어 PC 짝으로 둔다 */
+    /** 도우미 창 [연결] · phone_link_on 뒤: 잠금 열쇠를 만들어 PC 짝으로 둔다(한 번 값은 두지 않는다) */
     async finishPc(wait: PcWait, phone: PhoneSideOf): Promise<PcOn> {
       if (!isPublicKey(phone.phoneKey) || !isPublicKey(phone.signKey)) throw new PhoneLinkError('E-PHONE-BAD')
       if (!isLabel(phone.label)) throw new PhoneLinkError('E-PHONE-LINK')
       const key = await lockOf(wait.ecdh, phone.phoneKey, wait.link)
       const pairedAt = phone.pairedAt ?? new Date(now()).toISOString()
-      return keep({ ...wait, stage: 'on', phoneKey: phone.phoneKey, signKey: phone.signKey, label: phone.label, pairedAt, key })
+      return keep({ role: 'pc', stage: 'on', link: wait.link, ecdh: wait.ecdh, pcKey: wait.pcKey, phoneKey: phone.phoneKey, signKey: phone.signKey, label: phone.label, pairedAt, key })
     },
     /**
      * PC가 그 짝의 폰 글 id를 처리하기 전에 남긴다(fix-round1 U1). 그 짝이 이 브라우저의 켜진 PC 짝이 아니면 거짓(남기지 않음).
