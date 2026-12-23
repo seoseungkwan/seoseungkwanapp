@@ -94,7 +94,7 @@
 - TDD: required
 
 ## TASK-14: 폰 화면 — 다 보이기 · 바꾸기 표시 · 자동 승인
-- REQ: REQ-19107 (AC-19107.2 · .7), REQ-19108 (AC-19108.1), REQ-19109 (AC-19109.1 · .5 · .6), REQ-19116
+- REQ: REQ-19107 (AC-19107.2 · .7 · .8), REQ-19108 (AC-19108.1), REQ-19109 (AC-19109.1 · .5 · .6), REQ-19116
 - Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/rows/ExtraBoxes.tsx, src/lib/phoneLink/**, src/workers/phone/**, src/workers/phoneClient.ts, src/components/claim/setup/ClaimEntry.test.tsx
 - Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/lib/phoneLink/keys.test.ts
 - TDD: required

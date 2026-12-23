@@ -449,6 +449,34 @@ describe('④ 목록 · ④-2 고치기', () => {
     expect(button('3명 비트에 넣기').disabled).toBe(false)
   })
 
+  it('AC-19107.8 AC-19109.1 [모두 켜기]는 경고가 있는 사람까지 켜고 [모두 끄기]로 바뀌며, 확인 창이 경고 있는 사람 수를 알린다', async () => {
+    const p = await showList()
+    click('모두 켜기')
+    expect(screen.queryAllByRole('switch', { checked: false })).toEqual([autoSwitch()])
+    click('3명 비트에 넣기')
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('규칙 경고').parentElement?.textContent).toBe('규칙 경고1명')
+    expect(dialog.getByText('규칙 경고가 있는 1명도 함께 넣어요.')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: '취소' }))
+    click('모두 끄기')
+    expect(screen.queryAllByRole('switch', { checked: true })).toEqual([])
+    expect(button('0명 비트에 넣기').disabled).toBe(true)
+    click('모두 켜기')
+    click('3명 비트에 넣기')
+    click('넣기')
+    await waitFor(() => expect(p.client.approve).toHaveBeenCalled())
+    expect(p.client.approve.mock.calls[0][0].items).toEqual([kim, park, lee].map(({ id, c }) => ({ id, c })))
+  })
+
+  it('AC-19107.8 한 사람이라도 꺼져 있으면 [모두 켜기]이고, 경고 있는 사람이 없으면 확인 창에 경고 줄이 없다', async () => {
+    await showList([kim, park])
+    expect(button('모두 끄기')).toBeTruthy()
+    toggle('김민수', true)
+    click('모두 켜기')
+    click('2명 비트에 넣기')
+    expect(within(screen.getByRole('dialog')).queryByText(/규칙 경고/)).toBeNull()
+  })
+
   it('AC-19107.5 아래에 고치기 안내와 켠 사람 수를 보이고 모두 끄면 넣지 못한다', async () => {
     const p = await showList()
     const note = exact('메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.')
@@ -466,7 +494,7 @@ describe('④ 목록 · ④-2 고치기', () => {
 
   it('AC-19107.5 아래 [넣기] 줄은 폰 아래 고정 메뉴(--phone-bar, phone-app) 위에 붙어 가려지지 않는다', async () => {
     await showList()
-    const dock = button('2명 비트에 넣기').closest('div')!
+    const dock = button('2명 비트에 넣기').closest('.sticky')!
     expect(dock.className.split(/\s+/)).toEqual(expect.arrayContaining(['sticky', 'bottom-0', 'max-md:bottom-(--phone-bar)']))
   })
 
@@ -1145,5 +1173,21 @@ describe('REQ-19116 자동 승인', () => {
     await p.reply(list([{ ...kim, on: false, warns: ['새로 생긴 경고'] }]))
     expect(screen.getByRole('switch', { name: '김민수', checked: false })).toBeTruthy()
     expect(exact('⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.')).toBeTruthy()
+  })
+
+  it('AC-19107.8 AC-19116.2 모두 켜도 경고가 있는 사람은 자동 승인이 저절로 보내지 않고, 켠 것은 다음 목록에 이어진다', async () => {
+    const p = await autoHome()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([lee]))
+    click('모두 켜기')
+    expect(p.client.approve).not.toHaveBeenCalled()
+    fireEvent.click(exact(lee.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '고친 메모' } })
+    click('저장')
+    await waitFor(() => expect(p.client.seal.mock.calls.at(-1)?.[2]).toMatchObject({ k: 'edit' }))
+    await p.reply(list([lee]))
+    expect(screen.getByRole('switch', { name: /이가영/, checked: true })).toBeTruthy()
+    expect(p.client.approve).not.toHaveBeenCalled()
   })
 })

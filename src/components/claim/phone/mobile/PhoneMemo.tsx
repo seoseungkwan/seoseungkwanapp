@@ -169,6 +169,7 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
 }) {
   const sheet = useRef<HTMLDialogElement>(null)
   const swaps = selected.filter(swapsMemo).length
+  const warned = selected.filter((item) => item.warns.length > 0).length
   useEffect(() => {
     const element = sheet.current!
     if (element.showModal) element.showModal()
@@ -186,11 +187,13 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
           <div className={row}><span className="text-muted">날짜</span><span>{monthDay(day)}({'월화수목금토일'[weekdayOf(day) - 1]})</span></div>
           <div className={row}><span className="text-muted">사람</span><span>{selected.length}명</span></div>
           {swaps > 0 && <div className={row}><span className="text-muted">비트 메모 바꿈</span><span>{swaps}명</span></div>}
+          {warned > 0 && <div className={row}><span className="text-muted">규칙 경고</span><span>{warned}명</span></div>}
           <div className={row}><span className="text-muted">기관기호</span><span>{institution.slice(0, -4)}****</span></div>
         </div>
         <ul className="list-disc pl-5 text-body leading-relaxed text-muted">
           {selected.some(extraSummary) && <li>고른 특정내역 · 상병도 함께 넣어요.</li>}
           {swaps > 0 && <li>비트에 다른 메모가 있는 {swaps}명은 그 메모를 지우고 새 메모로 바꿔요.</li>}
+          {warned > 0 && <li>규칙 경고가 있는 {warned}명도 함께 넣어요.</li>}
           <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
         </ul>
         <button type="button" className={phoneUi.primary} onClick={onConfirm}>넣기</button>
@@ -220,6 +223,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   const institution = view.info?.institution
   const editing = edit?.listId === page.id ? items.find((item) => item.id === edit.id) : null
   const selected = items.filter((item) => isOn(view.choices, item))
+  const all = selected.length === items.length
   const held = !!editing || confirm
   useEffect(() => {
     session.hold(held)
@@ -245,8 +249,12 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
       <p className={phoneUi.note}>메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
       <div className={`${phoneUi.dock} border-t border-line`}>
         <AutoRow view={view} session={session} />
-        <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
-          onClick={() => view.auto ? insert() : setConfirm(true)}>{selected.length}명 비트에 넣기</button>
+        <div className="flex gap-2">
+          <button type="button" className={`${phoneUi.secondary} max-w-30 shrink-0`} disabled={!!view.waiting}
+            onClick={() => session.toggleAll(items, !all)}>{all ? '모두 끄기' : '모두 켜기'}</button>
+          <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
+            onClick={() => view.auto ? insert() : setConfirm(true)}>{selected.length}명 비트에 넣기</button>
+        </div>
       </div>
       {confirm && institution && (
         <Confirm day={day} institution={institution} selected={selected} onCancel={() => setConfirm(false)}

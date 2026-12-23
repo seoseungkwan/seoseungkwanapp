@@ -517,6 +517,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     toggle(item: PhoneItem) {
       update({ choices: new Map(view.choices).set(item.id, isOn(view.choices, item) ? null : seenOf(item)) })
     },
+    /** 목록의 모두를 한 번에 켜거나 끈다: 한 사람씩 누른 것과 같다(AC-19107.8) */
+    toggleAll(items: readonly PhoneItem[], on: boolean) {
+      update({ choices: new Map([...view.choices, ...items.map((item) => [item.id, on ? seenOf(item) : null] as const)]) })
+    },
     /** 고치는 중 · 확인 창이 열린 동안은 저절로 부르지 않는다 */
     hold(on: boolean) {
       held = on
