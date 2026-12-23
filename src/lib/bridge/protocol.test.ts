@@ -697,7 +697,7 @@ describe('REQ-10806 hello 두 모양(spec helper-direct)', () => {
 })
 
 // spec phone-memo TASK-3(REQ-19115, design.md 6-1): 도우미 0.32.0이 폰 짝 명령 셋 · 비트 기간 읽기 · bit.input remote를 더한다
-describe('AC-19115.1 폰 명령 — commands.json 모양 · 답 모양 · 판', () => {
+describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair에 PC 한 번 값 pcNonce, design 2-2) · 답 모양 · 판', () => {
   type Spec = { patient: boolean; send?: boolean; confirm?: boolean; maxDays?: number; args: Record<string, unknown> }
   const table = commands.commands as Record<string, Spec>
   const PHONE = ['bit.listPeriod', 'phone.pair', 'phone.off', 'phone.links'] as const
@@ -708,7 +708,7 @@ describe('AC-19115.1 폰 명령 — commands.json 모양 · 답 모양 · 판', 
     'phone.pair': {
       patient: false,
       confirm: true,
-      args: { link: LINK, pcKey: KEY, phoneKey: KEY, signKey: KEY, label: { type: 'string', min: 1, max: 20 } },
+      args: { link: LINK, pcKey: KEY, phoneKey: KEY, signKey: KEY, pcNonce: { type: 'string', min: 24, max: 24, pattern: '^[A-Za-z0-9+/]{22}==$' }, label: { type: 'string', min: 1, max: 20 } },
     },
     'phone.off': { patient: false, args: { link: LINK } },
     'phone.links': { patient: false, args: {} },
@@ -802,7 +802,7 @@ describe('AC-19115.1 폰 명령 — commands.json 모양 · 답 모양 · 판', 
   it('AC-19115.1 types/bridge.ts: 인자 · 답 모양(타입 검사 — tsc)', () => {
     const names: readonly CallCommand[] = PHONE
     expect(names).toHaveLength(4)
-    expectTypeOf<ArgsOf<'phone.pair'>>().toEqualTypeOf<{ link: string; pcKey: string; phoneKey: string; signKey: string; label: string }>()
+    expectTypeOf<ArgsOf<'phone.pair'>>().toEqualTypeOf<{ link: string; pcKey: string; phoneKey: string; signKey: string; pcNonce: string; label: string }>()
     expectTypeOf<ArgsOf<'phone.off'>>().toEqualTypeOf<{ link: string }>()
     expectTypeOf<ResultOf<'phone.pair'>>().toEqualTypeOf<{ paired: boolean }>()
     expectTypeOf<ResultOf<'phone.off'>>().toEqualTypeOf<{ ok: true }>()
