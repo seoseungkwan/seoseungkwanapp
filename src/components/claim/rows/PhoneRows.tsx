@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import { cleanNote, noteSize, pendingExtra } from '@/lib/precheck/extras'
 import type { PhoneAsk, PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
-import { monthDay, phoneUi as ui, shortDay } from '../phone/mobile/phoneUi'
+import { monthDay, phoneUi, shortDay } from '../phone/mobile/phoneUi'
 import { ExtraBoxes } from './ExtraBoxes'
 
 // props로 받은 가린 이름과 글만 그린다. 같은 날 여러 진료 · 오늘 · 보호환자는 PC에서 실제로 넣는 것만 센다.
@@ -91,7 +91,7 @@ export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
 
   return (
     <>
-      <h1 className={ui.heading}>{item.name} · {monthDay(item.date)}</h1>
+      <h1 className={phoneUi.heading}>{item.name} · {monthDay(item.date)}</h1>
       <p className="-mt-2 text-small text-muted">{item.rx}</p>
       {item.warns.length > 0 && (
         <div className="flex flex-col gap-1 rounded-card border border-warning-edge bg-warning-soft px-3 py-2.5 text-body text-warning">
@@ -109,17 +109,17 @@ export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
         <ExtraBoxes phone name={item.name} extra={extra} manual={item.manual} today={item.today}
           locked={saving} onNote={changeNote} onPick={pick} />
       )}
-      <button type="button" className={`${ui.chip} self-start border-line-strong bg-surface`}
+      <button type="button" className={`${phoneUi.chip} self-start border-line-strong bg-surface`}
         aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>차트 보기 ▾</button>
       {expanded && item.chart.length > 0 && (
-        <div className={ui.panel}>
+        <div className={phoneUi.panel}>
           {item.chart.map((line, i) => <p className="break-words whitespace-pre-wrap" key={i}>{line.text}</p>)}
         </div>
       )}
-      <p className={ui.note}>고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.</p>
-      <div className={ui.dock}>
-        <button type="button" className={ui.primary} disabled={saving || extra?.notes.some((note) => noteSize(cleanNote(note.text)).over)} onClick={save}>저장</button>
-        <button type="button" className={ui.ghost} disabled={saving} onClick={onCancel}>취소</button>
+      <p className={phoneUi.note}>고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.</p>
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.primary} disabled={saving || extra?.notes.some((note) => noteSize(cleanNote(note.text)).over)} onClick={save}>저장</button>
+        <button type="button" className={phoneUi.ghost} disabled={saving} onClick={onCancel}>취소</button>
       </div>
     </>
   )

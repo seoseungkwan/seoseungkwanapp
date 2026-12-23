@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea, weekdayOf } from '@/lib/analytics/dates'
@@ -8,8 +8,10 @@ import { awayMinutes } from '@/lib/phoneLink/poll'
 import { formatCode } from '@/lib/phoneMemo/crypto'
 import type { PhoneItem } from '@/types/phoneMemo'
 import { extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName } from '../../rows/PhoneRows'
-import { monthDay, phoneUi as ui, shortDay } from './phoneUi'
+import { monthDay, phoneUi, shortDay } from './phoneUi'
 import { createSession, type PhonePorts, type PhoneSession, type PhoneView } from './session'
+
+const ROUND = { borderRadius: '50%' } as const
 
 type Screen = { view: PhoneView; session: PhoneSession }
 const row = 'flex items-center justify-between gap-2.5'
@@ -22,7 +24,7 @@ const steps = [
 function Start({ view, session }: Screen) {
   return (
     <>
-      <h1 className={ui.heading}>폰으로 청구메모 넣기</h1>
+      <h1 className={phoneUi.heading}>폰으로 청구메모 넣기</h1>
       <p className="text-body leading-relaxed text-muted">비트 PC가 켜져 있으면, 폰에서 메모를 보고 [넣기]를 눌러 그 PC의 비트에 넣을 수 있어요. 처음 한 번만 PC 옆에서 짝을 지어 주세요.</p>
       <ol className={`${ds.panel} flex list-none flex-col gap-3 p-3.5`}>
         {steps.map((step, i) => (
@@ -32,9 +34,9 @@ function Start({ view, session }: Screen) {
           </li>
         ))}
       </ol>
-      <p className={ui.note}>환자 이름 · 메모는 잠근 채로만 서버를 지나요. 이 폰과 그 PC만 풀어 볼 수 있고, 폰에는 저장하지 않아요.</p>
-      <div className={ui.dock}>
-        <button type="button" className={ui.primary} disabled={!!view.waiting} onClick={session.join}>이 폰 연결</button>
+      <p className={phoneUi.note}>환자 이름 · 메모는 잠근 채로만 서버를 지나요. 이 폰과 그 PC만 풀어 볼 수 있고, 폰에는 저장하지 않아요.</p>
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.primary} disabled={!!view.waiting} onClick={session.join}>이 폰 연결</button>
       </div>
     </>
   )
@@ -43,14 +45,14 @@ function Start({ view, session }: Screen) {
 function Pair({ code, session }: { code: string; session: PhoneSession }) {
   return (
     <>
-      <h1 className={ui.heading}>PC 화면의 숫자와 같은지 보세요</h1>
-      <div className={`${ui.panel} text-center`}>
+      <h1 className={phoneUi.heading}>PC 화면의 숫자와 같은지 보세요</h1>
+      <div className={`${phoneUi.panel} text-center`}>
         <p className="mt-1.5 text-display font-semibold tracking-widest tabular-nums">{formatCode(code)}</p>
         <p className="text-muted">PC에서 [연결]을 누르기를 기다리는 중…</p>
       </div>
-      <p className={ui.note}>숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요. 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.</p>
-      <div className={ui.dock}>
-        <button type="button" className={ui.secondary} onClick={session.disconnect}>취소</button>
+      <p className={phoneUi.note}>숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요. 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.</p>
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.secondary} onClick={session.disconnect}>취소</button>
       </div>
     </>
   )
@@ -83,12 +85,12 @@ function Contact({ view }: { view: PhoneView }) {
 function Away({ view, session }: Screen) {
   return (
     <>
-      <h1 className={ui.heading}>비트 PC가 {awayMinutes(view.seen, view.time)}분째 답이 없어요</h1>
-      <div className={ui.panel}><Contact view={view} /></div>
+      <h1 className={phoneUi.heading}>비트 PC가 {awayMinutes(view.seen, view.time)}분째 답이 없어요</h1>
+      <div className={phoneUi.panel}><Contact view={view} /></div>
       <p className="rounded-float border border-warning-edge bg-warning-soft px-3.5 py-3 text-body leading-relaxed text-warning">PC의 청구 탭이 닫혔거나, PC가 잠자기에 들어갔을 수 있어요. PC에서 청구 탭을 다시 열면 저절로 이어져요.</p>
-      <div className={ui.dock}>
-        <button type="button" className={ui.secondary} onClick={() => session.send({ k: 'ask', q: 'state' })}>다시 확인</button>
-        <button type="button" className={ui.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.secondary} onClick={() => session.send({ k: 'ask', q: 'state' })}>다시 확인</button>
+        <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
       </div>
     </>
   )
@@ -104,12 +106,12 @@ function Home({ view, session }: Screen) {
   const [picking, setPicking] = useState(false)
   const day = choice ?? (inside(yesterday) || !period ? yesterday : inside(today) ? today : period.to)
   const loading = view.waiting === 'list'
-  const chip = (active: boolean) => `${ui.chip} ${active ? 'border-accent bg-accent-soft font-semibold text-accent-strong' : 'border-line-strong bg-surface text-ink'}`
+  const chip = (active: boolean) => `${phoneUi.chip} ${active ? 'border-accent bg-accent-soft font-semibold text-accent-strong' : 'border-line-strong bg-surface text-ink'}`
 
   return (
     <>
-      <h1 className={ui.heading}>어느 날 메모를 넣을까요?</h1>
-      <div className={ui.panel}>
+      <h1 className={phoneUi.heading}>어느 날 메모를 넣을까요?</h1>
+      <div className={phoneUi.panel}>
         <Contact view={view} />
         <div className={row}>
           <span className="text-muted">비트 내원내역</span>
@@ -130,12 +132,12 @@ function Home({ view, session }: Screen) {
         <input type="date" className={ds.input} aria-label="날짜 고르기" min={period.from} max={period.to}
           value={day} disabled={loading} onChange={(event) => setChoice(event.target.value)} />
       )}
-      <p className={ui.note}>PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>
-      {!loading && emptyDay === day && <p role="status" className={ui.note}>그날 넣을 메모가 없어요.</p>}
-      <div className={ui.dock}>
-        <button type="button" className={ui.primary} disabled={!inside(day) || !view.info?.ready || !!view.waiting}
+      <p className={phoneUi.note}>PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>
+      {!loading && emptyDay === day && <p role="status" className={phoneUi.note}>그날 넣을 메모가 없어요.</p>}
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.primary} disabled={!inside(day) || !view.info?.ready || !!view.waiting}
           onClick={() => session.send({ k: 'list', day })}>{day && monthDay(day)} 메모 불러오기</button>
-        <button type="button" className={ui.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
+        <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
       </div>
     </>
   )
@@ -162,7 +164,7 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
       <div className="flex flex-col gap-3 px-4 pt-2.5 pb-6">
         <div className="mx-auto mb-1.5 h-1 w-10 rounded-float bg-line-strong" />
         <h2 id="phone-confirm" className="text-title font-semibold">비트에 청구메모를 넣을까요?</h2>
-        <div className={ui.panel}>
+        <div className={phoneUi.panel}>
           <div className={row}><span className="text-muted">날짜</span><span>{monthDay(day)}({'월화수목금토일'[weekdayOf(day) - 1]})</span></div>
           <div className={row}><span className="text-muted">사람</span><span>{selected.length}명</span></div>
           <div className={row}><span className="text-muted">기관기호</span><span>{institution.slice(0, -4)}****</span></div>
@@ -172,8 +174,8 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
           <li>비트에 다른 메모가 있는 사람은 바꾸지 않고 건너뛰어요.</li>
           <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
         </ul>
-        <button type="button" className={ui.primary} onClick={onConfirm}>넣기</button>
-        <button type="button" className={ui.secondary} onClick={onCancel}>취소</button>
+        <button type="button" className={phoneUi.primary} onClick={onConfirm}>넣기</button>
+        <button type="button" className={phoneUi.secondary} onClick={onCancel}>취소</button>
       </div>
     </dialog>
   )
@@ -183,10 +185,10 @@ function Summary({ count, check, done }: { count: number; check: number; done?: 
   return (
     <div className="flex flex-wrap gap-2">
       {done === undefined
-        ? <span className={`${ui.pill} border-positive-edge bg-positive-soft text-positive`}>넣음 {count}</span>
-        : <span className={`${ui.pill} border-accent-rim bg-accent-soft text-accent-strong`}>넣기 {count}</span>}
-      <span className={`${ui.pill} border-warning-edge bg-warning-soft text-warning`}>확인 필요 {check}</span>
-      {done !== undefined && <span className={`${ui.pill} border-positive-edge bg-positive-soft text-positive`}>이미 넣음 {done}</span>}
+        ? <span className={`${phoneUi.pill} border-positive-edge bg-positive-soft text-positive`}>넣음 {count}</span>
+        : <span className={`${phoneUi.pill} border-accent-rim bg-accent-soft text-accent-strong`}>넣기 {count}</span>}
+      <span className={`${phoneUi.pill} border-warning-edge bg-warning-soft text-warning`}>확인 필요 {check}</span>
+      {done !== undefined && <span className={`${phoneUi.pill} border-positive-edge bg-positive-soft text-positive`}>이미 넣음 {done}</span>}
     </div>
   )
 }
@@ -215,7 +217,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
 
   return (
     <>
-      <h1 className={ui.heading}>{monthDay(day)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></h1>
+      <h1 className={phoneUi.heading}>{monthDay(day)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></h1>
       <Summary count={selected.length} check={counts.check} done={counts.done} />
       <div className="flex flex-col gap-3.5" inert={!!view.waiting || confirm}>
         {items.map((item) => (
@@ -223,9 +225,9 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
             onEdit={() => setEdit({ listId: page.id, id: item.id })} />
         ))}
       </div>
-      <p className={ui.note}>메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
-      <div className={ui.dock}>
-        <button type="button" className={ui.primary} disabled={!selected.length || !institution || !!view.waiting}
+      <p className={phoneUi.note}>메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
           onClick={() => setConfirm(true)}>{selected.length}명 비트에 넣기</button>
       </div>
       {confirm && institution && (
@@ -252,18 +254,17 @@ function Content({ view, session }: Screen) {
       const stopping = view.waiting === 'stop'
       return (
         <>
-          <h1 className={ui.heading}>PC가 비트에 넣고 있어요</h1>
-          <div className="relative mx-auto mt-4 mb-1.5 grid size-37.5 place-items-center text-center text-heading font-semibold tabular-nums">
-            <svg aria-hidden="true" className="absolute inset-0 size-full -rotate-90 fill-none" viewBox="0 0 150 150" strokeWidth="13">
-              <circle className="stroke-line" cx="75" cy="75" r="68.5" />
-              <circle className="stroke-accent" cx="75" cy="75" r="68.5" pathLength="100" strokeDasharray={`${100 * done / Math.max(1, total)} 100`} />
-            </svg>
-            <span>{done} / {total}<small className="block text-small font-normal text-muted">명</small></span>
+          <h1 className={phoneUi.heading}>PC가 비트에 넣고 있어요</h1>
+          {/* 진행 고리: 청구 메모 고리와 같은 data-ring(globals.css 원뿔 채우기). 청구 소스는 그림 태그를 직접 그리지 않는다(AC-408.2) */}
+          <div data-ring="" style={{ '--to': String(done / Math.max(1, total)) } as CSSProperties} className="mx-auto mt-4 mb-1.5 grid size-37.5 place-items-center">
+            <span style={ROUND} className="grid size-31 place-items-center bg-canvas text-center text-heading font-semibold tabular-nums">
+              <span>{done} / {total}<small className="block text-small font-normal text-muted">명</small></span>
+            </span>
           </div>
           {page.name && <PhoneRunName name={page.name} />}
-          <p className={`${ui.note} text-center`}>폰 화면을 꺼도 PC는 계속 넣어요. 다시 열면 이어서 보여요.</p>
-          <div className={ui.dock}>
-            <button type="button" className={ui.danger} disabled={stopping} onClick={() => session.send({ k: 'stop' })}>
+          <p className={`${phoneUi.note} text-center`}>폰 화면을 꺼도 PC는 계속 넣어요. 다시 열면 이어서 보여요.</p>
+          <div className={phoneUi.dock}>
+            <button type="button" className={phoneUi.danger} disabled={stopping} onClick={() => session.send({ k: 'stop' })}>
               {stopping ? '멈추는 중…' : '멈추기'}
             </button>
           </div>
@@ -274,14 +275,14 @@ function Content({ view, session }: Screen) {
       const { entered, lines } = page.result
       return (
         <>
-          <h1 className={ui.heading}><em className="text-accent-strong not-italic">{entered}명</em> 넣었어요</h1>
+          <h1 className={phoneUi.heading}><em className="text-accent-strong not-italic">{entered}명</em> 넣었어요</h1>
           <Summary count={entered} check={lines.length} />
           <div className="flex flex-col gap-2">
             {lines.map((line) => <PhoneDoneRow key={line.id} line={line} />)}
           </div>
-          <p className={ui.note}>확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.</p>
-          <div className={ui.dock}>
-            <button type="button" className={ui.primary} onClick={session.home}>다른 날 넣기</button>
+          <p className={phoneUi.note}>확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.</p>
+          <div className={phoneUi.dock}>
+            <button type="button" className={phoneUi.primary} onClick={session.home}>다른 날 넣기</button>
           </div>
         </>
       )

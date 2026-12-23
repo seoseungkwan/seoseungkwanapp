@@ -9,7 +9,8 @@ export const phoneUi = {
   heading: 'mt-0.5 text-heading-m font-semibold text-ink',
   note: 'text-small leading-relaxed text-muted',
   panel: `${ds.panel} flex flex-col gap-2 p-3.5 text-body`,
-  dock: 'sticky bottom-0 z-10 mt-auto flex flex-col gap-1.5 bg-canvas pt-3 pb-5.5',
+  // 폰 아래 고정 메뉴(phone-app --phone-bar) 위에 붙는다
+  dock: 'sticky bottom-0 max-md:bottom-(--phone-bar) z-10 mt-auto flex flex-col gap-1.5 bg-canvas pt-3 pb-5.5',
   primary: `${button} border-transparent bg-action text-on-action enabled:hover:bg-action-hover`,
   secondary: `${button} border-line-strong bg-raised text-ink enabled:hover:bg-hover`,
   danger: `${button} border-negative-edge bg-negative-soft text-negative`,

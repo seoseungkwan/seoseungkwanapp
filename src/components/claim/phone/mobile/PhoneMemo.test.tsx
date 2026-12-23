@@ -364,6 +364,12 @@ describe('④ 목록 · ④-2 고치기', () => {
     expect(p.client.approve).not.toHaveBeenCalled()
   })
 
+  it('AC-19107.5 아래 [넣기] 줄은 폰 아래 고정 메뉴(--phone-bar, phone-app) 위에 붙어 가려지지 않는다', async () => {
+    await showList()
+    const dock = button('2명 비트에 넣기').closest('div')!
+    expect(dock.className.split(/\s+/)).toEqual(expect.arrayContaining(['sticky', 'bottom-0', 'max-md:bottom-(--phone-bar)']))
+  })
+
   it('AC-19108.1 AC-19108.2 청구메모만 고치면 메모만 잠가 보내고 PC가 새 목록을 줄 때 그 목록으로 돌아온다', async () => {
     const p = await showList()
     fireEvent.click(exact(kim.memo))
