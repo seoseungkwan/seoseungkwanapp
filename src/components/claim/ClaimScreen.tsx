@@ -413,7 +413,7 @@ export function ClaimScreen({
   const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage, keepChoices: boolean) => Promise<void>>(async () => undefined)
   const pageNow = useRef(page)
   pageNow.current = page
-  const { relay: phoneRelay, view: phoneView } = usePhoneRelay(
+  const { relay: phoneRelay, view: phoneView, entering: phoneRunning } = usePhoneRelay(
     phone
       ? () => ({
           ...phone(),
@@ -457,8 +457,7 @@ export function ClaimScreen({
     return () => window.clearInterval(timer)
   }, [phoneView.k])
   const [phoneOpen, setPhoneOpen] = useState(false)
-  /** 폰이 시킨 입력 중: PC 청구 화면도 입력 중처럼 막는다(불러오기 · 완료 표시 · 단계 옮기기, 일하는 중) */
-  const phoneRunning = phoneView.k === 'on' && phoneView.run !== null
+  // 폰이 시킨 입력 중(phoneRunning): PC 청구 화면도 입력 중처럼 막는다(불러오기 · 완료 표시 · 단계 옮기기, 일하는 중)
   busy.current = run.kind === 'loading' || memoStage === 'wait' || memoStage === 'run' || phoneRunning
   // 일하는 중을 위로 알린다(AC-9315.1). 화면이 사라지면 거둔다
   const working = busy.current || bitReading
@@ -647,8 +646,7 @@ export function ClaimScreen({
   loadNow.current = load
   async function load(visible: DateRange, nextPage: ClaimPage = 'result', keepChoices = false) {
     // 폰이 시킨 입력 중에는 불러오지 않는다: Worker의 달을 버리면 넣던 줄이 사라진다(PC 입력 중과 같다)
-    const relayNow = phoneRelay?.view()
-    if (relayNow?.k === 'on' && relayNow.run) return
+    if (phoneRelay?.entering()) return
     flushDrafts.current?.()
     afterLoad.current = nextPage
     setResult(null)

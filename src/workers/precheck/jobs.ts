@@ -2161,7 +2161,7 @@ export function createPrecheckJobs(deps: {
           lastInput = null
         }
         savingMonths.clear()
-        dropPhoneEdits('E-PHONE-BUSY') // 새로 불러오는 중이다: 저장 답은 오지 않는다
+        dropPhoneEdits('E-STORE-FAILED') // 새로 불러오는 중이다: 저장 답은 오지 않는다. 고친 글은 PC에 남아 있어 E-PHONE-BUSY(저장 안 함)로 답하지 않는다(AC-19117.6)
         extras.reset(m.keepEdits === true)
         // 저장하지 못한 고친 메모는 메모리에만 있다. [자료 불러오기]·[멈추기]로 지우면 옛 글이 비트에 들어가고(AC-018.2) "고친 메모는 이 화면에 그대로 있어요"가 거짓이 된다(AC-018.17)
         if (m.keepEdits === true) {

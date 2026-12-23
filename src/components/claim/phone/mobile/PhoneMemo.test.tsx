@@ -179,19 +179,19 @@ describe('AC-19118.8 PC 상태를 모르는 ③', () => {
   const BUSY: PcSay = { k: 'error', code: 'E-PHONE-BUSY', about: 'state' }
   const asks = (p: Awaited<ReturnType<typeof phone>>) => p.client.seal.mock.calls.filter(([, , ask]) => ask.k === 'ask').length
 
-  it('AC-19118.8 상태 물음에 E-PHONE-BUSY를 받으면 20초마다 저절로 다시 묻고, PC가 비면 날짜를 고르고 불러올 수 있다', async () => {
+  it('AC-19118.8 상태 물음에 E-PHONE-BUSY를 받으면 30초마다 저절로 다시 묻고, PC가 비면 날짜를 고르고 불러올 수 있다', async () => {
     const p = await phone(true)
     await p.reply(BUSY)
     expect(screen.getByRole('alert').textContent).toContain('E-PHONE-BUSY')
     expect(asks(p)).toBe(1)
-    await p.tick(10_000)
+    await p.tick(20_000)
     expect(asks(p)).toBe(1)
     p.row.pcSeen = new Date(p.now()).toISOString()
     await p.tick(10_000)
     await waitFor(() => expect(asks(p)).toBe(2))
     await p.reply(BUSY)
     p.row.pcSeen = new Date(p.now()).toISOString()
-    await p.tick(20_000)
+    await p.tick(30_000)
     await waitFor(() => expect(asks(p)).toBe(3))
     await p.reply(state(PERIOD))
     expect(screen.queryByRole('alert')).toBeNull()
@@ -1599,6 +1599,38 @@ describe('REQ-19117 태블릿 두 칸', () => {
     await later(p, FIVE)
     expect(autoAsks(p)).toBe(asks)
     expect(approvals(p)).toHaveLength(0)
+  })
+
+  it.each(['E-STORE-FAILED', 'E-PHONE-NEED-PC', 'E-CLAIM-PARTIAL', 'E-PHONE-TOO-BIG'])('AC-19117.6 저장에 %s로 답이 온 글을 되돌리면 PC에 남았을 수 있어, 자동 승인을 끄고 다시 불러오게 한다', async (code) => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    fireEvent.change(memoBox(), { target: { value: 'A' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: 'A' })
+    await p.reply({ k: 'error', code, about: 'edit' })
+    expect(memoBox().value).toBe('A')
+    click('되돌리기')
+    await p.sent(ASK)
+    await p.reply(state())
+    expect(autoSwitch().getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText('오류 번호 E-PHONE-RECHECK')).toBeTruthy()
+    expect(approvals(p)).toHaveLength(0)
+  })
+
+  it('AC-19117.6 저장에 E-PHONE-BUSY로 답이 온 글은 PC에 저장되지 않았으므로, 되돌려도 목록과 자동 승인이 그대로다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    fireEvent.change(memoBox(), { target: { value: 'A' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: 'A' })
+    await p.reply({ k: 'error', code: 'E-PHONE-BUSY', about: 'edit' })
+    click('되돌리기')
+    expect(memoBox().value).toBe(lee.memo)
+    expect(p.client.seal.mock.calls.at(-1)?.[2]).toMatchObject({ k: 'edit' })
   })
 
   it.each([
