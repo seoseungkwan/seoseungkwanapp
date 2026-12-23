@@ -143,6 +143,18 @@ describe('AC-19103.2 · AC-19112.4 끝난 짝', () => {
     expect(poller.running()).toBe(false)
   })
 
+  it('AC-19101.8: off 답에 글이 함께 와도 글은 넘기지 않고 off부터 처리한다(끝난 짝의 글은 읽지 않는다)', async () => {
+    const { poller, asked, got, onOff } = setup()
+    const order: string[] = []
+    onOff.mockImplementation(() => order.push('off'))
+    poller.start(LINK, 'pc', POLL_MS.pc)
+    asked[0].answer({ state: 'off', otherSeen: null, msgs: [msg(1), msg(2)] })
+    await flush()
+    expect(got).toEqual([])
+    expect(order).toEqual(['off'])
+    expect(poller.running()).toBe(false)
+  })
+
   it('AC-19112.2: 멈춘 뒤(또는 다른 짝으로 다시 시작한 뒤) 늦게 온 답은 버린다', async () => {
     const { poller, asked, got, states, errors } = setup()
     poller.start(LINK, 'pc', POLL_MS.pc)

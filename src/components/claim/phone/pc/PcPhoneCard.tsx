@@ -60,6 +60,8 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
           </button>
         </>
       )}
+      {/* 폰으로 몇 번 다시 보내 봐도 못 보냈다(시안에 없는 글자라 그 번호의 오류 카드만, fix-round1 U4) */}
+      {view.k === 'on' && view.code && isErrorCode(view.code) && <ErrorCard code={view.code} />}
       {view.k === 'on' && !run && (
         <>
           <dl className="flex flex-col gap-1.5">

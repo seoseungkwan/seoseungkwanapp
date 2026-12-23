@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
+import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
+import { EXTRA_HELPER, MADE_NOTE_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import type { LearnRule, LearnWait } from '@/lib/precheck/memo'
 import { addDx, dropRule, ownRules, putRule, restoreRules, type OwnRule } from '@/lib/precheck/ownDx'
@@ -174,8 +176,9 @@ const CIRCLE = {
   todo: 'bg-field ring-1 ring-line-strong',
 } as const
 
-function Flow({ current, hasResult, onPage }: { current: FlowStep; hasResult: boolean; onPage(next: ClaimPage): void }) {
-  const locked = current === 'input'
+/** locked = 폰이 시킨 입력 중(specs/phone-memo): PC 입력 중처럼 단계를 옮기지 못한다 */
+function Flow({ current, hasResult, onPage, locked: phoneLocked = false }: { current: FlowStep; hasResult: boolean; onPage(next: ClaimPage): void; locked?: boolean }) {
+  const locked = phoneLocked || current === 'input'
   const at = STEP_ORDER.indexOf(current)
   const step = (name: FlowStep, no: number, enabled: boolean) => {
     const state = no - 1 < at ? 'done' : no - 1 === at ? 'current' : 'todo'
@@ -383,12 +386,24 @@ export function ClaimScreen({
   const datesAsk = useRef(0)
   const datesNow = useRef(dates)
   datesNow.current = dates
-  /** 불러오는 중·입력 중: 목록을 새로 그리려고 묻지 않는다(AC-013.1) */
+  /** 불러오는 중·입력 중(폰이 시킨 입력도): 목록을 새로 그리려고 묻지 않는다(AC-013.1). 값은 폰 카드 상태를 안 뒤 아래에서 정한다 */
   const busy = useRef(false)
-  busy.current = run.kind === 'loading' || memoStage === 'wait' || memoStage === 'run'
 
   // 폰으로 넣기(specs/phone-memo design.md 4-4): 잠긴 글만 이어 준다. 폰이 부른 불러오기는 날짜 칸에 머문다
+  // 이어 주기는 첫 그림 때 한 번 만들어지므로 그 뒤 바뀌는 값은 모두 ref로 넘긴다
   const touched = useRef(0)
+  /** 메모 칸이 비트 메모를 읽는 중(AC-19107.1 바쁨) */
+  const bitNow = useRef(bitReading)
+  bitNow.current = bitReading
+  /** PC [비트에 입력] 앞과 같은 설정 확인(checkFresh, 아래에서 정한다) */
+  const freshNow = useRef<() => Promise<boolean>>(async () => true)
+  /** 메모 칸이 Worker에 알리는 특정내역 · 상병 설정(MemoPanel.tellCodes와 같은 값): 날짜 칸에 머문 PC도 폰 글 앞에 알린다 */
+  const tellPhoneCodes = useRef<() => void>(() => undefined)
+  tellPhoneCodes.current = () => {
+    if (helperVersion === undefined || compareVersions(helperVersion, EXTRA_HELPER) < 0) return
+    const canMake = compareVersions(helperVersion, MADE_NOTE_HELPER) >= 0
+    channel.tell({ type: 'noteCodes', on: true, codes: (noteCodes.codes ?? []).map(({ tpl, ...row }) => (tpl && canMake ? { ...row, tpl } : row)), hide: ruleHide.hidden })
+  }
   const phoneResult = useRef(result)
   phoneResult.current = result
   const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage) => Promise<void>>(async () => undefined)
@@ -399,7 +414,9 @@ export function ClaimScreen({
           call,
           channel,
           onProgress,
-          busy: () => busy.current || Date.now() - touched.current < PHONE_BUSY_MS,
+          busy: () => busy.current || bitNow.current || Date.now() - touched.current < PHONE_BUSY_MS,
+          fresh: () => freshNow.current(),
+          prepare: () => tellPhoneCodes.current(),
           loaded: (day) => {
             const visible = phoneResult.current?.visible
             return visible !== undefined && day >= visible.from && day <= visible.to
@@ -432,6 +449,9 @@ export function ClaimScreen({
     return () => window.clearInterval(timer)
   }, [phoneView.k])
   const [phoneOpen, setPhoneOpen] = useState(false)
+  /** 폰이 시킨 입력 중: PC 청구 화면도 입력 중처럼 막는다(불러오기 · 완료 표시 · 단계 옮기기, 일하는 중) */
+  const phoneRunning = phoneView.k === 'on' && phoneView.run !== null
+  busy.current = run.kind === 'loading' || memoStage === 'wait' || memoStage === 'run' || phoneRunning
   // 일하는 중을 위로 알린다(AC-9315.1). 화면이 사라지면 거둔다
   const working = busy.current || bitReading
   useEffect(() => {
@@ -618,6 +638,9 @@ export function ClaimScreen({
   /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다 */
   loadNow.current = load
   async function load(visible: DateRange, nextPage: ClaimPage = 'result') {
+    // 폰이 시킨 입력 중에는 불러오지 않는다: Worker의 달을 버리면 넣던 줄이 사라진다(PC 입력 중과 같다)
+    const relayNow = phoneRelay?.view()
+    if (relayNow?.k === 'on' && relayNow.run) return
     flushDrafts.current?.()
     afterLoad.current = nextPage
     setResult(null)
@@ -790,6 +813,7 @@ export function ClaimScreen({
     if (!fresh) return !staleRef.current
     return !seeFresh(fresh)
   }, [used, seeFresh, readSettings])
+  freshNow.current = checkFresh
   const onStoreStuck = useCallback(() => setStoreStuck(true), [])
 
   const showResult = page === 'result' && result !== null
@@ -858,7 +882,7 @@ export function ClaimScreen({
 
   const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rxNames={view?.rxNames ?? NO_NAMES} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
-  const steps = <Flow current={current} hasResult={result !== null} onPage={setPage} />
+  const steps = <Flow current={current} hasResult={result !== null} onPage={setPage} locked={phoneRunning} />
   const phoneCard = phoneRelay && phoneView.k !== 'none' && (
     <div data-phone-card>
       <PcPhoneCard

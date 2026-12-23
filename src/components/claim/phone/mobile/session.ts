@@ -2,7 +2,7 @@ import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type PhoneKeys, type PhoneOn } from '@/lib/phoneLink/keys'
 import { checkPair, endPair, joinPhone, type PhoneJoin } from '@/lib/phoneLink/pair'
-import { createPoller, isAway, POLL_MS } from '@/lib/phoneLink/poll'
+import { AWAY_MS, createPoller, isAway, POLL_MS } from '@/lib/phoneLink/poll'
 import { createPhoneServer, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { ErrorCode } from '@/types/errors'
 import type { PcSay, PhoneAsk } from '@/types/phoneMemo'
@@ -39,6 +39,9 @@ export type PhoneView = {
 type Request = Exclude<PhoneAsk, { k: 'input' }> | { k: 'input'; day: string; items: ApproveInput['items'] }
 const ask = { k: 'ask', q: 'state' } as const
 const pairLimit = 5 * 60_000
+/** 보낸 요청(상태 · 목록 · 고치기 · 넣기)의 답을 기다리는 한도: 넘으면 PC가 살아 있어도 ⑧ 'PC 답 없음'으로 간다(멈추기는 묶음 끝까지 걸릴 수 있어 뺀다) */
+const replyLimit = AWAY_MS
+const replied = new Set<PhoneView['waiting']>(['state', 'list', 'edit', 'input'])
 const errorOf = (error: unknown) => error instanceof PhoneWorkerError ? error.code : linkCodeOf(error)
 
 function phoneLabel() {
@@ -60,6 +63,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let firstAsk: number | null = null
   let lastSeen: string | null = null
   let resume: Say<'run'> | null = null
+  /** 지금 기다리는 요청을 보낸 때 */
+  let asked = 0
+  /** PC는 살아 있는데 보낸 요청에 답이 없어 ⑧에 와 있다: PC 글이 오면 풀린다 */
+  let stalled = false
+  /** 이 넣기의 끝(done · 넣기 오류)을 받았다: 늦게 온 그 넣기의 진행은 버린다. 새 넣기를 보내면 풀린다 */
+  let ended = false
 
   function update(change: Partial<PhoneView>) {
     if (closed) return
@@ -77,6 +86,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     firstAsk = null
     names.clear()
     resume = null
+    stalled = false
+    ended = false
     view = initial()
   }
 
@@ -90,6 +101,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const institution = view.info?.institution ?? ''
     if (request.k === 'input' && !institution) return
     if (request.k === 'list' || request.k === 'edit') requestedDay = request.day
+    if (request.k === 'input') ended = false
+    asked = now()
     update({ waiting, error: null })
     try {
       const sealed = request.k === 'input'
@@ -119,7 +132,17 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       }
       return
     }
-    if (view.page.kind === 'away') return
+    if (view.page.kind === 'away') {
+      if (!stalled) return
+      // 늦게라도 PC가 답했다: 넣기의 진행 · 끝이면 그 화면으로, 상태면 ③으로, 그 밖이면 ③에서 다시 묻는다
+      stalled = false
+      if (say.k === 'state') {
+        names.clear()
+        update({ page: { kind: 'home' }, info: say, time: now(), seen: lastSeen, waiting: null, error: null })
+        return
+      }
+      if (say.k !== 'run' && say.k !== 'done') return home()
+    }
     switch (say.k) {
       case 'state':
         update({ info: say, ...(view.waiting === 'state' ? { waiting: null, error: null } : {}) })
@@ -139,17 +162,32 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         break
       }
       case 'run':
+        if (ended) return // 끝을 받은 뒤 늦게 온 그 넣기의 진행
         resume = null
         progress(say)
         break
-      case 'done':
+      case 'done': {
         resume = null
         names.clear()
-        update({ page: { kind: 'done', result: say }, waiting: null, error: null })
+        ended = true
+        // 멈춘 까닭이 있으면 ⑦ 위에 그 번호의 오류 카드를 보인다(시안에 글이 없어 lib/errors.ts 문구, AC-19109.7)
+        const reason: ErrorCode | null = say.code && isErrorCode(say.code) ? say.code : say.stopped || say.left > 0 ? 'E-INPUT-STOPPED' : null
+        update({ page: { kind: 'done', result: say }, waiting: null, error: reason })
         break
-      case 'error':
-        if (say.about === view.waiting) update({ waiting: null, error: isErrorCode(say.code) ? say.code : 'E-PHONE-BAD' })
+      }
+      case 'error': {
+        // 진행 · 멈추기를 보낸 뒤에도 그 넣기의 끝 오류는 받는다: ⑥에 갇히지 않고 ③에서 번호를 보인다
+        const inputEnd = say.about === 'input' && (view.page.kind === 'run' || view.waiting === 'stop')
+        if (say.about !== view.waiting && !inputEnd) break
+        const code = isErrorCode(say.code) ? say.code : 'E-PHONE-BAD'
+        if (inputEnd) {
+          ended = true
+          resume = null
+          names.clear()
+          update({ page: { kind: 'home' }, waiting: null, error: code })
+        } else update({ waiting: null, error: code })
         break
+      }
     }
   }
 
@@ -177,11 +215,20 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const time = now()
     lastSeen = otherSeen ?? lastSeen
     if (isAway(lastSeen, time)) {
+      stalled = false
       names.clear()
       resume = null
       update({ time, seen: lastSeen, page: { kind: 'away' }, info: null, waiting: null, error })
     } else if (error) {
       update({ error })
+    } else if (stalled) {
+      update({ time })
+    } else if (replied.has(view.waiting) && time - asked > replyLimit) {
+      // PC는 살아 있지만 보낸 요청에 답이 없다: ⑧. "n분째"와 "마지막 답"은 요청을 보낸 때부터 센다. 넣기는 다시 보내지 않는다
+      stalled = true
+      names.clear()
+      resume = null
+      update({ time, seen: new Date(asked).toISOString(), page: { kind: 'away' }, info: null, waiting: null, error: null })
     } else if (view.page.kind === 'away' && otherSeen) {
       home()
     } else if (view.page.kind === 'home') {

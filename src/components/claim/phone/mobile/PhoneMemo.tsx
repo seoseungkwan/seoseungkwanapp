@@ -272,11 +272,12 @@ function Content({ view, session }: Screen) {
       )
     }
     case 'done': {
-      const { entered, lines } = page.result
+      const { entered, lines, left } = page.result
       return (
         <>
           <h1 className={phoneUi.heading}><em className="text-accent-strong not-italic">{entered}명</em> 넣었어요</h1>
-          <Summary count={entered} check={lines.length} />
+          {/* 멈춰서 넣지 못하고 남은 사람(left)도 PC에서 확인할 사람이다([이어서 하기]) */}
+          <Summary count={entered} check={lines.length + (left > 0 ? left : 0)} />
           <div className="flex flex-col gap-2">
             {lines.map((line) => <PhoneDoneRow key={line.id} line={line} />)}
           </div>

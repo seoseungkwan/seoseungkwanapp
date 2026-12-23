@@ -12,7 +12,7 @@ import type { RelayView } from './usePhoneRelay'
 afterEach(cleanup)
 
 const NOW = Date.parse('2026-12-23T01:00:00Z')
-const ON: RelayView = { k: 'on', label: 'Android 폰', pairedAt: '2026-12-22T23:30:00.000Z', seen: '2026-12-23T00:59:30.000Z', run: null }
+const ON: RelayView = { k: 'on', label: 'Android 폰', pairedAt: '2026-12-22T23:30:00.000Z', seen: '2026-12-23T00:59:30.000Z', run: null, code: null }
 
 function draw(view: RelayView, now = NOW) {
   const on = { onConnect: vi.fn(), onCancel: vi.fn(), onDisconnect: vi.fn(), onStop: vi.fn() }
@@ -61,6 +61,19 @@ describe('AC-19112 연결된 카드', () => {
     expect(container.textContent).not.toContain('넣는 중')
     await userEvent.click(screen.getByRole('button', { name: '연결 끊기' }))
     expect(onDisconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-19107.1 폰으로 보내지 못했으면(몇 번 다시 해 봐도) 연결됨 · 넣는 중 카드에 그 번호의 오류 카드를 보이고, 없으면 오류 카드가 없다', () => {
+    draw({ ...ON, code: 'E-PHONE-LINK' })
+    expect(screen.getByText('연결됨')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain(errorInfo('E-PHONE-LINK').what)
+    expect(screen.getByRole('alert').textContent).toContain('오류 번호 E-PHONE-LINK')
+    cleanup()
+    draw({ ...ON, code: 'E-PHONE-LINK', run: { day: '2026-12-22', done: 1, total: 3, stopping: false } })
+    expect(screen.getByRole('alert').textContent).toContain('오류 번호 E-PHONE-LINK')
+    cleanup()
+    draw(ON)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('AC-19112.1 마지막 연락이 1분을 넘으면 "{n}분 전", 모르면 "방금"', () => {

@@ -2,6 +2,7 @@
 import { webcrypto } from 'node:crypto'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { errorInfo } from '@/lib/errors'
 import { createPhoneKeys, type KeyBox, type KeyRecord, type KeyRole } from '@/lib/phoneLink/keys'
 import { AWAY_MS, POLL_MS } from '@/lib/phoneLink/poll'
 import type { LinkRow, PhoneServer, PolledMsg } from '@/lib/phoneLink/server'
@@ -301,6 +302,45 @@ describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
     click('다시 확인')
     await p.sent(ASK)
   })
+
+  it('AC-19106.4 PC가 묻기에는 답해도 보낸 요청(불러오기)에 2분 넘게 답이 없으면 ⑧로 가고 요청을 다시 보내지 않는다. 늦게라도 PC가 답하면 ③으로 돌아온다', async () => {
+    const p = await home()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    const sends = p.server.send.mock.calls.length
+    // PC 청구 탭은 묻기마다 살아 있다(마지막 연락은 늘 지금)
+    const alive = async (elapsed: number) => {
+      p.row.pcSeen = new Date(p.now() + elapsed).toISOString()
+      await p.tick(elapsed)
+    }
+    await alive(AWAY_MS)
+    expect(screen.queryByText(/분째 답이 없어요$/)).toBeNull()
+    await alive(1)
+    expect(exact('비트 PC가 2분째 답이 없어요')).toBeTruthy()
+    expect(exact('마지막 답 오후 2:13')).toBeTruthy()
+    expect(button('다시 확인')).toBeTruthy()
+    await alive(60_000)
+    expect(exact('비트 PC가 3분째 답이 없어요')).toBeTruthy()
+    expect(p.server.send).toHaveBeenCalledTimes(sends)
+    await p.reply(state())
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    expect(screen.queryByText(/분째 답이 없어요$/)).toBeNull()
+  })
+
+  it('AC-19106.4 넣기를 보낸 뒤 PC가 2분 넘게 답이 없어도 넣기를 저절로 다시 보내지 않고 ⑧로 간다. 늦게 온 진행이면 ⑥으로 이어 본다', async () => {
+    const p = await showList()
+    click('2명 비트에 넣기')
+    click('넣기')
+    await waitFor(() => expect(p.server.send).toHaveBeenLastCalledWith(LINK, 'phone', p.approved))
+    p.row.pcSeen = new Date(p.now() + AWAY_MS + 1).toISOString()
+    await p.tick(AWAY_MS + 1)
+    expect(exact('비트 PC가 2분째 답이 없어요')).toBeTruthy()
+    expect(p.client.approve).toHaveBeenCalledTimes(1)
+    await p.reply({ k: 'run', order: [kim.id, park.id], done: 1, total: 2 })
+    expect(exact('PC가 비트에 넣고 있어요')).toBeTruthy()
+    expect(exact('1 / 2명')).toBeTruthy()
+    expect(p.client.approve).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('④ 목록 · ④-2 고치기', () => {
@@ -427,6 +467,23 @@ describe('④ 목록 · ④-2 고치기', () => {
   })
 })
 
+describe('④-2 고치기 오류', () => {
+  it('AC-19108.2 PC가 고치기를 하지 못했다고(오류 about edit) 답하면 고치기 화면을 연 채 그 번호의 오류 카드를 보이고 다시 저장할 수 있다', async () => {
+    const p = await showList()
+    fireEvent.click(exact(kim.memo))
+    const memo = kim.memo + ' 가상 추가'
+    fireEvent.change(textbox('청구메모'), { target: { value: memo } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo })
+    await p.reply({ k: 'error', code: 'E-PHONE-BUSY', about: 'edit' })
+    expect(textbox('청구메모').value).toBe(memo)
+    const alert = within(screen.getByRole('alert'))
+    expect(alert.getByText(errorInfo('E-PHONE-BUSY').what)).toBeTruthy()
+    expect(alert.getByText('오류 번호 E-PHONE-BUSY')).toBeTruthy()
+    expect(button('저장').disabled).toBe(false)
+  })
+})
+
 const together = '고른 특정내역 · 상병도 함께 넣어요.'
 
 describe('⑤ 넣기 전 확인', () => {
@@ -540,5 +597,64 @@ describe('⑥ 넣는 중 · ⑦ 끝', () => {
     await p.sent(ASK)
     expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
     expect(screen.queryByText('박○진 · 12/22')).toBeNull()
+  })
+
+  it('AC-19109.6 끝을 받은 뒤 늦게 온 그 넣기의 진행은 버리고 ⑦을 그대로 둔다', async () => {
+    const p = await running()
+    await p.reply({ k: 'done', entered: 2, stopped: false, code: null, left: 0, lines: [] })
+    await p.reply(run(1))
+    expect(exact('2명 넣었어요')).toBeTruthy()
+    expect(screen.queryByText('PC가 비트에 넣고 있어요')).toBeNull()
+  })
+
+  it('AC-19109.7 진행을 받은 뒤 온 넣기 오류(E-PHONE-SIGN 등)도 받아 ⑥에 갇히지 않고 ③에서 그 번호의 오류 카드를 보인다', async () => {
+    const p = await running()
+    await p.reply(run(1))
+    await p.reply({ k: 'error', code: 'E-PHONE-SIGN', about: 'input' })
+    expect(screen.queryByText('PC가 비트에 넣고 있어요')).toBeNull()
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    const alert = within(screen.getByRole('alert'))
+    expect(alert.getByText(errorInfo('E-PHONE-SIGN').what)).toBeTruthy()
+    expect(alert.getByText('오류 번호 E-PHONE-SIGN')).toBeTruthy()
+    expect(button('12월 22일 메모 불러오기').disabled).toBe(false)
+  })
+
+  it('AC-19111.2 멈추기를 보낸 뒤 온 넣기 오류도 받아 멈추는 중…에 갇히지 않는다', async () => {
+    const p = await running()
+    click('멈추기')
+    await p.sent({ k: 'stop' })
+    await p.reply({ k: 'error', code: 'E-INPUT-STOPPED', about: 'input' })
+    expect(screen.queryByRole('button', { name: '멈추는 중…' })).toBeNull()
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 E-INPUT-STOPPED')).toBeTruthy()
+  })
+
+  it('AC-19109.7 끝(done)에 멈춘 까닭 번호가 있으면 ⑦에 그 번호의 오류 카드를 보이고, 넣지 못하고 남은 사람은 확인 필요에 더한다', async () => {
+    const p = await running()
+    await p.reply({
+      k: 'done', entered: 1, stopped: true, code: 'E-PHONE-NEED-PC', left: 3,
+      lines: [{ id: kim.id, name: kim.name, date: DAY, reason: '차트를 열지 못함 · PC에서 확인' }],
+    })
+    for (const line of ['1명 넣었어요', '넣음 1', '확인 필요 4', '김○수 · 12/22', '확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.']) expect(exact(line)).toBeTruthy()
+    const alert = within(screen.getByRole('alert'))
+    expect(alert.getByText(errorInfo('E-PHONE-NEED-PC').what)).toBeTruthy()
+    expect(alert.getByText('오류 번호 E-PHONE-NEED-PC')).toBeTruthy()
+    p.client.seal.mockClear()
+    click('다른 날 넣기')
+    await p.sent(ASK)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-19109.7 멈췄는데 까닭 번호가 없으면(도우미 창 [멈추기] 등) E-INPUT-STOPPED 카드를 보이고, 다 넣었으면 오류 카드가 없다', async () => {
+    const p = await running()
+    await p.reply({ k: 'done', entered: 0, stopped: true, code: null, left: 2, lines: [] })
+    expect(exact('0명 넣었어요')).toBeTruthy()
+    expect(exact('확인 필요 2')).toBeTruthy()
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 E-INPUT-STOPPED')).toBeTruthy()
+    cleanup()
+    const q = await running()
+    await q.reply({ k: 'done', entered: 2, stopped: false, code: null, left: 0, lines: [] })
+    expect(exact('2명 넣었어요')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
