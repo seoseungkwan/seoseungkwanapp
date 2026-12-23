@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { errorInfo } from '@/lib/errors'
-import { createPhoneKeys, type KeyBox, type KeyRecord, type KeyRole } from '@/lib/phoneLink/keys'
+import { createPhoneKeys, type KeyBox } from '@/lib/phoneLink/keys'
 import { AWAY_MS, POLL_MS } from '@/lib/phoneLink/poll'
 import type { LinkRow, PhoneServer, PolledMsg } from '@/lib/phoneLink/server'
 import { pairCode, pcCommit } from '@/lib/phoneMemo/crypto'
@@ -65,9 +65,10 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
   vi.stubGlobal('crypto', webcrypto)
   let time = NOW
   const now = () => time
-  const records = new Map<KeyRole, KeyRecord>()
+  const records = new Map<string, unknown>()
   const box: KeyBox = {
     async get(role) { return records.get(role) },
+    async all() { return [...records.values()] },
     async put(record) { records.set(record.role, record) },
     async del(role) { records.delete(role) },
   }
@@ -173,6 +174,39 @@ async function showList(items = [kim, park, lee]) {
   await p.reply(list(items))
   return p
 }
+
+describe('AC-19118.8 PC 상태를 모르는 ③', () => {
+  const BUSY: PcSay = { k: 'error', code: 'E-PHONE-BUSY', about: 'state' }
+  const asks = (p: Awaited<ReturnType<typeof phone>>) => p.client.seal.mock.calls.filter(([, , ask]) => ask.k === 'ask').length
+
+  it('AC-19118.8 상태 물음에 E-PHONE-BUSY를 받으면 20초마다 저절로 다시 묻고, PC가 비면 날짜를 고르고 불러올 수 있다', async () => {
+    const p = await phone(true)
+    await p.reply(BUSY)
+    expect(screen.getByRole('alert').textContent).toContain('E-PHONE-BUSY')
+    expect(asks(p)).toBe(1)
+    await p.tick(10_000)
+    expect(asks(p)).toBe(1)
+    p.row.pcSeen = new Date(p.now()).toISOString()
+    await p.tick(10_000)
+    await waitFor(() => expect(asks(p)).toBe(2))
+    await p.reply(BUSY)
+    p.row.pcSeen = new Date(p.now()).toISOString()
+    await p.tick(20_000)
+    await waitFor(() => expect(asks(p)).toBe(3))
+    await p.reply(state(PERIOD))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(button('12월 22일 메모 불러오기').disabled).toBe(false)
+  })
+
+  it('AC-19118.8 상태를 받은 ③에서는 저절로 다시 묻지 않는다(자동 승인이 꺼져 있을 때)', async () => {
+    const p = await home()
+    for (let n = 0; n < 5; n++) {
+      p.row.pcSeen = new Date(p.now()).toISOString()
+      await p.tick(30_000)
+    }
+    expect(asks(p)).toBe(1)
+  })
+})
 
 describe('① 처음 · ② 짝 숫자', () => {
   it('AC-19104.1 짝이 없으면 처음 한 번 할 일과 잠금 안내를 시안 그대로 보인다', async () => {
@@ -1584,6 +1618,25 @@ describe('REQ-19117 태블릿 두 칸', () => {
     await later(p, FIVE)
     expect(autoAsks(p)).toBe(asks)
     expect(approvals(p)).toHaveLength(0)
+  })
+
+  it.each([
+    ['Android 태블릿', 800, 1280, 'Mozilla/5.0 (Linux; Android 14; SM-X810) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'],
+    ['태블릿', 1280, 800, 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'],
+    ['iPad', 1024, 768, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'],
+    ['Android 폰', 412, 915, 'Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'],
+    ['iPhone', 390, 844, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'],
+  ])('AC-19118.7 [이 폰 연결]은 이 기기 이름을 "%s"로 보낸다', async (label, width, height, agent) => {
+    device(width, height)
+    const seen = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
+    try {
+      const p = await phone(false)
+      click('이 폰 연결')
+      await waitFor(() => expect(p.server.join).toHaveBeenCalled())
+      expect(p.server.join.mock.calls[0][3]).toBe(label)
+    } finally {
+      seen.mockRestore()
+    }
   })
 
   it('AC-19117.6 저장을 누르지 않고 끊겼을 때 되돌리면 오류 카드도 바로 없어진다', async () => {

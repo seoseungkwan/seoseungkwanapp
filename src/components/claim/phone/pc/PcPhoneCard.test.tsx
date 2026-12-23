@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { errorInfo } from '@/lib/errors'
@@ -12,7 +12,9 @@ import type { RelayView } from './usePhoneRelay'
 afterEach(cleanup)
 
 const NOW = Date.parse('2026-12-23T01:00:00Z')
-const ON: RelayView = { k: 'on', label: 'Android 폰', pairedAt: '2026-12-22T23:30:00.000Z', seen: '2026-12-23T00:59:30.000Z', run: null, code: null }
+const PHONE = { link: 'phone', label: 'Android 폰', pairedAt: '2026-12-22T23:30:00.000Z', seen: '2026-12-23T00:59:30.000Z' as string | null }
+const TABLET = { link: 'tablet', label: 'Android 태블릿', pairedAt: '2026-12-23T00:40:00.000Z', seen: '2026-12-23T00:54:10.000Z' as string | null }
+const ON: Extract<RelayView, { k: 'on' }> = { k: 'on', devices: [PHONE], adding: false, run: null, code: null }
 
 function draw(view: RelayView, now = NOW) {
   const on = { onConnect: vi.fn(), onCancel: vi.fn(), onDisconnect: vi.fn(), onStop: vi.fn() }
@@ -59,8 +61,42 @@ describe('AC-19112 연결된 카드', () => {
     expect(screen.getByText('마지막 연락').nextElementSibling?.textContent).toBe('방금')
     expect(screen.getByText('이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.')).toBeTruthy()
     expect(container.textContent).not.toContain('넣는 중')
-    await userEvent.click(screen.getByRole('button', { name: '연결 끊기' }))
-    expect(onDisconnect).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Android 폰 연결 끊기' }))
+    expect(onDisconnect.mock.calls).toEqual([['phone']])
+  })
+
+  it('AC-19118.2 기기마다 이름 · 마지막 연락 · [연결 끊기]가 있고, 아래에 [폰 · 태블릿 더 연결하기]가 있다', async () => {
+    const { onDisconnect, onConnect } = draw({ ...ON, devices: [PHONE, TABLET] })
+    expect(screen.getAllByText('연결됨')).toHaveLength(1)
+    const list = screen.getAllByRole('listitem')
+    expect(list).toHaveLength(2)
+    expect(within(list[0]).getByText('Android 폰 · 12월 23일 연결')).toBeTruthy()
+    expect(within(list[0]).getByText('마지막 연락').nextElementSibling?.textContent).toBe('방금')
+    expect(within(list[1]).getByText('Android 태블릿 · 12월 23일 연결')).toBeTruthy()
+    expect(within(list[1]).getByText('마지막 연락').nextElementSibling?.textContent).toBe('5분 전')
+    await userEvent.click(screen.getByRole('button', { name: 'Android 태블릿 연결 끊기' }))
+    expect(onDisconnect.mock.calls).toEqual([['tablet']])
+    await userEvent.click(screen.getByRole('button', { name: '폰 · 태블릿 더 연결하기' }))
+    expect(onConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-19118.2 더 잇기를 기다리는 동안 이어진 기기는 그대로 보이고 안내 글과 [취소]가 나온다. 실패하면 오류 카드와 단추다', async () => {
+    const { onCancel } = draw({ ...ON, adding: true })
+    expect(screen.getByText('Android 폰 · 12월 23일 연결')).toBeTruthy()
+    expect(screen.getByText('폰에서 앱 › 청구 › [이 폰 연결]을 누르세요. 숫자가 나오면 아래 창에서 확인해요.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '폰 · 태블릿 더 연결하기' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '취소' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    cleanup()
+    draw({ ...ON, code: 'E-PHONE-NOT-PAIRED' })
+    expect(screen.getByRole('alert').textContent).toContain('E-PHONE-NOT-PAIRED')
+    expect(screen.getByRole('button', { name: '폰 · 태블릿 더 연결하기' })).toBeTruthy()
+  })
+
+  it('AC-19118.2 넣는 중에는 기기 줄 · 더 연결하기가 없고 [멈추기]만 있다', () => {
+    draw({ ...ON, devices: [PHONE, TABLET], adding: true, run: { day: '2026-12-22', done: 1, total: 3, stopping: false } })
+    expect(screen.queryByRole('listitem')).toBeNull()
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual(['멈추기'])
   })
 
   it('AC-19107.1 폰으로 보내지 못했으면(몇 번 다시 해 봐도) 연결됨 · 넣는 중 카드에 그 번호의 오류 카드를 보이고, 없으면 오류 카드가 없다', () => {
@@ -77,10 +113,10 @@ describe('AC-19112 연결된 카드', () => {
   })
 
   it('AC-19112.1 마지막 연락이 1분을 넘으면 "{n}분 전", 모르면 "방금"', () => {
-    draw({ ...ON, seen: '2026-12-23T00:54:10.000Z' })
+    draw({ ...ON, devices: [{ ...PHONE, seen: '2026-12-23T00:54:10.000Z' }] })
     expect(screen.getByText('마지막 연락').nextElementSibling?.textContent).toBe('5분 전')
     cleanup()
-    draw({ ...ON, seen: null })
+    draw({ ...ON, devices: [{ ...PHONE, seen: null }] })
     expect(screen.getByText('마지막 연락').nextElementSibling?.textContent).toBe('방금')
   })
 })
@@ -93,7 +129,7 @@ describe('AC-19109.5 · AC-19111.1 폰에서 넣는 중', () => {
     expect(screen.getByText('넣는 중')).toBeTruthy()
     expect(screen.queryByText('연결됨')).toBeNull()
     expect(screen.getByText('폰에서 누른 12월 22일 메모 14명을 넣고 있어요.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '연결 끊기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /연결 끊기/ })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '멈추기' }))
     expect(onStop).toHaveBeenCalledTimes(1)
   })

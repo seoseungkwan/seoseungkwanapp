@@ -589,10 +589,10 @@ export function createPrecheckJobs(deps: {
   const savingMonths = new Map<number, { month: string; version: number }>()
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
   let inputRun: InputRun | null = null
-  /** 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다 */
-  let phoneApproval: { link: string; day: string; at: string; nonce: string; sig: string; all: string[] } | null = null
-  /** 마지막 폰 목록의 id → 내원 열쇠. 고치기는 목록에 있던 사람만 */
-  let phoneIds = new Map<string, string>()
+  /** 짝마다 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다. 다른 기기의 승인과 섞지 않는다(AC-19118.4) */
+  const phoneApprovals = new Map<string, { day: string; at: string; nonce: string; sig: string; all: string[] }>()
+  /** 짝마다 마지막 목록의 id → 내원 열쇠. 고치기는 그 기기가 받은 목록에 있던 사람만(AC-19118.5) */
+  const phoneIds = new Map<string, Map<string, string>>()
   /** 마지막 폰 입력의 차례 id · 모두 수, 끝 글 */
   let phoneOrder: { order: string[]; total: number } | null = null
   let phoneDone: Extract<PcSay, { k: 'done' }> | null = null
@@ -1570,7 +1570,7 @@ export function createPrecheckJobs(deps: {
    * 전화 · 주민번호 · 메일 모양이나 그 사람 이름 · 차트번호가 든 사람(ADR-106), 폰 글 모양 한도를 넘는 사람은 보내지 않고 확인 필요(PC에서 빼 둔 수)로 센다:
    * 한 사람 때문에 그날 목록 전체를 보내지 못하면 안 된다
    */
-  async function phoneList(day: string): Promise<{ say: PcSay } | { code: string }> {
+  async function phoneList(link: string, day: string): Promise<{ say: PcSay } | { code: string }> {
     const made = phoneBatch(day)
     if ('code' in made) return made
     const { targets, items: sending } = made
@@ -1591,7 +1591,7 @@ export function createPrecheckJobs(deps: {
     const kept = listed.flatMap((item, i) => (readPhoneItem(item) ? [{ item, visitKey: sources[i].visitKey }] : []))
     check += listed.length - kept.length
     if (kept.length > MAX_ITEMS) return { code: 'E-PHONE-TOO-BIG' }
-    phoneIds = new Map(kept.map(({ item, visitKey }) => [item.id, visitKey]))
+    phoneIds.set(link, new Map(kept.map(({ item, visitKey }) => [item.id, visitKey])))
     // 특정내역 · 상병만 넣으러 보내는 사람은 이미 넣음에서 뺀다(메모는 이미 들어갔다)
     const only = new Set(sending.flatMap((item) => (item.extraOnly ? [item.visitKey] : [])))
     const done = targets.left.find((group) => group.reason === 'done')?.rows.filter((row) => !only.has(row.key)).length ?? 0
@@ -1674,11 +1674,11 @@ export function createPrecheckJobs(deps: {
    * 폰 [넣기](AC-19109.3 · AC-19109.7): 승인 목록에 (id, c)가 그대로 있는 사람만. 그새 PC에서 바뀐 사람(c가 다름)과
    * 승인했는데 다시 만든 묶음에 없는 사람(메모를 지움 · 완료 · 확인 표시 등으로 넣을 수 없게 됨)은 까닭을 남기고 뺀다
    */
-  async function startPhoneInput(runNumber: number, selection: InputSelection) {
+  async function startPhoneInput(runNumber: number, link: string, selection: InputSelection) {
     const refuse = (code: string) => deps.post({ type: 'inputStart', run: runNumber, ok: false, code })
     if (inputRun) return refuse('E-BRIDGE-BUSY')
-    const approval = phoneApproval
-    phoneApproval = null
+    const approval = phoneApprovals.get(link)
+    phoneApprovals.delete(link)
     if (!approval || approval.day !== selection.day || selection.kind !== 'day' || !deps.toPort) return refuse('E-PHONE-SIGN')
     const made = phoneBatch(approval.day)
     if ('code' in made) return refuse(made.code)
@@ -1716,7 +1716,7 @@ export function createPrecheckJobs(deps: {
         return line ? [line] : []
       }),
     ]
-    const { link, at, nonce, sig, all } = approval
+    const { at, nonce, sig, all } = approval
     const phone: PhoneRun = { day: approval.day, queue: [...items], of: items.length, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map(({ key }) => key) }
     const run: InputRun = { run: runNumber, ticket: -1, items, code: built.code, lines, uncounted: built.uncounted + made.dropped, placeholders: built.placeholders, phone }
     inputRun = run
@@ -1763,9 +1763,11 @@ export function createPrecheckJobs(deps: {
         const refuse = (code: string) => answer({ k: 'edit', day: msg.day, ok: false, code })
         // 넣는 중에는 고치지 않는다: 보내는 글이 폰이 승인한 글과 어긋난다
         if (inputRun) return refuse('E-PHONE-BUSY')
-        const visitKey = phoneIds.get(msg.id)
+        const visitKey = phoneIds.get(link)?.get(msg.id)
         const visit = visitKey ? current?.visits.find((row) => row.key === visitKey) : undefined
-        if (!visitKey || !visit || visit.date !== msg.day) return refuse('E-PHONE-GONE')
+        // 비트 자료는 불러온 기간보다 넓게 읽어 둔다: 기간 밖의 날은 저장해도 새 목록을 못 보내 "못 했다"가 되므로 저장하지 않는다.
+        // PC가 그날을 다시 읽고 같은 글을 한 번 더 연다(AC-19118.5)
+        if (!visitKey || !visit || visit.date !== msg.day || !memoContext || !inRange(msg.day, memoContext.visible)) return refuse('E-PHONE-GONE')
         // 저장할 수 없으면 고치지 않는다: 고친 글이 이 화면 메모리에만 남는데 폰은 저장된 줄 안다(AC-018.17)
         if (!deps.toPort || storeBlocked || !work.months.has(visit.month)) return refuse('E-STORE-FAILED')
         const first = nextTicket
@@ -1778,10 +1780,10 @@ export function createPrecheckJobs(deps: {
         return
       }
       case 'input':
-        phoneApproval = { link, day: msg.day, at: msg.at, nonce: msg.nonce, sig: msg.sig, all: msg.all }
+        phoneApprovals.set(link, { day: msg.day, at: msg.at, nonce: msg.nonce, sig: msg.sig, all: msg.all })
         return answer({ k: 'input', day: msg.day, count: msg.all.length })
       case 'stop':
-        stopPhone()
+        stopPhone(link)
         return answer({ k: 'stop' })
       // ERP 마감(specs/phone-erp design.md 6절): 집계만 다루므로 화면의 erpRelay가 한다. 서명은 도우미가 본다
       case 'erp':
@@ -1808,10 +1810,12 @@ export function createPrecheckJobs(deps: {
     phoneEdits.clear()
   }
 
-  /** 폰 · PC 카드 [멈추기]: 지금 묶음 뒤 멈춘다(AC-19111.1) */
-  function stopPhone() {
-    phoneApproval = null
-    if (inputRun?.phone) inputRun.phone.stop = true
+  /** 폰 · PC 카드 [멈추기]: 지금 묶음 뒤 멈춘다(AC-19111.1). 폰은 제가 시킨 넣기만, PC 카드(link 없음)는 누가 시켰든 멈춘다(AC-19118.4) */
+  function stopPhone(link?: string) {
+    if (link === undefined) phoneApprovals.clear()
+    else phoneApprovals.delete(link)
+    const phone = inputRun?.phone
+    if (phone && (link === undefined || phone.remote.link === link)) phone.stop = true
   }
 
   /** 폰에 보낼 글을 잠근다. 목록 · 진행 · 끝은 여기서 채운다 */
@@ -1819,7 +1823,7 @@ export function createPrecheckJobs(deps: {
     const refuse = (code: string) => deps.post({ type: 'phoneSeal', ask, ok: false, code })
     let say: PcSay
     if (what.k === 'list') {
-      const made = await phoneList(what.day)
+      const made = await phoneList(link, what.day)
       if ('code' in made) return refuse(made.code)
       say = made.say
     } else if (what.k === 'run') {
@@ -2336,7 +2340,7 @@ export function createPrecheckJobs(deps: {
       } else if (m.type === 'storeBlock') {
         storeBlocked = true
       } else if (m.type === 'buildInputBatch' && isLoad(m.run) && isRecord(m.selection) && typeof m.what === 'string') {
-        if (m.phone === true) await startPhoneInput(m.run, m.selection as InputSelection)
+        if (typeof m.phone === 'string') await startPhoneInput(m.run, m.phone, m.selection as InputSelection)
         else startInput(m.run, m.what as InputWhat, m.selection as InputSelection)
       } else if (m.type === 'phoneOpen' && isLoad(m.ask) && isCryptoKey(m.key) && typeof m.link === 'string' && isSealed(m.sealed)) {
         await openPhone(m.ask, m.key, m.link, m.sealed)
@@ -2369,7 +2373,7 @@ export function createPrecheckJobs(deps: {
       extras.off()
       viewsCache = null
       inputRun = null
-      phoneApproval = null
+      phoneApprovals.clear()
       savingCopies.clear()
       savingMonths.clear()
       dropPhoneEdits('E-STORE-FAILED') // 옛 통로로 보낸 저장의 답은 오지 않는다
