@@ -131,8 +131,9 @@ export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number 
     async setAuto(link: string, on: boolean): Promise<boolean> {
       const record = await load('phone')
       if (!record || record.link !== link) return false
-      const { auto: _, ...rest } = record
-      await keep(on ? { ...rest, auto: true as const } : rest)
+      const next: PhoneOn = { ...record, auto: true }
+      if (!on) delete next.auto
+      await keep(next)
       return true
     },
     /** 폰 [이 폰 연결]: 앞 짝 열쇠를 지우고(그 짝 id를 돌려주면 화면이 서버에서도 끊는다) 새 ECDH · 서명 한 쌍을 만든다 */

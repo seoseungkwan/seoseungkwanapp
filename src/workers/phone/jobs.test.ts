@@ -35,7 +35,7 @@ const STATE: PcSay = { k: 'state', period: { from: '2026-12-01', to: '2026-12-23
 const LIST: PcSay = {
   k: 'list',
   day: '2026-12-22',
-  items: [{ id: ID_A, c: C_A, name: '김○수', date: '2026-12-22', rx: '도수치료 · 체외충격파', memo: 'Lt L4,5 MBB 시행함', only: false, on: true, warns: [], today: false, manual: false, chart: [{ kind: 'subj', text: '요통 지속' }] }],
+  items: [{ id: ID_A, c: C_A, name: '김민수', date: '2026-12-22', rx: [{ name: '체외충격파', qty: 1, benefit: false }], dx: [{ c: 'M5456', n: '요통, 요추부', m: true }], memo: 'Lt L4,5 MBB 시행함', only: false, on: true, warns: [], today: false, manual: false, chart: [{ kind: 'subj', text: '요통 지속' }] }],
   counts: { go: 1, check: 0, done: 0 },
 }
 const sealedOf = (reply: PhoneJobReply): PhoneSealed => {
