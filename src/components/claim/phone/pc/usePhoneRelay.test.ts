@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
+import { PhoneLinkError } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys'
 import type { LinkRow, PollReply } from '@/lib/phoneLink/server'
 import type { Progress } from '@/types/bridge'
@@ -61,14 +62,22 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   }
   let row: LinkRow | null = options.row === null ? null : { state: options.paired ? 'on' : 'wait', phoneKey: null, signKey: null, label: null, pairedAt: options.paired ? '2026-12-23T00:30:00.000Z' : null, pcSeen: null, phoneSeen: '2026-12-23T00:59:30.000Z', ...options.row }
   let polled: PollReply = { state: 'on', otherSeen: '2026-12-23T00:59:30.000Z', msgs: [] }
+  /** 다른 짝 id의 서버 줄(다른 브라우저 짝). 없으면 이 짝 줄과 같다 */
+  const others = new Map<string, LinkRow | null>()
+  /** 잠근 글마다 무엇이었나: 서버로 나간 차례(wire)를 본다 */
+  const kinds = new WeakMap<object, string>()
+  const wire: string[] = []
   const server = {
     open: vi.fn(async () => LINK),
     findWaiting: vi.fn(async () => null),
     join: vi.fn(async () => true),
-    readLink: vi.fn(async () => row),
+    readLink: vi.fn(async (link: string) => (others.has(link) ? others.get(link)! : row)),
     on: vi.fn(async () => true),
     off: vi.fn(async () => true),
-    send: vi.fn(async () => 1),
+    send: vi.fn(async (_link: string, _side: string, sealed: object) => {
+      wire.push(kinds.get(sealed) ?? '?')
+      return 1
+    }),
     poll: vi.fn(async () => {
       const reply = polled
       polled = { ...polled, msgs: [] }
@@ -90,8 +99,13 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   })
   // 가짜 Worker: phoneOpen은 정해 둔 cmd, phoneSeal은 늘 같은 잠긴 글
   const opened: PhoneCmd[] = []
+  /** phoneOpen을 이 번호로 거절한다(차례로 하나씩) */
+  const openRefuse: string[] = []
   const sealedWhat: PhoneSealWhat[] = []
   const sealRefuse = new Map<string, string>()
+  /** 이 종류의 잠그기를 붙잡아 둔다(풀 때까지 답하지 않는다) */
+  const holds = new Map<string, Promise<void>>()
+  let inputBusy = false
   const parts = new Set<(part: Extract<PrecheckToScreen, { type: 'inputPart' }>) => void>()
   const told: unknown[] = []
   let inputs: { run: number; started: (m: Extract<PrecheckToScreen, { type: 'inputStart' }>) => void; finished: (m: Extract<PrecheckToScreen, { type: 'inputDone' }>) => void; selection: unknown; options: unknown }[] = []
@@ -102,12 +116,21 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     nextRun: () => ++run,
     ask: vi.fn(async (message: { type: string; ask: number; what?: PhoneSealWhat }) => {
       if (message.type === 'phoneOpen') {
+        const refusedOpen = openRefuse.shift()
+        if (refusedOpen) {
+          opened.shift()
+          return { type: 'phoneOpen', ask: message.ask, ok: false, code: refusedOpen }
+        }
         const cmd = opened.shift()
         return cmd ? { type: 'phoneOpen', ask: message.ask, ok: true, cmd } : { type: 'phoneOpen', ask: message.ask, ok: false, code: 'E-PHONE-BAD' }
       }
       sealedWhat.push(message.what!)
+      await holds.get(message.what!.k)
       const refused = sealRefuse.get(message.what!.k)
-      return refused ? { type: 'phoneSeal', ask: message.ask, ok: false, code: refused } : { type: 'phoneSeal', ask: message.ask, ok: true, sealed: SEALED }
+      if (refused) return { type: 'phoneSeal', ask: message.ask, ok: false, code: refused }
+      const sealed = { ...SEALED }
+      kinds.set(sealed, message.what!.k)
+      return { type: 'phoneSeal', ask: message.ask, ok: true, sealed }
     }),
     startInput: vi.fn((number: number, _what: string, selection: unknown, opts?: unknown) => {
       let started!: (m: Extract<PrecheckToScreen, { type: 'inputStart' }>) => void
@@ -123,12 +146,14 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     tell: vi.fn((message: unknown) => void told.push(message)),
     keptMemo: () => null,
     keepMemo: vi.fn(),
+    inputBusy: () => inputBusy,
+    setInputBusy: vi.fn((next: boolean) => void (inputBusy = next)),
   }
   const progress = new Set<(p: Progress) => void>()
   const ticks = manualTicks()
   const clock = { now: NOW }
   let msgId = 100
-  const state = { busy: false, loaded: new Set<string>(['2026-12-22']) }
+  const state = { busy: false, fresh: true, loaded: new Set<string>(['2026-12-22']) }
   const load = vi.fn(async (day: string) => {
     state.loaded.add(day)
     return true
@@ -146,6 +171,9 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     busy: () => state.busy,
     loaded: (day) => state.loaded.has(day),
     load,
+    fresh: vi.fn(async () => state.fresh),
+    prepare: vi.fn(),
+    wait: vi.fn(async () => undefined),
     now: () => clock.now,
   }
   const relay = createPhoneRelay(deps)
@@ -165,7 +193,20 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     opened,
     sealedWhat,
     sealRefuse,
+    openRefuse,
+    wire,
+    others,
     told,
+    deps,
+    setInputBusy: (next: boolean) => (inputBusy = next),
+    hold(k: string) {
+      let release!: () => void
+      holds.set(k, new Promise<void>((resolve) => (release = resolve)))
+      return () => {
+        holds.delete(k)
+        release()
+      }
+    },
     phone,
     helper,
     get inputs() {
@@ -247,6 +288,21 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(last(h)).toEqual({ k: 'off', code: null })
   })
 
+  it('AC-19104.7 도우미 창을 기다리는 사이 PC [취소]가 먼저면, 뒤늦게 [연결]이 와도 도우미 짝을 phone.off로 지우고 처음 그대로다', async () => {
+    const h = await setup()
+    await h.relay.start()
+    await h.relay.connect()
+    h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
+    await h.ticks.fire()
+    await h.relay.cancel()
+    h.resolvePair(true)
+    await flush()
+    expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
+    expect(h.server.on).not.toHaveBeenCalled()
+    expect(await h.keys.load('pc')).toBeNull()
+    expect(last(h)).toEqual({ k: 'off', code: null })
+  })
+
   it('AC-19104.7 PC [취소] · 10분 지남 · 폰이 끊음(off)이면 처음으로', async () => {
     const h = await setup()
     await h.relay.start()
@@ -293,12 +349,50 @@ describe('AC-19112 연결된 PC', () => {
     expect(last(h)).toEqual({ k: 'off', code: null })
   })
 
-  it('AC-19112.4 도우미에 짝이 없으면 열쇠를 지우고, 도우미에만 남은 짝은 phone.off로 지운다', async () => {
+  it('AC-19112.4 도우미에 이 브라우저 짝이 없으면 열쇠를 지우고 처음으로. 서버에서 살아 있는 다른 짝(다른 브라우저 · 크롬 사람)은 지우지 않는다', async () => {
     const h = await setup({ paired: true, helperLinks: [OLD] })
     await h.relay.start()
-    expect(h.call).toHaveBeenCalledWith('phone.off', { link: OLD })
+    expect(h.call).not.toHaveBeenCalledWith('phone.off', expect.anything())
     expect(await h.keys.load('pc')).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
+
+    const live = await setup({ paired: true, helperLinks: [LINK, OLD] })
+    await live.relay.start()
+    expect(live.relay.view()).toMatchObject({ k: 'on' })
+    expect(live.call).not.toHaveBeenCalledWith('phone.off', expect.anything())
+  })
+
+  it('AC-19112.4 서버가 끝낸(off) 짝만 도우미에서 phone.off로 지운다: 이 브라우저 짝과 열쇠 없이 도우미에만 남은 끝난 짝', async () => {
+    const h = await setup({ paired: true, helperLinks: [LINK, OLD], row: { state: 'off' } })
+    const ALIVE = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e'
+    h.helper.links.push({ link: ALIVE, label: 'iPhone', pairedAt: '2026-12-23T00:30:00.000Z' })
+    h.others.set(ALIVE, { state: 'on', phoneKey: null, signKey: null, label: null, pairedAt: null, pcSeen: null, phoneSeen: null })
+    await h.relay.start()
+    expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
+    expect(h.call).toHaveBeenCalledWith('phone.off', { link: OLD })
+    expect(h.call).not.toHaveBeenCalledWith('phone.off', { link: ALIVE })
+    expect(await h.keys.load('pc')).toBeNull()
+    expect(last(h)).toEqual({ k: 'off', code: null })
+  })
+
+  it('AC-19112.2 다시 연 청구 탭은 처리한 폰 글 번호 뒤부터 받아, 지난 한 시간의 고치기 · 넣기를 다시 처리하지 않는다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: true }, { k: 'input', day: '2026-12-22', count: 7 })
+    expect(h.inputs).toHaveLength(1)
+    expect(await h.keys.load('pc')).toMatchObject({ read: 102 })
+    h.relay.dispose()
+    const opens = () => h.channel.ask.mock.calls.filter(([m]) => m.type === 'phoneOpen').length
+    const before = opens()
+    const again = createPhoneRelay(h.deps)
+    // 서버는 한 시간 동안 같은 글을 그대로 준다
+    h.setPolled({ msgs: [101, 102].map((id) => ({ id, iv: SEALED.iv, body: SEALED.body })) })
+    await again.start()
+    await h.ticks.fire()
+    expect(h.server.poll).toHaveBeenLastCalledWith(LINK, 'pc', 102)
+    expect(opens()).toBe(before)
+    expect(h.inputs).toHaveLength(1)
+    again.dispose()
   })
 
   it('AC-19112.4 서버가 off면 열쇠를 지우고 처음으로, 묻기 중에 off가 와도 같다', async () => {
@@ -382,6 +476,82 @@ describe('AC-19112.5 · AC-19107.1 폰 글 이어 주기', () => {
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
   })
 
+  it('AC-19108.2 Worker가 고치기를 하지 못했다고(ok:false) 답하면 새 목록 대신 그 번호의 오류(about edit)를 보낸다. 번호가 없으면 E-PHONE-CHANGED', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: false, code: 'E-PHONE-BUSY' } as PhoneCmd)
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'edit' })
+    await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: false })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-CHANGED', about: 'edit' })
+    expect(h.sealedWhat).not.toContainEqual({ k: 'list', day: '2026-12-22' })
+  })
+
+  it('AC-19108.2 Worker가 글을 풀며 E-PHONE-BAD 말고 다른 번호(바쁨 · 저장 실패)로 거절하면 그 번호를 오류(about edit)로 보낸다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    h.openRefuse.push('E-STORE-FAILED')
+    await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: true })
+    expect(h.sealedWhat).toEqual([{ k: 'error', code: 'E-STORE-FAILED', about: 'edit' }])
+  })
+
+  it('AC-19109.3 폰 글을 Worker에 풀어 달라기 전마다 PC 메모 칸과 같은 특정내역 · 상병 설정을 먼저 알린다(prepare)', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'list', day: '2026-12-22' })
+    const prepare = h.deps.prepare as unknown as ReturnType<typeof vi.fn>
+    expect(prepare).toHaveBeenCalled()
+    const firstOpen = h.channel.ask.mock.calls.findIndex(([m]) => m.type === 'phoneOpen')
+    expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(h.channel.ask.mock.invocationCallOrder[firstOpen])
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
+  })
+
+  it('AC-19109.3 PC 설정이 바뀌었으면(PC [비트에 입력] 앞과 같은 확인) 폰 목록은 그날을 새 설정으로 다시 불러온 뒤 보낸다', async () => {
+    const h = await setup({ paired: true })
+    h.state.fresh = false
+    await h.relay.start()
+    await h.phoneSays({ k: 'list', day: '2026-12-22' })
+    expect(h.load).toHaveBeenCalledWith('2026-12-22')
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
+  })
+
+  it('AC-19107.1 목록 · 오류 · 상태 보내기가 실패하면 세 번까지 해 보고, 그래도 안 되면 PC 카드에 그 번호를 보인다. 다음에 보내지면 거둔다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    h.server.send.mockRejectedValueOnce(new PhoneLinkError()).mockRejectedValueOnce(new PhoneLinkError())
+    await h.phoneSays({ k: 'list', day: '2026-12-22' })
+    expect(h.server.send).toHaveBeenCalledTimes(3)
+    expect(last(h)).toMatchObject({ k: 'on', code: null })
+    h.server.send.mockRejectedValue(new PhoneLinkError())
+    await h.phoneSays({ k: 'list', day: '2026-12-22' })
+    expect(h.server.send).toHaveBeenCalledTimes(6)
+    expect(last(h)).toMatchObject({ k: 'on', code: 'E-PHONE-LINK' })
+    h.server.send.mockReset()
+    h.server.send.mockResolvedValue(1)
+    await h.phoneSays({ k: 'ask' })
+    expect(h.server.send).toHaveBeenCalledTimes(1)
+    expect(last(h)).toMatchObject({ k: 'on', code: null })
+  })
+
+  it('AC-19107.1 잠근 글이 서버 한도보다 크면(E-PHONE-TOO-BIG) 다시 보내지 않고 그 번호를 오류 글로 보낸다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    h.server.send.mockRejectedValueOnce(new PhoneLinkError('E-PHONE-TOO-BIG'))
+    await h.phoneSays({ k: 'list', day: '2026-12-22' })
+    expect(h.server.send).toHaveBeenCalledTimes(2)
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-TOO-BIG', about: 'list' })
+  })
+
+  it('AC-19107.1 PC 청구 탭이 입력 중(inputBusy)이면 폰 목록 · 넣기에 E-PHONE-BUSY', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    h.setInputBusy(true)
+    await h.phoneSays({ k: 'list', day: '2026-12-22' })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'list' })
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 7 })
+    expect(h.inputs).toHaveLength(0)
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
+  })
+
   it('AC-19112.5 풀지 못한 글은 오류 번호만 남기고 묻기를 멈추지 않는다', async () => {
     const h = await setup({ paired: true })
     await h.relay.start()
@@ -411,15 +581,83 @@ describe('AC-19109.5 · AC-19111.1 폰이 시킨 입력', () => {
     h.part(0, 7)
     await flush()
     expect(last(h)).toMatchObject({ k: 'on', run: { day: '2026-12-22', done: 0, total: 7, stopping: false } })
+    h.clock.now += 2000
     h.progress(2, 5)
     await flush()
     expect(last(h)).toMatchObject({ run: { done: 2, total: 7 } })
     expect(h.sealedWhat).toContainEqual({ k: 'run', done: 2 })
     h.part(5, 7)
+    h.clock.now += 2000
     h.progress(1, 2)
     await flush()
     expect(last(h)).toMatchObject({ run: { done: 6, total: 7 } })
     expect(h.sealedWhat).toContainEqual({ k: 'run', done: 6 })
+  })
+
+  it('AC-19109.5 진행 글은 2초에 한 번과 묶음이 바뀔 때만 보내고(서버 한도 1시간 300글), 미룬 마지막 수는 다음 시계에 늘 보낸다. 카드는 늘 지금 수다', async () => {
+    const h = await running()
+    h.inputs[0].started({ type: 'inputStart', run: h.inputs[0].run, ok: true, count: 7, askPc: false })
+    const runs = () => h.sealedWhat.filter((what) => what.k === 'run').map((what) => (what as { done: number }).done)
+    h.part(0, 7)
+    await flush()
+    expect(runs()).toEqual([0])
+    h.progress(1, 5)
+    h.progress(2, 5)
+    await flush()
+    expect(runs()).toEqual([0])
+    expect(last(h)).toMatchObject({ run: { done: 2 } })
+    h.clock.now += 2000
+    h.progress(3, 5)
+    await flush()
+    expect(runs()).toEqual([0, 3])
+    h.part(5, 7)
+    await flush()
+    expect(runs()).toEqual([0, 3, 5])
+    h.progress(1, 2)
+    await h.ticks.fire()
+    expect(runs()).toEqual([0, 3, 5])
+    h.clock.now += 2000
+    await h.ticks.fire()
+    expect(runs()).toEqual([0, 3, 5, 6])
+    h.clock.now += 2000
+    await h.ticks.fire()
+    expect(runs()).toEqual([0, 3, 5, 6])
+  })
+
+  it('AC-19109.6 끝 글은 앞서 보내던 진행 글보다 먼저 나가지 않고(보내기 차례 줄), 끝난 뒤에 온 진행은 보내지 않는다', async () => {
+    const h = await running()
+    h.inputs[0].started({ type: 'inputStart', run: h.inputs[0].run, ok: true, count: 7, askPc: false })
+    await flush()
+    const release = h.hold('run')
+    h.part(0, 7)
+    h.inputs[0].finished({ type: 'inputDone', run: h.inputs[0].run, ok: true, result: { status: 'finished', entered: 7 } as never })
+    await flush()
+    release()
+    await flush()
+    h.clock.now += 5000
+    h.progress(3, 5)
+    await h.ticks.fire()
+    expect(h.wire.filter((kind) => kind === 'run' || kind === 'done')).toEqual(['run', 'done'])
+  })
+
+  it('AC-19109.5 폰 넣기 동안 청구 입력 중(setInputBusy)으로 두어 PC [비트에 입력]을 막고, 끝나면 푼다', async () => {
+    const h = await running()
+    expect(h.channel.setInputBusy).toHaveBeenLastCalledWith(true)
+    h.inputs[0].started({ type: 'inputStart', run: h.inputs[0].run, ok: true, count: 7, askPc: false })
+    h.inputs[0].finished({ type: 'inputDone', run: h.inputs[0].run, ok: true, result: { status: 'finished', entered: 7 } as never })
+    await flush()
+    expect(h.channel.setInputBusy).toHaveBeenLastCalledWith(false)
+    expect(last(h)).toMatchObject({ run: null })
+  })
+
+  it('AC-19109.3 PC 설정이 바뀌었으면(PC [비트에 입력] 앞과 같은 확인) 폰 넣기는 넣지 않고 E-PHONE-CHANGED(about input)를 보낸다', async () => {
+    const h = await setup({ paired: true })
+    h.state.fresh = false
+    await h.relay.start()
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 7 })
+    expect(h.inputs).toHaveLength(0)
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-CHANGED', about: 'input' })
+    expect(last(h)).toMatchObject({ k: 'on', run: null })
   })
 
   it('AC-19109.6 끝나면 끝 글을 잠가 보내고 결과를 메모 칸에 남기고 넣는 중을 끝낸다', async () => {

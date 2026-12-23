@@ -5,7 +5,7 @@ import { MAX_MSGS, type LinkState, type PollReply, type PolledMsg } from './serv
 
 // 짝 묻기 돌이(specs/phone-memo AC-19112.2 · AC-19106.1 · AC-19106.4). 시계(workers/tickClient)가 울릴 때마다 phone_poll(link, side, 마지막 번호)를 부른다.
 // 묻기는 겹치지 않는다(묻는 중에 울리면 건너뜀). 받은 글은 번호 차례로 한 번씩만 onMsg로 넘긴다(잠긴 글 그대로 — 푸는 것은 Worker).
-// 상태가 off면 멈추고 onOff(열쇠를 지울 차례, AC-19103.2). 묻기가 실패하면 번호만 onError로 알리고 다음 시계에 다시 묻는다(AC-19114.4)
+// 상태가 off면 그 답의 글은 버리고 멈춘 뒤 onOff(열쇠를 지울 차례, AC-19103.2 · AC-19101.8). 묻기가 실패하면 번호만 onError로 알리고 다음 시계에 다시 묻는다(AC-19114.4)
 
 /** 묻는 간격: PC 4초, 폰은 답을 기다릴 때 2초 · 그 밖 5초(design.md 4-4 · 5-2) */
 export const POLL_MS = { pc: 4000, phoneWait: 2000, phone: 5000 } as const
@@ -54,18 +54,19 @@ export function createPoller(deps: PollerDeps) {
       const reply = await deps.poll(current.link, current.side, current.after)
       if (run !== current) return // 멈췄거나 다른 짝으로 다시 시작했다
       deps.onState?.({ state: reply.state, otherSeen: reply.otherSeen, away: awayMinutes(reply.otherSeen, now()) })
-      for (const msg of [...reply.msgs].sort((a, b) => a.id - b.id)) {
-        if (run !== current) return
-        if (msg.id <= current.after) continue
-        current.after = msg.id // 받는 쪽이 던져도 다시 넘기지 않는다
-        deps.onMsg(msg)
-      }
+      // 끝난 짝: 같은 답에 글이 와도 넘기지 않고 off부터 처리한다(AC-19101.8)
       if (reply.state === 'off') {
         if (run === current) {
           stop()
           deps.onOff?.()
         }
         return
+      }
+      for (const msg of [...reply.msgs].sort((a, b) => a.id - b.id)) {
+        if (run !== current) return
+        if (msg.id <= current.after) continue
+        current.after = msg.id // 받는 쪽이 던져도 다시 넘기지 않는다
+        deps.onMsg(msg)
       }
       full = reply.msgs.length >= MAX_MSGS
     } catch (error) {

@@ -311,3 +311,49 @@ describe('AC-19103.2 서버가 off이거나 [연결 끊기]면 열쇠를 지운�
     expect(none.calls).toEqual([])
   })
 })
+
+describe('AC-19112.2 PC가 마지막으로 처리한 폰 글 번호(탭을 다시 열어도 옛 글을 다시 처리하지 않게)', () => {
+  async function pcOn() {
+    const { box, map } = memoryBox()
+    const keys = createPhoneKeys(box, () => Date.parse('2026-12-23T01:00:00.000Z'))
+    const wait = await keys.waitPc(await keys.makePc(), LINK)
+    const phone = await keys.makePhone()
+    await keys.finishPc(wait, { phoneKey: phone.draft.phoneKey, signKey: phone.draft.signKey, label: '내 폰' })
+    return { keys, map }
+  }
+
+  it('AC-19112.2: 짝 기록에 처리한 글 번호를 남기고 다시 읽어도 그 번호다. 더 작은 번호 · 다른 짝 번호로는 줄지 않는다', async () => {
+    const { keys, map } = await pcOn()
+    expect((await keys.load('pc'))?.stage).toBe('on')
+    expect((await keys.load('pc')) as { read?: number }).not.toHaveProperty('read')
+    expect(await keys.markRead(LINK, 105)).toBe(true)
+    expect(((await keys.load('pc')) as { read?: number }).read).toBe(105)
+    expect(await keys.markRead(LINK, 101)).toBe(true)
+    expect(((await keys.load('pc')) as { read?: number }).read).toBe(105)
+    expect(await keys.markRead(OLD_LINK, 900)).toBe(false)
+    expect(((await keys.load('pc')) as { read?: number }).read).toBe(105)
+    // 글 번호는 숫자뿐이다(글자 값은 그대로 짝 id · 공개 열쇠 · 이름 · 때)
+    expect(textsOf(map.get('pc')).includes('105')).toBe(false)
+  })
+
+  it('AC-19112.2: 기다리는 짝 · 짝 없음에는 남기지 않고, 번호 모양이 틀린 기록은 번호 없이 읽는다. 저장이 안 되면 E-PHONE-LINK', async () => {
+    const empty = createPhoneKeys(memoryBox().box)
+    expect(await empty.markRead(LINK, 3)).toBe(false)
+    const waiting = memoryBox()
+    const wait = createPhoneKeys(waiting.box)
+    await wait.waitPc(await wait.makePc(), LINK)
+    expect(await wait.markRead(LINK, 3)).toBe(false)
+    expect(waiting.map.get('pc')).not.toHaveProperty('read')
+
+    const { keys, map } = await pcOn()
+    map.set('pc', { ...(map.get('pc') as object), read: -1 })
+    expect((await keys.load('pc'))?.stage).toBe('on')
+    expect((await keys.load('pc')) as { read?: number }).not.toHaveProperty('read')
+    map.set('pc', { ...(map.get('pc') as object), read: '7' })
+    expect((await keys.load('pc')) as { read?: number }).not.toHaveProperty('read')
+
+    const stored = map.get('pc')
+    const broken = createPhoneKeys({ get: async () => structuredClone(stored), put: refused, del: refused })
+    expect(await codeOf(broken.markRead(LINK, 9))).toBe('E-PHONE-LINK')
+  })
+})

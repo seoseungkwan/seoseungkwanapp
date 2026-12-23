@@ -10,8 +10,11 @@ export type KeyRole = 'pc' | 'phone'
 
 /** PC가 [폰 연결하기]로 연 짝을 기다리는 중: 내 ECDH 비밀 열쇠와 공개 열쇠 */
 export type PcWait = { role: 'pc'; stage: 'wait'; link: string; ecdh: CryptoKey; pcKey: string }
-/** PC 짝: 폰 공개 열쇠 둘 · 이름 · 짝지은 때 · 잠금 열쇠 */
-export type PcOn = { role: 'pc'; stage: 'on'; link: string; ecdh: CryptoKey; pcKey: string; phoneKey: string; signKey: string; label: string; pairedAt: string; key: CryptoKey }
+/**
+ * PC 짝: 폰 공개 열쇠 둘 · 이름 · 짝지은 때 · 잠금 열쇠. read = 마지막으로 처리한 폰 글 번호(숫자만, 없으면 아직 없음):
+ * 청구 탭을 다시 열면 그 뒤 글부터 받아 지난 한 시간의 고치기 · 넣기를 다시 처리하지 않는다(fix-round1 U1)
+ */
+export type PcOn = { role: 'pc'; stage: 'on'; link: string; ecdh: CryptoKey; pcKey: string; phoneKey: string; signKey: string; label: string; pairedAt: string; key: CryptoKey; read?: number }
 /** 폰 짝: 내 ECDH · 서명 비밀 열쇠, 세 공개 열쇠, 잠금 열쇠 */
 export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKey; sign: CryptoKey; pcKey: string; phoneKey: string; signKey: string; key: CryptoKey }
 export type KeyRecord = PcWait | PcOn | PhoneOn
@@ -40,6 +43,7 @@ function isKey(x: unknown, type: KeyType, name: string): x is CryptoKey {
   return typeof CryptoKey !== 'undefined' && x instanceof CryptoKey && x.type === type && !x.extractable && x.algorithm.name === name
 }
 const isLabel = (x: unknown): x is string => typeof x === 'string' && [...x].length >= 1 && [...x].length <= LABEL_MAX
+const isRead = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
 /** 상자에서 꺼낸 값을 그 쪽 기록 모양으로. 하나라도 틀리면 null(지어내지 않는다) */
 function readRecord(role: KeyRole, x: unknown): KeyRecord | null {
@@ -50,7 +54,7 @@ function readRecord(role: KeyRole, x: unknown): KeyRecord | null {
   const { phoneKey, signKey, key } = x
   if (role === 'pc') {
     if (!isLabel(x.label) || typeof x.pairedAt !== 'string') return null
-    return { role, stage: 'on', link, ecdh, pcKey, phoneKey, signKey, label: x.label, pairedAt: x.pairedAt, key }
+    return { role, stage: 'on', link, ecdh, pcKey, phoneKey, signKey, label: x.label, pairedAt: x.pairedAt, key, ...(isRead(x.read) ? { read: x.read } : {}) }
   }
   return isKey(x.sign, 'private', 'ECDSA') ? { role, stage: 'on', link, ecdh, sign: x.sign, pcKey, phoneKey, signKey, key } : null
 }
@@ -108,6 +112,17 @@ export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number 
       const key = await lockOf(wait.ecdh, phone.phoneKey, wait.link)
       const pairedAt = phone.pairedAt ?? new Date(now()).toISOString()
       return keep({ ...wait, stage: 'on', phoneKey: phone.phoneKey, signKey: phone.signKey, label: phone.label, pairedAt, key })
+    },
+    /**
+     * PC가 그 짝의 폰 글 id를 처리하기 전에 남긴다(fix-round1 U1). 그 짝이 이 브라우저의 켜진 PC 짝이 아니면 거짓(남기지 않음).
+     * 번호는 줄지 않는다. 저장이 안 되면 E-PHONE-LINK
+     */
+    async markRead(link: string, id: number): Promise<boolean> {
+      const record = await load('pc')
+      if (!record || record.stage !== 'on' || record.link !== link || !isRead(id)) return false
+      if ((record.read ?? 0) >= id) return true
+      await keep({ ...record, read: id })
+      return true
     },
     /** 폰 [이 폰 연결]: 앞 짝 열쇠를 지우고(그 짝 id를 돌려주면 화면이 서버에서도 끊는다) 새 ECDH · 서명 한 쌍을 만든다 */
     async makePhone(): Promise<{ draft: PhoneDraft; dropped: string | null }> {

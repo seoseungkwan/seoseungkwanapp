@@ -11,7 +11,7 @@ import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
 import type { DayCount } from '@/types/bridge'
 import type { Ask, BuildResult, Change, FirstEval, LastEval, MemoAutoState, TuneResult } from '@/types/memoAuto'
-import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, MemoTableRow, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
+import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, MemoTableRow, PhoneCmd, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import * as claimLoad from './claimLoad'
 import { claimChannel } from './claimLoad'
 import { SETUP_CODES } from './ClaimError'
@@ -3340,5 +3340,129 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     expect(server.send).toHaveBeenCalledWith(PHONE_LINK, 'pc', SEALED)
     expect(screen.getByRole('heading', { name: '진료한 날짜' })).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 2, name: '환자' })).toBeNull()
+  })
+
+  /** 손으로 폰 글을 넣는 짝 서버: say(cmd)면 그 글을 다음 묻기에 주고, 가짜 Worker가 그 cmd로 푼다 */
+  async function livePhone() {
+    const keys = createPhoneKeys(memoryBox())
+    const [ecdh, sign] = await Promise.all([makeEcdh(), makeSigner()])
+    const wait = await keys.waitPc(await keys.makePc(), PHONE_LINK)
+    await keys.finishPc(wait, { phoneKey: await publicOf(ecdh.publicKey), signKey: await publicOf(sign.publicKey), label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })
+    const cmds: PhoneCmd[] = []
+    let msgs: { id: number; iv: string; body: string }[] = []
+    let id = 0
+    let ring: (() => void) | null = null
+    const server = {
+      open: vi.fn(async () => PHONE_LINK),
+      findWaiting: vi.fn(async () => null),
+      join: vi.fn(async () => true),
+      readLink: vi.fn(async () => ({ state: 'on', phoneKey: null, signKey: null, label: null, pairedAt: null, pcSeen: null, phoneSeen: null })),
+      on: vi.fn(async () => true),
+      off: vi.fn(async () => true),
+      send: vi.fn(async () => 1),
+      poll: vi.fn(async () => {
+        const out = { state: 'on', otherSeen: null, msgs }
+        msgs = []
+        return out
+      }),
+    }
+    const makeTicks = () => ({ start: (_ms: number, fn: () => void) => void (ring = fn), stop: () => void (ring = null) })
+    const answers = {
+      phoneOpen: (m: Extract<PrecheckFromScreen, { type: 'phoneOpen' }>): PrecheckToScreen => ({ type: 'phoneOpen', ask: m.ask, ok: true, cmd: cmds.shift()! }),
+      phoneSeal: (m: Extract<PrecheckFromScreen, { type: 'phoneSeal' }>): PrecheckToScreen => ({ type: 'phoneSeal', ask: m.ask, ok: true, sealed: SEALED }),
+      buildInputBatch: (m: Extract<PrecheckFromScreen, { type: 'buildInputBatch' }>): PrecheckToScreen => ({ type: 'inputStart', run: m.run, ok: true, count: 7, askPc: false }),
+    }
+    return {
+      make: () => ({ keys, server: server as never, makeTicks }),
+      server,
+      answers,
+      async say(cmd: PhoneCmd) {
+        cmds.push(cmd)
+        msgs = [...msgs, { id: ++id, ...SEALED }]
+        await act(async () => {
+          ring?.()
+        })
+      },
+    }
+  }
+  const sealedLast = (worker: Fake) => worker.of('phoneSeal').at(-1)?.what
+
+  it('AC-19109.5 폰이 시킨 입력 동안 PC 청구 화면도 입력 중처럼 막는다: 일하는 중을 위로 알리고 [자료 불러오기]를 눌러도 불러오지 않는다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    const onWorking = vi.fn()
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} onWorking={onWorking} />)
+    await screen.findByText('연결됨')
+    await live.say({ k: 'input', day: '2026-10-28', count: 7 })
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+    await waitFor(() => expect(onWorking).toHaveBeenLastCalledWith(true))
+    fireEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+    expect(worker.of('loadStart')).toHaveLength(0)
+  })
+
+  it('AC-19107.1 PC 메모 칸이 비트 메모를 읽는 중이면(누르고 2분이 지나도) 폰 목록을 불러오지 않고 E-PHONE-BUSY', async () => {
+    let memos = 0
+    const link = bridge({ memos: () => (++memos === 1 ? Promise.resolve({ id: 'memos-1', count: 1 }) : new Promise(() => undefined)) })
+    const live = await livePhone()
+    const memoView: MemoScreenView = {
+      period: VIEW.period,
+      memoBlocked: null,
+      noAsk: false,
+      targets: { problem: null, range: VIEW.period, code: null, batch: [], left: [], chips: [], typedOverChip: false, replacing: 0 },
+      table: [],
+      stuck: null,
+      bit: { has: false, count: 0, period: null },
+    }
+    const worker = fakeWorker({ ...live.answers, memoView: (m) => ({ type: 'memoView', ask: m.ask, ok: true, view: memoView }) })
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} />)
+    await screen.findByText('연결됨')
+    // 누름(pointerdown)이 없는 fireEvent만 쓴다: 2분 안에 누른 것과 따로 비트 메모 읽기만 본다
+    fireEvent.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    fireEvent.click(screen.getByRole('button', { name: '다음: 메모 확인' }))
+    fireEvent.click(await screen.findByRole('button', { name: '비트 메모 전체 불러오기' }))
+    await screen.findByRole('button', { name: '비트 메모 불러오는 중…' })
+    const visible = worker.of('check').at(-1)!.visible
+    await live.say({ k: 'list', day: visible.from })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'list' }))
+  })
+
+  it('AC-19109.3 날짜 칸에 머문 PC도 폰 글을 풀기 전에 메모 칸과 같은 특정내역 · 상병 설정(noteCodes)을 Worker에 알린다. 옛 도우미면 알리지 않는다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    const view = render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} helperVersion="0.32.0" />)
+    await screen.findByText('연결됨')
+    await live.say({ k: 'ask' })
+    await waitFor(() => expect(worker.of('phoneSeal')).toHaveLength(1))
+    const types = worker.posted.map((m) => m.type)
+    expect(types.indexOf('noteCodes')).toBeGreaterThanOrEqual(0)
+    expect(types.indexOf('noteCodes')).toBeLessThan(types.indexOf('phoneOpen'))
+    expect(worker.of('noteCodes')[0]).toMatchObject({ type: 'noteCodes', on: true, codes: [], hide: [] })
+    view.unmount()
+
+    const old = await livePhone()
+    const oldWorker = fakeWorker(old.answers)
+    render(<ClaimScreen channel={claimChannel(oldWorker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={old.make} helperVersion="0.31.0" />)
+    await screen.findByText('연결됨')
+    await old.say({ k: 'ask' })
+    await waitFor(() => expect(oldWorker.of('phoneSeal')).toHaveLength(1))
+    expect(oldWorker.of('noteCodes')).toHaveLength(0)
+  })
+
+  it('AC-19109.3 불러온 뒤 PC 설정이 바뀌었으면 폰 넣기는 넣지 않고 E-PHONE-CHANGED를 보낸다(PC [비트에 입력] 앞과 같은 확인)', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} />)
+    await screen.findByText('연결됨')
+    fireEvent.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    db.rules = [{ rule_id: 'IJ-05', enabled: false, grade: null, updated_at: '2026-10-28T00:00:00+00:00' }]
+    await live.say({ k: 'input', day: worker.of('check').at(-1)!.visible.from, count: 7 })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'error', code: 'E-PHONE-CHANGED', about: 'input' }))
+    expect(worker.of('buildInputBatch')).toHaveLength(0)
   })
 })
