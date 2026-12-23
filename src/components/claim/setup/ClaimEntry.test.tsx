@@ -365,6 +365,27 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
     expect(screen.queryByText('폰으로 청구메모 넣기')).toBeNull()
   })
 
+  it.each<[LoopbackState, string]>([
+    ['denied', 'not-allowed'],
+    ['prompt', 'no-helper'],
+    ['granted', 'no-helper'],
+  ])('AC-19113.1 폰 크롬이 도우미 허용을 %s로 답해도 도우미 통로를 열지 않고 비트 PC 연결 화면으로 보내지 않으며 폰 ①을 보인다', async (permission, bridgeState) => {
+    noHelper(412, true)
+    vi.stubGlobal('chrome', undefined)
+    const loopback = fakeLoopback(permission)
+    // 진짜 통로라면 이 허용에서 이 상태가 된다(막힘 → not-allowed, 물을 차례 · 도우미 없음 → no-helper)
+    mocks.useBridge.mockReturnValue(bridge(null, bridgeState))
+    try {
+      render(<ClaimEntry />)
+      expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
+      expect(mocks.replace).not.toHaveBeenCalled()
+      expect(mocks.useBridge).not.toHaveBeenCalled()
+      expect(screen.getByTestId('outside-counts')).toBeTruthy()
+    } finally {
+      loopback.restore()
+    }
+  })
+
   it.each([
     [1280, false],
     [768, true],

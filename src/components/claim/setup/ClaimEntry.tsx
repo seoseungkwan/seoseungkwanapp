@@ -84,6 +84,11 @@ export function isPhoneScreen() {
   return typeof window !== 'undefined' && window.innerWidth < 768 && window.matchMedia?.(coarsePointer).matches === true
 }
 
+// 서버 그림과 맞추는 첫 그림(hydration)에서만 거짓이다
+const noWatch = () => () => {}
+const shown = () => true
+const notShown = () => false
+
 function watchScreen(change: () => void) {
   const pointer = window.matchMedia?.(coarsePointer)
   window.addEventListener('resize', change)
@@ -140,10 +145,16 @@ function ClaimOffline() {
 
 export function ClaimEntry() {
   const readOnly = useReadOnly()
+  const demo = useDemo()
+  // 폰(좁은 터치 화면)으로 연 청구 탭은 도우미가 없는 자리다(AC-19113.1). 폰 크롬(앱 포함)은 도우미 허용을 '막힘'으로 답하기도 해서
+  // 통로를 열면 비트 PC 연결 화면으로 넘어간다. 그래서 처음 열 때 폰이면 Worker · 통로를 아예 만들지 않고 폰 화면만 그린다.
+  // 열 때 한 번만 정한다: 돌려 가로로 넓어져도 폰 화면 그대로다. 체험판은 체험 도우미로 여는 지금 길 그대로다(AC-19113.4)
+  const [atPhone] = useState(() => !demo && isPhoneScreen())
+  const hydrated = useSyncExternalStore(noWatch, shown, notShown)
   // 서버에서 그릴 때와 Worker를 못 만드는 곳에서는 null이다. 그려지는 글자는 연결 상태로만 정하므로 서버와 어긋나지 않는다
-  const [channel, setChannel] = useState(() => openClaimChannel())
+  const [channel, setChannel] = useState(() => (atPhone ? null : openClaimChannel()))
   // 바로 잇기 PC: 크롬 허용을 묻는 중(AC-10813.2). 서버는 허용을 물을 길이 없어 늘 거짓이고, 묻는 동안의 모양은 서버가 그린 '확인하는 중'과 같은 짜임이다
-  const [deciding, setDeciding] = useState(() => channel === null && !readOnly && helperLinkKind() === 'direct')
+  const [deciding, setDeciding] = useState(() => !atPhone && channel === null && !readOnly && helperLinkKind() === 'direct')
   useEffect(() => {
     if (!deciding) return
     let live = true
@@ -159,7 +170,9 @@ export function ClaimEntry() {
     }
   }, [deciding])
 
-  if (deciding)
+  if (atPhone && hydrated) return <NoHelperFrame />
+  // 폰의 첫 그림은 서버가 그린 '확인하는 중'과 같은 짜임으로 두고, 바로 폰 화면으로 바꾼다
+  if (deciding || atPhone)
     return (
       <div className={frameClass}>
         <PageHeadline size="compact">청구</PageHeadline>
@@ -168,6 +181,22 @@ export function ClaimEntry() {
       </div>
     )
   return <ClaimBody channel={channel} />
+}
+
+// 도우미 없는 자리(확장 없는 PC · 폰): 메모 설정 파일 단추 → 청구 안 메뉴 → 폰 화면 또는 안내 · 건수
+function NoHelperFrame({ onSaved }: { onSaved?: () => void }) {
+  // 메모 설정 파일 단추(claim-memo-file AC-16203.1): 비트 연결 상태와 상관없이 맨 위 오른쪽. 관리자 보는 중이어도 그 의원 문구를 저장한다(ViewWritable)
+  return (
+    <div className={frameClass}>
+      <div className="flex justify-end">
+        <ViewWritable>
+          <MemoFileBar onSaved={() => onSaved?.()} />
+        </ViewWritable>
+      </div>
+      <ClaimNav current="/claim" />
+      <WithoutHelper />
+    </div>
+  )
 }
 
 function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
@@ -233,14 +262,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
     </ViewWritable>
   )
 
-  if (state === 'no-extension')
-    return (
-      <div className={frameClass}>
-        <div className="flex justify-end">{fileBar}</div>
-        <ClaimNav current="/claim" />
-        <WithoutHelper />
-      </div>
-    )
+  if (state === 'no-extension') return <NoHelperFrame onSaved={() => setSettingsTick((tick) => tick + 1)} />
 
   // 청구 안 나눔 오른쪽 날짜 고르기(시안 B .seg 옆 btn compact): 불러온 기간을 보이고, 누르면 단계 줄 [날짜 고르기]와 같이 날짜 칸으로 간다
   const pickButton = datePick && (state === 'ready' || keep) && (
