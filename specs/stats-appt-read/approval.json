@@ -1,0 +1,13 @@
+{
+  "status": "approved",
+  "feature": "stats-appt-read",
+  "approved_at": "2026-12-23T20:22:10Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "ff6eb4a8b8a3264b53e2b4722d51fb2ca04a7dae0b5e9231e90da0cec256eb96",
+  "scope": [
+    "src/components/stats/useStatsCalendar.test.ts",
+    "src/components/stats/useStatsCalendar.ts",
+    "src/components/stats/viewMode.calendar.test.tsx"
+  ]
+}
