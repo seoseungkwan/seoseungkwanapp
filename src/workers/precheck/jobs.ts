@@ -1783,6 +1783,12 @@ export function createPrecheckJobs(deps: {
       case 'stop':
         stopPhone()
         return answer({ k: 'stop' })
+      // ERP 마감(specs/phone-erp design.md 6절): 집계만 다루므로 화면의 erpRelay가 한다. 서명은 도우미가 본다
+      case 'erp':
+      case 'erpNums':
+      case 'erpFill':
+      case 'erpStop':
+        return answer(msg)
     }
   }
 
