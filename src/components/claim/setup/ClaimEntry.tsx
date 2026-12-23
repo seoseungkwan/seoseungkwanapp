@@ -12,7 +12,7 @@ import { ds } from '@/components/ui/classes'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { PHONE_HELPER } from '@/lib/bridge/versions'
-import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
+import { canReachHelper, chromeRuntime, helperLinkKind } from '@/lib/helperLink/connect'
 import { createPhoneKeys } from '@/lib/phoneLink/keys'
 import { createPhoneServer } from '@/lib/phoneLink/server'
 import { createTicker } from '@/workers/tickClient'
@@ -99,8 +99,11 @@ function watchScreen(change: () => void) {
   }
 }
 
-function WithoutHelper() {
-  const phone = useSyncExternalStore(watchScreen, isPhoneScreen, () => false)
+/** pinned: 열 때 폰으로 정한 자리(AC-19113.1) — 서버 그림과 맞춘 첫 그림 뒤로는 화면 너비가 바뀌어도 폰 화면 그대로다 */
+function WithoutHelper({ pinned = false }: { pinned?: boolean }) {
+  const live = useSyncExternalStore(watchScreen, isPhoneScreen, () => false)
+  const hydrated = useSyncExternalStore(noWatch, shown, notShown)
+  const phone = live || (pinned && hydrated)
   const readOnly = useReadOnly()
   const demo = useDemo()
   return (
@@ -148,8 +151,8 @@ export function ClaimEntry() {
   const demo = useDemo()
   // 폰(좁은 터치 화면)으로 연 청구 탭은 도우미가 없는 자리다(AC-19113.1). 폰 크롬(앱 포함)은 도우미 허용을 '막힘'으로 답하기도 해서
   // 통로를 열면 비트 PC 연결 화면으로 넘어간다. 그래서 처음 열 때 폰이면 Worker · 통로를 아예 만들지 않고 폰 화면만 그린다.
-  // 열 때 한 번만 정한다: 돌려 가로로 넓어져도 폰 화면 그대로다. 체험판은 체험 도우미로 여는 지금 길 그대로다(AC-19113.4)
-  const [atPhone] = useState(() => !demo && isPhoneScreen())
+  // 열 때 한 번만 정한다: 돌려 가로로 넓어져도 폰 화면 그대로다(WithoutHelper pinned). 확장이 있는 PC · 체험판(체험 도우미로 여는 길, AC-19113.4)은 지금 길 그대로다
+  const [atPhone] = useState(() => !demo && !chromeRuntime() && isPhoneScreen())
   const hydrated = useSyncExternalStore(noWatch, shown, notShown)
   // 서버에서 그릴 때와 Worker를 못 만드는 곳에서는 null이다. 그려지는 글자는 연결 상태로만 정하므로 서버와 어긋나지 않는다
   const [channel, setChannel] = useState(() => (atPhone ? null : openClaimChannel()))
@@ -170,12 +173,16 @@ export function ClaimEntry() {
     }
   }, [deciding])
 
-  if (atPhone && hydrated) return <NoHelperFrame />
-  // 폰의 첫 그림은 서버가 그린 '확인하는 중'과 같은 짜임으로 두고, 바로 폰 화면으로 바꾼다
+  // 서버는 폰을 모른다: 폰의 첫 그림(hydration)은 서버 그림과 같게 둔다 — 보는 중이면 서버도 도우미 없는 자리(useBridge가 no-extension)이고,
+  // 아니면 서버가 그린 '연결 확인하는 중'이다. 붙은 뒤 바로 폰 화면으로 바꾼다
+  if (atPhone && (hydrated || readOnly)) return <NoHelperFrame pinned />
   if (deciding || atPhone)
     return (
       <div className={frameClass}>
-        <PageHeadline size="compact">청구</PageHeadline>
+        {/* 서버가 그린 ClaimBody '연결 확인하는 중'과 같은 짜임(제목 줄 오른쪽 메모 설정 파일 단추까지) */}
+        <PageHeadline size="compact" aside={<FileBar />}>
+          청구
+        </PageHeadline>
         <ClaimNav current="/claim" />
         {checkingLine}
       </div>
@@ -183,18 +190,24 @@ export function ClaimEntry() {
   return <ClaimBody channel={channel} />
 }
 
+// 메모 설정 파일 단추(claim-memo-file AC-16203.1): 비트 연결 상태와 상관없이 맨 위 오른쪽. 관리자 보는 중이어도 그 의원 문구를 저장한다(ViewWritable)
+function FileBar({ onSaved }: { onSaved?: () => void }) {
+  return (
+    <ViewWritable>
+      <MemoFileBar onSaved={() => onSaved?.()} />
+    </ViewWritable>
+  )
+}
+
 // 도우미 없는 자리(확장 없는 PC · 폰): 메모 설정 파일 단추 → 청구 안 메뉴 → 폰 화면 또는 안내 · 건수
-function NoHelperFrame({ onSaved }: { onSaved?: () => void }) {
-  // 메모 설정 파일 단추(claim-memo-file AC-16203.1): 비트 연결 상태와 상관없이 맨 위 오른쪽. 관리자 보는 중이어도 그 의원 문구를 저장한다(ViewWritable)
+function NoHelperFrame({ onSaved, pinned }: { onSaved?: () => void; pinned?: boolean }) {
   return (
     <div className={frameClass}>
       <div className="flex justify-end">
-        <ViewWritable>
-          <MemoFileBar onSaved={() => onSaved?.()} />
-        </ViewWritable>
+        <FileBar onSaved={onSaved} />
       </div>
       <ClaimNav current="/claim" />
-      <WithoutHelper />
+      <WithoutHelper pinned={pinned} />
     </div>
   )
 }
@@ -255,12 +268,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
     if (toSetup && !working && !keep) router.replace(claimSetupHref(whyOf(state)))
   }, [toSetup, working, keep, state, router])
 
-  // 메모 설정 파일 단추(claim-memo-file AC-16203.1): 비트 연결 상태와 상관없이 맨 위 오른쪽. 관리자 보는 중이어도 그 의원 문구를 저장한다(ViewWritable)
-  const fileBar = (
-    <ViewWritable>
-      <MemoFileBar onSaved={() => setSettingsTick((tick) => tick + 1)} />
-    </ViewWritable>
-  )
+  const fileBar = <FileBar onSaved={() => setSettingsTick((tick) => tick + 1)} />
 
   if (state === 'no-extension') return <NoHelperFrame onSaved={() => setSettingsTick((tick) => tick + 1)} />
 

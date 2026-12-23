@@ -5,6 +5,8 @@
 import type { ReactNode } from 'react'
 import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { DemoContext } from '@/components/demo/useDemo'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
@@ -380,9 +382,61 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
       expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
       expect(mocks.replace).not.toHaveBeenCalled()
       expect(mocks.useBridge).not.toHaveBeenCalled()
+      expect(mocks.openClaimChannel).not.toHaveBeenCalled()
+      expect(loopback.query).not.toHaveBeenCalled()
       expect(screen.getByTestId('outside-counts')).toBeTruthy()
     } finally {
       loopback.restore()
+    }
+  })
+
+  it('AC-19113.1 폰으로 연 뒤 가로로 돌려 너비가 915가 되어도 폰 화면 그대로이고 PC 안내 · 연결 단추가 나오지 않는다', async () => {
+    noHelper(412, true)
+    vi.stubGlobal('chrome', undefined)
+    render(<ClaimEntry />)
+    await screen.findByRole('button', { name: '이 폰 연결' })
+    act(() => {
+      vi.stubGlobal('innerWidth', 915)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(screen.getByRole('button', { name: '이 폰 연결' })).toBeTruthy()
+    expect(screen.queryByText(offline)).toBeNull()
+    expect(screen.queryByRole('link', { name: '이 PC를 비트 PC로 연결' })).toBeNull()
+  })
+
+  // 서버는 폰을 모른다(창 없음): 서버 그림은 '연결 확인하는 중'(보는 중이면 도우미 없는 자리)이다. 그 위에 폰이 붙어도 어긋나지 않아야 한다
+  it.each([false, true])('AC-19113.1 AC-19113.3 서버 그림 위에 폰이 붙을 때(보는 중 %s) 어긋남 오류가 없고, 붙은 뒤 통로를 열지 않는다', async (viewing) => {
+    vi.stubGlobal('chrome', undefined)
+    mocks.openClaimChannel.mockReturnValue(null)
+    mocks.useBridge.mockReturnValue(bridge(null, viewing ? 'no-extension' : 'connecting'))
+    phone.load.mockReset().mockResolvedValue(null)
+    phone.tick = undefined
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(entry(viewing))
+    noHelper(412, true)
+    vi.stubGlobal('chrome', undefined)
+    mocks.openClaimChannel.mockClear()
+    mocks.useBridge.mockClear()
+    const recoverable = vi.fn()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let root!: ReturnType<typeof hydrateRoot>
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, entry(viewing), { onRecoverableError: recoverable })
+      })
+      expect(recoverable).not.toHaveBeenCalled()
+      expect(logged).not.toHaveBeenCalled()
+      expect(mocks.openClaimChannel).not.toHaveBeenCalled()
+      expect(mocks.useBridge).not.toHaveBeenCalled()
+      expect(mocks.replace).not.toHaveBeenCalled()
+      if (viewing) expect(screen.queryByRole('button', { name: '이 폰 연결' })).toBeNull()
+      else expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
+      expect(screen.getByTestId('outside-counts')).toBeTruthy()
+    } finally {
+      logged.mockRestore()
+      await act(async () => root?.unmount())
+      container.remove()
     }
   })
 

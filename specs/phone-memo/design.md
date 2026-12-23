@@ -118,6 +118,7 @@
 
 ### 5-1. 자리
 - `ClaimEntry`의 `no-extension` 모양에서 `isPhoneScreen()`(`(pointer: coarse)` 이고 너비 768 미만)이면 `ClaimOffline` 대신 `PhoneMemo`, 그 아래에 건수 줄과 `OutsideCounts`를 그대로 둔다(AC-19113.1). PC는 그대로(AC-19113.2).
+- 폰으로 연 청구 탭(열 때 확장이 없고 `isPhoneScreen()`, 체험판 아님)은 Worker · 도우미 통로 · 허용 묻기를 아예 하지 않고 위 모양(`NoHelperFrame`, 폰 고정)을 그린다. 폰 크롬(TWA 앱 포함)은 허용을 '막힘'으로 답해 `not-allowed` → 비트 PC 연결 화면으로 넘어갔기 때문이다(12-23 운영에서 봄). 서버는 폰을 모르므로 첫 그림(hydration)은 서버가 그린 '확인하는 중'(보는 중이면 `NoHelperFrame`)과 같게 그리고 바로 바꾼다. 열 때 정한 폰은 가로로 돌려도 폰 그대로다
 
 ### 5-2. 화면 상태 (`components/claim/phone/PhoneMemo.tsx`)
 - `start`(①) → [이 폰 연결] → `keys.makePhone()`(이전 짝은 `off` · 지움) → `phone_links` 그 병원 10분 안 `wait` 줄을 읽어 commit을 기억하고 `phone_link_join` → 줄에 pcKey · pcNonce가 나타나 commit과 맞으면 `pair`(②, 숫자, 2-2) → 줄이 `on`이면 열쇠 저장 `home`(③) / `off`면 ①.
