@@ -7,6 +7,8 @@ import { RoleProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERRORS, EXCEL_FAILED, errorInfo } from '@/lib/errors'
+import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys'
+import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
 import type { DayCount } from '@/types/bridge'
 import type { Ask, BuildResult, Change, FirstEval, LastEval, MemoAutoState, TuneResult } from '@/types/memoAuto'
 import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, MemoTableRow, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
@@ -3229,5 +3231,81 @@ describe('claim-own-dx 처방별 필요 상병(REQ-15203 · REQ-15204)', () => {
     await user.click(screen.getByLabelText('규칙으로 거르기'))
     const option = screen.getByRole('checkbox', { name: /가상 주사 필요 상병/ })
     expect(option.closest('label')?.textContent).toBe('가상 주사 필요 상병(우리 의원) (1건)')
+  })
+})
+
+// ── phone-memo TASK-6: 날짜 칸 오른쪽 '폰으로 넣기' 카드와 폰이 부른 불러오기 ─────────────
+describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
+  const PHONE_LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
+  const SEALED = { iv: 'AAAAAAAAAAAAAAAA', body: 'c2VhbGVk' }
+  function memoryBox(): KeyBox {
+    const map = new Map<KeyRole, unknown>()
+    return {
+      get: async (role) => (map.has(role) ? structuredClone(map.get(role)) : undefined),
+      put: async (record) => void map.set(record.role, structuredClone(record)),
+      del: async (role) => void map.delete(role),
+    }
+  }
+  async function phoneParts(paired: boolean) {
+    const keys = createPhoneKeys(memoryBox())
+    if (paired) {
+      const [ecdh, sign] = await Promise.all([makeEcdh(), makeSigner()])
+      const wait = await keys.waitPc(await keys.makePc(), PHONE_LINK)
+      await keys.finishPc(wait, { phoneKey: await publicOf(ecdh.publicKey), signKey: await publicOf(sign.publicKey), label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })
+    }
+    let msgs = paired ? [{ id: 1, ...SEALED }] : []
+    const server = {
+      open: vi.fn(async () => PHONE_LINK),
+      findWaiting: vi.fn(async () => null),
+      join: vi.fn(async () => true),
+      readLink: vi.fn(async () => ({ state: paired ? 'on' : 'wait', phoneKey: null, signKey: null, label: null, pairedAt: null, pcSeen: null, phoneSeen: null })),
+      on: vi.fn(async () => true),
+      off: vi.fn(async () => true),
+      send: vi.fn(async () => 1),
+      poll: vi.fn(async () => {
+        const out = { state: 'on', otherSeen: null, msgs }
+        msgs = []
+        return out
+      }),
+    }
+    const ticks = () => ({ start: () => undefined, stop: () => undefined })
+    return { make: () => ({ keys, server: server as never, makeTicks: ticks }), server }
+  }
+  function phoneCall(link: Bridge, links: string[]) {
+    return vi.fn((cmd: string, args: unknown) => {
+      if (cmd === 'phone.links') return Promise.resolve({ links: links.map((id) => ({ link: id, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })) })
+      if (cmd === 'phone.off') return Promise.resolve({ ok: true })
+      return link.call(cmd, args)
+    })
+  }
+
+  it('AC-19104.2 phone을 주고 도우미가 phone.links에 답하면 날짜 칸 오른쪽에 카드가 있고, phone이 없으면 카드가 없다', async () => {
+    const link = bridge()
+    const { make } = await phoneParts(false)
+    const channel = claimChannel(fakeWorker())
+    const view = render(<ClaimScreen channel={channel} call={phoneCall(link, []) as never} stream={link.stream as never} phone={make} />)
+    expect(await screen.findByRole('heading', { name: '폰으로 넣기' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '폰 연결하기' })).toBeTruthy()
+    view.unmount()
+    show()
+    await screen.findByRole('button', { name: '자료 불러오기' })
+    expect(screen.queryByRole('heading', { name: '폰으로 넣기' })).toBeNull()
+  })
+
+  it('AC-19107.1 폰이 불러오지 않은 날의 목록을 부르면 그날만 불러온 뒤 목록을 잠가 보내고 날짜 칸에 머문다', async () => {
+    const link = bridge()
+    const { make, server } = await phoneParts(true)
+    const worker = fakeWorker({
+      phoneOpen: (m) => ({ type: 'phoneOpen', ask: m.ask, ok: true, cmd: { k: 'list', day: '2026-10-28' } }),
+      phoneSeal: (m) => ({ type: 'phoneSeal', ask: m.ask, ok: true, sealed: SEALED }),
+    })
+    const channel = claimChannel(worker)
+    render(<ClaimScreen channel={channel} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={make} />)
+    await waitFor(() => expect(worker.of('phoneSeal').length).toBe(1), { timeout: 4000 })
+    expect(worker.of('check').at(-1)?.visible).toEqual({ from: '2026-10-28', to: '2026-10-28' })
+    expect(worker.of('phoneSeal')[0].what).toEqual({ k: 'list', day: '2026-10-28' })
+    expect(server.send).toHaveBeenCalledWith(PHONE_LINK, 'pc', SEALED)
+    expect(screen.getByRole('heading', { name: '진료한 날짜' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2, name: '환자' })).toBeNull()
   })
 })

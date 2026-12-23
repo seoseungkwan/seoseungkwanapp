@@ -31,6 +31,8 @@ import { StoreBlockedCard } from './memo/StoreBlockedCard'
 import { useNoteCodes } from './memo/useNoteCodes'
 import { OwnDxAdded } from './OwnDxAdded'
 import { OwnDxPanel } from './OwnDxPanel'
+import { PcPhoneButton, PcPhoneCard } from './phone/pc/PcPhoneCard'
+import { usePhoneRelay, type RelayDeps } from './phone/pc/usePhoneRelay'
 import { ResultStep } from './ResultStep'
 import type { OwnDxStart, RxNames } from './rows/OwnDxForm'
 import { SettingsChangedBanner } from './SettingsChangedBanner'
@@ -148,6 +150,12 @@ const WARN_BAND = 'rounded-control bg-warning-soft px-4 py-3 text-small text-ink
 
 /** 청구 안 나눔 오른쪽 날짜 고르기 단추에 줄 것(ui-mockb AC-17207.1) */
 export type DatePick = { label: string; open(): void }
+/** 폰으로 넣기(specs/phone-memo)의 짝 열쇠 · 서버 · 시계를 만든다. 주지 않으면(체험판 · 시험) 폰 카드가 없다 */
+export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks'>
+/** 이 탭의 누름 · 키가 이만큼 안이면 사람이 쓰는 중이다(AC-19107.1) */
+const PHONE_BUSY_MS = 2 * 60_000
+/** 마지막 연락 글("n분 전")을 다시 그리는 간격 */
+const PHONE_CLOCK_MS = 30_000
 /** 불러온 기간 글: 하루면 '10/28 (수)', 여러 날이면 '10/28 (수) ~ 10/29 (목)' */
 const periodText = (period: DateRange) => (period.from === period.to ? dayLabel(period.from) : `${dayLabel(period.from)} ~ ${dayLabel(period.to)}`)
 
@@ -235,6 +243,8 @@ export function ClaimScreen({
   nav,
   reconnect,
   settingsTick = 0,
+  phone,
+  onPhoneButton,
 }: {
   channel: ClaimChannel
   call: UseBridge['call']
@@ -253,6 +263,10 @@ export function ClaimScreen({
   reconnect?(): Promise<boolean>
   /** 청구 탭 메모 설정 파일을 저장할 때마다 오른다(claim-memo-file AC-16203.5). 오르면 불러온 결과를 새 설정으로 다시 점검한다 */
   settingsTick?: number
+  /** 폰으로 넣기 부품(design.md 4-4). 있을 때만 날짜 칸 오른쪽에 카드가 있다 */
+  phone?: PhoneParts
+  /** 결과 · 메모 칸에서 청구 안 나눔 오른쪽에 둘 작은 단추 "폰". 날짜 칸이거나 카드가 없으면 null */
+  onPhoneButton?(button: ReactNode | null): void
 }) {
   const [dates, setDates] = useState<DatesState>({ kind: 'loading' })
   const [period, setPeriod] = useState<DateRange>({ from: '', to: '' })
@@ -372,6 +386,52 @@ export function ClaimScreen({
   /** 불러오는 중·입력 중: 목록을 새로 그리려고 묻지 않는다(AC-013.1) */
   const busy = useRef(false)
   busy.current = run.kind === 'loading' || memoStage === 'wait' || memoStage === 'run'
+
+  // 폰으로 넣기(specs/phone-memo design.md 4-4): 잠긴 글만 이어 준다. 폰이 부른 불러오기는 날짜 칸에 머문다
+  const touched = useRef(0)
+  const phoneResult = useRef(result)
+  phoneResult.current = result
+  const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage) => Promise<void>>(async () => undefined)
+  const { relay: phoneRelay, view: phoneView } = usePhoneRelay(
+    phone
+      ? () => ({
+          ...phone(),
+          call,
+          channel,
+          onProgress,
+          busy: () => busy.current || Date.now() - touched.current < PHONE_BUSY_MS,
+          loaded: (day) => {
+            const visible = phoneResult.current?.visible
+            return visible !== undefined && day >= visible.from && day <= visible.to
+          },
+          load: async (day) => {
+            await loadNow.current({ from: day, to: day }, 'dates')
+            return true // 그날이 들었는지는 Worker가 목록을 만들 때 다시 본다(E-CLAIM-PARTIAL)
+          },
+        })
+      : null,
+  )
+  useEffect(() => {
+    if (!phoneRelay) return
+    // 폰 카드 안의 누름은 청구 일이 아니다(짝짓기 뒤 2분 동안 폰이 막히지 않게)
+    const mark = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('[data-phone-card]')) return
+      touched.current = Date.now()
+    }
+    window.addEventListener('pointerdown', mark, true)
+    window.addEventListener('keydown', mark, true)
+    return () => {
+      window.removeEventListener('pointerdown', mark, true)
+      window.removeEventListener('keydown', mark, true)
+    }
+  }, [phoneRelay])
+  const [phoneClock, setPhoneClock] = useState(() => Date.now())
+  useEffect(() => {
+    if (phoneView.k !== 'on') return
+    const timer = window.setInterval(() => setPhoneClock(Date.now()), PHONE_CLOCK_MS)
+    return () => window.clearInterval(timer)
+  }, [phoneView.k])
+  const [phoneOpen, setPhoneOpen] = useState(false)
   // 일하는 중을 위로 알린다(AC-9315.1). 화면이 사라지면 거둔다
   const working = busy.current || bitReading
   useEffect(() => {
@@ -556,6 +616,7 @@ export function ClaimScreen({
   )
 
   /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다 */
+  loadNow.current = load
   async function load(visible: DateRange, nextPage: ClaimPage = 'result') {
     flushDrafts.current?.()
     afterLoad.current = nextPage
@@ -747,6 +808,23 @@ export function ClaimScreen({
     onDatePick?.(pickLabel === null ? null : { label: pickLabel, open: () => setPage('dates') })
   }, [onDatePick, pickLabel])
   useEffect(() => () => onDatePick?.(null), [onDatePick])
+  // 결과 · 메모 칸의 작은 단추 "폰"(design.md 4-4 · 시안과 다른 점 1). 날짜 칸으로 돌아오면 떠 있는 카드를 닫는다
+  const phoneButton = !verifying && !onDates && phoneView.k !== 'none'
+  useEffect(() => {
+    onPhoneButton?.(phoneButton ? <PcPhoneButton view={phoneView} onOpen={() => setPhoneOpen(true)} /> : null)
+  }, [onPhoneButton, phoneButton, phoneView])
+  useEffect(() => () => onPhoneButton?.(null), [onPhoneButton])
+  useEffect(() => {
+    if (onDates) setPhoneOpen(false)
+  }, [onDates])
+  useEffect(() => {
+    if (!phoneOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPhoneOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [phoneOpen])
 
   // 날짜 칸으로 돌아오면 다시 묻는다. 화면을 열 때는 loadDates가 묻는다
   const wasOnDates = useRef(onDates)
@@ -775,6 +853,18 @@ export function ClaimScreen({
   const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rxNames={view?.rxNames ?? NO_NAMES} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
   const steps = <Flow current={current} hasResult={result !== null} onPage={setPage} />
+  const phoneCard = phoneRelay && phoneView.k !== 'none' && (
+    <div data-phone-card>
+      <PcPhoneCard
+        view={phoneView}
+        now={phoneClock}
+        onConnect={() => void phoneRelay.connect()}
+        onCancel={() => void phoneRelay.cancel()}
+        onDisconnect={() => void phoneRelay.disconnect()}
+        onStop={() => phoneRelay.stop()}
+      />
+    </div>
+  )
 
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
@@ -832,7 +922,15 @@ export function ClaimScreen({
             setDates({ kind: 'loading' })
             void loadDates()
           }}
+          side={phoneCard || undefined}
         />
+      )}
+      {phoneOpen && !onDates && phoneCard && (
+        <div className={`fixed inset-0 z-30 flex items-start justify-end ${ds.tone.scrimSoft} p-4 pt-24`} onClick={(event) => event.target === event.currentTarget && setPhoneOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-label="폰으로 넣기" className="w-[380px] max-w-full rounded-card shadow-float">
+            {phoneCard}
+          </div>
+        </div>
       )}
       {!showResult && !showMemo && ownPanel}
 

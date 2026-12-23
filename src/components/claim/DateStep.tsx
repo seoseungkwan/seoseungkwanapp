@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
@@ -324,6 +324,7 @@ export function DateStep({
   close,
   onCloseDates,
   onReopen,
+  side,
 }: {
   close: CloseState
   onCloseDates(dates: string[]): void
@@ -337,8 +338,11 @@ export function DateStep({
   onLoad(): void
   onStop(): void
   onRetryDates(): void
+  /** 오른쪽 칸 기간 아래에 둘 것(폰으로 넣기 카드, phone-memo design.md 4-4) */
+  side?: ReactNode
 }) {
   const rows = dates.kind === 'ready' ? dates.rows : []
+  const panel = <PeriodPanel rows={rows} listed={dates.kind === 'ready'} period={period} onPeriod={onPeriod} loading={loading} learning={learning} onLoad={onLoad} onStop={onStop} />
   const left = rows.filter((row) => !row.done).length
   return (
     <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -367,7 +371,14 @@ export function DateStep({
           </div>
         )}
       </section>
-      <PeriodPanel rows={rows} listed={dates.kind === 'ready'} period={period} onPeriod={onPeriod} loading={loading} learning={learning} onLoad={onLoad} onStop={onStop} />
+      {side ? (
+        <div className="flex min-w-0 flex-col gap-4">
+          {panel}
+          {side}
+        </div>
+      ) : (
+        panel
+      )}
     </div>
   )
 }

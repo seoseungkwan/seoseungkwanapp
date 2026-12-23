@@ -76,7 +76,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   }
   const helper = { links: (options.helperLinks ?? (options.paired ? [LINK] : [])).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23' } as { from: string | null; to: string | null } }
   let pairDone: ((value: { paired: boolean }) => void) | null = null
-  const call = vi.fn(async (cmd: string, _args: unknown): Promise<unknown> => {
+  const call = vi.fn(async (cmd: string): Promise<unknown> => {
     if (cmd === 'phone.links') {
       if (options.links === 'fail') throw new Error('E-EXT-UNKNOWN')
       return { links: helper.links }
@@ -125,6 +125,8 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   }
   const progress = new Set<(p: { id: number; done: number; total: number }) => void>()
   const ticks = manualTicks()
+  const clock = { now: NOW }
+  let msgId = 100
   const state = { busy: false, loaded: new Set<string>(['2026-12-22']) }
   const load = vi.fn(async (day: string) => {
     state.loaded.add(day)
@@ -143,13 +145,14 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     busy: () => state.busy,
     loaded: (day) => state.loaded.has(day),
     load,
-    now: () => NOW,
+    now: () => clock.now,
   }
   const relay = createPhoneRelay(deps)
   const views: RelayView[] = []
   relay.subscribe((view) => views.push(view))
   return {
     relay,
+    clock,
     keys,
     server,
     call,
@@ -174,7 +177,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     resolvePair: (paired: boolean) => pairDone?.({ paired }),
     phoneSays: async (...cmds: PhoneCmd[]) => {
       opened.push(...cmds)
-      polled = { ...polled, msgs: cmds.map((_, i) => ({ id: 100 + i + Math.floor(Math.random() * 1000) * 10, iv: SEALED.iv, body: SEALED.body })) }
+      polled = { ...polled, msgs: cmds.map(() => ({ id: ++msgId, iv: SEALED.iv, body: SEALED.body })) }
       await ticks.fire()
       await flush()
     },
@@ -198,6 +201,13 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(last(h)).toEqual({ k: 'none' })
   })
 
+  it('AC-19115.2 phone.links 답 모양이 틀리면(목록 없음) 카드가 없고 던지지 않는다', async () => {
+    const h = await setup()
+    h.call.mockImplementationOnce(async () => ({ days: [] }))
+    await h.relay.start()
+    expect(last(h)).toEqual({ k: 'none' })
+  })
+
   it('AC-19104.3 [폰 연결하기]는 새 짝을 열고 기다리는 카드(wait)가 된다', async () => {
     const h = await setup()
     await h.relay.start()
@@ -217,9 +227,9 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(h.call).toHaveBeenCalledWith('phone.pair', { link: LINK, pcKey: pc!.pcKey, phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
     h.setRow({ state: 'on', pairedAt: '2026-12-23T01:00:00.000Z' })
     h.resolvePair(true)
-    await flush()
+    // 잠금 열쇠 만들기(진짜 WebCrypto)는 작은 기다림보다 오래 걸릴 수 있다
+    await vi.waitFor(async () => expect((await h.keys.load('pc'))?.stage).toBe('on'))
     expect(h.server.on).toHaveBeenCalledWith(LINK)
-    expect((await h.keys.load('pc'))?.stage).toBe('on')
     expect(last(h)).toMatchObject({ k: 'on', label: 'Android 폰' })
   })
 
@@ -245,13 +255,12 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(last(h)).toEqual({ k: 'off', code: null })
 
     const late = await setup()
-    let now = NOW
-    const relay = createPhoneRelay({ ...(late.relay as unknown as { deps: RelayDeps }).deps, now: () => now })
-    await relay.start()
-    await relay.connect()
-    now += 10 * 60_000 + 1
+    await late.relay.start()
+    await late.relay.connect()
+    late.clock.now += 10 * 60_000 + 1
     await late.ticks.fire()
-    expect(relay.view()).toEqual({ k: 'off', code: null })
+    expect(late.relay.view()).toEqual({ k: 'off', code: null })
+    expect(await late.keys.load('pc')).toBeNull()
 
     const gone = await setup()
     await gone.relay.start()

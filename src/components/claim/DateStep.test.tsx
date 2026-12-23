@@ -135,3 +135,19 @@ describe('AC-9311.3 오늘 포함', () => {
     expect(screen.queryByText(TODAY_NOTE)).toBeNull()
   })
 })
+
+describe('AC-19104.2 오른쪽 칸 폰 카드 자리(phone-memo design.md 4-4)', () => {
+  it('AC-19104.2: side를 주면 기간 칸 아래(같은 오른쪽 칸)에 그리고, 안 주면 오른쪽 칸은 기간 칸 하나다', () => {
+    const on = { onPeriod: vi.fn(), onLoad: vi.fn(), onStop: vi.fn(), onRetryDates: vi.fn(), onCloseDates: vi.fn(), onReopen: vi.fn() }
+    const dates: DatesState = { kind: 'ready', rows: ROWS, countsFailed: false }
+    const { container, rerender } = render(<DateStep dates={dates} period={{ from: '2026-10-28', to: '2026-10-28' }} loading={null} close={CLOSE} {...on} side={<p>폰 카드 자리</p>} />)
+    const grid = container.firstElementChild as HTMLElement
+    expect(grid.children).toHaveLength(2)
+    const right = grid.children[1] as HTMLElement
+    expect(right.lastElementChild?.textContent).toBe('폰 카드 자리')
+    expect(right.firstElementChild?.textContent).toContain('자료 불러오기')
+    rerender(<DateStep dates={dates} period={{ from: '2026-10-28', to: '2026-10-28' }} loading={null} close={CLOSE} {...on} />)
+    expect(screen.queryByText('폰 카드 자리')).toBeNull()
+    expect((container.firstElementChild as HTMLElement).children).toHaveLength(2)
+  })
+})
