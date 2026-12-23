@@ -851,6 +851,15 @@ async function autoRunning(items = [kim, park]) {
 }
 const done = (over: Partial<Extract<PcSay, { k: 'done' }>> = {}): PcSay => ({ k: 'done', entered: 2, stopped: false, code: null, left: 0, lines: [], ...over })
 
+describe('REQ-19119 기다림 줄이기', () => {
+  it('AC-19119.2 넣는 중 화면에서는 1초마다 묻고, 끝나면 5초마다 묻는다', async () => {
+    const p = await running()
+    expect(p.ticks.start).toHaveBeenLastCalledWith(1000, expect.any(Function))
+    await p.reply(done())
+    expect(p.ticks.start).toHaveBeenLastCalledWith(5000, expect.any(Function))
+  })
+})
+
 describe('REQ-19116 자동 승인', () => {
   it('AC-19116.1 ③ · ④ · ⑦에 처음엔 꺼진 자동 승인 단추와 설명이 있고, 켠 값은 짝 기록에 남아 다시 열어도 켜져 있다', async () => {
     const p = await running()

@@ -7,8 +7,12 @@ import { MAX_MSGS, type LinkState, type PollReply, type PolledMsg } from './serv
 // 묻기는 겹치지 않는다(묻는 중에 울리면 건너뜀). 받은 글은 번호 차례로 한 번씩만 onMsg로 넘긴다(잠긴 글 그대로 — 푸는 것은 Worker).
 // 상태가 off면 그 답의 글은 버리고 멈춘 뒤 onOff(열쇠를 지울 차례, AC-19103.2 · AC-19101.8). 묻기가 실패하면 번호만 onError로 알리고 다음 시계에 다시 묻는다(AC-19114.4)
 
-/** 묻는 간격: PC 4초, 폰은 답을 기다릴 때 2초 · 그 밖 5초(design.md 4-4 · 5-2) */
-export const POLL_MS = { pc: 4000, phoneWait: 2000, phone: 5000 } as const
+/** 묻는 간격: PC 4초(그 기기가 연락하는 동안 · 짝짓기 중 1초), 폰은 답을 기다릴 때 · 넣는 중 1초 · 그 밖 5초(AC-19119.1 · .2) */
+export const POLL_MS = { pc: 4000, pcNear: 1000, phoneWait: 1000, phone: 5000 } as const
+/** 폰 화면(청구메모 · ERP 마감)의 묻는 간격 */
+export const phoneEvery = (view: { waiting: string | null; page: { kind: string } }): number => (view.waiting !== null || view.page.kind === 'run' ? POLL_MS.phoneWait : POLL_MS.phone)
+/** 상대 연락 때가 바뀐 지 이만큼 안이면 화면을 열어 둔 것이다(폰은 5초마다 묻는다) */
+export const NEAR_MS = 15_000
 /** 상대 마지막 연락이 이보다 오래면 답이 없는 것(AC-19106.4) */
 export const AWAY_MS = 2 * 60_000
 

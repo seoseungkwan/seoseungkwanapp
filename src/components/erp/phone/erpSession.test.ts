@@ -449,3 +449,12 @@ describe('이어 보기', () => {
 })
 
 beforeEach(() => vi.clearAllMocks())
+
+describe('phone-memo REQ-19119 기다림 줄이기', () => {
+  it('AC-19119.2 ERP 마감도 답을 기다리는 동안 1초, 답이 오면 5초마다 묻는다', async () => {
+    p = await setup()
+    expect(p.every).toBe(1000)
+    await p.reply(state())
+    expect(p.every).toBe(5000)
+  })
+})

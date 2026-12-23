@@ -114,3 +114,11 @@
 - Files: src/lib/phoneLink/**, src/components/claim/phone/**, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/types/precheck.ts, src/workers/precheck/**, docs/mockups/phone-memo/**
 - Tests: src/lib/phoneLink/keys.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/pc/PcPhoneCard.test.tsx, src/workers/precheck/phone.test.ts, src/components/claim/claimLoad.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/ClaimScreen.test.tsx
 - TDD: required
+
+# Phase 8 (5차: 기다림 줄이기)
+
+## TASK-17: 연락하는 동안 자주 묻기
+- REQ: REQ-19119
+- Files: src/lib/phoneLink/**, src/components/claim/phone/**, src/components/erp/phone/**
+- Tests: src/lib/phoneLink/poll.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/erp/phone/erpSession.test.ts
+- TDD: required

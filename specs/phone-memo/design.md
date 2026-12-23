@@ -102,7 +102,7 @@
 - 묶음마다 `inputPart { run, from, total }`을 화면에 알린다(진행 숫자 = from + done).
 
 ### 4-4. PhoneRelay (`components/claim/phone/usePhoneRelay.ts`, ClaimScreen 안)
-- 짝 열쇠(`lib/phoneLink/keys.ts`) · 서버 짝 줄 · 도우미 `phone.links`가 다 있을 때만 돈다. 시계는 `workers/tick.worker.ts`(4초, 가려진 탭에서도 Worker 시계는 덜 늦어짐) → `phone_poll(link,'pc',after)`.
+- 짝 열쇠(`lib/phoneLink/keys.ts`) · 서버 짝 줄 · 도우미 `phone.links`가 다 있을 때만 돈다. 시계는 `workers/tick.worker.ts`(4초, 기기가 연락하는 동안 1초(5차), 가려진 탭에서도 Worker 시계는 덜 늦어짐) → `phone_poll(link,'pc',after)`.
 - 받은 글마다 `phoneOpen` → cmd에 따라:
   - `ask` → `bit.listPeriod` · `bit.check` → `phoneSeal state` → `phone_msg_send`
   - `list` → 사람이 쓰는 중(입력 · 불러오기 · 비트 읽기 중, 또는 2분 안 이 탭의 누름 · 키)이면 `error E-PHONE-BUSY`. auto면 `bit.listPeriod`의 `idle`이 120초보다 작거나 null일 때도 `E-PHONE-BUSY`. 그 밖에는 늘 `load`(그날이 불러온 기간 안이면 그 기간 · 지금 칸 그대로, 아니면 그날만 · 날짜 칸) 뒤 `phoneSeal list`
@@ -123,7 +123,7 @@
 
 ### 5-2. 화면 상태 (`components/claim/phone/PhoneMemo.tsx`)
 - `start`(①) → [이 폰 연결] → `keys.makePhone()`(이전 짝은 `off` · 지움) → `phone_links` 그 병원 10분 안 `wait` 줄을 읽어 commit을 기억하고 `phone_link_join` → 줄에 pcKey · pcNonce가 나타나 commit과 맞으면 `pair`(②, 숫자, 2-2) → 줄이 `on`이면 열쇠 저장 `home`(③) / `off`면 ①.
-- `home`(③) → 들어올 때 `ask state` · 2초마다 poll(답 기다림), 그 밖 5초. PC 마지막 연락 2분 넘으면 `away`(⑧).
+- `home`(③) → 들어올 때 `ask state` · 1초마다 poll(답 기다림 · 넣는 중), 그 밖 5초. PC 마지막 연락 2분 넘으면 `away`(⑧).
 - `list`(④) → 카드 누르면 `edit`(④-2) → [저장] `edit` 글 → 새 `list`가 오면 ④.
 - 자동 승인(REQ-19116, `session.ts`): 켜짐 값은 `lib/phoneLink/keys.ts` 폰 짝 기록의 `auto`(짝을 끊으면 함께 지워짐). 목록이 오면 `on`이고 이번 화면에서 아직 자동으로 보내지 않은 `id:c`만 바로 승인한다. 5분 시계는 poll 시계에 얹고 `document.hidden`이면 하지 않는다. [멈추기] · BUSY 아닌 오류면 끈다
 - [n명 비트에 넣기] → `confirm`(⑤) → [넣기] → phone.worker가 승인 서명 · 잠금 → `run`(⑥) → `done`(⑦) → [다른 날 넣기] → ③.
@@ -251,3 +251,8 @@
 - PC Worker: 마지막 목록(`phoneIds`)과 승인(`phoneApproval`)을 짝마다 둔다. `buildInputBatch.phone`은 `true` 대신 넣기를 시킨 짝 id다. 폰 [멈추기]는 그 짝의 넣기만, `phoneStop`(PC 카드)은 모두 멈춘다. 고치기는 그날이 불러온 기간(visible) 밖이면 저장하지 않고 E-PHONE-GONE으로 거절한다: 비트 자료는 규칙 확인용으로 더 넓게 읽어 두어, 저장부터 하면 새 목록을 못 보내 "못 했다"고 답하게 된다. 이어 주기가 그날을 다시 읽고 같은 글을 한 번 더 연다. 저장 답을 기다리는 사이 새로 불러오면 E-STORE-FAILED로 답한다(PC가 고친 글을 들고 있어, 아무것도 저장하지 않은 E-PHONE-BUSY와 가른다).
 - 넣는 중에 새 기기가 열쇠를 넣으면 드러내기(`phone_link_reveal`)는 바로, 도우미 창(`phone.pair`)은 넣기가 끝난 뒤 시계에 한다. 폰은 드러내기를 60초, 숫자가 나온 뒤에는 5분 기다린다.
 - 카드는 승인된 시안 PC ③의 줄을 기기마다 되풀이하고 단추 하나를 더한 것이라 새 시안 없이 만든다(사용자가 바로 시킨 일, docs/mockups/phone-memo/notes.md '4차').
+
+## 5차: 기다림 줄이기 (REQ-19119)
+- 웹만 고친다. 누를 때마다 기다리는 시간은 PC 묻기(4초) + 폰 묻기(2초) 사이였다: 평균 3초 · 길면 6초. 둘 다 1초로 하면 평균 1초 · 길면 2초다. 비트에서 자료를 읽는 시간과 한 명씩 넣는 시간(도우미)은 그대로다.
+- 늘 1초로 묻지 않는다: 폰을 쓰지 않는 동안 PC마다 하루 종일 서버를 부르게 된다. 폰은 화면이 열려 있으면 5초마다 묻어 서버의 `phone_seen`이 바뀌므로, PC는 그것이 바뀌는 동안만 1초다(`NEAR_MS` 15초).
+- 글 수 한도(1시간 300글)는 묻기와 관계없다. 진행 글 사이(2초)와 다시 묻기(30초)는 그대로다.

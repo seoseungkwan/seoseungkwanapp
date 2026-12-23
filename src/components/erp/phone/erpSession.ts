@@ -2,7 +2,7 @@ import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type PhoneKeys, type PhoneOn } from '@/lib/phoneLink/keys'
 import { checkPair, type PairServer } from '@/lib/phoneLink/pair'
-import { createPoller, isAway, POLL_MS } from '@/lib/phoneLink/poll'
+import { createPoller, isAway, phoneEvery } from '@/lib/phoneLink/poll'
 import { createPhoneServer, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { ErrorCode } from '@/types/errors'
 import type { ErpEnd, ErpRun, PcSay, PhoneAsk, PhoneSealed } from '@/types/phoneMemo'
@@ -91,7 +91,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
     if (closed) return
     view = { ...view, ...change }
     show(view)
-    poller.setInterval(view.waiting ? POLL_MS.phoneWait : POLL_MS.phone)
+    poller.setInterval(phoneEvery(view))
   }
 
   function reset(page: ErpPage) {
@@ -297,7 +297,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
       update({ seen: lastSeen })
       await ask({ k: 'erp' })
       if (closed || current !== record) return
-      poller.start(record.link, 'phone', view.waiting ? POLL_MS.phoneWait : POLL_MS.phone)
+      poller.start(record.link, 'phone', phoneEvery(view))
     } catch (error) {
       update({ error: errorOf(error) })
     }

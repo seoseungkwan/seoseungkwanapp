@@ -6,7 +6,7 @@ import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import type { PcOn, PcWait, PhoneKeys } from '@/lib/phoneLink/keys'
 import { endPair, startPc } from '@/lib/phoneLink/pair'
-import { createPoller, POLL_MS, type Poller } from '@/lib/phoneLink/poll'
+import { createPoller, NEAR_MS, POLL_MS, type Poller } from '@/lib/phoneLink/poll'
 import { WAIT_MS, type LinkRow, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { Progress } from '@/types/bridge'
 import type { PhoneAbout } from '@/types/phoneMemo'
@@ -74,6 +74,8 @@ export const RUN_GAP_MS = 2000
 /** 목록 · 오류 · 상태 · 끝을 보내 보는 수와 그 사이 쉼 */
 const SEND_TRIES = 3
 const SEND_GAP_MS = 1500
+/** 마지막 연락 때가 이보다 덜 바뀌면 카드를 다시 그리지 않는다(AC-19119.3) */
+const REDRAW_MS = 30_000
 /** Worker가 고치기를 못 했는데 번호를 주지 않았을 때: 그새 PC 자료가 바뀌었다(대상 없음) */
 const EDIT_FAILED = 'E-PHONE-CHANGED'
 /** 폰이 저절로 부른 목록은 그 PC의 마우스 · 키보드를 이만큼(초) 쓰지 않았을 때만(AC-19116.6): 청구 탭의 2분(PHONE_BUSY_MS)과 같다 */
@@ -93,7 +95,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   /** 카드를 보일 수 있다: 도우미가 phone.links에 답했고 관리자 보는 중이 아니다 */
   let shown = false
   /** 이어진 기기(짝 id로, 이은 차례). autoDay = 그 기기가 저절로 부른 목록(auto)을 마지막으로 보낸 날. 사람이 부른 목록을 보내면 없다: 그 목록의 넣기만 첫 묶음 앞에 다시 본다(AC-19116.6) */
-  type Device = { record: PcOn; seen: string | null; poller: Poller; autoDay: string | null }
+  type Device = { record: PcOn; seen: string | null; /** 카드에 그린 마지막 연락 때 */ drawn: string | null; /** 연락 때가 마지막으로 바뀐 때(이 PC 시계). 바뀐 적이 없으면 null */ metAt: number | null; poller: Poller; autoDay: string | null }
   const devices = new Map<string, Device>()
   /** 폰이 열쇠를 넣기를 기다리는 짝 */
   let waiting: PcWait | null = null
@@ -165,6 +167,11 @@ export function createPhoneRelay(deps: RelayDeps) {
     waitTicks = null
   }
 
+  /** 그 기기가 연락하는 동안은 1초, 아니면 4초마다 묻는다(AC-19119.1). 서버가 준 때는 바뀌었는지만 본다: 이 PC 시계가 틀려도 된다 */
+  const pace = (device: Device) => device.poller.setInterval(device.metAt !== null && now() - device.metAt < NEAR_MS ? POLL_MS.pcNear : POLL_MS.pc)
+  /** 카드의 마지막 연락 글자가 달라질 만큼 바뀌었나 */
+  const moved = (drawn: string | null, seen: string | null) => drawn !== seen && !(drawn && seen && Math.abs(Date.parse(seen) - Date.parse(drawn)) < REDRAW_MS)
+
   function goOn(record: PcOn, seen: string | null) {
     const poller = createPoller({
       poll: (link, side, after) => deps.server.poll(link, side, after),
@@ -173,18 +180,24 @@ export function createPhoneRelay(deps: RelayDeps) {
       // 글은 모든 기기 것을 합쳐 차례로 하나씩 처리한다(비트 읽기가 겹치지 않게). 하나가 실패해도 다음 글은 그대로 받는다
       onMsg: (msg) => void (queue = queue.then(() => take(device, msg)).catch(() => undefined)),
       onState: (state) => {
-        const fresh = device.seen !== state.otherSeen || unread
+        if (device.seen !== state.otherSeen) device.metAt = now()
         device.seen = state.otherSeen
+        pace(device)
+        const fresh = moved(device.drawn, device.seen) || unread
         if (unread) {
           unread = false
           code = null
         }
-        if (fresh) draw()
+        if (fresh) {
+          device.drawn = device.seen
+          draw()
+        }
         flushRun() // 2초가 안 돼 미룬 진행 수를 시계마다 보낸다(마지막 수는 늘 간다)
       },
       onOff: () => void goneOff(device),
+      onError: () => pace(device),
     })
-    const device: Device = { record, seen, poller, autoDay: null }
+    const device: Device = { record, seen, drawn: seen, metAt: null, poller, autoDay: null }
     devices.set(record.link, device)
     draw()
     // 다시 연 탭은 처리한 글 뒤부터 받는다: 지난 한 시간의 고치기 · 넣기를 다시 하지 않는다(U1)
@@ -617,7 +630,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       waitFrom = now()
       const met: Met = { phone: null, shown: false }
       waitTicks = deps.makeTicks()
-      waitTicks.start(POLL_MS.pc, () => void watch(wait, g, met))
+      waitTicks.start(POLL_MS.pcNear, () => void watch(wait, g, met))
     },
     /** PC [취소] · 기다림 10분 지남 · 도우미 창 [취소](AC-19104.7). 짝짓기가 오류로 끝났으면 그 번호를 보인다(AC-19104.5 · AC-19105.1) */
     async cancel(failed: string | null = null) {

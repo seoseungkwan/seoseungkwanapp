@@ -1301,3 +1301,72 @@ describe('폰으로 ERP 마감일지 채우기와 함께(specs/phone-erp)', () =
     expect(h.inputs).toHaveLength(1)
   })
 })
+
+describe('REQ-19119 기다림 줄이기', () => {
+  const seenAt = (ms: number) => new Date(NOW + ms).toISOString()
+  /** 켜진 시계의 간격(기기 차례) */
+  const every = (h: Harness) => h.ticks.made.filter((t) => t.fn).map((t) => t.ms)
+
+  it('AC-19119.1 그 기기의 마지막 연락 때가 바뀌면 1초마다 묻고, 15초 넘게 그대로면 4초로 돌아간다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await flush()
+    expect(every(h)).toEqual([4000])
+    // PC 시계와 하루가 달라도 바뀐 것만 본다
+    h.setPolled({ otherSeen: seenAt(86_400_000) })
+    await h.ticks.fire()
+    expect(every(h)).toEqual([1000])
+    h.clock.now += 14_999
+    await h.ticks.fire()
+    expect(every(h)).toEqual([1000])
+    h.clock.now += 1
+    await h.ticks.fire()
+    expect(every(h)).toEqual([4000])
+  })
+
+  it('AC-19119.1 기기마다 따로다: 태블릿만 연락하면 태블릿에게만 자주 묻는다', async () => {
+    const h = await setup({ paired: true, tablet: true })
+    await h.relay.start()
+    await flush()
+    h.setTabPolled({ state: 'on', otherSeen: seenAt(1000), msgs: [] })
+    await h.ticks.fire()
+    expect(every(h)).toEqual([4000, 1000])
+  })
+
+  it('AC-19119.1 서버를 못 읽는 동안에도 15초가 지나면 4초로 돌아간다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await flush()
+    h.setPolled({ otherSeen: seenAt(1000) })
+    await h.ticks.fire()
+    expect(every(h)).toEqual([1000])
+    h.server.poll.mockRejectedValue(new Error('E-PHONE-LINK'))
+    h.clock.now += 15_000
+    await h.ticks.fire()
+    expect(every(h)).toEqual([4000])
+  })
+
+  it('AC-19119.2 짝짓기를 기다리는 PC도 1초마다 본다', async () => {
+    const h = await setup()
+    await h.relay.start()
+    await h.relay.connect()
+    expect(every(h)).toEqual([1000])
+  })
+
+  it('AC-19119.3 마지막 연락 때만 30초 안쪽으로 바뀌면 화면을 다시 그리지 않고, 30초가 넘으면 그린다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await flush()
+    const drawn = vi.fn()
+    h.relay.subscribe(drawn)
+    for (const ms of [0, 10_000, 29_999]) {
+      h.setPolled({ otherSeen: new Date(Date.parse('2026-12-23T00:59:30.000Z') + ms).toISOString() })
+      await h.ticks.fire()
+    }
+    expect(drawn).not.toHaveBeenCalled()
+    h.setPolled({ otherSeen: new Date(Date.parse('2026-12-23T00:59:30.000Z') + 30_000).toISOString() })
+    await h.ticks.fire()
+    expect(drawn).toHaveBeenCalledTimes(1)
+    expect(last(h)).toMatchObject({ devices: [{ seen: '2026-12-23T01:00:00.000Z' }] })
+  })
+})

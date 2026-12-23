@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { PhoneLinkError } from './errors'
-import { AWAY_MS, awayMinutes, createPoller, isAway, POLL_MS } from './poll'
+import { AWAY_MS, awayMinutes, createPoller, isAway, phoneEvery, POLL_MS } from './poll'
 import type { PollReply, PolledMsg } from './server'
 
 const LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
@@ -108,8 +108,14 @@ describe('AC-19112.2 따로 도는 시계로 phone_poll을 부른다', () => {
     expect(asked).toHaveLength(2)
   })
 
-  it('AC-19112.2: 간격을 바꾼다(폰은 답을 기다릴 때 2초 · 그 밖 5초, PC 4초). 같은 간격이면 시계를 다시 맞추지 않는다', () => {
-    expect(POLL_MS).toEqual({ pc: 4000, phoneWait: 2000, phone: 5000 })
+  it('AC-19119.2: 폰은 답을 기다리거나 넣는 중 화면이면 1초, 그 밖에는 5초마다 묻는다', () => {
+    expect(phoneEvery({ waiting: 'list', page: { kind: 'home' } })).toBe(1000)
+    expect(phoneEvery({ waiting: null, page: { kind: 'run' } })).toBe(1000)
+    expect(phoneEvery({ waiting: null, page: { kind: 'list' } })).toBe(5000)
+  })
+
+  it('AC-19112.2 · AC-19119.1: 간격을 바꾼다(폰은 답을 기다릴 때 1초 · 그 밖 5초, PC 4초 · 기기가 연락하는 동안 1초). 같은 간격이면 시계를 다시 맞추지 않는다', () => {
+    expect(POLL_MS).toEqual({ pc: 4000, pcNear: 1000, phoneWait: 1000, phone: 5000 })
     const { poller, ticks } = setup()
     poller.setInterval(2000) // 시작 전에는 아무것도 하지 않는다
     expect(ticks.start).not.toHaveBeenCalled()
@@ -117,7 +123,7 @@ describe('AC-19112.2 따로 도는 시계로 phone_poll을 부른다', () => {
     poller.setInterval(POLL_MS.phoneWait)
     poller.setInterval(POLL_MS.phoneWait)
     poller.setInterval(POLL_MS.phone)
-    expect(ticks.start.mock.calls.map((call) => call[0])).toEqual([5000, 2000, 5000])
+    expect(ticks.start.mock.calls.map((call) => call[0])).toEqual([5000, 1000, 5000])
   })
 
   it('AC-19106.1: 묻기마다 상태 · 상대 마지막 연락 · 몇 분 전인지를 알린다', async () => {

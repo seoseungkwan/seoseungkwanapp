@@ -3,7 +3,7 @@ import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type PhoneKeys, type PhoneOn } from '@/lib/phoneLink/keys'
 import { checkPair, checkReveal, endPair, joinPhone, type PhoneJoin } from '@/lib/phoneLink/pair'
-import { AWAY_MS, createPoller, isAway, POLL_MS } from '@/lib/phoneLink/poll'
+import { AWAY_MS, createPoller, isAway, phoneEvery, POLL_MS } from '@/lib/phoneLink/poll'
 import { createPhoneServer, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { ErrorCode } from '@/types/errors'
 import type { PcSay, PhoneAsk, PhoneItem } from '@/types/phoneMemo'
@@ -133,7 +133,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     if (closed) return
     view = { ...view, ...change }
     show(view)
-    poller.setInterval(view.waiting ? POLL_MS.phoneWait : POLL_MS.phone)
+    poller.setInterval(phoneEvery(view))
   }
 
   function reset() {
@@ -488,7 +488,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     update({ auto: autoFrom > 0, page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
     await send(ask)
     if (closed || current !== record) return
-    poller.start(record.link, 'phone', view.waiting ? POLL_MS.phoneWait : POLL_MS.phone)
+    poller.start(record.link, 'phone', phoneEvery(view))
   }
 
   async function disconnect() {
