@@ -19,6 +19,9 @@ public class PhoneCryptoTests
     public const string PhoneKey = "BCAbS4Xn4LEntEdornC0ZYOI9BpzzVuTGyY/WV3yLAh1XqA1VEYKsb1+VbJL6mQoVB0TPQMF/0vQLhcejdxHcRk=";
     public const string SignKey = "BGq3xxVuhrvOcp6uSwI7BUX+yGOEbgLbwwkgLPMNVSfMRxgbEZiAsV004bCnwecw8r746IGHq8Fvna6q6I1YIaI=";
 
+    /// <summary>PC 한 번 값(design.md 2-2, 16바이트 00..0f의 base64 24자).</summary>
+    public const string PcNonce = "AAECAwQFBgcICQoLDA0ODw==";
+
     public const string PairA = "c94cf6648825448323b8aa7cd59c91837143f8b3e90a3612c65ab6f9634b4eda:0f529cc1c78dccfc2b756f7fb1e562603686589b2dbe18e59fd0b3c26e8ec945";
     public const string PairB = "0b4cc7599ae42eaeff0458052ec658c1a6dbb0efa2444aecea189a38f7b4c0b6:5d89a0d884a68db6f6af60319aa0b68983296c13eebc74721bc5d884f7de49d2";
 
@@ -36,26 +39,41 @@ public class PhoneCryptoTests
 
     // ---- AC-19102.1 짝 숫자 ----------------------------------------------------------------------------
 
-    [Fact(DisplayName = "AC-19102.1 짝 숫자는 design.md 2-2 시험 값 474582이고 보일 때는 앞 3 · 빈칸 · 뒤 3(474 582)이다")]
+    [Fact(DisplayName = "AC-19102.1 짝 숫자는 design.md 2-2 시험 값 888517(PC 한 번 값까지 넣은 ssk-phone-pair/2, 옛 판 474582가 아님)이고 보일 때는 앞 3 · 빈칸 · 뒤 3(888 517)이다")]
     public void PairCodeVector()
     {
-        Assert.Equal("474582", PairCode.Compute(Link, PcKey, PhoneKey, SignKey));
-        Assert.Equal("474 582", PairCode.Format(PairCode.Compute(Link, PcKey, PhoneKey, SignKey)));
+        Assert.Equal("888517", PairCode.Compute(Link, PcKey, PhoneKey, SignKey, PcNonce));
+        Assert.Equal("888 517", PairCode.Format(PairCode.Compute(Link, PcKey, PhoneKey, SignKey, PcNonce)));
+        Assert.NotEqual("474582", PairCode.Compute(Link, PcKey, PhoneKey, SignKey, PcNonce));
     }
 
-    [Fact(DisplayName = "AC-19102.1 짝 id · PC 열쇠 · 폰 열쇠 · 서명 열쇠가 하나라도 다르면 숫자가 다르다(늘 6자리, 앞 0 채움)")]
+    [Fact(DisplayName = "AC-19102.1 짝 id · PC 열쇠 · 폰 열쇠 · 서명 열쇠 · PC 한 번 값이 하나라도 다르면(한 번 값은 한 글자만 달라도) 숫자가 다르다(늘 6자리, 앞 0 채움)")]
     public void PairCodeChangesWithAnyKey()
     {
-        var code = PairCode.Compute(Link, PcKey, PhoneKey, SignKey);
-        Assert.NotEqual(code, PairCode.Compute("6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e6", PcKey, PhoneKey, SignKey));
-        Assert.NotEqual(code, PairCode.Compute(Link, PhoneKey, PcKey, SignKey));
-        Assert.NotEqual(code, PairCode.Compute(Link, PcKey, SignKey, PhoneKey));
-        Assert.NotEqual(code, PairCode.Compute(Link, PcKey, PhoneKey, PcKey));
+        var code = PairCode.Compute(Link, PcKey, PhoneKey, SignKey, PcNonce);
+        Assert.NotEqual(code, PairCode.Compute("6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e6", PcKey, PhoneKey, SignKey, PcNonce));
+        Assert.NotEqual(code, PairCode.Compute(Link, PhoneKey, PcKey, SignKey, PcNonce));
+        Assert.NotEqual(code, PairCode.Compute(Link, PcKey, SignKey, PhoneKey, PcNonce));
+        Assert.NotEqual(code, PairCode.Compute(Link, PcKey, PhoneKey, PcKey, PcNonce));
+        Assert.Equal("676899", PairCode.Compute(Link, PcKey, PhoneKey, SignKey, "AAECAwQFBgcICQoLDA0ODg=="));
+        Assert.NotEqual(code, PairCode.Compute(Link, PcKey, PhoneKey, SignKey, "BAECAwQFBgcICQoLDA0ODw=="));
         for (var n = 0; n < 50; n++)
         {
-            var other = PairCode.Compute(Guid.NewGuid().ToString("D"), PcKey, PhoneKey, SignKey);
+            var other = PairCode.Compute(Guid.NewGuid().ToString("D"), PcKey, PhoneKey, SignKey, PcNonce);
             Assert.Matches("^[0-9]{6}$", other);
             Assert.Matches("^[0-9]{3} [0-9]{3}$", PairCode.Format(other));
+        }
+    }
+
+    [Fact(DisplayName = "AC-19105.1 PC 한 번 값 모양: 16바이트 표준 base64(패딩 있음, 정확히 24자)만 맞다")]
+    public void NonceShape()
+    {
+        Assert.True(PhoneKeys.IsNonce(PcNonce));
+        Assert.True(PhoneKeys.IsNonce(Convert.ToBase64String(new byte[16])));
+        foreach (var bad in new[] { null, "", "AAECAwQFBgcICQoLDA0ODw=", "AAECAwQFBgcICQoLDA0ODw===", "AAECAwQFBgcICQoLDA0ODwAA", "AAECAwQFBgcICQoLDA0OD-==",
+            "AAECAwQFBgcICQoLDA0O=w==", "AAECAwQFBgcICQoLDA0ODw==\n", " AAECAwQFBgcICQoLDA0ODw==", Convert.ToBase64String(new byte[15]), Convert.ToBase64String(new byte[17]) })
+        {
+            Assert.False(PhoneKeys.IsNonce(bad), bad);
         }
     }
 

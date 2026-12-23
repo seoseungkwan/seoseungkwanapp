@@ -33,7 +33,7 @@ function expectAc(ac: string) {
 const code = (...parts: string[]) => readFileSync(path.join(SRC, ...parts), 'utf8')
 
 describe('REQ-19102 짝 숫자 · 내용 해시 · 승인 서명이 웹과 같다 (C# Precheck.Core.Tests.Phone)', () => {
-  it('AC-19102.1 짝 숫자 474582(474 582), 열쇠가 하나라도 다르면 다른 숫자', () => expectAc('AC-19102.1'))
+  it('AC-19102.1 짝 숫자 888517(888 517, PC 한 번 값까지 넣음), 열쇠 · 한 번 값이 하나라도 다르면 다른 숫자', () => expectAc('AC-19102.1'))
   it('AC-19102.3 내용 해시가 design.md 2-4 시험 값과 같다', () => expectAc('AC-19102.3'))
   it('AC-19102.4 서명이 맞고, 글 · 기관기호 · 짝 id가 다르면 틀리다', () => expectAc('AC-19102.4'))
 })
@@ -43,6 +43,7 @@ describe('REQ-19105 도우미 짝 명령 · 비트 기간 읽기 (C# Precheck.Co
   it('AC-19105.2 phone.off는 지우고 {ok:true}, phone.links는 짝 id · 이름 · 짝지은 때만', () => expectAc('AC-19105.2'))
   it('AC-19105.3 bit.listPeriod는 내원내역 기간만, 창이 없으면 E-BIT-LIST-WINDOW', () => expectAc('AC-19105.3'))
   it('AC-19105.4 20개까지(오래된 것을 뺌), 깨진 파일은 빈 목록', () => expectAc('AC-19105.4'))
+  it('AC-19105.5 등록이 없으면 phone.pair는 창 없이 E-PHONE-NOT-PAIRED, 다른 병원 · 기관기호 없는 짝은 phone.links에 없고 원격 승인은 E-PHONE-NOT-PAIRED로 거절하며 지운다', () => expectAc('AC-19105.5'))
 })
 
 describe('REQ-19110 폰 묶음 검사 (C# Precheck.Core.Tests.Phone)', () => {
@@ -93,5 +94,13 @@ describe('REQ-19105 · REQ-19110 도우미 창과 이음 (윈도우 코드 글�
     expect(services).toContain('new DpapiProtector(PhoneLinkStore.EntropyBytes)')
     expect(services).toContain('HelperServices.DataDirectory()')
     expect(services).toContain('new PhonePairWindow()')
+  })
+
+  it('AC-19105.5 짝 명령은 이 PC 등록(registration.dat)의 기관기호를 읽는 함수를 받는다(bit.check · 등록 확인과 같은 저장소)', () => {
+    const services = code('Precheck.Helper', 'Commands', 'PhoneHelperServices.cs')
+    expect(services).toContain('HelperServices.RegisteredInstitution')
+    const helper = code('Precheck.Helper', 'Commands', 'HelperServices.cs')
+    const reader = helper.slice(helper.indexOf('public static string? RegisteredInstitution()'))
+    expect(reader).toMatch(/^public static string\? RegisteredInstitution\(\) =>[^;]*Registered\(NewStore\(\)\)/)
   })
 })

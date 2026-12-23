@@ -43,10 +43,13 @@ internal sealed class PhoneRig : IDisposable
     public FakePairWindow Window { get; } = new FakePairWindow();
     public DateTimeOffset Now { get; set; } = new DateTimeOffset(2026, 12, 23, 1, 2, 3, 456, TimeSpan.Zero);
 
+    /// <summary>지금 이 PC 도우미에 등록된 기관기호(null이면 등록 없음). 다른 병원으로 다시 등록한 것은 이 값을 바꿔 본다.</summary>
+    public string? Institution { get; set; } = Synthetic.Institution;
+
     public List<JsonElement> Send(string cmd, string argsJson)
     {
         var dispatcher = new Dispatcher(Table);
-        PhoneCommands.Register(dispatcher, new PhoneServices(Links, Window, now: () => Now));
+        PhoneCommands.Register(dispatcher, new PhoneServices(Links, Window, () => Institution, now: () => Now));
         var sink = new ListSink();
         dispatcher.Handle(System.Text.Encoding.UTF8.GetBytes(Requests.Envelope(cmd, argsJson)), sink);
         return sink.Replies;
@@ -66,15 +69,41 @@ internal sealed class PhoneRig : IDisposable
         return reply.GetProperty("code").GetString()!;
     }
 
-    public static string PairArgs(string? link = null, string? pcKey = null, string? phoneKey = null, string? signKey = null, string? label = null) =>
+    public static string PairArgs(string? link = null, string? pcKey = null, string? phoneKey = null, string? signKey = null, string? label = null, string? pcNonce = null) =>
         JsonSerializer.Serialize(new
         {
             link = link ?? PhoneCryptoTests.Link,
             pcKey = pcKey ?? PhoneCryptoTests.PcKey,
             phoneKey = phoneKey ?? PhoneCryptoTests.PhoneKey,
             signKey = signKey ?? PhoneCryptoTests.SignKey,
+            pcNonce = pcNonce ?? PhoneCryptoTests.PcNonce,
             label = label ?? "Android 폰",
         });
+
+    private static readonly byte[] Header = System.Text.Encoding.ASCII.GetBytes("PRECHECK-STORE-1\n");
+
+    /// <summary>짝 파일 한 줄(design.md 6-2 칸). inst가 null이면 기관기호 칸이 없는 옛 판 줄이다.</summary>
+    public static object Row(string link, string signKey, string? inst, string label = "Android 폰") =>
+        inst == null
+            ? new { id = link, key = signKey, label, at = "2026-12-22T01:02:03.456Z", last = (long?)null }
+            : (object)new { id = link, key = signKey, label, at = "2026-12-22T01:02:03.456Z", last = (long?)null, inst };
+
+    /// <summary>짝 파일에 줄을 그대로 적는다(옛 판 줄 · 다른 병원에서 지은 줄을 만들 때). .bak은 지운다.</summary>
+    public void WriteRows(params object[] rows)
+    {
+        var json = JsonSerializer.Serialize(new { v = 1, links = rows });
+        Directory.CreateDirectory(Folder);
+        File.WriteAllBytes(Links.FilePath, Header.Concat(new FakeProtector().Protect(System.Text.Encoding.UTF8.GetBytes(json))).ToArray());
+        if (File.Exists(Links.FilePath + ".bak")) File.Delete(Links.FilePath + ".bak");
+    }
+
+    /// <summary>짝 파일(.bak 아님)을 풀어 읽은 JSON 글.</summary>
+    public string ReadRows()
+    {
+        var bytes = File.ReadAllBytes(Links.FilePath);
+        Assert.True(bytes.Take(Header.Length).SequenceEqual(Header));
+        return System.Text.Encoding.UTF8.GetString(new FakeProtector().Unprotect(bytes.Skip(Header.Length).ToArray()));
+    }
 
     public void Dispose() => folder.Dispose();
 }
@@ -85,14 +114,14 @@ public class PhoneCommandsTests
 
     // ---- AC-19105.1 phone.pair ---------------------------------------------------------------------------
 
-    [Fact(DisplayName = "AC-19105.1 phone.pair는 숫자를 스스로 셈해(474 582) 이름과 함께 5분 창을 띄우고 [연결]이면 짝(id · 서명 열쇠 · 이름 · 짝지은 때)을 저장하고 {paired: true}다")]
+    [Fact(DisplayName = "AC-19105.1 phone.pair는 숫자를 스스로 셈해(888 517) 이름과 함께 5분 창을 띄우고 [연결]이면 짝(id · 서명 열쇠 · 이름 · 짝지은 때)을 저장하고 {paired: true}다")]
     public void PairSaves()
     {
         using var rig = new PhoneRig();
         var data = rig.Result("phone.pair", PhoneRig.PairArgs());
         Assert.Equal("{\"paired\":true}", data.GetRawText());
         var (code, label, timeout) = Assert.Single(rig.Window.Shown);
-        Assert.Equal("474 582", code);
+        Assert.Equal("888 517", code);
         Assert.Equal("Android 폰", label);
         Assert.Equal(TimeSpan.FromMinutes(5), timeout);
         Assert.Equal(PhoneCommands.PairTimeout, timeout);
@@ -105,6 +134,29 @@ public class PhoneCommandsTests
         Assert.Null(link.LastAt);
         // 다시 읽어도(프로세스를 새로 띄운 것과 같다) 그대로다
         Assert.Equal(PhoneCryptoTests.SignKey, new PhoneLinkStore(rig.Folder, new FakeProtector()).Find(PhoneCryptoTests.Link)!.SignKey);
+    }
+
+    [Fact(DisplayName = "AC-19105.5 phone.pair는 지을 때 이 PC 도우미에 등록된 기관기호를 짝에 함께 저장한다(파일에도)")]
+    public void PairKeepsInstitution()
+    {
+        using var rig = new PhoneRig();
+        rig.Result("phone.pair", PhoneRig.PairArgs());
+        Assert.Equal(Synthetic.Institution, Assert.Single(rig.Links.Load()).Institution);
+        Assert.Equal(Synthetic.Institution, new PhoneLinkStore(rig.Folder, new FakeProtector()).Find(PhoneCryptoTests.Link)!.Institution);
+        Assert.Contains("\"inst\":\"" + Synthetic.Institution + "\"", rig.ReadRows(), StringComparison.Ordinal);
+    }
+
+    [Theory(DisplayName = "AC-19105.5 이 PC 도우미에 등록이 없으면(기관기호 없음 포함) phone.pair는 창을 띄우지 않고 E-PHONE-NOT-PAIRED이며 아무것도 저장하지 않는다")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void PairNeedsRegistration(string? institution)
+    {
+        using var rig = new PhoneRig { Institution = institution };
+        Assert.Equal("E-PHONE-NOT-PAIRED", PhoneErrors.NotPaired);
+        Assert.Equal(PhoneErrors.NotPaired, rig.Error("phone.pair", PhoneRig.PairArgs()));
+        Assert.Empty(rig.Window.Shown);
+        Assert.Empty(rig.Links.Load());
+        Assert.False(File.Exists(rig.Links.FilePath));
     }
 
     [Fact(DisplayName = "AC-19105.1 짝 창 글은 시안 PC ② 그대로다: 제목 · 묻는 줄 · 숫자 · 알림 줄 · [연결](기본) · [취소]")]
@@ -123,7 +175,7 @@ public class PhoneCommandsTests
         using var rig = new PhoneRig();
         var closed = false;
         var dispatcher = new Dispatcher(Table);
-        PhoneCommands.Register(dispatcher, new PhoneServices(rig.Links, rig.Window, () => closed, () => rig.Now));
+        PhoneCommands.Register(dispatcher, new PhoneServices(rig.Links, rig.Window, () => rig.Institution, () => closed, () => rig.Now));
         rig.Window.Behavior = closeRequested =>
         {
             Assert.False(closeRequested());
@@ -150,7 +202,53 @@ public class PhoneCommandsTests
         Assert.False(File.Exists(rig.Links.FilePath));
     }
 
-    [Theory(DisplayName = "AC-19105.1 짝 id · 열쇠 · 이름 모양이 틀리면 E-HELPER-BAD-MESSAGE이고 창을 띄우지 않는다")]
+    // ---- AC-19102.1 짝 숫자에 PC 한 번 값 -------------------------------------------------------------------
+
+    [Fact(DisplayName = "AC-19102.1 phone.pair는 PC 한 번 값(pcNonce)까지 넣어 짝 숫자를 셈한다: design.md 2-2 시험 값이면 888 517이다(옛 판 474 582가 아님)")]
+    public void PairCodeUsesNonce()
+    {
+        using var rig = new PhoneRig();
+        Assert.Equal("{\"paired\":true}", rig.Result("phone.pair", PhoneRig.PairArgs()).GetRawText());
+        var shown = Assert.Single(rig.Window.Shown);
+        Assert.Equal("888 517", shown.Code);
+        Assert.NotEqual("474 582", shown.Code);
+    }
+
+    [Fact(DisplayName = "AC-19102.1 PC 한 번 값이 한 글자만 달라도 짝 숫자가 다르다(888 517 → 676 899)")]
+    public void PairCodeChangesWithNonce()
+    {
+        using var rig = new PhoneRig();
+        rig.Result("phone.pair", PhoneRig.PairArgs());
+        rig.Result("phone.pair", PhoneRig.PairArgs(pcNonce: "AAECAwQFBgcICQoLDA0ODg=="));
+        Assert.Equal(new[] { "888 517", "676 899" }, rig.Window.Shown.Select(shown => shown.Code));
+    }
+
+    // ---- AC-19105.1 열쇠 · 한 번 값 모양 ------------------------------------------------------------------
+
+    [Fact(DisplayName = "AC-19105.1 PC 한 번 값(pcNonce)이 없거나 · 글자가 아니면 E-HELPER-BAD-MESSAGE이고 창을 띄우지 않는다")]
+    public void PairNeedsNonce()
+    {
+        using var rig = new PhoneRig();
+        var args = JsonSerializer.Deserialize<Dictionary<string, object?>>(PhoneRig.PairArgs())!;
+        args.Remove("pcNonce");
+        Assert.Equal(ErrorCodes.BadMessage, rig.Error("phone.pair", JsonSerializer.Serialize(args)));
+        args["pcNonce"] = 16;
+        Assert.Equal(ErrorCodes.BadMessage, rig.Error("phone.pair", JsonSerializer.Serialize(args)));
+        args["pcNonce"] = null;
+        Assert.Equal(ErrorCodes.BadMessage, rig.Error("phone.pair", JsonSerializer.Serialize(args)));
+        Assert.Empty(rig.Window.Shown);
+        Assert.Empty(rig.Links.Load());
+    }
+
+    [Theory(DisplayName = "AC-19105.1 짝 id · 열쇠 · 한 번 값 · 이름 모양이 틀리면 E-HELPER-BAD-MESSAGE이고 창을 띄우지 않는다")]
+    [InlineData("pcNonce", "")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0ODw=")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0ODw===")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0ODwAA")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0OD-==")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0O=w==")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0ODw==\n")]
+    [InlineData("pcNonce", "AAECAwQFBgcICQoLDA0ODw== ")]
     [InlineData("link", "6F1C2D3E-4A5B-4C6D-8E7F-90A1B2C3D4E5")]
     [InlineData("link", "6f1c2d3e4a5b4c6d8e7f90a1b2c3d4e5")]
     [InlineData("link", "")]
@@ -289,6 +387,51 @@ public class PhoneCommandsTests
 
         rig.Result("phone.pair", PhoneRig.PairArgs(label: "다시 지음"));
         Assert.Equal("다시 지음", Assert.Single(rig.Links.Load()).Label);
+    }
+
+    // ---- AC-19105.5 짝지은 때의 기관기호 -----------------------------------------------------------------
+
+    [Fact(DisplayName = "AC-19105.5 짝 파일의 옛 판 줄(짝지은 때의 기관기호 칸이 없거나 비었거나 틀림)은 없는 짝으로 본다: 읽어도 찾아도 phone.links에도 없다")]
+    public void OldRowWithoutInstitutionIsNoLink()
+    {
+        using var rig = new PhoneRig();
+        const string old = "11111111-2222-4333-8444-555555555555";
+        const string blank = "22222222-3333-4444-8555-666666666666";
+        const string bad = "33333333-4444-4555-8666-777777777777";
+        rig.WriteRows(
+            PhoneRig.Row(old, PhoneCryptoTests.SignKey, null),
+            PhoneRig.Row(blank, PhoneCryptoTests.SignKey, ""),
+            PhoneRig.Row(bad, PhoneCryptoTests.SignKey, "1234\n5678"),
+            PhoneRig.Row(PhoneCryptoTests.Link, PhoneCryptoTests.SignKey, Synthetic.Institution));
+
+        Assert.Equal(new[] { PhoneCryptoTests.Link }, rig.Links.Load().Select(link => link.Link));
+        Assert.Null(rig.Links.Find(old));
+        Assert.Null(rig.Links.Find(blank));
+        Assert.Null(rig.Links.Find(bad));
+        var listed = rig.Result("phone.links", "{}").GetProperty("links").EnumerateArray().Select(row => row.GetProperty("link").GetString()).ToList();
+        Assert.Equal(new[] { PhoneCryptoTests.Link }, listed);
+    }
+
+    [Fact(DisplayName = "AC-19105.5 다른 병원으로 다시 등록하면(또는 등록이 없으면) 옛 기관기호로 지은 짝은 phone.links에 나오지 않는다: 지금 등록과 같은 기관기호로 지은 짝만 낸다")]
+    public void LinksOnlyForCurrentRegistration()
+    {
+        using var rig = new PhoneRig();
+        const string other = "11111111-2222-4333-8444-555555555555";
+        rig.Result("phone.pair", PhoneRig.PairArgs());
+        rig.Institution = Synthetic.OtherInstitution;
+        rig.Result("phone.pair", PhoneRig.PairArgs(link: other, label: "다른 병원 폰"));
+        Assert.Equal(2, rig.Links.Load().Count);
+
+        string?[] Listed() => rig.Result("phone.links", "{}").GetProperty("links").EnumerateArray().Select(row => row.GetProperty("link").GetString()).ToArray();
+        Assert.Equal(new[] { other }, Listed());
+        rig.Institution = Synthetic.Institution;
+        Assert.Equal(new[] { PhoneCryptoTests.Link }, Listed());
+        rig.Institution = null;
+        Assert.Empty(Listed());
+        rig.Institution = "";
+        Assert.Empty(Listed());
+        // 숨기기만 하고 지우지 않는다(지우는 것은 원격 승인 · phone.off)
+        Assert.Equal(2, rig.Links.Load().Count);
     }
 
     // ---- AC-19105.3 bit.listPeriod -----------------------------------------------------------------------

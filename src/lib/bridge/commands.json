@@ -155,6 +155,7 @@
         "pcKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
         "phoneKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
         "signKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "pcNonce": { "type": "string", "min": 24, "max": 24, "pattern": "^[A-Za-z0-9+/]{22}==$" },
         "label": { "type": "string", "min": 1, "max": 20 }
       }
     },
