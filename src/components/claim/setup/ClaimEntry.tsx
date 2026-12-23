@@ -87,7 +87,7 @@ const coarsePointer = '(pointer: coarse)'
 export function isPhoneScreen() {
   if (typeof window === 'undefined') return false
   if (window.innerWidth < 768 && window.matchMedia?.(coarsePointer).matches === true) return true
-  return navigator.maxTouchPoints > 1 && !/^win/i.test(navigator.platform)
+  return navigator.maxTouchPoints > 0 && !/^win/i.test(navigator.platform)
 }
 
 // 서버 그림과 맞추는 첫 그림(hydration)에서만 거짓이다

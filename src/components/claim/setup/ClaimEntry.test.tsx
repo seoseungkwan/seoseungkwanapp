@@ -365,13 +365,14 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
 
   // 큰 안드로이드 태블릿의 크롬은 'PC 화면으로 보기'가 켜져 있어 이름이 리눅스 PC로 나오고, 아이패드는 맥으로 나온다. 덮개 자판을 붙이면 터치가 첫 입력이 아니다
   it.each([
-    ['안드로이드 세로', 800, 'Linux armv8l', true],
-    ['안드로이드 가로', 1280, 'Linux aarch64', true],
-    ['안드로이드 + 덮개 자판', 1280, 'Linux aarch64', false],
-    ['아이패드', 1024, 'MacIntel', true],
-  ] as const)('AC-19113.1 태블릿(%s, 너비 %i)은 통로를 열지 않고 폰 ①을 보인다', async (_, width, platform, coarse) => {
+    ['안드로이드 세로', 800, 'Linux armv8l', true, 5],
+    ['손가락 하나만 아는 구형', 800, 'Linux armv7l', true, 1],
+    ['안드로이드 가로', 1280, 'Linux aarch64', true, 5],
+    ['안드로이드 + 덮개 자판', 1280, 'Linux aarch64', false, 5],
+    ['아이패드', 1024, 'MacIntel', true, 5],
+  ] as const)('AC-19113.1 태블릿(%s, 너비 %i)은 통로를 열지 않고 폰 ①을 보인다', async (_, width, platform, coarse, touches) => {
     noHelper(width, coarse)
-    device(platform, 5)
+    device(platform, touches)
     mocks.openClaimChannel.mockClear()
     render(<ClaimEntry />)
     expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
