@@ -112,7 +112,7 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
     seal: vi.fn<PhoneClient['seal']>(async () => sealed('phone-' + ++serial)),
     approve: vi.fn<PhoneClient['approve']>().mockResolvedValue(approved),
     close: vi.fn(),
-  } satisfies PhoneClient
+  } satisfies Pick<PhoneClient, 'open' | 'seal' | 'approve' | 'close'>
 
   let ring: (() => void) | undefined
   const ticks = {
@@ -219,6 +219,25 @@ describe('① 처음 · ② 짝 숫자', () => {
     await p.sent(ASK)
     expect(await p.keys.load('phone')).toMatchObject({ link: LINK, phoneKey, signKey })
     expect(screen.getByText('어느 날 메모를 넣을까요?')).toBeTruthy()
+  })
+
+  it('AC-19401.2 onPaired를 받으면 짝이 지어진 뒤 메모 화면으로 가지 않고 그쪽에 알린다(ERP 마감 폰 화면)', async () => {
+    const p = await phone(false)
+    const onPaired = vi.fn()
+    p.view.rerender(<PhoneMemo server={p.server} keys={p.keys} client={p.client} ticks={p.ticks} now={p.now} onPaired={onPaired} />)
+    fireEvent.click(await screen.findByRole('button', { name: '이 폰 연결' }))
+    await waitFor(() => expect(p.server.join).toHaveBeenCalledTimes(1))
+    p.row.pcKey = p.pc.pcKey
+    p.row.pcNonce = p.pc.pcNonce
+    await p.tick()
+    await screen.findByText('PC 화면의 숫자와 같은지 보세요')
+    expect(onPaired).not.toHaveBeenCalled()
+    p.row.state = 'on'
+    p.row.pairedAt = new Date(p.now()).toISOString()
+    await p.tick()
+    await waitFor(() => expect(onPaired).toHaveBeenCalledTimes(1))
+    expect(await p.keys.load('phone')).toMatchObject({ link: LINK })
+    expect(p.server.send).not.toHaveBeenCalled()
   })
 
   it('AC-19104.4 기다리는 PC가 없으면 짝 없음 오류 카드를 보인다', async () => {

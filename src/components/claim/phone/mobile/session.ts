@@ -13,9 +13,11 @@ import { createTicker, type TickSource } from '@/workers/tickClient'
 export type PhonePorts = {
   keys?: PhoneKeys
   server?: PhoneServer
-  client?: PhoneClient
+  client?: Pick<PhoneClient, 'open' | 'seal' | 'approve' | 'close'>
   ticks?: TickSource
   now?: () => number
+  /** 짝만 짓는 화면(ERP 마감 폰 화면, specs/phone-erp AC-19401.2): 짝이 지어지면 메모 화면 대신 알린다 */
+  onPaired?: () => void
 }
 
 type Say<K extends PcSay['k']> = Extract<PcSay, { k: K }>
@@ -50,7 +52,7 @@ export function isOn(choices: PhoneView['choices'], item: PhoneItem) {
   return choice !== null && (item.on || seenOf(item) === choice)
 }
 
-type Request = Exclude<PhoneAsk, { k: 'input' }> | { k: 'input'; day: string; items: ApproveInput['items'] }
+type Request = Extract<PhoneAsk, { k: 'ask' | 'list' | 'edit' | 'stop' }> | { k: 'input'; day: string; items: ApproveInput['items'] }
 const ask = { k: 'ask', q: 'state' } as const
 const pairLimit = 5 * 60_000
 /** 보낸 요청(상태 · 목록 · 고치기 · 넣기)의 답을 기다리는 한도: 넘으면 PC가 살아 있어도 ⑧ 'PC 답 없음'으로 간다(멈추기는 묶음 끝까지 걸릴 수 있어 뺀다) */
@@ -290,6 +292,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   }
 
   function receive(say: PcSay, id: number) {
+    // ERP 마감 폰 화면의 글(specs/phone-erp)은 이 화면의 것이 아니다
+    if (say.k.startsWith('erp') || (say.k === 'error' && say.about.startsWith('erp'))) return
     // 서버에 남은 한 시간의 이전 글은 새 요청의 답이 아니다. 진행 중이던 입력만 이어 본다.
     if (firstAsk === null || id < firstAsk) {
       endedAway(say, id)
@@ -469,6 +473,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   })
 
   async function connected(record: PhoneOn, seen: string | null) {
+    if (ports.onPaired) return ports.onPaired()
     current = record
     lastSeen = seen
     autoFrom = record.auto ?? 0

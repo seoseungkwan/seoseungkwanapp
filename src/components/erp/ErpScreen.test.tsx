@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UseBridge } from '@/components/claim/useBridge'
+import { DemoContext } from '@/components/demo/useDemo'
 import { OFF_LINK, UisDoorContext, type UisLink } from '@/components/uispull/UisDoorContext'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERP_HELPER } from '@/lib/bridge/versions'
@@ -40,6 +41,7 @@ vi.mock('@/lib/storage/erpSettings', async (original) => ({
   saveUisErpSettings: mocks.saveUis,
 }))
 vi.mock('@/workers/runErpUis', () => ({ runErpUis: mocks.runErpUis }))
+vi.mock('./phone/PhoneErp', () => ({ PhoneErp: () => <p>폰 ERP 화면</p> }))
 
 const HOSPITAL = '샘플정형외과의원'
 const reload = vi.fn()
@@ -70,6 +72,8 @@ afterEach(() => {
   vi.useRealTimers()
   vi.resetAllMocks()
   delete (globalThis as { chrome?: unknown }).chrome
+  Reflect.deleteProperty(navigator, 'maxTouchPoints')
+  Reflect.deleteProperty(navigator, 'platform')
 })
 
 const open = async () => {
@@ -184,6 +188,48 @@ describe('AC-11420.1: 머리 · 안 메뉴 · 병원 프로그램', () => {
     expect(mocks.useBridge).not.toHaveBeenCalled()
     await press(button('다시 불러오기'))
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-19401.1: 폰 · 태블릿은 비트 병원만 폰 화면이다', () => {
+  /** 윈도우가 아닌 터치 기기 = 폰 · 태블릿. 터치 되는 윈도우 노트북은 컴퓨터다 */
+  const device = (points: number, platform: string) => {
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: points, configurable: true })
+    Object.defineProperty(navigator, 'platform', { value: platform, configurable: true })
+  }
+  const phone = () => screen.queryByText('폰 ERP 화면') !== null
+
+  it('AC-19401.1: 비트 병원을 폰에서 열면 폰 화면이고, 이 기기에서 도우미를 찾지 않는다', async () => {
+    device(5, 'Linux armv8l')
+    await open()
+    expect(phone()).toBe(true)
+    expect(mocks.useBridge).not.toHaveBeenCalled()
+    expect(mocks.load).not.toHaveBeenCalled()
+  })
+
+  it.each([['컴퓨터', 0, 'Win32'], ['터치 되는 윈도우 노트북', 10, 'Win32'], ['맥', 0, 'MacIntel']] as const)('AC-19401.1: %s는 지금 화면 그대로다', async (_, points, platform) => {
+    device(points, platform)
+    await open()
+    expect(phone()).toBe(false)
+    expect(currentOf()).toEqual(['입력 목록'])
+  })
+
+  it('AC-19401.1: 폰이어도 의사랑 · 그 밖의 병원과 체험판은 지금 화면 그대로다', async () => {
+    device(5, 'Linux armv8l')
+    clinic('uisarang')
+    await open()
+    expect(phone()).toBe(false)
+    expect(currentOf()).toEqual(['마감하기'])
+    cleanup()
+    clinic('egis')
+    await open()
+    expect(phone()).toBe(false)
+    cleanup()
+    clinic('bit')
+    render(<DemoContext.Provider value={true}><ErpScreen /></DemoContext.Provider>)
+    await act(async () => {})
+    expect(phone()).toBe(false)
+    expect(currentOf()).toEqual(['입력 목록'])
   })
 })
 

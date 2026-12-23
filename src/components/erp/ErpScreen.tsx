@@ -4,6 +4,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
+import { useDemo } from '@/components/demo/useDemo'
+import { useHandheld } from '@/components/shell/handheld'
 import { ConfirmDialog } from '@/components/staff/roster/ConfirmDialog'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
@@ -18,6 +20,7 @@ import { useBitList } from './bit/useBitList'
 import { FillDialog } from './fill/FillDialog'
 import { HelperGate, type HelperLink } from './HelperGate'
 import { INFO_LINE, InfoCard } from './list/parts'
+import { PhoneErp } from './phone/PhoneErp'
 import { SettingsPanel } from './settings/SettingsPanel'
 import { useBitCatalog } from './settings/useBitCatalog'
 import { UisFill } from './uis/UisFill'
@@ -31,7 +34,7 @@ import { useErpSettings, type ErpSettings } from './useErpSettings'
 // 머리 · 안 메뉴 · 의원 프로그램 갈래 · 코드 설정 읽기를 쥐고 부품을 잇는다. 만든 목록 · 읽은 엑셀은 여기 훅에 있어 안 메뉴를 오가도 남는다.
 // 비트 도우미는 HelperGate가 연다: 비트 의원은 탭을 열 때, 의사랑 의원은 [엑셀 직접 넣기]의 [ERP에 채우기]를 누를 때. 숫자는 서버에 저장하지 않는다.
 // 의사랑 의원은 [마감하기](의사랑 도우미가 받고 · 세고 · 채움, spec uis-helper REQ-18114)가 먼저 열린다. 의사랑 도우미 통로는 앱 틀이 준다(useUisLink)
-// PC 화면만(폰 전용 모양 없음), 넓은 화면은 일정 탭처럼 data-wide-page
+// PC 화면만(폰 전용 모양 없음), 넓은 화면은 일정 탭처럼 data-wide-page. 예외: 비트 의원을 폰 · 태블릿에서 열면 폰 화면(phone/PhoneErp)
 
 type View = 'fill' | 'list' | 'settings'
 type Views = readonly { view: View; name: string }[]
@@ -51,6 +54,8 @@ const SOURCE = {
 
 export function ErpScreen() {
   const clinic = useClinicProfile()
+  const handheld = useHandheld()
+  const demo = useDemo()
   // 의원 프로그램을 모르면 어느 쪽 화면도 열지 않는다(못 읽은 값은 '비트'로 보인다)
   if (clinic.state === 'loading') {
     return (
@@ -68,6 +73,8 @@ export function ErpScreen() {
   }
   switch (clinic.profile.emr) {
     case 'bit':
+      // 폰 · 태블릿에는 도우미가 없다: 짝지은 비트 PC에 시킨다(specs/phone-erp AC-19401.1). 체험판에는 폰 짝이 없다
+      if (handheld && !demo) return <PhoneErp />
       // 청구 확장이 깔린 크롬 = 비트 PC. 거기서만 크롬이 이 PC와 잇기를 물어도 된다
       return <HelperGate allowPrompt={chromeRuntime() !== undefined}>{(link) => <BitErp link={link} hospital={clinic.name} />}</HelperGate>
     case 'uisarang':

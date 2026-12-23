@@ -403,13 +403,13 @@ function Content({ view, session }: Screen) {
   }
 }
 
-export function PhoneMemo({ keys, server, client, ticks, now }: PhonePorts) {
+export function PhoneMemo({ keys, server, client, ticks, now, onPaired }: PhonePorts) {
   const [screen, setScreen] = useState<Screen | null>(null)
   useEffect(() => {
-    const session = createSession({ keys, server, client, ticks, now }, (view) => setScreen({ view, session }))
+    const session = createSession({ keys, server, client, ticks, now, onPaired }, (view) => setScreen({ view, session }))
     void session.start()
     return session.close
-  }, [keys, server, client, ticks, now])
+  }, [keys, server, client, ticks, now, onPaired])
 
   return (
     // 한 줄 모양은 720 너비로 가운데. 태블릿 두 칸은 앱 폭을 다 쓰고, 위에 붙는 묶음(117)과 위아래 8을 뺀 화면 높이를 꽉 채운다
