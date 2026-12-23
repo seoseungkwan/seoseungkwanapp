@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, type ReactNode } from 'react'
+import { useId } from 'react'
 import { AiBrief } from '@/components/dashboard/ai/AiBrief'
 import { InventoryAlertCard } from '@/components/dashboard/inventory/InventoryAlertCard'
 import type { DataBoardProps } from '@/components/dashboard/live/DataBoard'
@@ -12,10 +12,12 @@ import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import { longDate } from '@/components/dashboard/summary/view'
 import { ds } from '@/components/ui/classes'
 import { CountUp } from '@/components/ui/CountUp'
+import { firstMonth, shortMonth } from '@/lib/ai/reportScreen'
+import { Fold, Folds } from './Fold'
 import { TodoList } from './Todo'
 
 // 숫자가 있는 폰 대시보드의 몸 (specs/phone-app REQ-19306 · REQ-19307 · REQ-19308, design.md 6절, 시안 docs/mockups/phone-app 1-dashboard).
-// 숫자 넷 한 묶음 → 매출 → 챙길 것 → 처방 묶음 → 보고 문장 · 기간별 흐름 · AI 경영 리포트. 셈은 컴퓨터 화면(DataBoard)과 같은 함수를 쓰고 모양만 다르다.
+// 숫자 넷 한 묶음 → 매출 → 챙길 것 → 처방 묶음 → 접어 둔 줄 셋(보고 문장 · 기간별 흐름 · AI 경영 리포트, REQ-19309). 셈은 컴퓨터 화면(DataBoard)과 같은 함수를 쓰고 모양만 다르다.
 // 모르는 값은 "–"이고 까닭은 묶음 아래 한 줄로 모은다(좁은 칸마다 긴 글을 넣지 않게)
 
 type Props = Pick<DataBoardProps, 'today' | 'selected' | 'days' | 'source' | 'honorific' | 'uis' | 'ptKey' | 'rules' | 'notice' | 'money' | 'statsLink'>
@@ -130,7 +132,6 @@ function RxGroups({ today, ...props }: RxGroupSectionProps) {
 
 export function PhoneBoard({ today, selected, days, source, honorific, uis, ptKey, rules, notice, money, statsLink = true }: Props) {
   const flow = useFlow(today, source)
-  const groups: ReactNode = <RxGroups today={today} day={selected} days={days} groups={source.kind === 'data' ? source.groups : []} ptKey={ptKey} uis={uis} />
   return (
     <>
       <Numbers today={today} day={selected} days={days} ptKey={ptKey} uis={uis} />
@@ -141,13 +142,21 @@ export function PhoneBoard({ today, selected, days, source, honorific, uis, ptKe
         {notice}
         <NoticesCard look="todo" />
       </TodoList>
-      {groups}
-      <div className="mt-6 flex flex-col gap-4">
-        <ReportBlock key={selected} today={today} days={days} selected={selected} uis={uis} />
-        <FlowTrendCard state={flow} statsLink={statsLink} />
-        {days.length > 0 && <AiBrief today={today} honorific={honorific} />}
-      </div>
-      <FlowMoreCards state={flow} uis={uis} />
+      <RxGroups today={today} day={selected} days={days} groups={source.kind === 'data' ? source.groups : []} ptKey={ptKey} uis={uis} />
+      <Folds>
+        <Fold title={`${selected === today ? '오늘' : longDate(selected)} 보고 문장`} hint="복사하기">
+          <ReportBlock key={selected} today={today} days={days} selected={selected} uis={uis} />
+        </Fold>
+        <Fold title="기간별 흐름" hint={typeof flow.choice === 'number' ? `최근 ${flow.choice}일` : flow.flow.head}>
+          <FlowTrendCard state={flow} statsLink={statsLink} />
+          <FlowMoreCards state={flow} uis={uis} />
+        </Fold>
+        {days.length > 0 && (
+          <Fold title="AI 경영 리포트" hint={shortMonth(firstMonth(today))}>
+            <AiBrief today={today} honorific={honorific} />
+          </Fold>
+        )}
+      </Folds>
     </>
   )
 }

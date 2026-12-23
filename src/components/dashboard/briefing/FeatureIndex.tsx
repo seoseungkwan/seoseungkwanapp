@@ -35,13 +35,16 @@ function Status({ status, connected }: { status: FeatureStatus; connected: boole
 }
 
 // delay(ui-mockb AC-17204.5): 숫자 화면에서 등장 늦춤 ms(1090). 주지 않으면 data-rise가 없다(지금 그대로)
-export function FeatureIndex({ connected, uis = false, hidden = [], delay }: { connected: boolean; uis?: boolean; hidden?: readonly string[]; delay?: number }) {
+// phoneHidden: 768px 미만에서 숨긴다(specs/phone-app AC-19309.3)
+type FeatureIndexProps = { connected: boolean; uis?: boolean; hidden?: readonly string[]; delay?: number; phoneHidden?: boolean }
+
+export function FeatureIndex({ connected, uis = false, hidden = [], delay, phoneHidden = false }: FeatureIndexProps) {
   const features = DASHBOARD_FEATURES.filter((f) => !hidden.includes(f.href))
   if (features.length === 0) return null
   // 머리 옆 글의 수는 목차 자료에서 센다(칸 수 · 지금 쓰는 수 · 연결하면 쓰는 수)
   const countOf = (status: FeatureStatus) => features.filter((f) => f.status === status).length
   return (
-    <section aria-labelledby={INDEX_TITLE_ID} className={SECTION} {...riseAt(delay)}>
+    <section aria-labelledby={INDEX_TITLE_ID} className={phoneHidden ? `${SECTION} max-md:hidden` : SECTION} {...riseAt(delay)}>
       <div className={SECTION_HEAD}>
         <h2 id={INDEX_TITLE_ID} className={SECTION_TITLE}>
           기능 목차

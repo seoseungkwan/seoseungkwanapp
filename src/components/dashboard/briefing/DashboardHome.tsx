@@ -196,14 +196,15 @@ export function DashboardHome({
         {analysis}
         {/* 큰 칸 등장 차례(ui-glow AC-17112.5): 분석 칸들(1~4) 다음 바로 가기 · 기능 목차는 다섯을 넘어 "5"다 */}
         {/* 시안 B(ui-mockb design.md §5 9·10): 사전점검은 카드 하나(1040ms), 기능 목차는 46px 단추 격자(1090ms) */}
+        {/* 숫자가 있는 화면(dateLine null)의 폰에서는 둘 다 숨긴다(specs/phone-app AC-19309.3) — 아래 메뉴와 [전체]에 같은 곳이 있다 */}
         {!uis && (
-          <div {...riseAt(RISE_READY_NOW)} className={`${ds.panel} mt-4.25 px-6 py-5.5`}>
+          <div {...riseAt(RISE_READY_NOW)} className={`${ds.panel} mt-4.25 px-6 py-5.5${dateControl === null ? ' max-md:hidden' : ''}`}>
             <div className="max-w-130">
               <ReadyNowSide />
             </div>
           </div>
         )}
-        <FeatureIndex connected uis={uis} hidden={hiddenFeatures} delay={RISE_FEATURES} />
+        <FeatureIndex connected uis={uis} hidden={hiddenFeatures} delay={RISE_FEATURES} phoneHidden={dateControl === null} />
       </div>
     )
   }

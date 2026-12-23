@@ -23,8 +23,9 @@ import type { InvItem } from '@/types/inventory'
  * 제목 줄(상자 아이콘 · "재고" · "재고 탭에서 보기") → 두 칸 수(주문하세요 · 기한 가까움, 바탕 칸) → 목록 줄(이름 · 남은 수/기한) → [외 N개]. 690ms에 떠오른다.
  * 글 · 링크 · 줄 수는 지금 그대로다. 알림이 없으면(읽는 중 · 실패 · 0개) 아무것도 그리지 않는다
  * look 'todo': 폰 대시보드 '챙길 것'의 한 줄(specs/phone-app AC-19307.1)
+ * phoneHidden: 768px 미만에서 숨긴다. 뼈대 위의 칸은 숫자가 오면 '챙길 것'으로 옮겨 가 화면이 튀므로 폰에서는 두지 않는다
  */
-type Props = { today: string; children?: ReactNode; side?: boolean; look?: 'todo' }
+type Props = { today: string; children?: ReactNode; side?: boolean; look?: 'todo'; phoneHidden?: boolean }
 type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; items: InvItem[] }
 
 const MAX_LINES = 4
@@ -99,12 +100,12 @@ function SideCard({ low, soon, rows }: { low: number; soon: number; rows: AlertR
   )
 }
 
-function Card({ low, soon, rows }: { low: number; soon: number; rows: AlertRow<InvItem>[] }) {
+function Card({ low, soon, rows, phoneHidden }: { low: number; soon: number; rows: AlertRow<InvItem>[]; phoneHidden: boolean }) {
   const titleId = useId()
   const shown = rows.slice(0, MAX_LINES)
   const more = rows.length - shown.length
   return (
-    <section aria-labelledby={titleId} className="border-t border-line-strong pt-4">
+    <section aria-labelledby={titleId} className={`border-t border-line-strong pt-4${phoneHidden ? ' max-md:hidden' : ''}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 id={titleId} className="text-subtitle font-semibold text-ink">
           재고
@@ -140,7 +141,7 @@ function InventoryTodo({ low, soon, rows }: { low: number; soon: number; rows: A
   )
 }
 
-export function InventoryAlertCard({ today, children, side = false, look }: Props) {
+export function InventoryAlertCard({ today, children, side = false, look, phoneHidden = false }: Props) {
   const [state, setState] = useState<Loaded>({ kind: 'loading' })
 
   useEffect(() => {
@@ -160,7 +161,7 @@ export function InventoryAlertCard({ today, children, side = false, look }: Prop
   const rows = alerts.rows.filter((row) => !row.ordered)
   if (look === 'todo') return <InventoryTodo low={alerts.low} soon={alerts.soon} rows={rows} />
   if (side) return <SideCard low={alerts.low} soon={alerts.soon} rows={rows} />
-  const card = <Card low={alerts.low} soon={alerts.soon} rows={rows} />
+  const card = <Card low={alerts.low} soon={alerts.soon} rows={rows} phoneHidden={phoneHidden} />
   if (children == null) {
     return (
       <div className="mb-12 max-md:mb-8 lg:grid lg:grid-cols-12 lg:gap-x-6">
