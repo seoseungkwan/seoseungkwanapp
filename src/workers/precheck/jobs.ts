@@ -424,6 +424,8 @@ const sameText = (a: string, b: string) => a.replaceAll('\r\n', '\n') === b.repl
 type EndLine = { visitKey: string; result: string; reason: string; previousMemo?: string; extras?: ExtraResult[] }
 type InputEnd = { status: 'finished' | 'cancelled' | 'stopped'; code: string | null; reason: string | null; fields: string[]; results: EndLine[]; unconfirmed?: { visitKey: string; date: string }[]; noAsk: boolean }
 /** 폰 입력(specs/phone-memo design.md 4-3): 5명씩 나눈 묶음 · 다음 차례 · 보낸 수 · 받은 끝 답 · 폰 멈춤 · 서명 · 바뀌어 뺀 사람 */
+/** 보낸 입력 하나(비트에 입력 · 폰 입력) */
+type InputRun = { run: number; ticket: number; items: InputItem[]; code: string | null; lines: InputResultLine[]; uncounted: number; placeholders: Map<string, { date: string | null; month: string }>; phone?: PhoneRun }
 type PhoneRun = { chunks: InputItem[][]; next: number; sent: number; ends: InputEnd[]; stop: boolean; remote: { link: string; at: string; nonce: string; sig: string; all: string[] }; changed: string[] }
 
 /** 도우미 끝 JSON(helper InputOutcome.ToJson)을 읽는다. 모양이 틀리면 null: 결과를 지어내지 않는다(AC-018.21) */
@@ -568,7 +570,7 @@ export function createPrecheckJobs(deps: {
   const monthVersions = new Map<string, number>()
   const savingMonths = new Map<number, { month: string; version: number }>()
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
-  let inputRun: { run: number; ticket: number; items: InputItem[]; code: string | null; lines: InputResultLine[]; uncounted: number; placeholders: Map<string, { date: string | null; month: string }>; phone?: PhoneRun } | null = null
+  let inputRun: InputRun | null = null
   /** 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다 */
   let phoneApproval: { link: string; day: string; at: string; nonce: string; sig: string; all: string[] } | null = null
   /** 마지막 폰 목록의 id → 내원 열쇠. 고치기는 목록에 있던 사람만 */
@@ -1266,7 +1268,7 @@ export function createPrecheckJobs(deps: {
    * 끝 JSON을 받아 Worker 메모리와 사본에 적고 화면에 넘길 결과를 만든다(AC-018.21·AC-016.3·AC-018.13·AC-018.20·AC-018.22, design.md 19-6).
    * 완료한 메모는 글을 done에 남긴다: 표시만 남기면 다시 불러온 뒤 설정이 바뀌었을 때 글이 바뀐다(AC-014.11)
    */
-  function applyInputResults(end: InputEnd, run: NonNullable<typeof inputRun>): InputResultView {
+  function applyInputResults(end: InputEnd, run: InputRun): InputResultView {
     const wasNoAsk = noAsk
     noAsk = end.noAsk
     // 메모를 넣으러 보낸 줄만이다. 특정내역 · 상병만 넣으러 보낸 사람(extraKeys)의 줄은 메모 완료 · 입력 기록 · 건수 · 쓰다 멈춤에 쓰지 않는다(specs/dx-input AC-18509.2)
@@ -1456,7 +1458,7 @@ export function createPrecheckJobs(deps: {
   }
 
   /** 보낸 묶음의 답. id가 있으면 끝 JSON이 조각으로 와 있다 */
-  async function finishInput(run: NonNullable<typeof inputRun>, answer: Rec) {
+  async function finishInput(run: InputRun, answer: Rec) {
     const fail = (code: string) => {
       if (inputRun === run) inputRun = null
       deps.post({ type: 'inputDone', run: run.run, ok: false, code })
@@ -1472,7 +1474,7 @@ export function createPrecheckJobs(deps: {
   }
 
   /** 끝 답 하나(폰이면 묶음 답을 합친 것)를 적고 화면에 알린다 */
-  async function completeInput(run: NonNullable<typeof inputRun>, end: InputEnd) {
+  async function completeInput(run: InputRun, end: InputEnd) {
     inputRun = null
     // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1).
     // 반대 증거로 지울 후보도 같은 때에 모은다(AC-9416.1)
@@ -1519,7 +1521,7 @@ export function createPrecheckJobs(deps: {
   }
 
   /** 끝 글(AC-19109.6): 이번에 넣으러 보냈거나 바뀌어 뺀 사람 가운데 완료가 아닌 사람만, 가린 이름 · 날짜 · 까닭 */
-  async function phoneDoneOf(run: NonNullable<typeof inputRun>, phone: PhoneRun, result: InputResultView): Promise<Extract<PcSay, { k: 'done' }>> {
+  async function phoneDoneOf(run: InputRun, phone: PhoneRun, result: InputResultView): Promise<Extract<PcSay, { k: 'done' }>> {
     const mine = new Set([...run.items.map((item) => item.visitKey), ...phone.changed])
     const shown = [...result.check, ...result.skipped].filter((line) => mine.has(line.key))
     const lines = await Promise.all(shown.map(async (line) => ({ id: await itemId(line.key), name: maskName(line.name ?? ''), date: line.date ?? `${line.month}-01`, reason: line.reason })))
@@ -1527,7 +1529,7 @@ export function createPrecheckJobs(deps: {
   }
 
   /** 폰 입력 묶음 하나를 보낸다(AC-19109.4): 앞 묶음이 다 끝난 뒤에만 부른다 */
-  function sendPhoneChunk(run: NonNullable<typeof inputRun>, phone: PhoneRun) {
+  function sendPhoneChunk(run: InputRun, phone: PhoneRun) {
     const items = phone.chunks[phone.next]
     const from = phone.sent
     const ticket = nextTicket++
@@ -1571,7 +1573,7 @@ export function createPrecheckJobs(deps: {
     ]
     const { link, at, nonce, sig, all } = approval
     const phone: PhoneRun = { chunks: chunk(items), next: 0, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map((item) => item.visitKey) }
-    const run: NonNullable<typeof inputRun> = { run: runNumber, ticket: -1, items, code: built.code, lines, uncounted: built.uncounted, placeholders: built.placeholders, phone }
+    const run: InputRun = { run: runNumber, ticket: -1, items, code: built.code, lines, uncounted: built.uncounted, placeholders: built.placeholders, phone }
     inputRun = run
     phoneDone = null
     phoneOrder = { order: await Promise.all(items.map((item) => itemId(item.visitKey))), total: items.length }
@@ -1581,7 +1583,7 @@ export function createPrecheckJobs(deps: {
   }
 
   /** 폰 묶음 하나의 답(AC-19109.4 · AC-19111.1 · AC-19111.3). 다 끝났고 멈추지 않았으면 다음 묶음, 아니면 합쳐 한 번의 입력으로 적는다 */
-  async function finishPhoneChunk(run: NonNullable<typeof inputRun>, phone: PhoneRun, answer: Rec, fail: (code: string) => void) {
+  async function finishPhoneChunk(run: InputRun, phone: PhoneRun, answer: Rec, fail: (code: string) => void) {
     const left = () => phone.next < phone.chunks.length
     const cut = (code: string) => {
       if (phone.ends.length === 0) return fail(code)
