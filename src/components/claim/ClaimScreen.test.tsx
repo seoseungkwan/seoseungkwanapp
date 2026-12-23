@@ -7,7 +7,7 @@ import { RoleProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERRORS, EXCEL_FAILED, errorInfo } from '@/lib/errors'
-import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys'
+import { createPhoneKeys, type KeyBox } from '@/lib/phoneLink/keys'
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
 import type { DayCount } from '@/types/bridge'
 import type { Ask, BuildResult, Change, FirstEval, LastEval, MemoAutoState, TuneResult } from '@/types/memoAuto'
@@ -3240,8 +3240,9 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
   const PHONE_LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
   const SEALED = { iv: 'AAAAAAAAAAAAAAAA', body: 'c2VhbGVk' }
   function memoryBox(): KeyBox {
-    const map = new Map<KeyRole, unknown>()
+    const map = new Map<string, unknown>()
     return {
+      all: async () => [...map.values()].map((row) => structuredClone(row)),
       get: async (role) => (map.has(role) ? structuredClone(map.get(role)) : undefined),
       put: async (record) => void map.set(record.role, structuredClone(record)),
       del: async (role) => void map.delete(role),
@@ -3304,7 +3305,7 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     const onHeadline = vi.fn()
     render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={make} onHeadline={onHeadline} />)
     await waitFor(() => expect(onHeadline).toHaveBeenLastCalledWith({ kind: 'phone', done: 0, total: 7 }), { timeout: 4000 })
-    expect(worker.of('buildInputBatch').at(-1)).toMatchObject({ phone: true })
+    expect(worker.of('buildInputBatch').at(-1)).toMatchObject({ phone: PHONE_LINK })
   })
 
   it('AC-19112.1 결과 칸에서는 onPhoneButton으로 "폰" 단추를 주고, 누르면 떠 있는 카드가 열린다. 날짜 칸이면 null', async () => {
@@ -3397,9 +3398,12 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     await live.say({ k: 'input', day: '2026-10-28', count: 7 })
     await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
     await waitFor(() => expect(onWorking).toHaveBeenLastCalledWith(true))
+    // 불러오지 않은 날이면 넣기 앞에 그날만 읽는다(AC-19118.5)
+    expect(worker.of('loadStart')).toHaveLength(1)
+    expect(worker.of('check').at(-1)?.visible).toEqual({ from: '2026-10-28', to: '2026-10-28' })
     fireEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
     await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
-    expect(worker.of('loadStart')).toHaveLength(0)
+    expect(worker.of('loadStart')).toHaveLength(1)
   })
 
   it('AC-19107.1 폰이 이미 불러온 기간 안의 날을 부르면 그 기간을 다시 읽고(PC에서 고른 것은 남긴다) 보던 칸으로 돌아온다', async () => {

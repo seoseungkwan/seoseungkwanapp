@@ -1,6 +1,6 @@
 import { pairCode, pcCommit } from '@/lib/phoneMemo/crypto'
 import { PhoneLinkError } from './errors'
-import type { KeyRole, PcWait, PhoneDraft, PhoneKeys, RecordOf } from './keys'
+import type { KeyRecord, KeyRole, PcOn, PcWait, PhoneDraft, PhoneKeys, PhoneOn } from './keys'
 import type { LinkRow, PhoneServer } from './server'
 
 // 짝짓기 · 끊기의 열쇠 + 서버 순서(specs/phone-memo design.md 2-2 · 4-5 · 5-2). 서버로는 공개 열쇠 · PC 잠금 값 · PC 한 번 값 · 짝 id · 폰 이름만 간다(AC-19103.1).
@@ -70,28 +70,34 @@ async function giveUp({ keys, server }: PairDeps, link: string, code: 'E-PHONE-B
   throw new PhoneLinkError(code)
 }
 
+const dropOf = (keys: PairDeps['keys'], record: KeyRecord) => (record.role === 'pc' ? keys.drop('pc', record.link) : keys.drop('phone'))
+
 /**
- * 청구 탭을 열 때(AC-19103.2 · AC-19112.4): 이 브라우저 짝과 서버 짝 줄을 함께 준다. 서버 상태가 off면 열쇠를 지우고 null.
+ * 청구 탭을 열 때(AC-19103.2 · AC-19112.4): 이 브라우저의 그 짝(PC는 짝 id로)과 서버 짝 줄을 함께 준다. 서버 상태가 off면 열쇠를 지우고 null.
  * 줄이 안 보이면(row null) 지우지 않고 그대로 준다 — 관리자 보는 중에는 RLS가 줄을 숨긴다. 서버를 못 읽으면 E-PHONE-LINK(지우지 않음)
  */
-export async function checkPair<R extends KeyRole>({ keys, server }: PairDeps, role: R): Promise<{ record: RecordOf<R>; row: LinkRow | null } | null> {
-  const record = await keys.load(role)
+export async function checkPair(deps: PairDeps, role: 'phone'): Promise<{ record: PhoneOn; row: LinkRow | null } | null>
+export async function checkPair(deps: PairDeps, role: 'pc', link: string): Promise<{ record: PcWait | PcOn; row: LinkRow | null } | null>
+export async function checkPair({ keys, server }: PairDeps, role: KeyRole, link = ''): Promise<{ record: KeyRecord; row: LinkRow | null } | null> {
+  const record = role === 'pc' ? await keys.load('pc', link) : await keys.load('phone')
   if (!record) return null
   const row = await server.readLink(record.link)
   if (row?.state === 'off') {
-    await keys.drop(role)
+    await dropOf(keys, record)
     return null
   }
   return { record, row }
 }
 
 /** [연결 끊기] · 취소(AC-19103.2 · AC-19106.3 · AC-19112.3): 서버 짝을 off로 하고, 서버가 실패해도 이 브라우저 열쇠는 지운다 */
-export async function endPair({ keys, server }: PairDeps, role: KeyRole): Promise<void> {
-  const record = await keys.load(role)
+export async function endPair(deps: PairDeps, role: 'phone'): Promise<void>
+export async function endPair(deps: PairDeps, role: 'pc', link: string): Promise<void>
+export async function endPair({ keys, server }: PairDeps, role: KeyRole, link = ''): Promise<void> {
+  const record = role === 'pc' ? await keys.load('pc', link) : await keys.load('phone')
   if (!record) return
   try {
     await server.off(record.link)
   } finally {
-    await keys.drop(role)
+    await dropOf(keys, record)
   }
 }

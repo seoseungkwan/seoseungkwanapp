@@ -101,15 +101,15 @@ async function readyWith(keep: number, options: Options = {}) {
 }
 
 /** 폰이 잠가 PC Worker에 넘긴다 → 물음 번호 */
-async function phoneSend(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed) {
+async function phoneSend(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed, link = LINK) {
   const ask = ++made.asks
-  await tell(made, { type: 'phoneOpen', ask, key: pcKey, link: LINK, sealed: sealed ?? (await seal(phoneKey, LINK, 'phone', msg)) })
+  await tell(made, { type: 'phoneOpen', ask, key: pcKey, link, sealed: sealed ?? (await seal(phoneKey, link, 'phone', msg)) })
   return ask
 }
 const openAnswer = (made: Made, ask: number) => made.posts.filter((m) => m.type === 'phoneOpen' && m.ask === ask)
 /** 폰이 잠가 PC Worker에 넘긴다 → 풀린 명령 */
-async function phoneSays(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed) {
-  const answer = openAnswer(made, await phoneSend(made, msg, sealed)).at(-1)
+async function phoneSays(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed, link = LINK) {
+  const answer = openAnswer(made, await phoneSend(made, msg, sealed, link)).at(-1)
   if (answer?.type !== 'phoneOpen') throw new Error('phoneOpen 답이 없다')
   return answer
 }
@@ -130,13 +130,13 @@ async function phoneEdit(made: Made, msg: PhoneAsk, reply: { ok: true } | { ok: 
   return answer
 }
 /** PC Worker가 잠가 준 글 → 폰이 푼 값 */
-async function pcSays(made: Made, what: Extract<PrecheckFromScreen, { type: 'phoneSeal' }>['what']): Promise<PcSay | { code: string }> {
+async function pcSays(made: Made, what: Extract<PrecheckFromScreen, { type: 'phoneSeal' }>['what'], link = LINK): Promise<PcSay | { code: string }> {
   const ask = ++made.asks
-  await tell(made, { type: 'phoneSeal', ask, key: pcKey, link: LINK, what })
+  await tell(made, { type: 'phoneSeal', ask, key: pcKey, link, what })
   const answer = made.posts.filter((m) => m.type === 'phoneSeal' && m.ask === ask).at(-1)
   if (answer?.type !== 'phoneSeal') throw new Error('phoneSeal 답이 없다')
   if (!answer.ok) return { code: answer.code }
-  const say = readPcSay(await openSealed(phoneKey, LINK, 'pc', answer.sealed))
+  const say = readPcSay(await openSealed(phoneKey, link, 'pc', answer.sealed))
   if (!say) throw new Error('폰이 풀지 못했다')
   return say
 }
@@ -150,9 +150,9 @@ const approve = (items: readonly Pick<PhoneItem, 'id' | 'c'>[]): PhoneAsk => ({ 
 type Item = { visitKey: string; chart: string; name: string; date: string; memo?: string; replaces?: string; appends?: string; notes?: { code: string; text: string; ifEmpty?: true }[]; dx?: string[]; extraOnly?: true }
 type Payload = { items: Item[]; remote?: { link: string; at: string; nonce: string; sig: string; all: string[]; from: number; of: number } }
 const inputs = (made: Made) => made.sent.filter((m) => m.cmd === 'bit.input').map((m) => ({ ticket: m.ticket, payload: JSON.parse(m.payload) as Payload }))
-async function pressPhone(made: Made) {
+async function pressPhone(made: Made, link = LINK) {
   const run = ++made.runs
-  await tell(made, { type: 'buildInputBatch', run, what: 'selection', selection: SELECT, phone: true })
+  await tell(made, { type: 'buildInputBatch', run, what: 'selection', selection: SELECT, phone: link })
   return run
 }
 async function answer(made: Made, ticket: number, results: { visitKey: string; result: string; reason: string; extras?: unknown[] }[], over: Record<string, unknown> = {}) {
@@ -684,5 +684,63 @@ describe('AC-19112.5 PC 상태 글', { timeout: 60_000 }, () => {
     const made = await ready()
     expect(await pcSays(made, { k: 'state', period: { from: '2026-12-01', to: '2026-12-23' }, institution: '12345678', ready: true })).toEqual({ k: 'state', period: { from: '2026-12-01', to: '2026-12-23' }, institution: '12345678', ready: true })
     expect(await pcSays(made, { k: 'error', code: 'E-PHONE-BUSY', about: 'list' })).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'list' })
+  })
+})
+
+describe('REQ-19118 폰 · 태블릿 함께', { timeout: 60_000 }, () => {
+  /** 함께 이은 태블릿의 짝(같은 열쇠를 써도 짝 id가 잠긴 글에 든다) */
+  const TAB = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e'
+  const startOf = (made: Made, run: number) => made.posts.find((m) => m.type === 'inputStart' && m.run === run)
+
+  it('AC-19118.4 두 기기의 승인이 겹쳐 와도 넣기는 시킨 기기의 승인만 쓴다', async () => {
+    const { made } = await readyWith(2)
+    const { items } = await listOf(made)
+    expect(items).toHaveLength(2)
+    await phoneSays(made, approve([items[0]]))
+    await phoneSays(made, approve([items[1]]), undefined, TAB)
+    await pressPhone(made, LINK)
+    const [sent] = inputs(made)
+    expect(sent.payload.remote).toMatchObject({ link: LINK, all: [`${items[0].id}:${items[0].c}`], of: 1 })
+    expect(sent.payload.items).toHaveLength(1)
+    await answer(made, sent.ticket, doneOf(sent.payload.items))
+    // 태블릿 승인은 그대로 남아 태블릿이 시킬 때만 쓰인다
+    await pressPhone(made, TAB)
+    expect(inputs(made).at(-1)?.payload.remote).toMatchObject({ link: TAB, all: [`${items[1].id}:${items[1].c}`] })
+  })
+
+  it('AC-19118.4 다른 기기의 승인으로는 넣지 않는다', async () => {
+    const { made } = await readyWith(1)
+    await phoneSays(made, approve((await listOf(made)).items), undefined, TAB)
+    const run = await pressPhone(made, LINK)
+    expect(startOf(made, run)).toMatchObject({ ok: false, code: 'E-PHONE-SIGN' })
+    expect(inputs(made)).toHaveLength(0)
+  })
+
+  it('AC-19118.4 다른 기기의 [멈추기]는 이 넣기를 멈추지 않고, 시킨 기기의 [멈추기]는 멈춘다', async () => {
+    const { made } = await readyWith(12)
+    await phoneSays(made, approve((await listOf(made)).items))
+    await pressPhone(made)
+    await phoneSays(made, { k: 'stop' }, undefined, TAB)
+    await answer(made, inputs(made)[0].ticket, doneOf(inputs(made)[0].payload.items))
+    expect(inputs(made)).toHaveLength(2)
+    await phoneSays(made, { k: 'stop' })
+    await answer(made, inputs(made)[1].ticket, doneOf(inputs(made)[1].payload.items))
+    expect(inputs(made)).toHaveLength(2)
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', entered: 10, left: 2 })
+  })
+
+  it('AC-19118.5 다른 기기가 다른 날 목록을 받아 가도, 앞 기기는 자기가 받은 목록의 사람을 고칠 수 있다', async () => {
+    const { made } = await readyWith(1)
+    // PC가 이틀을 불러 두었다: 폰은 첫날, 태블릿은 다음 날을 본다
+    await tell(made, { type: 'check', check: 2, load: 1, visible: { from: DAY, to: '2026-10-13' }, settings: SETTINGS })
+    const { items } = await listOf(made)
+    const other = await pcSays(made, { k: 'list', day: '2026-10-13' }, TAB)
+    if (!('k' in other) || other.k !== 'list') throw new Error('목록이 아니다')
+    expect(other.items.some((item) => item.id === items[0].id)).toBe(false)
+    expect(await phoneEdit(made, { k: 'edit', day: DAY, id: items[0].id, memo: '폰에서 고친 글' })).toMatchObject({ cmd: { k: 'edit', ok: true } })
+    expect((await listOf(made)).items[0].memo).toBe('폰에서 고친 글')
+    // 태블릿은 자기가 받은 목록에 없는 사람을 고칠 수 없다
+    const ask = await phoneSend(made, { k: 'edit', day: DAY, id: items[0].id, memo: '태블릿' }, undefined, TAB)
+    expect(openAnswer(made, ask).at(-1)).toMatchObject({ cmd: { ok: false, code: 'E-PHONE-GONE' } })
   })
 })

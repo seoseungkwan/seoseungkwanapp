@@ -62,9 +62,13 @@ const AUTO_MS = 5 * 60_000
 const RETRY: ReadonlySet<string> = new Set(['E-PHONE-BUSY', 'E-PHONE-CHANGED'])
 const errorOf = (error: unknown) => error instanceof PhoneWorkerError ? error.code : linkCodeOf(error)
 
+/** PC 카드 · 도우미 창에 보일 이 기기 이름(AC-19118.7). 태블릿은 화면 짧은 변으로 안다: 태블릿 크롬은 리눅스 PC로, 아이패드는 맥으로 나오기도 한다 */
 function phoneLabel() {
-  if (/Android/i.test(navigator.userAgent)) return 'Android 폰'
-  return /iPhone/i.test(navigator.userAgent) ? 'iPhone' : '폰'
+  const agent = navigator.userAgent
+  if (/iPhone/i.test(agent)) return 'iPhone'
+  const android = /Android/i.test(agent)
+  if (Math.min(window.screen.width, window.screen.height) < 600) return android ? 'Android 폰' : '폰'
+  return android ? 'Android 태블릿' : /iPad|Macintosh/i.test(agent) ? 'iPad' : '태블릿'
 }
 
 /** 폰 화면 한 번의 수명. 탭을 떠나거나 짝을 끊으면 늦게 도착한 응답도 무시한다. */

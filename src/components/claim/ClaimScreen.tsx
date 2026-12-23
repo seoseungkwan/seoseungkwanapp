@@ -156,6 +156,8 @@ export type DatePick = { label: string; open(): void }
 export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks'>
 /** 이 탭의 누름 · 키가 이만큼 안이면 사람이 쓰는 중이다(AC-19107.1) */
 const PHONE_BUSY_MS = 2 * 60_000
+/** 그날이 불러온 기간 안인가 */
+const inLoaded = (visible: DateRange | undefined, day: string): visible is DateRange => visible !== undefined && day >= visible.from && day <= visible.to
 /** 마지막 연락 글("n분 전")을 다시 그리는 간격 */
 const PHONE_CLOCK_MS = 30_000
 /** 불러온 기간 글: 하루면 '10/28 (수)', 여러 날이면 '10/28 (수) ~ 10/29 (목)' */
@@ -419,11 +421,14 @@ export function ClaimScreen({
           busy: () => busy.current || bitNow.current || Date.now() - touched.current < PHONE_BUSY_MS,
           fresh: () => freshNow.current(),
           prepare: () => tellPhoneCodes.current(),
+          has: (day) => inLoaded(phoneResult.current?.visible, day),
           load: async (day) => {
             // 불러온 기간 안이면 그 기간을 다시 읽고 보던 칸으로 돌아온다: PC에서 불러 둔 것을 폰이 하루치로 바꾸지 않는다(AC-19107.1)
             const visible = phoneResult.current?.visible
-            const inside = visible !== undefined && day >= visible.from && day <= visible.to
+            const inside = inLoaded(visible, day)
             await loadNow.current(inside ? visible : { from: day, to: day }, inside ? pageNow.current : 'dates', true)
+            // 이어서 넣을 때 '불러오는 중'이 남아 바쁨으로 보이지 않게 화면이 한 번 그려질 때까지 기다린다(AC-19118.5)
+            await new Promise<void>((done) => setTimeout(done, 0))
             return true // 그날이 들었는지는 Worker가 목록을 만들 때 다시 본다(E-CLAIM-PARTIAL)
           },
         })
@@ -891,7 +896,7 @@ export function ClaimScreen({
         now={phoneClock}
         onConnect={() => void phoneRelay.connect()}
         onCancel={() => void phoneRelay.cancel()}
-        onDisconnect={() => void phoneRelay.disconnect()}
+        onDisconnect={(link) => void phoneRelay.disconnect(link)}
         onStop={() => phoneRelay.stop()}
       />
     </div>

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
 import { PhoneLinkError } from '@/lib/phoneLink/errors'
-import { createPhoneKeys, type KeyBox, type KeyRole } from '@/lib/phoneLink/keys'
+import { createPhoneKeys, type KeyBox } from '@/lib/phoneLink/keys'
 import type { LinkRow, PollReply } from '@/lib/phoneLink/server'
 import type { Progress } from '@/types/bridge'
 import type { TickSource } from '@/workers/tickClient'
@@ -14,12 +14,15 @@ import { createPhoneRelay, type RelayDeps, type RelayView } from './usePhoneRela
 
 const LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
 const OLD = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+/** 함께 이은 태블릿의 짝 */
+const TAB = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e'
 const SEALED = { iv: 'AAAAAAAAAAAAAAAA', body: 'c2VhbGVk' }
 const NOW = Date.parse('2026-12-23T01:00:00Z')
 
 function memoryBox(): KeyBox {
-  const map = new Map<KeyRole, unknown>()
+  const map = new Map<string, unknown>()
   return {
+    all: async () => [...map.values()].map((row) => structuredClone(row)),
     get: async (role) => (map.has(role) ? structuredClone(map.get(role)) : undefined),
     put: async (record) => void map.set(record.role, structuredClone(record)),
     del: async (role) => void map.delete(role),
@@ -54,20 +57,29 @@ async function phoneKeys() {
 }
 
 type Harness = Awaited<ReturnType<typeof setup>>
-async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: Partial<LinkRow> | null; links?: 'fail' } = {}) {
+async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있다 */ tablet?: boolean; helperLinks?: string[]; row?: Partial<LinkRow> | null; links?: 'fail' } = {}) {
   const keys = createPhoneKeys(memoryBox(), () => NOW)
   const phone = await phoneKeys()
   if (options.paired) {
     const wait = await keys.waitPc(await keys.makePc(), LINK)
     await keys.finishPc(wait, { ...phone, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })
   }
+  if (options.tablet) {
+    const wait = await keys.waitPc(await keys.makePc(), TAB)
+    await keys.finishPc(wait, { ...(await phoneKeys()), label: 'Android 태블릿', pairedAt: '2026-12-23T00:40:00.000Z' })
+  }
   let row: LinkRow | null = options.row === null ? null : { state: options.paired ? 'on' : 'wait', pcKey: null, pcNonce: null, phoneKey: null, signKey: null, label: null, pairedAt: options.paired ? '2026-12-23T00:30:00.000Z' : null, pcSeen: null, phoneSeen: '2026-12-23T00:59:30.000Z', ...options.row }
   let polled: PollReply = { state: 'on', otherSeen: '2026-12-23T00:59:30.000Z', msgs: [] }
   /** 다른 짝 id의 서버 줄(다른 브라우저 짝). 없으면 이 짝 줄과 같다 */
   const others = new Map<string, LinkRow | null>()
+  if (options.tablet) others.set(TAB, { ...row!, state: 'on', pairedAt: '2026-12-23T00:40:00.000Z', phoneSeen: null })
+  /** 다른 짝의 묻기 답 */
+  const otherPolls = new Map<string, PollReply>()
   /** 잠근 글마다 무엇이었나: 서버로 나간 차례(wire)를 본다 */
   const kinds = new WeakMap<object, string>()
   const wire: string[] = []
+  /** 어느 짝에 무엇이 나갔나 */
+  const sentTo: [string, string][] = []
   const server = {
     open: vi.fn(async () => LINK),
     findWaiting: vi.fn(async () => null),
@@ -79,18 +91,24 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
       return true
     }),
     on: vi.fn(async () => true),
-    off: vi.fn(async () => true),
-    send: vi.fn(async (_link: string, _side: string, sealed: object) => {
+    off: vi.fn<(link: string) => Promise<boolean>>(async () => true),
+    send: vi.fn(async (link: string, _side: string, sealed: object) => {
+      sentTo.push([link, kinds.get(sealed) ?? '?'])
       wire.push(kinds.get(sealed) ?? '?')
       return 1
     }),
-    poll: vi.fn(async () => {
+    poll: vi.fn<(link: string, side: string, after: number) => Promise<PollReply>>(async (link) => {
+      if (link !== LINK) {
+        const reply = otherPolls.get(link) ?? { state: 'on' as const, otherSeen: null, msgs: [] }
+        otherPolls.set(link, { ...reply, msgs: [] })
+        return reply
+      }
       const reply = polled
       polled = { ...polled, msgs: [] }
       return reply
     }),
   }
-  const helper = { links: (options.helperLinks ?? (options.paired ? [LINK] : [])).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23', idle: 600 } as { from: string | null; to: string | null; idle: number | null } }
+  const helper = { links: (options.helperLinks ?? [...(options.paired ? [LINK] : []), ...(options.tablet ? [TAB] : [])]).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23', idle: 600 } as { from: string | null; to: string | null; idle: number | null } }
   let pairDone: ((value: { paired: boolean }) => void) | null = null
   let pairFail: ((error: unknown) => void) | null = null
   const call = vi.fn(async (cmd: string): Promise<unknown> => {
@@ -125,7 +143,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   const channel = {
     nextAsk: () => ++ask,
     nextRun: () => ++run,
-    ask: vi.fn(async (message: { type: string; ask: number; what?: PhoneSealWhat }) => {
+    ask: vi.fn(async (message: { type: string; ask: number; link?: string; key?: CryptoKey; what?: PhoneSealWhat }) => {
       if (message.type === 'phoneOpen') {
         const refusedOpen = openRefuse.shift()
         if (refusedOpen) {
@@ -164,8 +182,8 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
   const ticks = manualTicks()
   const clock = { now: NOW }
   let msgId = 100
-  const state = { busy: false, fresh: true, loads: true }
-  const load = vi.fn(async () => state.loads)
+  const state = { busy: false, fresh: true, loads: true, has: true }
+  const load = vi.fn<(day: string) => Promise<boolean>>(async () => state.loads)
   const deps: RelayDeps = {
     keys,
     server: server as unknown as RelayDeps['server'],
@@ -177,6 +195,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
       return () => void progress.delete(fn)
     },
     busy: () => state.busy,
+    has: () => state.has,
     load,
     fresh: vi.fn(async () => state.fresh),
     prepare: vi.fn(),
@@ -203,6 +222,7 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
     openRefuse,
     wire,
     others,
+    sentTo,
     told,
     deps,
     setInputBusy: (next: boolean) => (inputBusy = next),
@@ -231,6 +251,14 @@ async function setup(options: { paired?: boolean; helperLinks?: string[]; row?: 
       await ticks.fire()
       await flush()
     },
+    /** 태블릿이 보낸 글 */
+    tabSays: async (...cmds: PhoneCmd[]) => {
+      opened.push(...cmds)
+      otherPolls.set(TAB, { state: 'on', otherSeen: null, msgs: cmds.map(() => ({ id: ++msgId, iv: SEALED.iv, body: SEALED.body })) })
+      await ticks.fire()
+      await flush()
+    },
+    setTabPolled: (next: PollReply) => void otherPolls.set(TAB, next),
     setPolled: (next: Partial<PollReply>) => (polled = { ...polled, ...next }),
     part: (from: number, total: number) => parts.forEach((fn) => fn({ type: 'inputPart', run: inputs.at(-1)!.run, from, total })),
     progress: (done: number, total: number) => progress.forEach((fn) => fn({ id: 'run-1', done, total })),
@@ -263,7 +291,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     await h.relay.start()
     await h.relay.connect()
     expect(h.server.open).toHaveBeenCalledTimes(1)
-    expect((await h.keys.load('pc'))?.stage).toBe('wait')
+    expect((await h.keys.load('pc', LINK))?.stage).toBe('wait')
     expect(last(h)).toEqual({ k: 'wait' })
   })
 
@@ -274,7 +302,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(h.server.reveal).not.toHaveBeenCalled()
     h.setRow({ state: 'meet', phoneKey: h.phone.phoneKey, signKey: h.phone.signKey, label: 'Android 폰' })
     await h.ticks.fire()
-    const pc = await h.keys.load('pc')
+    const pc = await h.keys.load('pc', LINK)
     if (pc?.stage !== 'wait') throw new Error('wait')
     expect(h.server.reveal).toHaveBeenCalledTimes(1)
     expect(h.server.reveal).toHaveBeenCalledWith(LINK, pc.pcKey, pc.pcNonce)
@@ -287,9 +315,9 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     h.setRow({ state: 'on', pairedAt: '2026-12-23T01:00:00.000Z' })
     h.resolvePair(true)
     // 잠금 열쇠 만들기(진짜 WebCrypto)는 작은 기다림보다 오래 걸릴 수 있다
-    await vi.waitFor(async () => expect((await h.keys.load('pc'))?.stage).toBe('on'))
+    await vi.waitFor(async () => expect((await h.keys.load('pc', LINK))?.stage).toBe('on'))
     expect(h.server.on).toHaveBeenCalledWith(LINK)
-    expect(last(h)).toMatchObject({ k: 'on', label: 'Android 폰' })
+    expect(last(h)).toMatchObject({ k: 'on', devices: [{ link: LINK, label: 'Android 폰' }], adding: false })
   })
 
   it('AC-19104.5 드러내기가 거절되면(그새 짝이 바뀜 · 이미 드러냄 · 잠금 값이 다름) 도우미 창을 띄우지 않고 짝을 off로 하고 열쇠를 지우고 처음으로', async () => {
@@ -302,7 +330,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     expect(h.server.reveal).toHaveBeenCalledTimes(1)
     expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
     expect(h.server.off).toHaveBeenCalledWith(LINK)
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
     await h.ticks.fire()
     expect(h.server.reveal).toHaveBeenCalledTimes(1)
@@ -317,7 +345,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     await h.ticks.fire()
     expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
     expect(h.server.off).toHaveBeenCalledWith(LINK)
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: 'E-PHONE-LINK' })
   })
 
@@ -331,7 +359,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     await flush()
     expect(h.server.off).toHaveBeenCalledWith(LINK)
     expect(h.server.on).not.toHaveBeenCalled()
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: 'E-PHONE-NOT-PAIRED' })
 
     // 번호 없는 실패는 번호 없이 처음으로
@@ -343,7 +371,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     odd.rejectPair(new Error('boom'))
     await flush()
     expect(odd.server.off).toHaveBeenCalledWith(LINK)
-    expect(await odd.keys.load('pc')).toBeNull()
+    expect(await odd.keys.load('pc', LINK)).toBeNull()
     expect(odd.relay.view()).toEqual({ k: 'off', code: null })
   })
 
@@ -356,7 +384,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     h.resolvePair(false)
     await flush()
     expect(h.server.off).toHaveBeenCalledWith(LINK)
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
   })
 
@@ -371,7 +399,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     await flush()
     expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
     expect(h.server.on).not.toHaveBeenCalled()
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
   })
 
@@ -389,7 +417,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     late.clock.now += 10 * 60_000 + 1
     await late.ticks.fire()
     expect(late.relay.view()).toEqual({ k: 'off', code: null })
-    expect(await late.keys.load('pc')).toBeNull()
+    expect(await late.keys.load('pc', LINK)).toBeNull()
 
     const gone = await setup()
     await gone.relay.start()
@@ -397,7 +425,7 @@ describe('AC-19104 · AC-19115.2 PC 짝짓기', () => {
     gone.setRow({ state: 'off' })
     await gone.ticks.fire()
     expect(gone.relay.view()).toEqual({ k: 'off', code: null })
-    expect(await gone.keys.load('pc')).toBeNull()
+    expect(await gone.keys.load('pc', LINK)).toBeNull()
   })
 })
 
@@ -406,7 +434,7 @@ describe('AC-19112 연결된 PC', () => {
     const h = await setup({ paired: true })
     await h.relay.start()
     await flush()
-    expect(last(h)).toMatchObject({ k: 'on', label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z', seen: '2026-12-23T00:59:30.000Z', run: null })
+    expect(last(h)).toEqual({ k: 'on', devices: [{ link: LINK, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z', seen: '2026-12-23T00:59:30.000Z' }], adding: false, run: null, code: null })
     expect(h.ticks.made.some((t) => t.ms === 4000 && t.fn)).toBe(true)
     expect(h.server.poll).toHaveBeenCalledWith(LINK, 'pc', 0)
   })
@@ -414,10 +442,10 @@ describe('AC-19112 연결된 PC', () => {
   it('AC-19112.3 [연결 끊기]는 도우미 phone.off · phone_link_off · 열쇠 지우기', async () => {
     const h = await setup({ paired: true })
     await h.relay.start()
-    await h.relay.disconnect()
+    await h.relay.disconnect(LINK)
     expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
     expect(h.server.off).toHaveBeenCalledWith(LINK)
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
   })
 
@@ -425,7 +453,7 @@ describe('AC-19112 연결된 PC', () => {
     const h = await setup({ paired: true, helperLinks: [OLD] })
     await h.relay.start()
     expect(h.call).not.toHaveBeenCalledWith('phone.off', expect.anything())
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
 
     const live = await setup({ paired: true, helperLinks: [LINK, OLD] })
@@ -443,7 +471,7 @@ describe('AC-19112 연결된 PC', () => {
     expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
     expect(h.call).toHaveBeenCalledWith('phone.off', { link: OLD })
     expect(h.call).not.toHaveBeenCalledWith('phone.off', { link: ALIVE })
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
   })
 
@@ -452,7 +480,7 @@ describe('AC-19112 연결된 PC', () => {
     await h.relay.start()
     await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: true }, { k: 'input', day: '2026-12-22', count: 7 })
     expect(h.inputs).toHaveLength(1)
-    expect(await h.keys.load('pc')).toMatchObject({ read: 102 })
+    expect(await h.keys.load('pc', LINK)).toMatchObject({ read: 102 })
     h.relay.dispose()
     const opens = () => h.channel.ask.mock.calls.filter(([m]) => m.type === 'phoneOpen').length
     const before = opens()
@@ -470,14 +498,14 @@ describe('AC-19112 연결된 PC', () => {
   it('AC-19112.4 서버가 off면 열쇠를 지우고 처음으로, 묻기 중에 off가 와도 같다', async () => {
     const h = await setup({ paired: true, row: { state: 'off' } })
     await h.relay.start()
-    expect(await h.keys.load('pc')).toBeNull()
+    expect(await h.keys.load('pc', LINK)).toBeNull()
     expect(last(h)).toEqual({ k: 'off', code: null })
 
     const later = await setup({ paired: true })
     await later.relay.start()
     later.setPolled({ state: 'off' })
     await later.ticks.fire()
-    expect(await later.keys.load('pc')).toBeNull()
+    expect(await later.keys.load('pc', LINK)).toBeNull()
     expect(later.relay.view()).toEqual({ k: 'off', code: null })
   })
 
@@ -667,7 +695,7 @@ describe('AC-19109.5 · AC-19111.1 폰이 시킨 입력', () => {
     const h = await running()
     expect(h.inputs).toHaveLength(1)
     expect(h.inputs[0].selection).toMatchObject({ mode: 'date', kind: 'day', day: '2026-12-22' })
-    expect(h.inputs[0].options).toEqual({ phone: true })
+    expect(h.inputs[0].options).toEqual({ phone: LINK })
     h.inputs[0].started({ type: 'inputStart', run: h.inputs[0].run, ok: true, count: 7, askPc: false })
     h.part(0, 7)
     await flush()
@@ -820,5 +848,287 @@ describe('AC-19109.5 · AC-19111.1 폰이 시킨 입력', () => {
     await flush()
     await h.phoneSays({ k: 'stop' })
     expect(last(h)).toMatchObject({ run: { stopping: true } })
+  })
+})
+
+describe('REQ-19118 폰 · 태블릿 함께', () => {
+  const DAY = '2026-12-22'
+  const labels = (h: Harness) => {
+    const view = last(h)
+    return view.k === 'on' ? view.devices.map((one) => one.label) : []
+  }
+  const busyTo = (h: Harness, about: string) => {
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about })
+    expect(h.sentTo.at(-1)).toEqual([TAB, 'error'])
+  }
+  /** 폰이 이어진 PC에서 [폰 · 태블릿 더 연결하기]를 누르고 태블릿이 열쇠를 넣기까지 */
+  async function adding() {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    h.server.open.mockResolvedValueOnce(TAB)
+    await h.relay.connect()
+    const meet = async () => {
+      h.others.set(TAB, { state: 'meet', pcKey: null, pcNonce: null, ...(await phoneKeys()), label: 'Android 태블릿', pairedAt: null, pcSeen: null, phoneSeen: null })
+      await h.ticks.fire()
+    }
+    return { h, meet }
+  }
+  async function both() {
+    const h = await setup({ paired: true, tablet: true })
+    await h.relay.start()
+    await flush()
+    return h
+  }
+  /** 폰이 시킨 넣기가 도는 중 */
+  async function phoneRuns() {
+    const h = await both()
+    await h.phoneSays({ k: 'input', day: DAY, count: 7 })
+    h.inputs[0].started({ type: 'inputStart', run: h.inputs[0].run, ok: true, count: 7, askPc: false })
+    await flush()
+    return h
+  }
+
+  it('AC-19118.1 · AC-19118.2 이어진 폰을 둔 채 태블릿을 더 잇고, 둘 다 묻는다', async () => {
+    const { h, meet } = await adding()
+    expect(last(h)).toMatchObject({ k: 'on', devices: [{ link: LINK }], adding: true })
+    await meet()
+    expect(h.call).toHaveBeenCalledWith('phone.pair', expect.objectContaining({ link: TAB, label: 'Android 태블릿' }))
+    h.resolvePair(true)
+    await vi.waitFor(async () => expect((await h.keys.load('pc', TAB))?.stage).toBe('on'))
+    await flush()
+    expect(labels(h)).toEqual(['Android 폰', 'Android 태블릿'])
+    expect(last(h)).toMatchObject({ adding: false, code: null })
+    expect((await h.keys.load('pc', LINK))?.stage).toBe('on')
+    expect(h.server.off).not.toHaveBeenCalled()
+    h.server.poll.mockClear()
+    await h.ticks.fire()
+    expect(h.server.poll.mock.calls.map(([link]) => link).sort()).toEqual([LINK, TAB].sort())
+  })
+
+  it('AC-19118.2 더 잇기를 취소하거나 실패해도 이어진 폰은 그대로고, 실패한 번호만 보인다', async () => {
+    const { h } = await adding()
+    await h.relay.cancel()
+    expect(h.server.off.mock.calls).toEqual([[TAB]])
+    expect(last(h)).toMatchObject({ k: 'on', devices: [{ link: LINK }], adding: false, code: null })
+    expect(await h.keys.load('pc', TAB)).toBeNull()
+
+    const failed = await adding()
+    await failed.meet()
+    failed.h.rejectPair(new BridgeError('E-PHONE-NOT-PAIRED'))
+    await flush()
+    expect(failed.h.relay.view()).toMatchObject({ k: 'on', devices: [{ link: LINK }], adding: false, code: 'E-PHONE-NOT-PAIRED' })
+    expect((await failed.h.keys.load('pc', LINK))?.stage).toBe('on')
+    failed.h.server.poll.mockClear()
+    await failed.h.ticks.fire()
+    expect(failed.h.server.poll).toHaveBeenCalledWith(LINK, 'pc', 0)
+  })
+
+  it('AC-19118.2 더 잇기를 기다리는 동안 이어진 폰이 끊겨도 기다리던 짝짓기는 이어진다', async () => {
+    const { h, meet } = await adding()
+    await h.relay.disconnect(LINK)
+    expect(last(h)).toEqual({ k: 'wait' })
+    await meet()
+    h.resolvePair(true)
+    await vi.waitFor(() => expect(labels(h)).toEqual(['Android 태블릿']))
+  })
+
+  it('AC-19118.1 하나를 끊거나 서버가 하나를 끝내도 다른 기기는 남는다', async () => {
+    const h = await both()
+    expect(labels(h)).toEqual(['Android 폰', 'Android 태블릿'])
+    await h.relay.disconnect(LINK)
+    expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
+    expect(h.call).not.toHaveBeenCalledWith('phone.off', { link: TAB })
+    expect(h.server.off.mock.calls).toEqual([[LINK]])
+    expect(labels(h)).toEqual(['Android 태블릿'])
+    expect((await h.keys.pcs()).map((one) => one.link)).toEqual([TAB])
+
+    const gone = await both()
+    gone.setTabPolled({ state: 'off', otherSeen: null, msgs: [] })
+    await gone.ticks.fire()
+    expect(labels(gone)).toEqual(['Android 폰'])
+    expect(gone.call).toHaveBeenCalledWith('phone.off', { link: TAB })
+    expect((await gone.keys.pcs()).map((one) => one.link)).toEqual([LINK])
+  })
+
+  it('AC-19118.1 청구 탭을 다시 열면 둘 다 이어지고 저마다 처리한 글 번호 뒤부터 받는다', async () => {
+    const h = await both()
+    await h.phoneSays({ k: 'ask' })
+    await h.tabSays({ k: 'ask' })
+    h.relay.dispose()
+    h.server.poll.mockClear()
+    const again = createPhoneRelay(h.deps)
+    await again.start()
+    await flush()
+    expect(again.view()).toMatchObject({ k: 'on', devices: [{ link: LINK }, { link: TAB }] })
+    expect(h.server.poll).toHaveBeenCalledWith(LINK, 'pc', 101)
+    expect(h.server.poll).toHaveBeenCalledWith(TAB, 'pc', 102)
+    again.dispose()
+  })
+
+  it('AC-19118.1 여는 때 서버에서 못 읽은 기기도 지우지 않고 이어 묻는다. 번호는 한 번 이어지면 거둔다', async () => {
+    const h = await setup({ paired: true, tablet: true })
+    h.server.readLink.mockRejectedValueOnce(new PhoneLinkError())
+    h.server.poll.mockRejectedValueOnce(new PhoneLinkError()).mockRejectedValueOnce(new PhoneLinkError())
+    await h.relay.start()
+    await flush()
+    expect(labels(h)).toEqual(['Android 폰', 'Android 태블릿'])
+    expect(last(h)).toMatchObject({ code: 'E-PHONE-LINK' })
+    await h.ticks.fire()
+    expect(last(h)).toMatchObject({ code: null })
+    expect(await h.keys.pcs()).toHaveLength(2)
+  })
+
+  it('AC-19118.3 답은 물은 기기의 열쇠로 잠가 그 기기에만 보낸다', async () => {
+    const h = await both()
+    await h.tabSays({ k: 'list', day: DAY })
+    expect(h.sentTo).toEqual([[TAB, 'list']])
+    const tab = await h.keys.load('pc', TAB)
+    const phone = await h.keys.load('pc', LINK)
+    if (tab?.stage !== 'on' || phone?.stage !== 'on') throw new Error('on')
+    const seals = () => h.channel.ask.mock.calls.map(([m]) => m).filter((m) => m.type === 'phoneSeal')
+    // CryptoKey는 견줄 값이 없어, 그 열쇠로 잠근 글이 그 짝 열쇠로 풀리는지 본다
+    const opens = async (key: CryptoKey | undefined, other: CryptoKey) => {
+      const iv = new Uint8Array(12)
+      const text = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key!, new Uint8Array([7]))
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, other, text).then(() => true, () => false)
+    }
+    expect(seals().at(-1)?.link).toBe(TAB)
+    expect(await opens(seals().at(-1)?.key, tab.key)).toBe(true)
+    expect(await opens(seals().at(-1)?.key, phone.key)).toBe(false)
+    await h.phoneSays({ k: 'ask' })
+    expect(h.sentTo).toEqual([[TAB, 'list'], [LINK, 'state']])
+    expect(await opens(seals().at(-1)?.key, phone.key)).toBe(true)
+  })
+
+  it('AC-19118.3 자동 목록 표시는 기기마다 따로다: 태블릿이 사람 손으로 부른 목록이 폰 자동 넣기의 PC 쓰는 중 확인을 없애지 않는다', async () => {
+    const h = await both()
+    await h.phoneSays({ k: 'list', day: DAY, auto: true })
+    await h.tabSays({ k: 'list', day: DAY })
+    h.helper.period = { from: '2026-12-01', to: '2026-12-23', idle: 5 }
+    await h.phoneSays({ k: 'input', day: DAY, count: 1 })
+    expect(h.inputs).toHaveLength(0)
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
+  })
+
+  it('AC-19118.4 폰이 넣는 동안 태블릿의 상태 · 목록 · 넣기는 도우미를 부르지 않고 바로 E-PHONE-BUSY다. 폰이 다시 묻는 상태는 답한다', async () => {
+    const h = await phoneRuns()
+    expect(h.inputs[0].options).toEqual({ phone: LINK })
+    h.call.mockClear()
+    await h.tabSays({ k: 'ask' })
+    busyTo(h, 'state')
+    await h.tabSays({ k: 'list', day: DAY })
+    busyTo(h, 'list')
+    await h.tabSays({ k: 'input', day: DAY, count: 2 })
+    busyTo(h, 'input')
+    expect(h.call).not.toHaveBeenCalled()
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.inputs).toHaveLength(1)
+    await h.phoneSays({ k: 'ask' })
+    expect(h.sentTo.at(-1)).toEqual([LINK, 'state'])
+  })
+
+  it('AC-19118.4 태블릿의 [멈추기]는 폰이 시킨 넣기를 멈추지 않고, 폰의 [멈추기]는 멈춘다. 진행 · 끝은 폰에만 간다', async () => {
+    const h = await phoneRuns()
+    await h.tabSays({ k: 'stop' })
+    expect(last(h)).toMatchObject({ run: { stopping: false } })
+    await h.phoneSays({ k: 'stop' })
+    expect(last(h)).toMatchObject({ run: { stopping: true } })
+    h.part(0, 7)
+    h.inputs[0].finished({ type: 'inputDone', run: h.inputs[0].run, ok: true, result: { status: 'stopped', entered: 5 } as never })
+    await flush()
+    expect(h.sentTo.filter(([, kind]) => kind === 'run' || kind === 'done').map(([link]) => link)).toEqual([LINK, LINK])
+  })
+
+  it('AC-19118.4 넣는 중 다른 기기가 끊겨도 넣는 중 카드는 그대로다', async () => {
+    const h = await phoneRuns()
+    h.setTabPolled({ state: 'off', otherSeen: null, msgs: [] })
+    await h.ticks.fire()
+    expect(labels(h)).toEqual(['Android 폰'])
+    expect(last(h)).toMatchObject({ run: { day: DAY, total: 7 } })
+  })
+
+  it('AC-19118.5 다른 기기가 다른 날을 불러 간 뒤의 고치기는 그날을 다시 읽고 이어 한다', async () => {
+    const h = await both()
+    h.state.has = false
+    const opens = () => h.channel.ask.mock.calls.filter(([m]) => m.type === 'phoneOpen').length
+    // 다시 읽은 뒤에는 Worker가 그 사람을 찾아 고친다
+    h.load.mockImplementationOnce(async () => {
+      h.opened.push({ k: 'edit', day: DAY, ok: true })
+      return true
+    })
+    await h.phoneSays({ k: 'edit', day: DAY, ok: false, code: 'E-PHONE-GONE' })
+    expect(h.load.mock.calls).toEqual([[DAY]])
+    expect(opens()).toBe(2)
+    expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }])
+  })
+
+  it('AC-19118.5 고치기는 됐는데 그날이 불러온 기간 밖이면 그날을 다시 읽고 목록을 보낸다. 같은 글을 두 번 열지 않는다', async () => {
+    const h = await both()
+    h.state.has = false
+    await h.phoneSays({ k: 'edit', day: DAY, ok: true })
+    expect(h.load.mock.calls).toEqual([[DAY]])
+    expect(h.channel.ask.mock.calls.filter(([m]) => m.type === 'phoneOpen')).toHaveLength(1)
+    expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }])
+  })
+
+  it('AC-19118.5 그날이 불러온 기간에 있는데 사람을 못 찾으면 다시 읽지 않고, PC를 쓰는 중 · 읽기 실패면 그 번호로 답한다', async () => {
+    const h = await both()
+    await h.phoneSays({ k: 'edit', day: DAY, ok: false, code: 'E-PHONE-GONE' })
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-GONE', about: 'edit' })
+    h.state.has = false
+    h.state.busy = true
+    await h.phoneSays({ k: 'edit', day: DAY, ok: false, code: 'E-PHONE-GONE' })
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'edit' })
+    h.state.busy = false
+    h.state.loads = false
+    await h.phoneSays({ k: 'input', day: DAY, count: 2 })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-CLAIM-PARTIAL', about: 'input' })
+    expect(h.inputs).toHaveLength(0)
+  })
+
+  it('AC-19118.5 넣기도 그날이 없으면 먼저 다시 읽고 넣는다. 자동 목록에서 나온 넣기는 PC를 쓰는 중이면 읽지도 않는다', async () => {
+    const h = await both()
+    h.state.has = false
+    await h.phoneSays({ k: 'input', day: DAY, count: 2 })
+    expect(h.load).toHaveBeenCalledWith(DAY)
+    expect(h.inputs).toHaveLength(1)
+
+    const auto = await both()
+    await auto.phoneSays({ k: 'list', day: DAY, auto: true })
+    auto.load.mockClear()
+    auto.state.has = false
+    auto.helper.period = { from: '2026-12-01', to: '2026-12-23', idle: 5 }
+    await auto.phoneSays({ k: 'input', day: DAY, count: 2 })
+    expect(auto.load).not.toHaveBeenCalled()
+    expect(auto.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
+  })
+
+  it('AC-19118.6 넣는 중에 새 기기가 열쇠를 넣으면 넣기가 끝난 뒤에 도우미 창을 띄운다', async () => {
+    const { h, meet } = await adding()
+    h.setInputBusy(true)
+    await meet()
+    expect(h.server.reveal).not.toHaveBeenCalled()
+    expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
+    h.setInputBusy(false)
+    await h.ticks.fire()
+    expect(h.call).toHaveBeenCalledWith('phone.pair', expect.objectContaining({ link: TAB }))
+  })
+
+  it('AC-19118.6 도우미 짝 창이 떠 있는 동안 이어진 기기의 상태 · 목록 · 넣기는 E-PHONE-BUSY고, 창이 닫히면 다시 된다', async () => {
+    const { h, meet } = await adding()
+    await meet()
+    h.call.mockClear()
+    for (const cmd of [{ k: 'ask' }, { k: 'list', day: DAY }, { k: 'input', day: DAY, count: 1 }] as PhoneCmd[]) {
+      await h.phoneSays(cmd)
+      expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: cmd.k === 'ask' ? 'state' : cmd.k })
+    }
+    expect(h.call).not.toHaveBeenCalled()
+    expect(h.inputs).toHaveLength(0)
+    h.resolvePair(false)
+    await flush()
+    await h.phoneSays({ k: 'list', day: DAY })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: DAY })
   })
 })

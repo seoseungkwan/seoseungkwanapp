@@ -75,8 +75,8 @@ export type ClaimChannel = {
   nextAsk(): number
   /** 물음을 보내고 그 번호의 답을 기다린다 */
   ask<A extends Answer>(message: Asked): Promise<A>
-  /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone이면 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo) */
-  startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: true }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
+  /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone(넣기를 시킨 짝 id)이면 그 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo) */
+  startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: string }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
   /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick) */
   tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' }>): void
   /** 폰 입력 묶음마다(inputPart)를 듣는다 */
@@ -193,7 +193,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
         })
       const started = wait<Extract<PrecheckToScreen, { type: 'inputStart' }>>(`inputStart:${number}`)
       const finished = wait<Extract<PrecheckToScreen, { type: 'inputDone' }>>(`inputDone:${number}`)
-      if (!dead) worker.postMessage({ type: 'buildInputBatch', run: number, what, selection, ...(options?.phone ? { phone: true as const } : {}) } satisfies PrecheckFromScreen, [])
+      if (!dead) worker.postMessage({ type: 'buildInputBatch', run: number, what, selection, ...(options?.phone ? { phone: options.phone } : {}) } satisfies PrecheckFromScreen, [])
       return { started, finished }
     },
     tell(message) {

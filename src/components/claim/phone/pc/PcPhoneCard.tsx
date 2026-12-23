@@ -7,7 +7,8 @@ import { isErrorCode } from '@/lib/errors'
 import type { RelayView } from './usePhoneRelay'
 
 // PC 청구 탭 '폰으로 넣기' 카드(시안 PC ①~④, specs/phone-memo design.md 4-4 · '시안에 없는 글자').
-// 날짜 · 수 · 폰 이름만 그린다(환자 글자 없음). 상태와 할 일은 usePhoneRelay가 갖는다
+// 날짜 · 수 · 폰 이름만 그린다(환자 글자 없음). 상태와 할 일은 usePhoneRelay가 갖는다.
+// 이은 기기마다 시안 PC ③의 줄과 [연결 끊기]를 되풀이하고 아래에 [폰 · 태블릿 더 연결하기]를 둔다(AC-19118.2)
 
 const dayName = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
 const koreaDay = (iso: string) => {
@@ -30,8 +31,20 @@ type CardProps = {
   now: number
   onConnect(): void
   onCancel(): void
-  onDisconnect(): void
+  onDisconnect(link: string): void
   onStop(): void
+}
+
+/** 짝을 기다리는 동안의 안내 글과 [취소](시안 PC ②) */
+function Waiting({ onCancel }: { onCancel(): void }) {
+  return (
+    <>
+      <p className={NOTE}>폰에서 앱 › 청구 › [이 폰 연결]을 누르세요. 숫자가 나오면 아래 창에서 확인해요.</p>
+      <button type="button" className={`${ds.button.secondary} self-start`} onClick={onCancel}>
+        취소
+      </button>
+    </>
+  )
 }
 
 export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onStop }: CardProps) {
@@ -52,32 +65,38 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
           </button>
         </>
       )}
-      {view.k === 'wait' && (
-        <>
-          <p className={NOTE}>폰에서 앱 › 청구 › [이 폰 연결]을 누르세요. 숫자가 나오면 아래 창에서 확인해요.</p>
-          <button type="button" className={`${ds.button.secondary} self-start`} onClick={onCancel}>
-            취소
-          </button>
-        </>
-      )}
+      {view.k === 'wait' && <Waiting onCancel={onCancel} />}
       {/* 폰으로 몇 번 다시 보내 봐도 못 보냈다(시안에 없는 글자라 그 번호의 오류 카드만, fix-round1 U4) */}
       {view.k === 'on' && view.code && isErrorCode(view.code) && <ErrorCard code={view.code} />}
       {view.k === 'on' && !run && (
         <>
-          <dl className="flex flex-col gap-1.5">
-            <div className={KV_ROW}>
-              <dt className="text-muted">폰</dt>
-              <dd className="text-ink">{`${view.label} · ${koreaDay(view.pairedAt)} 연결`}</dd>
-            </div>
-            <div className={KV_ROW}>
-              <dt className="text-muted">마지막 연락</dt>
-              <dd className="text-ink">{seenText(view.seen, now)}</dd>
-            </div>
-          </dl>
+          <ul className="flex flex-col gap-3">
+            {view.devices.map((device) => (
+              <li key={device.link} className="flex flex-col gap-2 not-first:border-t not-first:border-line not-first:pt-3">
+                <dl className="flex flex-col gap-1.5">
+                  <div className={KV_ROW}>
+                    <dt className="text-muted">{/태블릿|iPad/.test(device.label) ? '태블릿' : '폰'}</dt>
+                    <dd className="text-ink">{`${device.label} · ${koreaDay(device.pairedAt)} 연결`}</dd>
+                  </div>
+                  <div className={KV_ROW}>
+                    <dt className="text-muted">마지막 연락</dt>
+                    <dd className="text-ink">{seenText(device.seen, now)}</dd>
+                  </div>
+                </dl>
+                <button type="button" className={`${ds.button.secondary} self-start`} aria-label={`${device.label} 연결 끊기`} onClick={() => onDisconnect(device.link)}>
+                  연결 끊기
+                </button>
+              </li>
+            ))}
+          </ul>
           <p className={NOTE}>이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.</p>
-          <button type="button" className={`${ds.button.secondary} self-start`} onClick={onDisconnect}>
-            연결 끊기
-          </button>
+          {view.adding ? (
+            <Waiting onCancel={onCancel} />
+          ) : (
+            <button type="button" className={`${ds.button.secondary} self-start`} onClick={onConnect}>
+              폰 · 태블릿 더 연결하기
+            </button>
+          )}
         </>
       )}
       {run && (

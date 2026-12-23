@@ -1038,13 +1038,13 @@ describe('AC-19112.5 · AC-19109.4 폰 이어 주기 길(specs/phone-memo design
     await expect(sealedAsk).resolves.toEqual({ type: 'phoneSeal', ask: 8, ok: true, sealed: SEALED })
   })
 
-  it('AC-19109.4 폰 입력은 phone: true로 시키고 묶음마다 inputPart를 듣는다', async () => {
+  it('AC-19109.4 · AC-19118.4 폰 입력은 시킨 짝 id(phone)를 실어 시키고 묶음마다 inputPart를 듣는다', async () => {
     const worker = fakeWorker()
     const channel = claimChannel(worker)
     const parts: { from: number; total: number }[] = []
     const off = channel.onPart((part) => parts.push({ from: part.from, total: part.total }))
-    const { started } = channel.startInput(3, 'selection', SELECT, { phone: true })
-    expect(worker.posted.at(-1)).toEqual({ type: 'buildInputBatch', run: 3, what: 'selection', selection: SELECT, phone: true })
+    const { started } = channel.startInput(3, 'selection', SELECT, { phone: 'link-1' })
+    expect(worker.posted.at(-1)).toEqual({ type: 'buildInputBatch', run: 3, what: 'selection', selection: SELECT, phone: 'link-1' })
     worker.emit({ type: 'inputPart', run: 3, from: 0, total: 7 })
     worker.emit({ type: 'inputStart', run: 3, ok: true, count: 7, askPc: false })
     worker.emit({ type: 'inputPart', run: 3, from: 5, total: 7 })

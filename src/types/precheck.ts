@@ -616,7 +616,7 @@ export type PrecheckFromScreen =
   | { type: 'dxPick'; visitKey: string; code: string; on: boolean }
   | { type: 'storeBlock' }
   /** phone이면 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo design.md 4-3). what은 'selection'뿐이다 */
-  | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection; phone?: true }
+  | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection; /** 넣기를 시킨 폰 짝 id(AC-19118.4) */ phone?: string }
   /** 폰 글 하나를 푼다(specs/phone-memo design.md 4-1). 답 phoneOpen에는 날짜 · 종류 · 수만 있다 */
   | { type: 'phoneOpen'; ask: number; key: CryptoKey; link: string; sealed: PhoneSealed }
   /** 폰에 보낼 글을 잠근다. 목록 · 진행 · 끝은 Worker가 채운다. 답은 phoneSeal 하나다 */
