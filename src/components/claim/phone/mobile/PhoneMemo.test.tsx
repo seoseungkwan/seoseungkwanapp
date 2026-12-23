@@ -1527,6 +1527,46 @@ describe('REQ-19117 태블릿 두 칸', () => {
     expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
   })
 
+  it('AC-19117.6 다시 저장을 보내지 못했으면, 늦게 온 앞 저장의 답이 새로 고친 글을 지우거나 자동으로 들어가지 않는다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    const save = async (memo: string) => {
+      fireEvent.change(memoBox(), { target: { value: memo } })
+      await act(async () => click('저장'))
+    }
+    await save('A')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: 'A' })
+    await later(p, AWAY_MS + 1)
+    p.server.send.mockRejectedValueOnce(new Error('E-PHONE-LINK'))
+    await save('AB')
+    await waitFor(() => expect(button('저장').disabled).toBe(false))
+    await p.reply(list([{ ...lee, date: TODAY, on: true, warns: [], c: '7'.repeat(64), memo: 'A' }], TODAY))
+    expect(memoBox().value).toBe('AB')
+    expect(approvals(p)).toHaveLength(0)
+  })
+
+  it('AC-19117.6 자동 승인이 켜진 채 저장됐는지 모르는 글을 되돌리면, 자동 승인을 끄고 까닭을 보인다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    fireEvent.change(memoBox(), { target: { value: 'A' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: 'A' })
+    await later(p, AWAY_MS + 1)
+    const asks = autoAsks(p)
+    click('되돌리기')
+    await p.sent(ASK)
+    await p.reply(state())
+    expect(autoSwitch().getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText('오류 번호 E-PHONE-RECHECK')).toBeTruthy()
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(asks)
+    expect(approvals(p)).toHaveLength(0)
+  })
+
   it('AC-19117.6 저장을 누르지 않고 끊겼을 때 되돌리면 오류 카드도 바로 없어진다', async () => {
     device(1280, 800)
     const p = await showList()

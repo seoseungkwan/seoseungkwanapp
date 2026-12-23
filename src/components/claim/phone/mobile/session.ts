@@ -171,6 +171,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     if (request.k === 'ask') statedAt = now()
     asked = now()
     lost = false
+    const before = { saved, missed }
     if (request.k === 'edit') {
       // 같은 글을 다시 저장하면 앞 저장의 답도 이 저장의 답이다
       if (draft === saved) missed = 0
@@ -194,6 +195,11 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     } catch (error) {
       if (current !== record) return
       if (request.k === 'input') forgetBatch() // 보내지 못했다: 다음 확인에 다시 보낸다. 답만 끊기고 PC가 받았으면 진행 · 끝이 와서 되돌린다
+      if (request.k === 'edit') {
+        // 보내지 못한 글은 저장한 글이 아니다: 늦게 온 앞 저장의 답과 섞지 않는다. 답만 끊기고 PC는 받았을 수도 있다
+        ;({ saved, missed } = before)
+        unsure = true
+      }
       update({ waiting: null, error: errorOf(error) })
     }
   }
@@ -588,7 +594,14 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     /** 고치기를 그만뒀다([취소] · [되돌리기]) */
     giveUp() {
       if (view.page.kind !== 'list') return
-      if (unsure) return home()
+      if (unsure) {
+        // 그만둔 글이 PC에 저장돼 있을 수 있다: 보지 않은 채 저절로 들어가지 않게 자동 승인을 끄고, 상태 답 뒤에 까닭을 보인다
+        const auto = view.auto
+        autoOff()
+        home()
+        if (auto) notice = 'E-PHONE-RECHECK'
+        return
+      }
       lost = false
       if (view.error === 'E-PHONE-AWAY') update({ error: null })
     },
