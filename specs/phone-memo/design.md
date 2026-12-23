@@ -47,6 +47,7 @@
 - 내용 `canon = [only ? "x" : "m", memo, notes, dx].join("\u001e")`
   - `notes` = 코드 순(서수 비교)으로 `code + "\u001f" + text + "\u001f" + (ifEmpty ? "1" : "0")`를 `"\u001d"`로 이음
   - `dx` = 코드 순(서수 비교)으로 `"\u001f"`로 이음. 특정내역만 넣는 줄(extraOnly)은 `only` 참 · `memo` 빈 글
+- 2차(0.32.1): 바꾸거나 붙이는 사람만 canon 끝에 `"\u001e" + "r" + "\u001f" + replaces` 또는 `"\u001e" + "a" + "\u001f" + appends`를 잇는다(없으면 옛 값 그대로). 아래 첫 줄에 replaces `어깨 충격파`면 c = `ed4398e4dd8ec41cc2373a90c8c0a4803d77bb88b6401b11c78c9fab146ecc62`, appends면 `d36afecd3c3a70b969b4f190f92acf14154669893800e0d47ff35f4fef8236ea`.
 - `c = hex(SHA-256(UTF-8 canon))`, 짝 글 `pair = h + ":" + c`.
 - 시험 값: visitKey `12345|2026-12-22|1`, memo `Lt L4,5 MBB 시행함\n요통 지속`, notes `[{MM421, "Rt shoulder", false}]`, dx `[M7531, M5456]` →
   `c94cf6648825448323b8aa7cd59c91837143f8b3e90a3612c65ab6f9634b4eda:0f529cc1c78dccfc2b756f7fb1e562603686589b2dbe18e59fd0b3c26e8ec945`.
@@ -68,16 +69,16 @@
 |---|---|---|---|
 | phone | `ask` | `{ q: 'state' }` | PC 상태를 묻는다(③을 열 때 · [다시 확인]) |
 | pc | `state` | `{ period: {from,to}|null, institution, ready: bool }` | 내원내역 기간(`bit.listPeriod`) · 기관기호(`bit.check`) · 청구 화면이 받을 수 있나 |
-| phone | `list` | `{ day }` | 그날 목록을 달라 |
+| phone | `list` | `{ day, fresh?: true }` | 그날 목록을 달라. fresh면 이미 불러온 날도 다시 읽는다(AC-19116.3) |
 | pc | `list` | `{ day, items: PhoneItem[], counts: {go, check, done} }` | 4절 |
 | phone | `edit` | `{ day, id, memo?, notes?: {code,text}[], picks?: {code,on}[] }` | 고친 것만 |
 | phone | `input` | `{ day, at, nonce, sig, all: string[] }` | 승인(2-5) |
 | pc | `run` | `{ order: id[], done, total }` | 시작 · 진행 |
 | phone | `stop` | `{}` | 멈추기 |
-| pc | `done` | `{ entered, lines: {id, name, date, reason}[], stopped: bool }` | 끝(가린 이름) |
+| pc | `done` | `{ entered, lines: {id, name, date, reason}[], stopped: bool }` | 끝 |
 | pc | `error` | `{ code, about: 'list'|'edit'|'input'|'state' }` | 오류 번호만 |
 
-- `PhoneItem = { id(h), c, name(가린 이름), date, rx: string(처방 이름 ' · '), memo, only: bool, on: bool(경고 없으면 참), warns: string[], extra?: VisitExtra, today: bool, manual: bool, chart: ChartLine[] }`.
+- `PhoneItem = { id(h), c, name(이름 전체), date, rx: { name, qty: number|null, benefit }[](RxRow 차례, name은 short), dx: { c, n, m }[](VisitDxLine), old?: { how: 'replace'|'append', text }(비트에 있는 메모), memo, only: bool, on: bool(경고 없으면 참), warns: string[], extra?: VisitExtra, today: bool, manual: bool, chart: ChartLine[] }`.
 - 한 글 2,000,000자(잠긴 글 base64) 안. 넘으면 PC가 E-PHONE-TOO-BIG을 보낸다.
 
 ## 4. PC 쪽
@@ -92,10 +93,10 @@
 
 ### 4-2. 목록 만들기 (`lib/phoneMemo/list.ts`, 순수)
 - 그날 selection(`mode:'date', kind:'day', day`)으로 `targetsFor`를 부른다. `go` = batch의 미완료 + extras.only, `check` = left 묶음 가운데 done · nomemo가 아닌 것, `done` = 완료 수.
-- 사람마다 지금 [비트에 입력]이 보낼 줄(`withExtras(itemOf(row, visit))`에서 replaces · appends를 뗀 것)로 `c`를 만든다. 이름은 `maskName`(lib/kakao/view와 같은 꼴), 경고 글은 그 진료의 점검 결과 규칙 제목.
+- 사람마다 지금 [비트에 입력]이 보낼 줄(`withExtras(itemOf(row, visit))`에서 checkedByHand만 뗀 것)로 `c`를 만든다. 이름은 그대로, 경고 글은 그 진료의 점검 결과 규칙 제목.
 
 ### 4-3. 폰 입력 묶음 (AC-19109.3 · .4 · .6)
-- `buildBatch('selection')` 줄 가운데 승인 `all`에 (h, c)가 있는 사람만. 없는 사람(바뀐 사람)은 미리 뺀 줄(`preLeft`)로 "폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요". replaces · appends를 뗀다. 쓰다 멈춘 사람이 있거나 묶음이 없으면 E-PHONE-NEED-PC.
+- `buildBatch('selection')` 줄 가운데 승인 `all`에 (h, c)가 있는 사람만. 없는 사람(바뀐 사람)은 미리 뺀 줄(`preLeft`)로 "폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요". replaces · appends는 그대로 싣고 checkedByHand만 뗀다. 쓰다 멈춘 사람이 있거나 묶음이 없으면 E-PHONE-NEED-PC.
 - 5명씩 자른다. 첫 묶음을 보내고, 답(끝 JSON)을 받으면 모아 두고, 멈추기가 없고 그 답이 finished면 다음 묶음을 보낸다.
 - 모두 끝나면(또는 멈추면) 끝 JSON들을 하나로 합쳐(`mergeEnds`, 순수): results · unconfirmed는 차례로 잇고, status · code · reason은 처음으로 finished가 아닌 답의 것(없고 폰 멈추기면 `stopped` · E-PHONE-STOPPED · "폰에서 [멈추기]를 눌러 멈췄어요."), fields는 합집합, noAsk는 마지막 답. `run.items`는 보낼 사람 전부라 보내지 않은 사람은 답 없는 사람으로 [이어서 하기]에 든다. 그다음 지금의 `applyInputResults`를 한 번 부른다 → PC 입력 결과와 [다시 하기] · [이어서 하기]가 한 번의 입력처럼 된다.
 - 묶음마다 `inputPart { run, from, total }`을 화면에 알린다(진행 숫자 = from + done).
@@ -124,6 +125,7 @@
 - `start`(①) → [이 폰 연결] → `keys.makePhone()`(이전 짝은 `off` · 지움) → `phone_links` 그 병원 10분 안 `wait` 줄을 읽어 commit을 기억하고 `phone_link_join` → 줄에 pcKey · pcNonce가 나타나 commit과 맞으면 `pair`(②, 숫자, 2-2) → 줄이 `on`이면 열쇠 저장 `home`(③) / `off`면 ①.
 - `home`(③) → 들어올 때 `ask state` · 2초마다 poll(답 기다림), 그 밖 5초. PC 마지막 연락 2분 넘으면 `away`(⑧).
 - `list`(④) → 카드 누르면 `edit`(④-2) → [저장] `edit` 글 → 새 `list`가 오면 ④.
+- 자동 승인(REQ-19116, `session.ts`): 켜짐 값은 `lib/phoneLink/keys.ts` 폰 짝 기록의 `auto`(짝을 끊으면 함께 지워짐). 목록이 오면 `on`이고 이번 화면에서 아직 자동으로 보내지 않은 `id:c`만 바로 승인한다. 5분 시계는 poll 시계에 얹고 `document.hidden`이면 하지 않는다. [멈추기] · BUSY 아닌 오류면 끈다
 - [n명 비트에 넣기] → `confirm`(⑤) → [넣기] → phone.worker가 승인 서명 · 잠금 → `run`(⑥) → `done`(⑦) → [다른 날 넣기] → ③.
 - 폰 화면 메모리에만 목록을 둔다. 탭을 떠나면 버린다. 열쇠만 IndexedDB.
 
@@ -188,7 +190,8 @@
 
 ## 11. 시안과 다른 점
 1. PC 카드는 날짜 칸 오른쪽 칸에만 늘 있고, 결과 · 메모 칸에서는 작은 단추로 열린다(메모 칸 두 칸 보기 폭을 지키려고).
-2. 폰 ④-2 [차트 보기]는 누르면 그 자리에 차트 줄을 펼친다(시안은 닫힌 모양만).
+2. 폰 ④-2는 2차에서 [차트 보기]를 없애고 증상 · 상병 · 처방내역을 늘 펼친다(시안 p-edit-full).
+3. 자동 승인 줄은 시안에는 ④에만 있으나 ③ · ⑦에도 둔다: 자동일 때는 ④에 머물지 않아 끌 자리가 없다.
 
 ## 12. 만들며 바꾼 점 (2026-12-23, 다시 자동 승인)
 

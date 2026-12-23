@@ -66,6 +66,24 @@
   .tog.off { background: var(--line-strong); }
   .tog.off::after { right: auto; left: 3px; background: var(--muted); }
   .extra { font-size: 13px; color: var(--accent-strong); }
+  .sec { display: flex; flex-direction: column; gap: 4px; }
+  .sec .h { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; }
+  .sec .h small { font-weight: 400; margin-left: 4px; }
+  .sec p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+  .dxl { display: flex; gap: 8px; font-size: 14px; line-height: 1.45; }
+  .dxl b { font-weight: 600; flex: none; }
+  .dxl .r { flex: none; font-size: 12px; color: var(--accent-strong); border: 1px solid var(--accent-rim); border-radius: 6px; padding: 0 5px; height: 20px; line-height: 18px; margin-top: 1px; }
+  .dxl .r.sub { color: var(--muted); border-color: var(--line-strong); }
+  .rxl { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; line-height: 1.45; }
+  .rxl span:last-child { flex: none; color: var(--muted); font-size: 13px; }
+  .rxl .nb { color: var(--warning); }
+  .old { border: 1px dashed var(--warning-edge); background: var(--warning-soft); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .old .h { font-size: 12px; font-weight: 600; color: var(--warning); }
+  .old p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; text-decoration: line-through; }
+  .newh { font-size: 12px; font-weight: 600; color: var(--accent-strong); margin-bottom: -4px; }
+  .autorow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 4px; }
+  .autorow b { display: block; font-size: 15px; font-weight: 600; }
+  .autorow span.d { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 2px; }
   .box { background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
   .box b.t { font-size: 14px; font-weight: 600; }
   .box label { font-size: 13px; color: var(--muted); }
@@ -248,6 +266,88 @@
   </div>
 </section>
 
+<!-- ④ 폰: 메모 목록 — 이름 다 · 증상 · 상병 · 처방내역 (12-23 사용자 "이름 다 보이게하고 증상 상병 처방내역 다 보이게") -->
+<section data-s="p-list-full">
+  <p class="cap"><b>폰 ④ 바꿈</b> 메모 목록 — 이름 다 보이고, 사람마다 증상 · 상병 · 처방내역까지</p>
+  <div class="phone" style="min-height:1500px">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body" style="padding-bottom:200px">
+      <h1>12월 22일 · 넣을 메모 <em>14명</em></h1>
+      <div class="sum"><span class="pill go">넣기 14</span><span class="pill warn">확인 필요 2</span><span class="pill warn">비트 메모 바꿈 1</span><span class="pill ok">이미 넣음 31</span></div>
+      <div class="memo">
+        <div class="top"><div class="who">김민정<small>12/22</small></div><span class="tog"></span></div>
+        <div class="sec"><span class="h">증상</span><p>요통 및 양측 하지 방사통 3개월째, 앉아 있으면 심해짐.
+SLR 40/40, 하지 감각 저하 없음.</p></div>
+        <div class="sec"><span class="h">상병<small>2개</small></span><div class="dxl"><span class="r">주</span><span><b>M5456</b> 척추협착, 요추부</span></div><div class="dxl"><span class="r sub">부</span><span><b>M5136</b> 기타 명시된 추간판 변성, 요추부</span></div></div>
+        <div class="sec"><span class="h">처방내역<small>6개</small></span><div class="rxl"><span>리도카인염산염수화물주사 20mL</span><span>×1</span></div><div class="rxl"><span>리포라제주</span><span>×1</span></div><div class="rxl"><span>재진진찰료</span><span>×1</span></div><div class="rxl"><span>C-arm 가이드</span><span>×1</span></div><div class="rxl"><span>척수신경말초지차단술-좌골신경</span><span>×1</span></div><div class="rxl"><span>척수신경총 신경근 및 신경절차단술-후지내측지</span><span>×2</span></div></div>
+        <div class="text">◈MBB L4,5 both
+◈SNB
+
+통증 지속되어 금일 주사 시행함.</div>
+        <div class="extra">특정내역 1 · 상병 1</div>
+      </div>
+      <div class="memo">
+        <div class="top"><div class="who">박서준<small>12/22</small></div><span class="tog"></span></div>
+        <div class="sec"><span class="h">증상</span><p>우측 어깨 통증, 거상 시 악화. 야간통 있음.</p></div>
+        <div class="sec"><span class="h">상병<small>1개</small></span><div class="dxl"><span class="r">주</span><span><b>M7511</b> 어깨의 회전근개 증후군, 우측</span></div></div>
+        <div class="sec"><span class="h">처방내역<small>4개</small></span><div class="rxl"><span>체외충격파</span><span class=nb>×1 · 비급여</span></div><div class="rxl"><span>표층열치료</span><span>×1</span></div><div class="rxl"><span>간섭파전류치료</span><span>×1</span></div><div class="rxl"><span>재진진찰료</span><span>×1</span></div></div>
+        <div class="old"><span class="h">비트에 있는 메모 — 넣으면 지우고 아래 메모로 바꿔요</span><p>어깨 충격파</p></div>
+        <span class="newh">넣을 메모</span>
+        <div class="text">Rt shoulder ESWT 시행
+회전근개 건병증 F/U</div>
+      </div>
+      <div class="memo offc">
+        <div class="top"><div class="who">이수아<small>12/22</small></div><span class="tog off"></span></div>
+        <div class="warnline">⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.</div>
+        <div class="sec"><span class="h">증상</span><p>양 무릎 통증, 계단 내려갈 때 심함.</p></div>
+        <div class="sec"><span class="h">상병<small>1개</small></span><div class="dxl"><span class="r">주</span><span><b>M1700</b> 양측 원발성 무릎관절증</span></div></div>
+        <div class="sec"><span class="h">처방내역<small>3개</small></span><div class="rxl"><span>히알루론산나트륨주</span><span>×1</span></div><div class="rxl"><span>초음파 유도</span><span class=nb>×1 · 비급여</span></div><div class="rxl"><span>재진진찰료</span><span>×1</span></div></div>
+        <div class="text">Both knee IA 시행 (초음파 유도)</div>
+      </div>
+      <p class="note">메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
+    </div>
+    <div class="dock" style="background:var(--canvas);border-top:1px solid var(--line)"><div class="autorow"><div><b>자동 승인</b><span class="d">켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.</span></div><span class="tog off"></span></div><span class="btn primary">14명 비트에 넣기</span></div>
+  </div>
+</section>
+
+<!-- ④-2 폰: 고치기 — 이름 다 · 증상 · 상병 · 처방내역을 늘 펼쳐 둠 -->
+<section data-s="p-edit-full">
+  <p class="cap"><b>폰 ④-2 바꿈</b> 메모 고치기 — 이름 다, 증상 · 상병 · 처방내역은 접지 않고 맨 아래에</p>
+  <div class="phone" style="min-height:1500px">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>김민정 · 12월 22일</h1>
+      <div class="box">
+        <b class="t">청구메모</b>
+        <div class="area focus">◈MBB L4,5 both
+◈SNB
+
+통증 지속되어 금일 주사 시행함.</div>
+      </div>
+      <div class="box">
+        <b class="t">특정내역 메모</b>
+        <label><b>LA322</b> 척수신경총 신경근 및 신경절차단술</label>
+        <div class="area">L4,5 both MBB</div>
+      </div>
+      <div class="box">
+        <b class="t">넣을 상병</b>
+        <span class="must">환자에게 실제로 있는 상병일 때만 고르세요.</span>
+        <div class="pick"><span class="cb on">✓</span><span><b>M5456</b> 척추협착, 요추부 <span class="m">· 우리 의원 12번</span></span></div>
+        <div class="pick"><span class="cb"></span><span><b>M5416</b> 신경뿌리병증, 요추부 <span class="m">· 우리 의원 30번</span></span></div>
+        <div class="addrow"><span class="area">예: M5456</span><span class="btn">코드 넣기</span></div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:12px">
+        <div class="sec"><span class="h">증상</span><p>요통 및 양측 하지 방사통 3개월째, 앉아 있으면 심해짐.
+SLR 40/40, 하지 감각 저하 없음.</p></div>
+        <div class="sec"><span class="h">상병<small>2개</small></span><div class="dxl"><span class="r">주</span><span><b>M5456</b> 척추협착, 요추부</span></div><div class="dxl"><span class="r sub">부</span><span><b>M5136</b> 기타 명시된 추간판 변성, 요추부</span></div></div>
+        <div class="sec"><span class="h">처방내역<small>6개</small></span><div class="rxl"><span>리도카인염산염수화물주사 20mL</span><span>×1</span></div><div class="rxl"><span>리포라제주</span><span>×1</span></div><div class="rxl"><span>재진진찰료</span><span>×1</span></div><div class="rxl"><span>C-arm 가이드</span><span>×1</span></div><div class="rxl"><span>척수신경말초지차단술-좌골신경</span><span>×1</span></div><div class="rxl"><span>척수신경총 신경근 및 신경절차단술-후지내측지</span><span>×2</span></div></div>
+      </div>
+      <p class="note">고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.</p>
+    </div>
+    <div class="dock"><span class="btn primary">저장</span><span class="btn ghost">취소</span></div>
+  </div>
+</section>
+
 <!-- ⑤ 폰: 넣을까요 -->
 <section data-s="p-confirm">
   <p class="cap"><b>폰 ⑤</b> 넣기 전 확인 — PC 확인 창 대신</p>
@@ -269,6 +369,36 @@
       <ul>
         <li>고른 특정내역 · 상병도 함께 넣어요.</li>
         <li>비트에 다른 메모가 있는 사람은 바꾸지 않고 건너뛰어요.</li>
+        <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
+      </ul>
+      <span class="btn primary">넣기</span>
+      <span class="btn">취소</span>
+    </div>
+  </div>
+</section>
+
+<!-- ⑤ 폰: 넣을까요 — 비트 메모 바꿈 (12-23 사용자 "비트에다른메모 있어도 내가 확인하고 하는거니까 그냥 기존꺼 지우고 내 메모 넣어") -->
+<section data-s="p-confirm-full">
+  <p class="cap"><b>폰 ⑤ 바꿈</b> 넣기 전 확인 — 비트에 다른 메모가 있으면 지우고 넣음</p>
+  <div class="phone">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>12월 22일 · 넣을 메모 <em>14명</em></h1>
+      <div class="memo"><div class="top"><div><div class="who">김민정<small>12/22</small></div></div><span class="tog"></span></div><div class="text">Lt L4,5 MBB 시행함</div></div>
+    </div>
+    <div class="sheetveil"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <h3>비트에 청구메모를 넣을까요?</h3>
+      <div class="card kv">
+        <div class="row"><span>날짜</span><span>12월 22일(월)</span></div>
+        <div class="row"><span>사람</span><span>14명</span></div>
+        <div class="row"><span>비트 메모 바꿈</span><span>1명</span></div>
+        <div class="row"><span>기관기호</span><span>1234****</span></div>
+      </div>
+      <ul>
+        <li>고른 특정내역 · 상병도 함께 넣어요.</li>
+        <li>비트에 다른 메모가 있는 1명은 그 메모를 지우고 새 메모로 바꿔요.</li>
         <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
       </ul>
       <span class="btn primary">넣기</span>

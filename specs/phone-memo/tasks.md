@@ -72,3 +72,29 @@
 - Tests: supabase/phoneMemo.rls.test.ts, src/lib/phoneMemo/crypto.test.ts, src/lib/phoneLink/server.test.ts, src/lib/phoneLink/keys.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/lib/bridge/protocol.test.ts, helper/tests/phone-core.dotnet.test.ts
 - TDD: required
 - 완료: AC-19101.1 · AC-19101.5 · AC-19101.11 · AC-19102.1 · AC-19102.5 · AC-19104.4 · AC-19104.5 · AC-19105.1 · AC-19105.5 시험 통과(웹 · 도우미 같은 시험 값)
+
+# Phase 5 (2차: 이름 · 증상 · 상병 · 처방내역 · 비트 메모 바꾸기 · 자동 승인)
+
+## TASK-11: 글 모양 · 내용 해시 · 목록 (순수)
+- REQ: REQ-19107 (AC-19107.2 · .7), REQ-19109 (AC-19109.3 해시), REQ-19116 (AC-19116.3의 fresh)
+- Files: src/lib/phoneMemo/**, src/types/phoneMemo.ts
+- Tests: src/lib/phoneMemo/crypto.test.ts, src/lib/phoneMemo/messages.test.ts, src/lib/phoneMemo/list.test.ts
+- TDD: required
+
+## TASK-12: 도우미 — 폰 묶음의 바꾸기 · 붙이기 (판 0.32.1)
+- REQ: REQ-19110 (AC-19110.3 · .4), REQ-19115
+- Files: helper/Directory.Build.props, helper/src/Precheck.Core/Phone/**, helper/src/Precheck.Core/Input/**, helper/tests/**, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, src/lib/bridge/uploadKey.test.ts, src/lib/bridge/client.test.ts, extension/src/relay.test.ts, public/helper-update/latest.json
+- Tests: helper/tests/phone-core.dotnet.test.ts, src/lib/bridge/handshake.test.ts
+- TDD: required
+
+## TASK-13: PC Worker · 이어 주기 — 바꾸기 싣기 · 이름 · 새로 읽기
+- REQ: REQ-19107 (AC-19107.2 · .7), REQ-19109 (AC-19109.3 · .6), REQ-19116 (AC-19116.3 PC 쪽)
+- Files: src/workers/precheck/**, src/types/precheck.ts, src/components/claim/phone/pc/**, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts
+- Tests: src/workers/precheck/phone.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts
+- TDD: required
+
+## TASK-14: 폰 화면 — 다 보이기 · 바꾸기 표시 · 자동 승인
+- REQ: REQ-19107 (AC-19107.2 · .7), REQ-19108 (AC-19108.1), REQ-19109 (AC-19109.1 · .5 · .6), REQ-19116
+- Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/rows/ExtraBoxes.tsx, src/lib/phoneLink/**, src/workers/phone/**, src/workers/phoneClient.ts, src/components/claim/setup/ClaimEntry.test.tsx
+- Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/lib/phoneLink/keys.test.ts
+- TDD: required
