@@ -362,6 +362,8 @@ const ALL_CODES = [
   'E-PHONE-TOO-BIG',
   'E-PHONE-BAD',
   'E-PHONE-CHANGED',
+  'E-PHONE-AWAY',
+  'E-PHONE-RECHECK',
   'E-PHONE-GONE',
   'E-BIT-LIST-WINDOW',
   'E-KAKAO-NOKEY',
@@ -2907,8 +2909,10 @@ describe('폰으로 청구메모 넣기 오류 번호(specs/phone-memo design.md
     'E-PHONE-TOO-BIG': { what: '그날 메모가 너무 많아 폰으로 보내지 못했어요', fix: 'PC 청구 탭에서 넣어 주세요.' },
     'E-PHONE-BAD': { what: 'PC와 주고받은 글을 풀지 못했어요', fix: '폰 연결을 끊고 PC 옆에서 다시 지어 주세요.' },
     'E-PHONE-CHANGED': { what: '폰에서 본 뒤 PC에서 메모가 바뀌어 넣지 않았어요', fix: '폰에서 다시 불러와 확인한 뒤 [넣기]를 눌러 주세요.' },
+    'E-PHONE-AWAY': { what: 'PC가 답이 없어요', fix: '고친 글은 이 화면에 그대로 있어요. PC의 청구 탭이 열려 있는지 보고 [저장]을 눌러 주세요. 앞서 누른 [저장]은 됐을 수도 있어요.' },
+    'E-PHONE-RECHECK': { what: '자동 승인을 껐어요', fix: '앞서 고친 글이 PC에 저장됐는지 알 수 없어요. 그날 메모를 다시 불러와 확인한 뒤 자동 승인을 켜 주세요.' },
     // 폰 고치기의 대상이 PC 목록에 없다(fix-round1 K8): 그새 PC에서 다시 불러왔거나 완료돼 목록에서 빠졌다
-    'E-PHONE-GONE': { what: '고칠 사람을 PC 청구 탭에서 찾지 못했어요', fix: '폰에서 그날 메모를 다시 불러온 뒤 고쳐 주세요.' },
+    'E-PHONE-GONE': { what: '고칠 사람을 PC 청구 탭에서 찾지 못했어요', fix: '고친 글을 복사해 두고 [취소]나 [되돌리기]를 누른 뒤, 그날 메모를 다시 불러와 고쳐 주세요.' },
     'E-BIT-LIST-WINDOW': { what: '비트 내원내역 창을 찾지 못했어요', fix: '비트에서 외래진료실 내원내역 창을 띄워 주세요.' },
   }
   it.each(Object.entries(TEXTS))('AC-19109.7 · AC-19110.1 · AC-19111.1: %s는 명세 9절 글 그대로이고 번호 타입에도 있다', (code, text) => {

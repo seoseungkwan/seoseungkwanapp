@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea, weekdayOf } from '@/lib/analytics/dates'
@@ -8,6 +8,7 @@ import { awayMinutes } from '@/lib/phoneLink/poll'
 import { formatCode } from '@/lib/phoneMemo/crypto'
 import type { PhoneItem } from '@/types/phoneMemo'
 import { extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
+import { PhoneDetail, PhoneRow } from '../../rows/PhoneSplit'
 import { monthDay, phoneUi, shortDay } from './phoneUi'
 import { createSession, isOn, type PhonePorts, type PhoneSession, type PhoneView } from './session'
 
@@ -96,10 +97,10 @@ function Away({ view, session }: Screen) {
   )
 }
 
-/** 자동 승인 켜기 · 끄기(AC-19116.1): ③ · ④ · ⑦ 아래 줄 */
-function AutoRow({ view, session }: Screen) {
+/** 자동 승인 켜기 · 끄기(AC-19116.1): ③ · ④ · ⑦ 아래 줄. 태블릿 두 칸에서는 단추가 글 왼쪽이다(시안 tablet.html) */
+function AutoRow({ view, session, wide = false }: Screen & { wide?: boolean }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-0.5 pb-1">
+    <div className={`flex items-center gap-3 ${wide ? 'flex-row-reverse justify-end' : 'justify-between px-0.5 pb-1'}`}>
       <div className="min-w-0">
         <b className="block text-lead font-semibold">자동 승인</b>
         <span id="phone-auto" className="mt-0.5 block text-caption leading-normal text-muted">켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.</span>
@@ -160,7 +161,9 @@ function Home({ view, session }: Screen) {
   )
 }
 
-function Confirm({ day, institution, selected, onCancel, onConfirm }: {
+function Confirm({ center, day, institution, selected, onCancel, onConfirm }: {
+  /** 태블릿 두 칸: 아래에서 올라오는 판 대신 화면 가운데 창(AC-19117.5) */
+  center: boolean
   day: string
   institution: string
   selected: PhoneItem[]
@@ -179,9 +182,9 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
 
   return (
     <dialog ref={sheet} aria-labelledby="phone-confirm" onCancel={onCancel}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 mx-auto max-h-[90dvh] w-full max-w-150 overflow-y-auto rounded-float border-t border-line-strong bg-raised p-0 text-ink backdrop:bg-canvas/70">
-      <div className="flex flex-col gap-3 px-4 pt-2.5 pb-6">
-        <div className="mx-auto mb-1.5 h-1 w-10 rounded-float bg-line-strong" />
+      className={`fixed max-h-[90dvh] w-full overflow-y-auto rounded-float border-line-strong bg-raised p-0 text-ink backdrop:bg-canvas/70 ${center ? 'inset-0 m-auto max-w-120 border' : 'inset-x-0 top-auto bottom-0 m-0 mx-auto max-w-150 border-t'}`}>
+      <div className={`flex flex-col gap-3 ${center ? 'p-5' : 'px-4 pt-2.5 pb-6'}`}>
+        {!center && <div className="mx-auto mb-1.5 h-1 w-10 rounded-float bg-line-strong" />}
         <h2 id="phone-confirm" className="text-title font-semibold">비트에 청구메모를 넣을까요?</h2>
         <div className={phoneUi.panel}>
           <div className={row}><span className="text-muted">날짜</span><span>{monthDay(day)}({'월화수목금토일'[weekdayOf(day) - 1]})</span></div>
@@ -196,8 +199,10 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
           {warned > 0 && <li>규칙 경고가 있는 {warned}명도 함께 넣어요.</li>}
           <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
         </ul>
-        <button type="button" className={phoneUi.primary} onClick={onConfirm}>넣기</button>
-        <button type="button" className={phoneUi.secondary} onClick={onCancel}>취소</button>
+        <div className={center ? 'grid grid-cols-[1fr_2fr] gap-2.5' : 'flex flex-col gap-3'}>
+          <button type="button" className={phoneUi.primary} onClick={onConfirm}>넣기</button>
+          <button type="button" className={`${phoneUi.secondary} ${center ? 'order-first' : ''}`} onClick={onCancel}>취소</button>
+        </div>
       </div>
     </dialog>
   )
@@ -216,30 +221,118 @@ function Summary({ count, check, done, swaps = 0 }: { count: number; check: numb
   )
 }
 
+// 태블릿 두 칸(AC-19117.1): 창이 768 이상이고 화면 짧은 변이 600 이상(가로로 돌린 폰은 짧은 변이 400쯤이다).
+// 창 높이로 재지 않는다: 글 칸을 눌러 자판이 올라오면 창이 낮아지는 기기가 있다
+const isWide = () => window.innerWidth >= 768 && Math.min(window.screen.width, window.screen.height) >= 600
+const notWide = () => false
+function watchSize(change: () => void) {
+  window.addEventListener('resize', change)
+  return () => window.removeEventListener('resize', change)
+}
+/** 고치는 중 · 확인 창(held)에는 돌려도 모양을 바꾸지 않는다: 바꾸면 쓰던 글이 사라진다(AC-19117.3) */
+function useSplit(held: boolean) {
+  const wide = useSyncExternalStore(watchSize, isWide, notWide)
+  const [split, setSplit] = useState(wide)
+  if (!held && split !== wide) setSplit(wide)
+  return held ? split : wide
+}
+
 function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['page'], { kind: 'list' }> }) {
   const { items, counts, day } = page.list
   const [edit, setEdit] = useState<{ listId: number; id: string } | null>(null)
+  /** 태블릿 오른쪽에 보이는 사람. 새 목록에서도 이어지고, 없으면 첫 사람이다 */
+  const [picked, setPicked] = useState<string | null>(null)
+  /** 저장하지 않은 고친 글. 같은 글인지만 본다 */
+  const [draft, setDraft] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
   const institution = view.info?.institution
   const editing = edit?.listId === page.id ? items.find((item) => item.id === edit.id) : null
   const selected = items.filter((item) => isOn(view.choices, item))
   const all = selected.length === items.length
-  const held = !!editing || confirm
+  const dirty = draft !== null
+  // 폰 고치기는 열려만 있어도 고치는 중이다
+  const text = draft ?? (editing ? '' : null)
+  const held = text !== null || confirm
+  const split = useSplit(held)
   useEffect(() => {
-    session.hold(held)
+    session.hold(held, text)
     return () => session.hold(false)
-  }, [session, held])
+  }, [session, held, text])
+  // 두 칸은 위에 붙는 묶음 바로 아래를 꽉 채운다: 목록이 오면 그 자리로 한 번 민다(design.md 3차)
+  const panes = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (split) panes.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
+  }, [split])
   const insert = () => void session.send({ k: 'input', day, items: selected.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
-    return <PhoneEdit item={editing} saving={view.waiting === 'edit'} onCancel={() => setEdit(null)}
+    return <PhoneEdit item={editing} saving={view.waiting === 'edit'} onDraft={setDraft}
+      onCancel={() => { setEdit(null); session.giveUp() }}
       onSave={(changes) => session.send({ k: 'edit', day, id: editing.id, ...changes })} />
+  }
+
+  const title = <>{monthDay(day)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></>
+  const summary = <Summary count={selected.length} check={counts.check} done={counts.done} swaps={selected.filter(swapsMemo).length} />
+  const allButton = (look: string) => (
+    <button type="button" className={`${phoneUi.secondary} shrink-0 ${look}`} disabled={!!view.waiting}
+      onClick={() => session.toggleAll(items, !all)}>{all ? '모두 끄기' : '모두 켜기'}</button>
+  )
+  const insertButton = (
+    <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
+      onClick={() => view.auto ? insert() : setConfirm(true)}>{selected.length}명 비트에 넣기</button>
+  )
+  const sheet = confirm && institution && (
+    <Confirm center={split} day={day} institution={institution} selected={selected} onCancel={() => setConfirm(false)}
+      onConfirm={() => {
+        setConfirm(false)
+        insert()
+      }} />
+  )
+
+  if (split) {
+    const at = Math.max(0, items.findIndex((item) => item.id === picked))
+    const shown = items[at]
+    // 누르지 않고 보이던 첫 사람도 고른 것이다: 새 목록의 차례가 바뀌어도 그 사람을 이어 보인다(AC-19117.4)
+    if (picked !== shown.id) setPicked(shown.id)
+    const go = (to: number) => items[to] && (() => setPicked(items[to].id))
+    return (
+      <div ref={panes} data-split="" data-wide-page="" className="flex min-h-0 flex-1 flex-col overflow-clip rounded-card border border-line">
+        <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[clamp(340px,31%,392px)_minmax(0,1fr)]">
+          <div inert={!!view.waiting || held} className={`flex min-h-0 flex-col border-r border-line ${dirty ? 'opacity-40' : ''}`}>
+            <div className="flex flex-col gap-2.5 border-b border-line px-3.5 pt-4 pb-3">
+              <h1 className="text-title font-semibold text-ink">{title}</h1>
+              {summary}
+              <div className="flex items-center justify-between gap-2">
+                <span className={phoneUi.note}>누르면 자세히 나와요</span>
+                {allButton('w-auto! min-h-11!')}
+              </div>
+            </div>
+            <ul aria-label="넣을 메모" className="min-h-0 flex-1 list-none overflow-y-auto">
+              {items.map((item) => (
+                <PhoneRow key={item.id} item={item} on={isOn(view.choices, item)} selected={item === shown}
+                  onSelect={() => setPicked(item.id)} onToggle={() => session.toggle(item)} />
+              ))}
+            </ul>
+          </div>
+          {/* 새 목록이 오면(저장 뒤 포함) 받은 글로 새로 그린다 */}
+          <PhoneDetail key={`${page.id}:${shown.id}`} item={shown} locked={!!view.waiting || confirm} saving={view.waiting === 'edit'}
+            onPrev={go(at - 1)} onNext={go(at + 1)} onDraft={setDraft} onReset={session.giveUp}
+            onSave={(changes) => session.send({ k: 'edit', day, id: shown.id, ...changes })} />
+        </div>
+        {/* 고치는 중에는 붙이지 않는다: 잠긴 줄이 [저장] 줄을 가리지 않게 */}
+        <div data-foot="" inert={held} className={`flex items-center gap-5 border-t border-line bg-canvas px-4 py-3 ${dirty ? 'opacity-40' : 'sticky bottom-0 z-10'}`}>
+          <div className="min-w-0 flex-1"><AutoRow wide view={view} session={session} /></div>
+          <div className="w-56 shrink-0 lg:w-72">{insertButton}</div>
+        </div>
+        {sheet}
+      </div>
+    )
   }
 
   return (
     <>
-      <h1 className={phoneUi.heading}>{monthDay(day)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></h1>
-      <Summary count={selected.length} check={counts.check} done={counts.done} swaps={selected.filter(swapsMemo).length} />
+      <h1 className={phoneUi.heading}>{title}</h1>
+      {summary}
       <div className="flex flex-col gap-3.5" inert={!!view.waiting || confirm}>
         {items.map((item) => (
           <PhoneCard key={item.id} item={item} on={isOn(view.choices, item)} onToggle={() => session.toggle(item)}
@@ -250,19 +343,11 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
       <div className={`${phoneUi.dock} border-t border-line`}>
         <AutoRow view={view} session={session} />
         <div className="flex gap-2">
-          <button type="button" className={`${phoneUi.secondary} max-w-30 shrink-0`} disabled={!!view.waiting}
-            onClick={() => session.toggleAll(items, !all)}>{all ? '모두 끄기' : '모두 켜기'}</button>
-          <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
-            onClick={() => view.auto ? insert() : setConfirm(true)}>{selected.length}명 비트에 넣기</button>
+          {allButton('max-w-30')}
+          {insertButton}
         </div>
       </div>
-      {confirm && institution && (
-        <Confirm day={day} institution={institution} selected={selected} onCancel={() => setConfirm(false)}
-          onConfirm={() => {
-            setConfirm(false)
-            insert()
-          }} />
-      )}
+      {sheet}
     </>
   )
 }
@@ -327,7 +412,8 @@ export function PhoneMemo({ keys, server, client, ticks, now }: PhonePorts) {
   }, [keys, server, client, ticks, now])
 
   return (
-    <section className="flex min-h-[calc(100svh-12rem)] min-w-0 flex-col gap-3.5 text-ink" aria-busy={!screen}>
+    // 한 줄 모양은 720 너비로 가운데. 태블릿 두 칸은 앱 폭을 다 쓰고, 위에 붙는 묶음(117)과 위아래 8을 뺀 화면 높이를 꽉 채운다
+    <section className="mx-auto flex min-h-[calc(100svh-12rem)] w-full max-w-180 min-w-0 flex-col gap-3.5 text-ink has-[[data-split]]:h-[max(22rem,calc(100dvh-133px))] has-[[data-split]]:min-h-0 has-[[data-split]]:max-w-none scroll-mt-[125px]" aria-busy={!screen}>
       {screen?.view.error && <ErrorCard code={screen.view.error} />}
       {screen && <Content {...screen} />}
     </section>

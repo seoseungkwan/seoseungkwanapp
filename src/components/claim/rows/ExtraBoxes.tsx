@@ -104,7 +104,7 @@ function PickRow({ pick, locked, full, phone, onPick }: { pick: ExtraPick; locke
   const off = locked || pick.more === true || pick.sent === true || (full && !pick.on)
   return (
     <li>
-      <label className={`flex items-start gap-2 text-small ${off ? 'text-ink-2' : 'cursor-pointer text-ink'}`}>
+      <label className={`flex items-start gap-2 text-small ${phone ? 'py-1.5' : ''} ${off ? 'text-ink-2' : 'cursor-pointer text-ink'}`}>
         <span className={`${ds.checkboxWrap} mt-0.5`}>
           <input type="checkbox" aria-label={`${pick.code} ${pick.name}`.trim()} className={ds.checkbox} checked={pick.on || pick.sent === true} disabled={off} onChange={(event) => onPick(pick.code, event.target.checked)} />
           <Icon name="check" size={16} className={ds.checkboxMark} />
@@ -120,8 +120,9 @@ function PickRow({ pick, locked, full, phone, onPick }: { pick: ExtraPick; locke
   )
 }
 
-function DxBox({ picks, locked, today, phone, onPick }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; phone: boolean; onPick(code: string, on: boolean): void | Promise<void> }) {
+function DxBox({ picks, locked, today, phone, onPick, onTyping }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; phone: boolean; onPick(code: string, on: boolean): void | Promise<void>; onTyping?(typing: boolean): void }) {
   const [text, setText] = useState('')
+  useEffect(() => onTyping?.(text !== ''), [text, onTyping])
   const [error, setError] = useState<string | null>(null)
   /** 방금 적어 넣은 코드: 답을 받고도 목록에 없으면 그 까닭을 보인다(AC-18503.4) */
   const [asked, setAsked] = useState<string | null>(null)
@@ -160,7 +161,7 @@ function DxBox({ picks, locked, today, phone, onPick }: { picks: readonly ExtraP
             setText(event.target.value)
             if (phone) setError(null)
           }} />
-        <button type="submit" className={`${ds.button.secondarySmall} shrink-0`} disabled={locked || full}>
+        <button type="submit" className={`${ds.button.secondarySmall} shrink-0 ${phone ? 'pointer-coarse:h-11' : ''}`} disabled={locked || full}>
           코드 넣기
         </button>
       </form>
@@ -175,7 +176,7 @@ function DxBox({ picks, locked, today, phone, onPick }: { picks: readonly ExtraP
   )
 }
 
-export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, onNote, onRemake, onPick }: {
+export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, wide = false, onNote, onRemake, onPick, onTyping }: {
   name: string
   extra: VisitExtra
   /** 같은 날 진료가 여럿이라(또는 도우미가 그렇다고 해서) 비트에서 직접 넣어야 하는 사람(AC-18505.2) */
@@ -186,15 +187,19 @@ export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, 
   locked: boolean
   /** 폰 ④-2는 작업 파일에 바로 쓰지 않고 [저장] 전까지 화면에서만 고친다. */
   phone?: boolean
+  /** 태블릿 자세히(AC-19117.2): 자리가 넓으면 두 칸을 나란히 둔다 */
+  wide?: boolean
   onNote(code: string, text: string): void
   /** [문구로 다시 만들기] · [문구로 바꾸기] */
   onRemake?(code: string): void
   /** 고르거나 뺀다. 답을 받은 뒤 끝나는 약속이면 [코드 넣기]가 그때 결과를 본다 */
   onPick(code: string, on: boolean): void | Promise<void>
+  /** 상병 코드를 적고 [코드 넣기]를 아직 누르지 않았나(AC-19117.3) */
+  onTyping?(typing: boolean): void
 }) {
   return (
-    <section aria-label={`${name} 특정내역 · 상병`} className="flex shrink-0 flex-col gap-2">
-      {manual && <p className="rounded-control bg-warning-soft px-3 py-2 text-small text-warning">같은 날 진료가 여럿이라 특정내역 · 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>}
+    <section aria-label={`${name} 특정내역 · 상병`} className={wide ? 'grid shrink-0 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] items-start gap-3' : 'flex shrink-0 flex-col gap-2'}>
+      {manual && <p className="col-span-full rounded-control bg-warning-soft px-3 py-2 text-small text-warning">같은 날 진료가 여럿이라 특정내역 · 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>}
       {extra.notes.length > 0 && (
         <div role="group" aria-label="특정내역 메모" className={boxClass}>
           <b className={title}>특정내역 메모</b>
@@ -206,7 +211,7 @@ export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, 
       {extra.medicaid ? (
         <p className={`${boxClass} text-small text-ink-2`}>보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>
       ) : (
-        <DxBox picks={extra.picks} locked={locked} today={today} phone={phone} onPick={onPick} />
+        <DxBox picks={extra.picks} locked={locked} today={today} phone={phone} onPick={onPick} onTyping={onTyping} />
       )}
     </section>
   )

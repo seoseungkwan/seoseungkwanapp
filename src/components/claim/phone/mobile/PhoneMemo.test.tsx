@@ -126,13 +126,14 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
       ring?.()
     })
   }
-  async function reply(say: PcSay) {
-    row.pcSeen = new Date(time).toISOString()
+  /** PC의 답. elapsed: 그만큼 잠들었다 깬 첫 묻기에 함께 온다 */
+  async function reply(say: PcSay, elapsed = 0) {
+    row.pcSeen = new Date(time + elapsed).toISOString()
     const id = ++serial
     const msg = sealed('pc-' + id)
     msgs.push({ id, ...msg })
     client.open.mockResolvedValueOnce(structuredClone(say))
-    await tick()
+    await tick(elapsed)
     expect(client.open).toHaveBeenLastCalledWith((await keys.load('phone'))?.key, LINK, expect.objectContaining(msg))
   }
   async function sent(ask: PhoneAsk) {
@@ -1189,5 +1190,450 @@ describe('REQ-19116 자동 승인', () => {
     await p.reply(list([lee]))
     expect(screen.getByRole('switch', { name: /이가영/, checked: true })).toBeTruthy()
     expect(p.client.approve).not.toHaveBeenCalled()
+  })
+})
+
+describe('REQ-19117 태블릿 두 칸', () => {
+  /** 창 너비와 화면 크기. 돌리면 창 너비가 바뀐다 */
+  function device(width: number, height: number) {
+    vi.stubGlobal('innerWidth', width)
+    vi.stubGlobal('screen', { width, height })
+  }
+  const detail = () => within(screen.getByRole('region', { name: '고른 사람' }))
+  const people = () => within(screen.getByRole('list', { name: '넣을 메모' })).getAllByRole('listitem')
+  const pick = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + name) }))
+  const memoBox = () => detail().getByRole('textbox', { name: '청구메모' }) as HTMLTextAreaElement
+  const locked = (element: Element) => element.closest('[inert]') !== null
+  const LOCK = '고친 글은 그 PC에 저장돼요. 저장하거나 되돌리면 다른 분을 볼 수 있어요.'
+  const choi: PhoneItem = { ...park, id: 'd'.repeat(64), c: '5'.repeat(64), name: '최도윤', memo: 'Lt SNB 시행함\n둘째 줄', old: { how: 'replace', text: '어깨 충격파' } }
+
+  it('AC-19117.1 왼쪽에 제목 · 알약 · 사람 줄, 오른쪽에 첫 사람의 자세히, 아래에 자동 승인과 넣기를 한 화면에 보인다', async () => {
+    device(1280, 800)
+    await showList([kim, lee, choi])
+    expect(exact('12월 22일 · 넣을 메모 3명')).toBeTruthy()
+    expect(exact('넣기 2')).toBeTruthy()
+    expect(exact('비트 메모 바꿈 1')).toBeTruthy()
+    expect(exact('누르면 자세히 나와요')).toBeTruthy()
+    // 줄마다 이름 · 꼬리표 · 메모 첫 줄만
+    expect(people().map((row) => row.textContent)).toEqual(['김민수Lt L4,5 MBB 시행함', '이가영⚠ 규칙 경고Rt shoulder ESWT 시행', '최도윤비트 메모 바꿈Lt SNB 시행함'])
+    expect(within(people()[1]).getByRole('switch', { name: '이가영', checked: false })).toBeTruthy()
+    expect(detail().getByRole('heading', { name: '김민수 12/22' })).toBeTruthy()
+    expect(memoBox().value).toBe(kim.memo)
+    expect(autoSwitch()).toBeTruthy()
+    expect(button('2명 비트에 넣기').disabled).toBe(false)
+    expect(button('모두 켜기')).toBeTruthy()
+    expect(screen.queryByText('메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.')).toBeNull()
+  })
+
+  it.each([
+    ['세로로 든 폰', 412, 915],
+    ['가로로 돌린 폰', 915, 412],
+    ['좁게 든 작은 태블릿', 600, 960],
+  ])('AC-19117.1 %s은 폰 모양 그대로다', async (_, width, height) => {
+    device(width, height)
+    await showList()
+    expect(screen.queryByRole('region', { name: '고른 사람' })).toBeNull()
+    expect(exact('메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.')).toBeTruthy()
+    fireEvent.click(exact(kim.memo))
+    expect(exact('김민수 · 12월 22일')).toBeTruthy()
+  })
+
+  it('AC-19117.2 줄이나 앞 분 · 다음 분으로 고른 사람의 경고 · 증상 · 상병 · 처방 · 비트 메모 · 특정내역 · 넣을 상병을 보인다', async () => {
+    device(800, 1280)
+    await showList([kim, lee, choi, { ...choi, id: 'e'.repeat(64), name: '정하은', old: { how: 'append', text: '앞선 글' } }, { ...kim, id: 'f'.repeat(64), name: '강지호', only: true, memo: '' }])
+    expect(button('‹ 앞 분').disabled).toBe(true)
+    expect(detail().getByText('가상 허리 통증 3개월째')).toBeTruthy()
+    expect(detail().getByText('M5136')).toBeTruthy()
+    expect(detail().getByText('가상 신경차단술')).toBeTruthy()
+    expect(detail().getByRole('group', { name: '특정내역 메모' })).toBeTruthy()
+    expect(detail().getByRole('group', { name: '넣을 상병' })).toBeTruthy()
+    click('다음 분 ›')
+    expect(detail().getByRole('heading', { name: '이가영 12/22' })).toBeTruthy()
+    expect(detail().getByText(lee.warns[0])).toBeTruthy()
+    expect(button('‹ 앞 분').disabled).toBe(false)
+    pick('최도윤')
+    expect(detail().getByText('비트에 있는 메모 — 넣으면 지우고 새 메모로 바꿔요')).toBeTruthy()
+    expect(detail().getByText('어깨 충격파').className).toContain('line-through')
+    expect(memoBox().value).toBe(choi.memo)
+    pick('정하은')
+    expect(detail().getByText('비트에 있는 메모 — 이 글 뒤에 새 메모를 붙여요')).toBeTruthy()
+    expect(detail().getByText('앞선 글').className).not.toContain('line-through')
+    click('다음 분 ›')
+    expect(detail().getByText('청구메모는 비트에 넣었어요 · 특정내역 · 상병만 넣어요')).toBeTruthy()
+    expect(button('다음 분 ›').disabled).toBe(true)
+  })
+
+  it('AC-19117.3 고치면 저장하거나 되돌릴 때까지 목록 · 앞/다음 분 · 아래 줄을 잠그고, 되돌리면 아무것도 보내지 않고 풀린다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    p.client.seal.mockClear()
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    expect(locked(people()[0])).toBe(false)
+    expect(locked(button('2명 비트에 넣기'))).toBe(false)
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    expect(exact(LOCK)).toBeTruthy()
+    expect(locked(people()[0])).toBe(true)
+    expect(locked(button('모두 켜기'))).toBe(true)
+    expect(locked(button('2명 비트에 넣기'))).toBe(true)
+    expect(locked(autoSwitch())).toBe(true)
+    expect(button('다음 분 ›').disabled).toBe(true)
+    expect(locked(memoBox())).toBe(false)
+    click('되돌리기')
+    expect(memoBox().value).toBe(kim.memo)
+    expect(screen.queryByText(LOCK)).toBeNull()
+    expect(locked(people()[0])).toBe(false)
+    expect(locked(button('2명 비트에 넣기'))).toBe(false)
+    // 특정내역 · 상병만 바꿔도 같다
+    fireEvent.click(detail().getByRole('checkbox', { name: /^M7510 / }))
+    expect(locked(button('2명 비트에 넣기'))).toBe(true)
+    fireEvent.click(detail().getByRole('checkbox', { name: /^M7510 / }))
+    expect(locked(button('2명 비트에 넣기'))).toBe(false)
+    expect(p.client.seal).not.toHaveBeenCalled()
+  })
+
+  it('AC-19117.3 고치는 동안은 자동 승인이 저절로 부르지 않고, 되돌리면 다시 부른다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(2)
+    expect(memoBox().value).toBe('고치는 중')
+    click('되돌리기')
+    await later(p, 0)
+    expect(autoAsks(p)).toBe(3)
+  })
+
+  it('AC-19117.3 고치는 중에 돌려 좁아져도 두 칸과 고친 글이 남고, 되돌리면 폰 모양이 된다', async () => {
+    device(960, 600)
+    await showList()
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    vi.stubGlobal('innerWidth', 600)
+    fireEvent(window, new Event('resize'))
+    expect(memoBox().value).toBe('고치는 중')
+    click('되돌리기')
+    expect(screen.queryByRole('region', { name: '고른 사람' })).toBeNull()
+    // 폰 모양에서 고치는 중에 넓어져도 고친 글이 남는다
+    fireEvent.click(exact(kim.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '좁게 고치는 중' } })
+    vi.stubGlobal('innerWidth', 960)
+    fireEvent(window, new Event('resize'))
+    expect(textbox('청구메모').value).toBe('좁게 고치는 중')
+    click('취소')
+    expect(screen.getByRole('region', { name: '고른 사람' })).toBeTruthy()
+  })
+
+  it('AC-19117.4 저장은 바뀐 것만 보내고 새 목록에서 같은 사람을 고른 채 새 글을 보이며, 없어졌으면 첫 사람이다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    pick('박서진')
+    fireEvent.change(memoBox(), { target: { value: 'Rt knee IA 시행' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: park.id, memo: 'Rt knee IA 시행' })
+    expect(memoBox().readOnly).toBe(true)
+    expect(button('저장').disabled).toBe(true)
+    await p.reply(list([kim, { ...park, c: '9'.repeat(64), memo: 'PC가 돌려준 글' }, lee]))
+    expect(detail().getByRole('heading', { name: '박서진 12/22' })).toBeTruthy()
+    expect(memoBox().value).toBe('PC가 돌려준 글')
+    expect(memoBox().readOnly).toBe(false)
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    fireEvent.change(memoBox(), { target: { value: '한 번 더' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: park.id, memo: '한 번 더' })
+    await p.reply(list([kim, lee]))
+    expect(detail().getByRole('heading', { name: '김민수 12/22' })).toBeTruthy()
+  })
+
+  it('AC-19117.4 PC가 고치기를 못 했다고 답하면 고친 글을 남긴 채 오류 카드를 보이고 다시 저장할 수 있다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    fireEvent.change(memoBox(), { target: { value: '남아야 하는 글' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo: '남아야 하는 글' })
+    await p.reply({ k: 'error', code: 'E-PHONE-BUSY', about: 'edit' })
+    expect(screen.getByText(errorInfo('E-PHONE-BUSY').what)).toBeTruthy()
+    expect(memoBox().value).toBe('남아야 하는 글')
+    expect(button('저장').disabled).toBe(false)
+  })
+
+  it('AC-19117.4 아무도 누르지 않고 첫 사람을 고쳐 저장해도, 새 목록의 차례가 바뀌면 그 사람을 그대로 보인다', async () => {
+    device(1280, 800)
+    const p = await showList([kim, park])
+    fireEvent.change(memoBox(), { target: { value: '첫 사람 글' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo: '첫 사람 글' })
+    await p.reply(list([park, { ...kim, c: '8'.repeat(64), memo: '첫 사람 글' }]))
+    expect(detail().getByRole('heading', { name: '김민수 12/22' })).toBeTruthy()
+    expect(memoBox().value).toBe('첫 사람 글')
+  })
+
+  it('AC-19117.3 상병 코드를 적고 [코드 넣기]를 누르지 않은 것도 고치는 중으로 잠그고 저장을 막는다. 넣거나 되돌리면 풀린다', async () => {
+    device(1280, 800)
+    const typing = '적던 상병 코드는 [코드 넣기]를 누르거나 지워 주세요.'
+    const code = () => detail().getByRole('textbox', { name: '상병 코드' }) as HTMLInputElement
+    const p = await showList([kim, park])
+    p.client.seal.mockClear()
+    fireEvent.change(code(), { target: { value: 'M17' } })
+    expect(exact(typing)).toBeTruthy()
+    expect(locked(button('2명 비트에 넣기'))).toBe(true)
+    expect(button('저장').disabled).toBe(true)
+    click('되돌리기')
+    expect(code().value).toBe('')
+    expect(locked(button('2명 비트에 넣기'))).toBe(false)
+    fireEvent.change(code(), { target: { value: 'M1711' } })
+    click('코드 넣기')
+    expect(exact(LOCK)).toBeTruthy()
+    expect(button('저장').disabled).toBe(false)
+    expect(p.client.seal).not.toHaveBeenCalled()
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, picks: [{ code: 'M1711', on: true }] })
+  })
+
+  const AWAY = () => screen.queryByText('오류 번호 E-PHONE-AWAY')
+  it('AC-19117.6 고치는 중에 PC 연락이 2분 넘게 끊겨도 고친 글이 남고, 돌아와도 자동 승인이 고치기 전 글을 보내지 않는다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...kim, date: TODAY }], TODAY))
+    await waitFor(() => expect(approvals(p)).toHaveLength(1))
+    await p.reply(busy('input'))
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    await p.tick(AWAY_MS + 1)
+    expect(memoBox().value).toBe('고치는 중')
+    expect(AWAY()).toBeTruthy()
+    await later(p, FIVE)
+    expect(memoBox().value).toBe('고치는 중')
+    expect(AWAY()).toBeNull()
+    expect(approvals(p)).toHaveLength(1)
+    expect(autoAsks(p)).toBe(2)
+    // 되돌리면 그때부터 다시 저절로 부른다
+    click('되돌리기')
+    await later(p, 0)
+    expect(autoAsks(p)).toBe(3)
+  })
+
+  it('AC-19117.6 저장에 2분 넘게 답이 없으면 고친 글과 오류 카드를 두고 다시 저장할 수 있다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    fireEvent.change(memoBox(), { target: { value: '답 없는 저장' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo: '답 없는 저장' })
+    await later(p, AWAY_MS + 1)
+    expect(memoBox().value).toBe('답 없는 저장')
+    await later(p, 5000)
+    expect(AWAY()).toBeTruthy()
+    expect(button('저장').disabled).toBe(false)
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo: '답 없는 저장' })
+    expect(AWAY()).toBeNull()
+    await p.reply(list([{ ...kim, c: '7'.repeat(64), memo: '답 없는 저장' }, park]))
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    expect(memoBox().value).toBe('답 없는 저장')
+  })
+
+  const saved = (memo: string): PcSay => list([{ ...kim, c: '7'.repeat(64), memo }, park])
+  /** 첫 사람 메모를 고쳐 저장을 보낸 상태 */
+  async function saveMemo(p: Phone, memo: string) {
+    fireEvent.change(memoBox(), { target: { value: memo } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo })
+  }
+
+  it.each([
+    ['잠들었다 깬 첫 묻기에 답이 함께 오면', async (p: Phone) => p.reply(saved('저장된 글'), AWAY_MS + 1)],
+    ['답이 2분을 넘겨 따로 오면', async (p: Phone) => {
+      await later(p, AWAY_MS + 1)
+      expect(AWAY()).toBeTruthy()
+      await p.reply(saved('저장된 글'))
+    }],
+  ])('AC-19117.6 [저장] 뒤 %s 그 글이 저장된 목록을 받고 오류 카드를 지운다', async (_, answer) => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, '저장된 글')
+    await answer(p)
+    expect(AWAY()).toBeNull()
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    expect(memoBox().value).toBe('저장된 글')
+  })
+
+  it('AC-19117.6 답이 없던 저장 뒤에 더 고쳐 저장하면, 늦게 온 앞 저장의 답을 새 저장의 답으로 받지 않는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, 'A')
+    await later(p, AWAY_MS + 1)
+    await saveMemo(p, 'AB')
+    await p.reply(saved('A'))
+    expect(memoBox().value).toBe('AB')
+    expect(memoBox().readOnly).toBe(true)
+    await p.reply(saved('AB'))
+    expect(memoBox().value).toBe('AB')
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+  })
+
+  it('AC-19117.6 답이 없던 저장 뒤 더 고친 글이 있으면 늦게 온 앞 저장의 목록이 그 글을 지우지 않는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, 'A')
+    await later(p, AWAY_MS + 1)
+    fireEvent.change(memoBox(), { target: { value: 'AB' } })
+    await p.reply(saved('A'))
+    expect(memoBox().value).toBe('AB')
+    expect(button('저장').disabled).toBe(false)
+  })
+
+  it('AC-19117.6 앞 저장의 답이 끝내 오지 않아도 다시 저장하면 받는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, 'A')
+    await later(p, AWAY_MS + 1)
+    await saveMemo(p, 'AB')
+    await p.reply(saved('AB')) // 앞 저장(A)의 답으로 보고 건너뛴다
+    await later(p, AWAY_MS + 1)
+    expect(button('저장').disabled).toBe(false)
+    await saveMemo(p, 'ABC')
+    await p.reply(saved('ABC'))
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    expect(memoBox().value).toBe('ABC')
+  })
+
+  it('AC-19117.6 저장됐는지 모르거나 PC가 그 사람을 못 찾으면, 되돌리기 · 취소가 날짜 고르기로 보내 다시 불러오게 한다', async () => {
+    device(1280, 800)
+    const silent = await showList()
+    await saveMemo(silent, 'A')
+    await later(silent, AWAY_MS + 1)
+    click('되돌리기')
+    await silent.sent(ASK)
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    expect(AWAY()).toBeNull()
+    cleanup()
+
+    const gone = await showList()
+    await saveMemo(gone, 'A')
+    await gone.reply({ k: 'error', code: 'E-PHONE-GONE', about: 'edit' })
+    expect(memoBox().value).toBe('A')
+    click('되돌리기')
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    cleanup()
+
+    device(412, 915)
+    const small = await showList()
+    fireEvent.click(exact(kim.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: 'A' } })
+    click('저장')
+    await small.reply({ k: 'error', code: 'E-PHONE-GONE', about: 'edit' })
+    expect(textbox('청구메모').value).toBe('A')
+    click('취소')
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+  })
+
+  it('AC-19117.6 다시 저장을 보내지 못했으면, 늦게 온 앞 저장의 답이 새로 고친 글을 지우거나 자동으로 들어가지 않는다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    const save = async (memo: string) => {
+      fireEvent.change(memoBox(), { target: { value: memo } })
+      await act(async () => click('저장'))
+    }
+    await save('A')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: 'A' })
+    await later(p, AWAY_MS + 1)
+    p.server.send.mockRejectedValueOnce(new Error('E-PHONE-LINK'))
+    await save('AB')
+    await waitFor(() => expect(button('저장').disabled).toBe(false))
+    await p.reply(list([{ ...lee, date: TODAY, on: true, warns: [], c: '7'.repeat(64), memo: 'A' }], TODAY))
+    expect(memoBox().value).toBe('AB')
+    expect(approvals(p)).toHaveLength(0)
+  })
+
+  it('AC-19117.6 자동 승인이 켜진 채 저장됐는지 모르는 글을 되돌리면, 자동 승인을 끄고 까닭을 보인다', async () => {
+    device(1280, 800)
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...lee, date: TODAY }], TODAY))
+    fireEvent.change(memoBox(), { target: { value: 'A' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: 'A' })
+    await later(p, AWAY_MS + 1)
+    const asks = autoAsks(p)
+    click('되돌리기')
+    await p.sent(ASK)
+    await p.reply(state())
+    expect(autoSwitch().getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText('오류 번호 E-PHONE-RECHECK')).toBeTruthy()
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(asks)
+    expect(approvals(p)).toHaveLength(0)
+  })
+
+  it('AC-19117.6 저장을 누르지 않고 끊겼을 때 되돌리면 오류 카드도 바로 없어진다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    await p.tick(AWAY_MS + 1)
+    expect(AWAY()).toBeTruthy()
+    click('되돌리기')
+    expect(AWAY()).toBeNull()
+  })
+
+  it('AC-19117.6 폰 고치기도 연락이 끊겨도 글이 남고, 취소하면 ⑧로 간다', async () => {
+    const p = await showList()
+    fireEvent.click(exact(kim.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '폰에서 고치는 중' } })
+    await p.tick(AWAY_MS + 1)
+    expect(textbox('청구메모').value).toBe('폰에서 고치는 중')
+    expect(AWAY()).toBeTruthy()
+    click('취소')
+    await p.tick(1000)
+    expect(screen.getByText(/분째 답이 없어요$/)).toBeTruthy()
+  })
+
+  it('AC-19117.6 자동 승인을 켜는 일이 고치기 시작한 뒤에 끝나면 고치기 전 글을 보내지 않는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    const save = p.keys.setAuto
+    let finish = () => {}
+    vi.spyOn(p.keys, 'setAuto').mockImplementation(async (link, on) => {
+      await new Promise<void>((resolve) => { finish = resolve })
+      return save(link, on)
+    })
+    fireEvent.click(autoSwitch())
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    await act(async () => finish())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    expect(p.client.approve).not.toHaveBeenCalled()
+    expect(memoBox().value).toBe('고치는 중')
+  })
+
+  it('AC-19117.1 목록이 오면 두 칸을 화면에 맞춰 밀고, 아래 줄은 화면 바닥에 붙어 늘 보인다', async () => {
+    device(1280, 800)
+    const moved: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { moved.push(this) }
+    try {
+      await showList()
+      expect(moved.at(-1)?.tagName).toBe('SECTION')
+      const foot = button('2명 비트에 넣기').closest('[data-foot]')!
+      expect(foot.className.split(/\s+/)).toEqual(expect.arrayContaining(['sticky', 'bottom-0']))
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  it('AC-19117.5 비트에 넣기는 가운데 확인 창을 거쳐 켠 사람만 승인한다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    click('2명 비트에 넣기')
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getByText('비트에 청구메모를 넣을까요?')).toBeTruthy()
+    expect(sheet.className.split(/\s+/)).toEqual(expect.arrayContaining(['m-auto']))
+    expect(locked(people()[0])).toBe(true)
+    fireEvent.click(within(sheet).getByRole('button', { name: '취소' }))
+    expect(p.client.approve).not.toHaveBeenCalled()
+    click('모두 켜기')
+    click('3명 비트에 넣기')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '넣기' }))
+    await waitFor(() => expect(p.client.approve).toHaveBeenCalledTimes(1))
+    expect(JSON.stringify(p.client.approve.mock.calls[0])).toContain(lee.id)
   })
 })

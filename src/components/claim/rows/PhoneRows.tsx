@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { cleanNote, noteSize, pendingExtra } from '@/lib/precheck/extras'
 import type { PhoneAsk, PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
@@ -37,41 +37,47 @@ function Lines({ title, count, children }: { title: string; count?: number; chil
   )
 }
 
-/** 증상 · 상병 · 처방내역(시안 p-list-full · p-edit-full): 접지 않는다. 없는 칸은 제목째 그리지 않는다 */
-function VisitLines({ item }: { item: PhoneItem }) {
-  return (
-    <>
-      {item.chart.length > 0 && (
-        <Lines title="증상">
-          {item.chart.map((line, i) => <span key={i} className="text-body leading-normal break-words whitespace-pre-wrap text-ink">{line.text}</span>)}
-        </Lines>
-      )}
-      {item.dx.length > 0 && (
-        <Lines title="상병" count={item.dx.length}>
-          {item.dx.map((dx, i) => {
-            const role = dxRole(dx).replace('상병', '')
-            return (
-              <span key={i} className="flex items-start gap-2 text-body text-ink">
-                {role && <span className={`mt-0.5 shrink-0 rounded-tile border px-1.5 text-caption ${dx.m === true ? 'border-accent-rim text-accent-strong' : 'border-line-strong text-muted'}`}>{role}</span>}
-                <span className="min-w-0 break-words"><b className="font-semibold">{dx.c}</b> {dx.n}</span>
-              </span>
-            )
-          })}
-        </Lines>
-      )}
-      {item.rx.length > 0 && (
-        <Lines title="처방내역" count={item.rx.length}>
-          {item.rx.map((rx, i) => (
-            <span key={i} className="flex justify-between gap-2.5 text-body text-ink">
-              <span className="min-w-0 break-words">{rx.name}</span>
-              <span className={`shrink-0 text-small tabular-nums ${rx.benefit ? 'text-muted' : 'text-warning'}`}>×{rx.qty ?? '?'}{!rx.benefit && ' · 비급여'}</span>
-            </span>
-          ))}
-        </Lines>
-      )}
-    </>
+// 증상 · 상병 · 처방내역(시안 p-list-full · p-edit-full): 접지 않는다. 없는 칸은 제목째 그리지 않는다
+export function ChartLines({ item }: { item: PhoneItem }) {
+  return item.chart.length > 0 && (
+    <Lines title="증상">
+      {item.chart.map((line, i) => <span key={i} className="text-body leading-normal break-words whitespace-pre-wrap text-ink">{line.text}</span>)}
+    </Lines>
   )
 }
+
+export function DxLines({ item }: { item: PhoneItem }) {
+  return item.dx.length > 0 && (
+    <Lines title="상병" count={item.dx.length}>
+      {item.dx.map((dx, i) => {
+        const role = dxRole(dx).replace('상병', '')
+        return (
+          <span key={i} className="flex items-start gap-2 text-body text-ink">
+            {role && <span className={`mt-0.5 shrink-0 rounded-tile border px-1.5 text-caption ${dx.m === true ? 'border-accent-rim text-accent-strong' : 'border-line-strong text-muted'}`}>{role}</span>}
+            <span className="min-w-0 break-words"><b className="font-semibold">{dx.c}</b> {dx.n}</span>
+          </span>
+        )
+      })}
+    </Lines>
+  )
+}
+
+export function RxLines({ item }: { item: PhoneItem }) {
+  return item.rx.length > 0 && (
+    <Lines title="처방내역" count={item.rx.length}>
+      {item.rx.map((rx, i) => (
+        <span key={i} className="flex justify-between gap-2.5 text-body text-ink">
+          <span className="min-w-0 break-words">{rx.name}</span>
+          <span className={`shrink-0 text-small tabular-nums ${rx.benefit ? 'text-muted' : 'text-warning'}`}>×{rx.qty ?? '?'}{!rx.benefit && ' · 비급여'}</span>
+        </span>
+      ))}
+    </Lines>
+  )
+}
+
+const VisitLines = ({ item }: { item: PhoneItem }) => <><ChartLines item={item} /><DxLines item={item} /><RxLines item={item} /></>
+
+export const ONLY_EXTRA = '청구메모는 비트에 넣었어요 · 특정내역 · 상병만 넣어요'
 
 export function PhoneCard({ item, on, onToggle, onEdit }: {
   item: PhoneItem
@@ -102,7 +108,7 @@ export function PhoneCard({ item, on, onToggle, onEdit }: {
           </>
         )}
         <span className="w-full rounded-tile border border-line bg-canvas px-3 py-2.5 text-body leading-relaxed whitespace-pre-wrap text-ink">
-          {item.only ? '청구메모는 비트에 넣었어요 · 특정내역 · 상병만 넣어요' : item.memo}
+          {item.only ? ONLY_EXTRA : item.memo}
         </span>
         {summary && <span className="text-small text-accent-strong">{summary}</span>}
       </button>
@@ -116,12 +122,8 @@ export function PhoneCard({ item, on, onToggle, onEdit }: {
 
 export type PhoneChanges = Pick<Extract<PhoneAsk, { k: 'edit' }>, 'memo' | 'notes' | 'picks'>
 
-export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
-  item: PhoneItem
-  onSave(changes: PhoneChanges): void
-  onCancel(): void
-  saving?: boolean
-}) {
+/** 저장 전까지 화면에만 있는 고친 글. 폰 고치기(④-2)와 태블릿 자세히가 함께 쓴다 */
+export function useDraft(item: PhoneItem) {
   const [memo, setMemo] = useState(item.memo)
   const [extra, setExtra] = useState(item.extra)
 
@@ -139,48 +141,88 @@ export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
     })
   }
 
-  // 누른 순서 대신 처음 받은 값과 비교한다. 되돌린 칸과 새로 더했다가 뺀 코드는 보내지 않는다.
-  function save() {
-    const changes: PhoneChanges = {}
-    if (memo !== item.memo) changes.memo = memo
-    const notes = extra?.notes.flatMap(({ code, text }) => {
-      const before = item.extra?.notes.find((row) => row.code === code)?.text ?? ''
-      return cleanNote(text) === cleanNote(before) ? [] : [{ code, text: cleanNote(text) }]
-    })
-    const picks = extra?.picks.flatMap(({ code, on }) =>
-      on === (item.extra?.picks.find((row) => row.code === code)?.on ?? false) ? [] : [{ code, on }])
-    if (notes?.length) changes.notes = notes
-    // PC는 고친 순서로 하나씩 적용한다. 고를 수 있는 수를 채웠다면 먼저 빼야 한다.
-    if (picks?.length) changes.picks = picks.sort((a, b) => Number(a.on) - Number(b.on))
-    if (Object.keys(changes).length) onSave(changes)
-    else onCancel()
+  function reset() {
+    setMemo(item.memo)
+    setExtra(item.extra)
   }
+
+  // 누른 순서 대신 처음 받은 값과 비교한다. 되돌린 칸과 새로 더했다가 뺀 코드는 보내지 않는다.
+  const changes: PhoneChanges = {}
+  if (memo !== item.memo) changes.memo = memo
+  const notes = extra?.notes.flatMap(({ code, text }) => {
+    const before = item.extra?.notes.find((row) => row.code === code)?.text ?? ''
+    return cleanNote(text) === cleanNote(before) ? [] : [{ code, text: cleanNote(text) }]
+  })
+  const picks = extra?.picks.flatMap(({ code, on }) =>
+    on === (item.extra?.picks.find((row) => row.code === code)?.on ?? false) ? [] : [{ code, on }])
+  if (notes?.length) changes.notes = notes
+  // PC는 고친 순서로 하나씩 적용한다. 고를 수 있는 수를 채웠다면 먼저 빼야 한다.
+  if (picks?.length) changes.picks = picks.sort((a, b) => Number(a.on) - Number(b.on))
+
+  return {
+    memo, setMemo, extra, changeNote, pick, reset, changes,
+    dirty: Object.keys(changes).length > 0,
+    /** 특정내역이 비트 칸보다 길면 저장하지 못한다 */
+    over: !!extra?.notes.some((note) => noteSize(cleanNote(note.text)).over),
+  }
+}
+
+/** 고친 글을 위에 알린다(없으면 null). 받는 쪽은 같은 글인지만 보고 풀어 쓰지 않는다(AC-19117.3 · .6) */
+export function useTellDraft(changes: PhoneChanges, typing: boolean, onDraft?: (text: string | null) => void) {
+  const text = typing || Object.keys(changes).length > 0 ? JSON.stringify([changes, typing]) : null
+  useEffect(() => {
+    onDraft?.(text)
+    return () => onDraft?.(null)
+  }, [text, onDraft])
+}
+
+export function PhoneWarns({ warns }: { warns: readonly string[] }) {
+  return warns.length > 0 && (
+    <div className="flex flex-col gap-1 rounded-card border border-warning-edge bg-warning-soft px-3 py-2.5 text-body text-warning">
+      <b className="font-semibold">⚠ 규칙 경고</b>
+      {warns.map((warning, i) => <span key={i}>{warning}</span>)}
+    </div>
+  )
+}
+
+export function MemoArea({ memo, onChange, readOnly, rows = 2 }: { memo: string; onChange(memo: string): void; readOnly: boolean; rows?: number }) {
+  return (
+    <textarea aria-label="청구메모" autoComplete="off" spellCheck={false} maxLength={4000}
+      className={`${ds.input.replace('max-md:h-11 ', '')} resize-y`} rows={Math.max(rows, memo.split('\n').length)}
+      value={memo} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+  )
+}
+
+export function PhoneEdit({ item, onSave, onCancel, onDraft, saving = false }: {
+  item: PhoneItem
+  onSave(changes: PhoneChanges): void
+  onCancel(): void
+  onDraft?(text: string | null): void
+  saving?: boolean
+}) {
+  const draft = useDraft(item)
+  const { extra } = draft
+  useTellDraft(draft.changes, false, onDraft)
 
   return (
     <>
       <h1 className={phoneUi.heading}>{item.name} · {monthDay(item.date)}</h1>
-      {item.warns.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-card border border-warning-edge bg-warning-soft px-3 py-2.5 text-body text-warning">
-          <b className="font-semibold">⚠ 규칙 경고</b>
-          {item.warns.map((warning, i) => <span key={i}>{warning}</span>)}
-        </div>
-      )}
+      <PhoneWarns warns={item.warns} />
       <label className="flex flex-col gap-2 rounded-card border border-line bg-canvas px-3 py-2.5 text-body">
         <b className="font-semibold">청구메모</b>
-        <textarea aria-label="청구메모" autoComplete="off" spellCheck={false} maxLength={4000}
-          className={`${ds.input.replace('max-md:h-11 ', '')} resize-y`} rows={Math.max(2, memo.split('\n').length)}
-          value={memo} readOnly={saving} onChange={(event) => setMemo(event.target.value)} />
+        <MemoArea memo={draft.memo} readOnly={saving} onChange={draft.setMemo} />
       </label>
       {extra && (
         <ExtraBoxes phone name={item.name} extra={extra} manual={item.manual} today={item.today}
-          locked={saving} onNote={changeNote} onPick={pick} />
+          locked={saving} onNote={draft.changeNote} onPick={draft.pick} />
       )}
       {item.chart.length + item.dx.length + item.rx.length > 0 && (
         <div className={`${phoneUi.panel} gap-3`}><VisitLines item={item} /></div>
       )}
       <p className={phoneUi.note}>고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.</p>
       <div className={phoneUi.dock}>
-        <button type="button" className={phoneUi.primary} disabled={saving || extra?.notes.some((note) => noteSize(cleanNote(note.text)).over)} onClick={save}>저장</button>
+        <button type="button" className={phoneUi.primary} disabled={saving || draft.over}
+          onClick={() => draft.dirty ? onSave(draft.changes) : onCancel()}>저장</button>
         <button type="button" className={phoneUi.ghost} disabled={saving} onClick={onCancel}>취소</button>
       </div>
     </>
