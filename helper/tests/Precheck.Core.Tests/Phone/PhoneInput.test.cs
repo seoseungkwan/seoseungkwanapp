@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using Precheck.Core.Bit;
 using Precheck.Core.Input;
 using Precheck.Core.Phone;
 using Precheck.Core.Tests.Bit;
@@ -44,7 +45,28 @@ internal sealed class RemoteRig : IDisposable
         Phone.Links.Save(new PhoneLink(Link, Signer.PublicKey, "Android 폰", Now.AddDays(-1)));
         Approvals = NewApprovals();
         Input.Phone = Approvals;
+        // 비트 내원 줄(차트번호 · 내원일 · 보험): 적어 둔 내원번호는 그 줄, 아니면 보낸 줄 그대로인 맞는 내원이다
+        Input.Bit.Session.Answer(Sql.ExtraVisitSql, args =>
+        {
+            var visit = ((string)args["@visit"]!).TrimStart();
+            VisitReads.Add(visit);
+            if (BitVisits.TryGetValue(visit, out var row)) return row == null ? new List<object?[]>() : new List<object?[]> { row };
+            return Input.Current.Where(item => item.VisitKey == visit).Take(1)
+                .Select(item => new object?[] { item.Chart, item.Date.Replace("-", ""), "00" }).ToList();
+        });
     }
+
+    /// <summary>폰 묶음 사람: 내원 열쇠가 비트 내원번호 모양(숫자)이다. 차트번호 · 이름 · 날짜 · 메모는 Sample.Item(n)과 같다.</summary>
+    public static InputItem Person(int n, string? memo = null) =>
+        Sample.Item(n, memo: memo, visitKey: (700000 + n).ToString(CultureInfo.InvariantCulture));
+
+    public static List<InputItem> People(int count) => Enumerable.Range(1, count).Select(n => Person(n)).ToList();
+
+    /// <summary>내원번호 → 비트에서 읽힐 내원 줄(차트번호, yyyyMMdd, 보험). null이면 줄이 없다. 적지 않은 내원번호는 보낸 줄과 맞는 내원이다.</summary>
+    public Dictionary<string, object?[]?> BitVisits { get; } = new Dictionary<string, object?[]?>(StringComparer.Ordinal);
+
+    /// <summary>내원 확인 SQL(Sql.ExtraVisitSql)이 받은 내원번호(앞 빈칸 뗀 것).</summary>
+    public List<string> VisitReads { get; } = new List<string>();
 
     public WiringRig Input { get; } = new WiringRig();
     public PhoneRig Phone { get; } = new PhoneRig();
@@ -133,6 +155,23 @@ internal sealed class AckJournal : IBatchJournal
     public void SaveResults(InputOutcome outcome) => inner.SaveResults(outcome);
 }
 
+/// <summary>입력 결과를 저장하지 못하는 기록(E-STORE-FAILED): 묶음은 finished인 채 번호가 붙는다(InputCommands WithCode).</summary>
+internal sealed class ResultsFailJournal : IBatchJournal
+{
+    private readonly IBatchJournal inner;
+
+    public ResultsFailJournal(IBatchJournal inner) => this.inner = inner;
+
+    public JournalScan Scan() => inner.Scan();
+    public void SaveAcks(IReadOnlyList<string> hashes) => inner.SaveAcks(hashes);
+    public void Mark(InputItem item, JournalState state) => inner.Mark(item, state);
+    public JournalState? LastState(InputItem item) => inner.LastState(item);
+    public void SaveOriginal(InputItem item, string text) => inner.SaveOriginal(item, text);
+    public void SaveNoteOriginal(InputItem item, string code, string text) => inner.SaveNoteOriginal(item, code, text);
+    public string? LastOriginal(InputItem item) => inner.LastOriginal(item);
+    public void SaveResults(InputOutcome outcome) => throw new BitException(BitErrors.StoreFailed);
+}
+
 public class PhoneInputTests
 {
     private static void NobodyOpened(RemoteRig rig)
@@ -149,7 +188,7 @@ public class PhoneInputTests
     public void ValidBatchRuns()
     {
         using var rig = new RemoteRig();
-        var items = Sample.Items(2);
+        var items = RemoteRig.People(2);
         var replies = rig.Send(rig.Approve(items), 0, 2, items);
         var result = WiringRig.Result(replies);
         Assert.Equal("finished", result.GetProperty("status").GetString());
@@ -164,7 +203,7 @@ public class PhoneInputTests
     [Fact(DisplayName = "AC-19110.1 서명이 틀리면(다른 기관기호 · 다른 짝 id · 다른 열쇠 · 고친 서명) 아무도 열지 않고 E-PHONE-SIGN이다")]
     public void WrongSignatureRefused()
     {
-        var items = Sample.Items(1);
+        var items = RemoteRig.People(1);
         using (var rig = new RemoteRig())
         {
             Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(rig.Approve(items, institution: Synthetic.OtherInstitution), 0, 1, items)));
@@ -200,7 +239,7 @@ public class PhoneInputTests
     [Fact(DisplayName = "AC-19110.1 짝이 없으면(모르는 짝 id · 끊은 짝 · 승인 검사 없음) 아무도 열지 않고 E-PHONE-NOT-PAIRED다")]
     public void UnknownLinkNotPaired()
     {
-        var items = Sample.Items(1);
+        var items = RemoteRig.People(1);
         using (var rig = new RemoteRig())
         {
             const string unknown = "11111111-2222-4333-8444-555555555555";
@@ -226,7 +265,7 @@ public class PhoneInputTests
     [Fact(DisplayName = "AC-19110.2 새 승인의 때가 PC 시계와 10분 넘게 다르면(앞 · 뒤) E-PHONE-SIGN이고, 10분까지는 받는다")]
     public void StaleApprovalRefused()
     {
-        var items = Sample.Items(1);
+        var items = RemoteRig.People(1);
         using (var rig = new RemoteRig())
         {
             var approval = rig.Approve(items);
@@ -252,12 +291,12 @@ public class PhoneInputTests
     public void OlderThanLastRefused()
     {
         using var rig = new RemoteRig();
-        var first = Sample.Items(1);
+        var first = RemoteRig.People(1);
         var approval = rig.Approve(first);
         Assert.Equal("finished", WiringRig.Result(rig.Send(approval, 0, 1, first)).GetProperty("status").GetString());
         Assert.Equal(approval.At, rig.Phone.Links.Find(RemoteRig.Link)!.LastAt);
 
-        var next = new[] { Sample.Item(2) };
+        var next = new[] { RemoteRig.Person(2) };
         Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(rig.Approve(next, at: approval.At), 0, 1, next)));
         Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(rig.Approve(next, at: approval.At - 1), 0, 1, next)));
         Assert.False(rig.Input.Ui.Bit.ContainsKey(next[0].Chart));
@@ -275,7 +314,7 @@ public class PhoneInputTests
     public void SameApprovalNextChunks()
     {
         using var rig = new RemoteRig();
-        var everyone = Sample.Items(4);
+        var everyone = RemoteRig.People(4);
         var approval = rig.Approve(everyone);
         var first = everyone.Take(2).ToList();
         var second = everyone.Skip(2).ToList();
@@ -297,11 +336,11 @@ public class PhoneInputTests
     public void NotInApprovalRefused()
     {
         using var rig = new RemoteRig();
-        var seen = Sample.Item(1);
-        var changed = Sample.Item(1, memo: "PC에서 고친 메모");
-        var stranger = Sample.Item(2);
+        var seen = RemoteRig.Person(1);
+        var changed = RemoteRig.Person(1, memo: "PC에서 고친 메모");
+        var stranger = RemoteRig.Person(2);
         // 승인 목록은 두 사람(of ≤ all 수를 지키려고): seen과 묶음에 오지 않는 다른 한 사람
-        var approval = rig.Approve(new[] { seen, Sample.Item(3) });
+        var approval = rig.Approve(new[] { seen, RemoteRig.Person(3) });
         Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 0, 2, new[] { changed })));
         Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 0, 2, new[] { seen, stranger })));
         NobodyOpened(rig);
@@ -315,7 +354,7 @@ public class PhoneInputTests
     public void PcOnlyFieldsRefused(string field)
     {
         using var rig = new RemoteRig();
-        var items = Sample.Items(1);
+        var items = RemoteRig.People(1);
         var approval = rig.Approve(items);
         var replies = rig.Send(approval, 0, 1, items, fields =>
         {
@@ -335,7 +374,7 @@ public class PhoneInputTests
     public void ChunkNumbersRefused(int from, int of)
     {
         using var rig = new RemoteRig();
-        var items = Sample.Items(2);
+        var items = RemoteRig.People(2);
         Assert.Equal("E-HELPER-BAD-MESSAGE", RemoteRig.ErrorOf(rig.Send(rig.Approve(items), from, of, items)));
         NobodyOpened(rig);
     }
@@ -351,7 +390,7 @@ public class PhoneInputTests
     public void RemoteShapeRefused(string field, string value)
     {
         using var rig = new RemoteRig();
-        var items = Sample.Items(1);
+        var items = RemoteRig.People(1);
         var replies = rig.Send(rig.Approve(items), 0, 1, items, fields =>
         {
             var remote = (Dictionary<string, object?>)fields["remote"]!;
@@ -368,8 +407,8 @@ public class PhoneInputTests
     {
         using var rig = new RemoteRig();
         rig.Input.NoAsk.TurnOn();
-        var other = Sample.Item(1);
-        var empty = Sample.Item(2);
+        var other = RemoteRig.Person(1);
+        var empty = RemoteRig.Person(2);
         rig.Input.Ui.Bit[other.Chart] = "직원이 넣은 다른 메모";
         var items = new[] { other, empty };
 
@@ -388,7 +427,7 @@ public class PhoneInputTests
     {
         using var rig = new RemoteRig();
         rig.Input.Confirm.Tick = true;
-        var items = Sample.Items(2);
+        var items = RemoteRig.People(2);
         WiringRig.Result(rig.Send(rig.Approve(items), 0, 2, items));
         Assert.False(rig.Input.NoAsk.IsOn);
         Assert.Empty(rig.Input.Confirm.Shown);
@@ -406,7 +445,7 @@ public class PhoneInputTests
     {
         using var rig = new RemoteRig();
         rig.Input.WrapJournal = journal => new AckJournal(journal);
-        var items = Sample.Items(2);
+        var items = RemoteRig.People(2);
 
         var result = WiringRig.Result(rig.Send(rig.Approve(items), 0, 2, items));
 
@@ -433,7 +472,7 @@ public class PhoneInputTests
         var window = new RecordingWindow();
         var opened = new List<int>();
         rig.Input.PhoneProgress = of => { opened.Add(of); return window; };
-        var everyone = Sample.Items(5);
+        var everyone = RemoteRig.People(5);
         var chunk = everyone.Skip(2).ToList();
 
         var replies = rig.Send(rig.Approve(everyone), 2, 5, chunk);
@@ -470,7 +509,7 @@ public class PhoneInputTests
         {
             if (call == "save") window.Pressed = true;
         };
-        var items = Sample.Items(3);
+        var items = RemoteRig.People(3);
 
         var result = WiringRig.Result(rig.Send(rig.Approve(items), 0, 3, items));
 
@@ -478,5 +517,182 @@ public class PhoneInputTests
         Assert.Equal(1, rig.Input.Ui.Saves);
         Assert.Equal(("완료", "입력"), WiringRig.Row(result, items[0].VisitKey));
         Assert.Equal(new[] { (0, 3), (1, 3) }, window.Updates);
+    }
+
+    // ---- fix-round1 H1 · AC-19111.3 묶음 끝의 멈추기 ------------------------------------------------------------
+
+    [Fact(DisplayName = "AC-19111.3 폰 묶음(7명 중 첫 5명)의 마지막 사람을 저장하는 동안 도우미 [멈추기]를 누르면 남은 사람이 있어 그 묶음은 stopped다(다음 묶음이 가지 않게)")]
+    public void StopDuringLastPersonOfChunk()
+    {
+        using var rig = new RemoteRig();
+        var window = new RecordingWindow();
+        rig.Input.PhoneProgress = _ => window;
+        rig.Input.Ui.OnCall = (call, number) =>
+        {
+            if (call == "save" && number == 5) window.Pressed = true;
+        };
+        var everyone = RemoteRig.People(7);
+        var first = everyone.Take(5).ToList();
+
+        var result = WiringRig.Result(rig.Send(rig.Approve(everyone), 0, 7, first));
+
+        Assert.Equal("stopped", result.GetProperty("status").GetString());
+        Assert.Equal("E-INPUT-STOPPED", result.GetProperty("code").GetString());
+        Assert.Equal(5, rig.Input.Ui.Saves);
+        foreach (var item in first) Assert.Equal(("완료", "입력"), WiringRig.Row(result, item.VisitKey));
+    }
+
+    [Fact(DisplayName = "AC-19111.3 마지막 묶음의 마지막 사람을 저장하는 동안 누른 [멈추기]는 남은 사람이 없어 finished 그대로다")]
+    public void StopDuringLastPersonOfLastChunk()
+    {
+        using var rig = new RemoteRig();
+        var everyone = RemoteRig.People(7);
+        var approval = rig.Approve(everyone);
+        Assert.Equal("finished", WiringRig.Result(rig.Send(approval, 0, 7, everyone.Take(5).ToList())).GetProperty("status").GetString());
+
+        var window = new RecordingWindow();
+        rig.Input.PhoneProgress = _ => window;
+        rig.Input.Ui.OnCall = (call, number) =>
+        {
+            if (call == "save" && number == 7) window.Pressed = true;
+        };
+        var result = WiringRig.Result(rig.Send(approval, 5, 7, everyone.Skip(5).ToList()));
+
+        Assert.Equal("finished", result.GetProperty("status").GetString());
+        Assert.Equal(7, rig.Input.Ui.Saves);
+    }
+
+    // ---- fix-round1 H2 · AC-19110.2 멈춘 · 실패한 승인 닫기 -----------------------------------------------------
+
+    [Fact(DisplayName = "AC-19110.2 묶음이 멈추면(7명 중 첫 묶음 5명) 그 승인을 닫는다: 같은 승인으로 나머지 2명을 보내면 아무도 열지 않고 E-PHONE-SIGN이다")]
+    public void StoppedApprovalClosed()
+    {
+        using var rig = new RemoteRig();
+        var window = new RecordingWindow();
+        rig.Input.PhoneProgress = _ => window;
+        // 넷째 사람을 저장하는 동안 [멈추기]: 다섯째는 열지 않고 묶음이 멈춘다
+        rig.Input.Ui.OnCall = (call, number) =>
+        {
+            if (call == "save" && number == 4) window.Pressed = true;
+        };
+        var everyone = RemoteRig.People(7);
+        var approval = rig.Approve(everyone);
+        Assert.Equal("stopped", WiringRig.Result(rig.Send(approval, 0, 7, everyone.Take(5).ToList())).GetProperty("status").GetString());
+        var opens = rig.Input.Ui.Opens;
+        rig.Input.PhoneProgress = null;
+        rig.Input.Ui.OnCall = null;
+        var rest = everyone.Skip(5).ToList();
+
+        Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 5, 7, rest)));
+        Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 0, 2, rest)));
+        Assert.Equal(opens, rig.Input.Ui.Opens);
+        foreach (var item in rest) Assert.False(rig.Input.Ui.Bit.ContainsKey(item.Chart));
+    }
+
+    [Fact(DisplayName = "AC-19110.2 묶음이 실패로 끝나면(입력 결과 저장 실패 E-STORE-FAILED · 입력 기록을 열지 못함) 그 승인을 닫는다: 같은 승인의 다음 묶음은 E-PHONE-SIGN이다")]
+    public void FailedApprovalClosed()
+    {
+        var everyone = RemoteRig.People(7);
+        using (var rig = new RemoteRig())
+        {
+            var approval = rig.Approve(everyone);
+            rig.Input.WrapJournal = journal => new ResultsFailJournal(journal);
+            var first = WiringRig.Result(rig.Send(approval, 0, 7, everyone.Take(5).ToList()));
+            Assert.Equal("finished", first.GetProperty("status").GetString());
+            Assert.Equal("E-STORE-FAILED", first.GetProperty("code").GetString());
+
+            rig.Input.WrapJournal = null;
+            Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 5, 7, everyone.Skip(5).ToList())));
+            Assert.Equal(5, rig.Input.Ui.Opens);
+        }
+        using (var rig = new RemoteRig())
+        {
+            var approval = rig.Approve(everyone);
+            rig.Input.WrapJournal = _ => throw new BitException(BitErrors.StoreFailed);
+            Assert.Equal("E-STORE-FAILED", RemoteRig.ErrorOf(rig.Send(approval, 0, 7, everyone.Take(5).ToList())));
+
+            rig.Input.WrapJournal = null;
+            Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 5, 7, everyone.Skip(5).ToList())));
+            Assert.Equal(0, rig.Input.Ui.Opens);
+        }
+    }
+
+    [Fact(DisplayName = "AC-19110.2 같은 승인은 바로 다음 묶음(from = 앞서 받은 사람 수)만 받는다: 다른 자리로 남은 사람을 보내면 E-PHONE-SIGN이고, 틀린 묶음은 승인을 바꾸지 않는다")]
+    public void SameApprovalOnlyNextChunk()
+    {
+        using var rig = new RemoteRig();
+        var everyone = RemoteRig.People(7);
+        var approval = rig.Approve(everyone);
+        var rest = everyone.Skip(5).ToList();
+        Assert.Equal("finished", WiringRig.Result(rig.Send(approval, 0, 7, everyone.Take(5).ToList())).GetProperty("status").GetString());
+
+        Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 0, 2, rest)));
+        Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(rig.Send(approval, 3, 7, rest)));
+        foreach (var item in rest) Assert.False(rig.Input.Ui.Bit.ContainsKey(item.Chart));
+
+        Assert.Equal("finished", WiringRig.Result(rig.Send(approval, 5, 7, rest)).GetProperty("status").GetString());
+        Assert.Equal(7, rig.Input.Ui.Opens);
+    }
+
+    // ---- fix-round1 H4 · AC-19110.3 승인한 내원과 여는 차트 -----------------------------------------------------
+
+    [Fact(DisplayName = "AC-19110.3 폰 묶음의 사람은 내원번호가 비트에서 그 차트 · 날짜의 내원일 때만 연다: 다른 차트 · 다른 날 · 없는 내원 · 내원번호 모양 아님이면 열지 않고 확인 필요(차트를 열지 못함 · PC에서 확인)다")]
+    public void RemoteVisitMustMatchChart()
+    {
+        using var rig = new RemoteRig();
+        var good = RemoteRig.Person(1);
+        var otherChart = RemoteRig.Person(2);
+        var otherDay = RemoteRig.Person(3);
+        var missing = RemoteRig.Person(4);
+        var odd = Sample.Item(5, visitKey: "v5");
+        rig.BitVisits[otherChart.VisitKey] = new object?[] { "900099", otherChart.Date.Replace("-", ""), "00" };
+        rig.BitVisits[otherDay.VisitKey] = new object?[] { otherDay.Chart, "20261026", "00" };
+        rig.BitVisits[missing.VisitKey] = null;
+        var items = new[] { good, otherChart, otherDay, missing, odd };
+
+        var result = WiringRig.Result(rig.Send(rig.Approve(items), 0, 5, items));
+
+        Assert.Equal("finished", result.GetProperty("status").GetString());
+        Assert.Equal(("완료", "입력"), WiringRig.Row(result, good.VisitKey));
+        foreach (var item in new[] { otherChart, otherDay, missing, odd })
+        {
+            Assert.Equal(("확인 필요", "차트를 열지 못함 · PC에서 확인"), WiringRig.Row(result, item.VisitKey));
+            Assert.False(rig.Input.Ui.Bit.ContainsKey(item.Chart));
+        }
+        Assert.Equal(1, rig.Input.Ui.Opens);
+        Assert.NotEmpty(rig.Input.Ui.Written);
+        Assert.All(rig.Input.Ui.Written, text => Assert.Equal(good.Memo, text));
+        Assert.Contains(otherChart.VisitKey, rig.VisitReads);
+        Assert.DoesNotContain("v5", rig.VisitReads);
+    }
+
+    [Fact(DisplayName = "AC-19110.3 폰 묶음의 내원을 비트에서 읽지 못하면(확인할 수 없음) 아무도 열지 않고 모두 확인 필요(차트를 열지 못함 · PC에서 확인)다")]
+    public void RemoteVisitUnreadable()
+    {
+        using var rig = new RemoteRig();
+        rig.Input.Bit.Session.Fail(Sql.ExtraVisitSql, BitErrors.ReadFailed);
+        var items = RemoteRig.People(2);
+
+        var result = WiringRig.Result(rig.Send(rig.Approve(items), 0, 2, items));
+
+        Assert.Equal("finished", result.GetProperty("status").GetString());
+        foreach (var item in items) Assert.Equal(("확인 필요", "차트를 열지 못함 · PC에서 확인"), WiringRig.Row(result, item.VisitKey));
+        Assert.Equal(0, rig.Input.Ui.Opens);
+        Assert.Empty(rig.Input.Ui.Written);
+    }
+
+    [Fact(DisplayName = "AC-19110.3 PC 묶음(remote 없음 · PC 확인 창 길)은 내원 확인을 하지 않고 지금처럼 연다")]
+    public void PcBatchSkipsVisitCheck()
+    {
+        using var rig = new RemoteRig();
+        var item = RemoteRig.Person(1);
+        rig.BitVisits[item.VisitKey] = null;
+        rig.Input.EditPayload = null;
+
+        var (_, result) = rig.Input.Run(item);
+
+        Assert.Equal(("완료", "입력"), WiringRig.Row(result, item.VisitKey));
+        Assert.Single(rig.Input.Confirm.Shown);
+        Assert.Empty(rig.VisitReads);
     }
 }

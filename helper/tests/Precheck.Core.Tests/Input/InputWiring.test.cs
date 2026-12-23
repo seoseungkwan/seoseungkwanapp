@@ -60,6 +60,9 @@ internal sealed class WiringRig : IDisposable
 
     public static string Key(InputItem item) => item.Chart + "|" + item.Date;
 
+    /// <summary>지금 보내는 묶음의 줄(가짜 비트 DB가 답을 지을 때 쓴다).</summary>
+    public IReadOnlyList<InputItem> Current => current;
+
     public void Refuse(NoAnswer kind)
     {
         switch (kind)
