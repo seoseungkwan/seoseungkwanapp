@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 · 폰 · 태블릿 늘 연결</title>
+<style>
+  :root {
+    --canvas: #0A0B0E; --surface: #141417; --raised: #1C1C21; --line: #2C2C34; --line-strong: #3C3C46;
+    --muted: #ACACB9; --ink: #F8F8FB; --accent: #5B9BFF; --accent-strong: #93BDFF; --accent-soft: #1C2330; --accent-rim: #2F4467;
+    --positive: #90EDAC; --positive-soft: #143124; --positive-edge: #244439;
+    --negative: #FF9FB0; --negative-soft: #3B1E27; --negative-edge: #502D37;
+    --warning: #FFD477; --warning-soft: #382A17; --warning-edge: #524024;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #050608; color: var(--ink); font-family: Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 28px; padding: 24px; justify-content: center; }
+  .cap { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .cap b { color: var(--ink); }
+  /* 폰 */
+  .phone { width: 412px; min-height: 860px; background: var(--canvas); border: 1px solid var(--line); border-radius: 28px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .bar { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--canvas); }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), #2F6BD8); }
+  .tabs { display: flex; gap: 6px; overflow: hidden; font-size: 14px; color: var(--muted); }
+  .tabs span { padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+  .tabs .on { background: var(--accent-soft); color: var(--accent-strong); border: 1px solid var(--accent-rim); }
+  .body { padding: 18px 16px 120px; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+  h1 { font-size: 22px; line-height: 1.35; margin: 2px 0 0; font-weight: 600; letter-spacing: -0.01em; }
+  h1 em { font-style: normal; color: var(--accent-strong); }
+  .lead { font-size: 14px; color: var(--muted); line-height: 1.55; margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  .steps li { display: flex; gap: 12px; font-size: 15px; line-height: 1.5; }
+  .num { flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-rim); color: var(--accent-strong); font-size: 13px; display: grid; place-items: center; font-weight: 600; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 14px; font-size: 16px; font-weight: 600; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); width: 100%; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #06101F; }
+  .btn.ghost { background: transparent; color: var(--muted); border-color: transparent; height: 44px; font-weight: 500; font-size: 14px; }
+  .btn.danger { background: var(--negative-soft); border-color: var(--negative-edge); color: var(--negative); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .kv { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .kv .row span:first-child { color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--positive); margin-right: 6px; vertical-align: 1px; }
+  .dot.off { background: var(--warning); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 15px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+  .chip small { color: var(--muted); font-size: 12px; }
+  .note { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0; }
+  .code { font-size: 44px; font-weight: 600; letter-spacing: 0.08em; text-align: center; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .wait { text-align: center; font-size: 14px; color: var(--muted); }
+  .sum { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
+  .pill.go { color: var(--accent-strong); border-color: var(--accent-rim); background: var(--accent-soft); }
+  .pill.warn { color: var(--warning); border-color: var(--warning-edge); background: var(--warning-soft); }
+  .pill.ok { color: var(--positive); border-color: var(--positive-edge); background: var(--positive-soft); }
+  .memo { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .memo.offc { opacity: 0.62; }
+  .memo .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .who { font-size: 16px; font-weight: 600; }
+  .who small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .rx { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .text { background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; }
+  .tog { flex: none; width: 52px; height: 30px; border-radius: 999px; background: var(--accent); position: relative; margin-top: 2px; }
+  .tog::after { content: ''; position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 999px; background: #fff; }
+  .tog.off { background: var(--line-strong); }
+  .tog.off::after { right: auto; left: 3px; background: var(--muted); }
+  .extra { font-size: 13px; color: var(--accent-strong); }
+  .sec { display: flex; flex-direction: column; gap: 4px; }
+  .sec .h { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; }
+  .sec .h small { font-weight: 400; margin-left: 4px; }
+  .sec p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+  .dxl { display: flex; gap: 8px; font-size: 14px; line-height: 1.45; }
+  .dxl b { font-weight: 600; flex: none; }
+  .dxl .r { flex: none; font-size: 12px; color: var(--accent-strong); border: 1px solid var(--accent-rim); border-radius: 6px; padding: 0 5px; height: 20px; line-height: 18px; margin-top: 1px; }
+  .dxl .r.sub { color: var(--muted); border-color: var(--line-strong); }
+  .rxl { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; line-height: 1.45; }
+  .rxl span:last-child { flex: none; color: var(--muted); font-size: 13px; }
+  .rxl .nb { color: var(--warning); }
+  .old { border: 1px dashed var(--warning-edge); background: var(--warning-soft); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .old .h { font-size: 12px; font-weight: 600; color: var(--warning); }
+  .old p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; text-decoration: line-through; }
+  .newh { font-size: 12px; font-weight: 600; color: var(--accent-strong); margin-bottom: -4px; }
+  .autorow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 4px; }
+  .autorow b { display: block; font-size: 15px; font-weight: 600; }
+  .autorow span.d { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 2px; }
+  .box { background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .box b.t { font-size: 14px; font-weight: 600; }
+  .box label { font-size: 13px; color: var(--muted); }
+  .box label b { color: var(--ink); font-weight: 600; }
+  .area { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; min-height: 64px; }
+  .area.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .must { font-size: 13px; font-weight: 600; }
+  .pick { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+  .cb { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); margin-top: 1px; display: grid; place-items: center; font-size: 13px; color: #06101F; }
+  .cb.on { background: var(--accent); border-color: var(--accent); }
+  .pick .m { color: var(--muted); }
+  .addrow { display: flex; gap: 8px; }
+  .addrow .area { flex: 1; min-height: 0; height: 40px; padding: 8px 12px; color: var(--muted); }
+  .addrow .btn { width: auto; height: 40px; padding: 0 14px; font-size: 14px; }
+  .warnbox { border: 1px solid var(--warning-edge); background: var(--warning-soft); color: var(--warning); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 4px; }
+  .warnline { font-size: 13px; color: var(--warning); display: flex; gap: 6px; line-height: 1.45; }
+  .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 22px; background: linear-gradient(to top, var(--canvas) 70%, transparent); display: flex; flex-direction: column; gap: 6px; }
+  .sheetveil { position: absolute; inset: 0; background: rgba(0,0,0,0.55); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--raised); border-top: 1px solid var(--line-strong); border-radius: 22px 22px 0 0; padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .grab { width: 40px; height: 4px; border-radius: 999px; background: var(--line-strong); margin: 0 auto 6px; }
+  .sheet h3 { font-size: 19px; margin: 0; font-weight: 600; }
+  .sheet ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+  .ring { width: 150px; height: 150px; border-radius: 999px; margin: 18px auto 6px; background: conic-gradient(var(--accent) 0 36%, var(--line) 36% 100%); display: grid; place-items: center; }
+  .ring div { width: 124px; height: 124px; border-radius: 999px; background: var(--canvas); display: grid; place-items: center; text-align: center; font-size: 30px; font-weight: 600; }
+  .ring small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .res { display: flex; flex-direction: column; gap: 8px; }
+  .resline { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .resline span:last-child { color: var(--warning); text-align: right; }
+  .alert { border: 1px solid var(--warning-edge); background: var(--warning-soft); color: var(--warning); border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.55; }
+  /* PC */
+  .pc { width: 1440px; background: var(--canvas); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
+  .pcbar { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid var(--line); }
+  .pcbar .tabs { font-size: 14px; }
+  .pcbody { padding: 28px 40px 40px; display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 28px; min-height: 520px; }
+  .ghostlist { display: flex; flex-direction: column; gap: 10px; }
+  .ghostlist div { height: 54px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+  .pcside .card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .pcside .btn { height: 44px; font-size: 15px; }
+  .win { position: absolute; left: 470px; top: 150px; width: 470px; background: #F3F3F3; color: #1B1B1B; border: 1px solid #9A9A9A; box-shadow: 0 18px 60px rgba(0,0,0,0.6); font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; }
+  .win .t { height: 32px; background: #FFFFFF; border-bottom: 1px solid #DADADA; display: flex; align-items: center; padding: 0 12px; font-size: 12px; }
+  .win .c { padding: 18px 20px; font-size: 13px; line-height: 1.6; }
+  .win .big { font-size: 34px; font-weight: 700; letter-spacing: 0.08em; text-align: center; margin: 10px 0; }
+  .win .b { display: flex; justify-content: flex-end; gap: 8px; padding: 0 20px 16px; }
+  .win .b span { min-width: 84px; height: 28px; border: 1px solid #ADADAD; background: #E1E1E1; display: grid; place-items: center; font-size: 12px; }
+  .win .b span.def { border-color: #0078D7; background: #E5F1FB; }
+  .notice { position: absolute; right: 24px; bottom: 24px; width: 360px; background: #F3F3F3; color: #1B1B1B; border: 1px solid #9A9A9A; box-shadow: 0 12px 40px rgba(0,0,0,0.5); font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; font-size: 13px; }
+  .notice .c { padding: 12px 14px; line-height: 1.55; }
+  .notice .b { display: flex; justify-content: flex-end; padding: 0 14px 12px; }
+  .notice .b span { min-width: 84px; height: 28px; border: 1px solid #ADADAD; background: #E1E1E1; display: grid; place-items: center; font-size: 12px; }
+  .hide { display: none !important; }
+  .step { font-size: 13px; color: var(--accent-strong); font-weight: 600; }
+  .hr { height: 1px; background: var(--line); margin: 2px 0; }
+  .chrome { position: absolute; left: 400px; top: 84px; width: 520px; background: var(--canvas); border: 1px solid #55555F; border-radius: 10px; overflow: hidden; box-shadow: 0 24px 80px rgba(0,0,0,0.75); }
+  .chrome .t { height: 34px; background: #2A2B30; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; font-size: 12px; color: #D5D5DD; }
+  .chrome .c { padding: 30px 34px 32px; display: flex; flex-direction: column; gap: 16px; }
+  .chrome h1 { font-size: 24px; }
+  .g { width: 20px; height: 20px; border-radius: 999px; background: #fff; color: #1a73e8; display: grid; place-items: center; font-weight: 700; font-size: 13px; margin-right: 10px; }
+  .desk { min-height: 520px; background: linear-gradient(160deg, #16324F, #0B1826); position: relative; }
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: rgba(12,14,20,0.86); }
+  .desk .notice { bottom: 60px; }
+  .deskmsg { position: absolute; left: 40px; top: 36px; color: #C9D6E4; font-size: 14px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="gallery" id="g">
+<section data-s="off">
+  <p class="cap"><b>PC ①</b> 지금 화면에 단추 하나가 더 생겨요 (청구 탭 오른쪽)</p>
+  <div class="pc"><div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody"><div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card"><h2>폰으로 넣기 <span class="pill ok" style="margin-left:6px">연결됨</span></h2><div class="kv"><div class="row"><span>폰</span><span>Android 폰 · 12월 23일 연결</span></div><div class="row"><span>마지막 연락</span><span>방금</span></div></div><span class="btn">연결 끊기</span><p class="note">지금은 이 탭을 닫으면 폰에서 넣을 수 없어요.</p><div class="hr"></div><p class="note" style="color:var(--ink)">웹앱을 닫아도, 다른 화면을 보고 있어도 넣을 수 있게 할까요?</p><span class="btn primary">늘 연결 켜기</span></div></div>
+    </div>
+  </div>
+</section>
+<section data-s="login">
+  <p class="cap"><b>PC ②</b> [늘 연결 켜기]를 누르면 작은 창이 떠요 — 처음 한 번만 로그인</p>
+  <div class="pc"><div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody"><div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card"><h2>폰으로 넣기</h2><p class="note">새로 뜬 창에서 로그인해 주세요. 끝나면 그 창은 저절로 닫혀요.</p><span class="btn">취소</span></div></div>
+    </div><div class="chrome"><div class="t"><span>서승관 · 늘 연결</span><span>✕</span></div><div class="c">
+      <h1>이 PC에서 <em>한 번만</em> 로그인해 주세요.</h1>
+      <p class="lead">웹앱을 닫아도 이 PC가 폰 · 태블릿과 이어져 있게 해요. 지금 쓰는 계정으로 로그인하면 이 창은 저절로 닫혀요.</p>
+      <span class="btn" style="background:#fff;color:#1B1B1B;border-color:#fff"><span class="g">G</span>Google로 로그인</span>
+      <p class="note">이 병원에 쓰는 PC에서만 켜 주세요.</p>
+    </div></div>
+  </div>
+</section>
+<section data-s="on">
+  <p class="cap"><b>PC ③</b> 켜진 뒤 — 이 탭을 닫아도 돼요</p>
+  <div class="pc"><div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody"><div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card"><h2>폰으로 넣기 <span class="pill ok" style="margin-left:6px">늘 연결됨</span></h2><div class="kv"><div class="row"><span>폰</span><span>Android 폰 · 12월 24일 연결</span></div><div class="row"><span>마지막 연락</span><span>방금</span></div></div><span class="btn">연결 끊기</span><div class="hr"></div><div class="kv"><div class="row"><span>태블릿</span><span>Android 태블릿 · 12월 24일 연결</span></div><div class="row"><span>마지막 연락</span><span>3분 전</span></div></div><span class="btn">연결 끊기</span><p class="note">웹앱을 닫아도 폰 · 태블릿에서 넣을 수 있어요. PC는 켜져 있고 윈도우에 로그인돼 있어야 해요.</p><span class="btn">폰 · 태블릿 더 연결하기</span><span class="btn ghost">늘 연결 끄기</span></div></div>
+    </div>
+  </div>
+</section>
+<section data-s="lost">
+  <p class="cap"><b>PC ④</b> 로그인이 풀렸을 때</p>
+  <div class="pc"><div class="pcbar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span><span>예약</span><span>재고</span></div></div>
+    <div class="pcbody"><div><h1 style="font-size:26px">확인할 메모가 <em>14건</em> 남았어요.</h1><div class="ghostlist" style="margin-top:20px"><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pcside"><div class="card"><h2>폰으로 넣기 <span class="pill warn" style="margin-left:6px">멈춤</span></h2><div class="alert">로그인이 풀려 폰에서 넣을 수 없어요.<br>[다시 로그인]을 누르면 작은 창이 떠요. 폰은 다시 연결하지 않아도 돼요.</div><span class="btn primary">다시 로그인</span><span class="btn ghost">늘 연결 끄기</span></div></div>
+    </div>
+  </div>
+</section>
+<section data-s="desk">
+  <p class="cap"><b>PC ⑤</b> 웹앱이 꺼져 있을 때 폰에서 [넣기]를 누르면 — PC 오른쪽 아래 작은 창(지금과 같은 창)</p>
+  <div class="pc"><div class="desk"><p class="deskmsg">웹앱이 꺼져 있어도 폰에서 누르면 넣기 시작해요.<br>비트가 꺼져 있으면 저절로 켜고, 외래환자 · 기간 · 검색까지 누른 뒤 넣어요.</p>
+    <div class="notice"><div class="c"><b>폰에서 청구메모를 넣는 중이에요 (5/14명)</b><br>끝날 때까지 이 PC의 마우스 · 키보드를 쓰지 말아 주세요.</div><div class="b"><span>멈추기</span></div></div>
+    <div class="taskbar"></div></div></div>
+</section>
+<section data-s="phone">
+  <p class="cap"><b>폰 · 태블릿</b> 늘 연결을 켠 뒤 처음 한 번 — 다시 연결</p>
+  <div class="phone" style="min-height:640px">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>이 폰을 <em>한 번만</em> 다시 연결해 주세요.</h1>
+      <p class="lead">PC에서 늘 연결을 켰어요. 다시 연결하면 그 뒤로는 PC에서 웹앱을 열어 두지 않아도 돼요.</p>
+      <div class="card"><ol class="steps">
+        <li><span class="num">1</span><span>비트 PC 앞에서 아래 <b>[이 폰 연결]</b>을 누르세요.</span></li>
+        <li><span class="num">2</span><span>폰과 PC에 같은 숫자 6개가 나오면, PC에 뜬 창에서 <b>[연결]</b>을 누르세요.</span></li>
+      </ol></div>
+    </div>
+    <div class="dock"><span class="btn primary">이 폰 연결</span></div>
+  </div>
+</section>
+</div>
+<script>
+  const s = new URLSearchParams(location.search).get('s')
+  if (s) document.querySelectorAll('[data-s]').forEach((el) => { if (el.dataset.s !== s) el.classList.add('hide') })
+</script>
+</body>
+</html>
