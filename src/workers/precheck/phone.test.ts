@@ -449,7 +449,7 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     expect(lastDone(made)).toMatchObject({ status: 'stopped', entered: 2, left: 5 })
     const done = await pcSays(made, { k: 'done' })
     expect(done).toMatchObject({ k: 'done', entered: 2, stopped: true, code: 'E-INPUT-STOPPED' })
-    if (done?.k !== 'done') throw new Error('끝 글 없음')
+    if (!done || !('k' in done) || done.k !== 'done') throw new Error('끝 글 없음')
     expect(done.lines).toHaveLength(3)
     expect(done.left).toBe(2)
     expect(done.lines.length + done.left).toBe(5)
