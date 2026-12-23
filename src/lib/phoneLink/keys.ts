@@ -1,0 +1,179 @@
+import { deriveKey, isPublicKey, makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
+import { isLinkId, PhoneLinkError } from './errors'
+
+// 폰 짝 열쇠 보관(specs/phone-memo REQ-19103, design.md 2-1 · 4-5 · 5-2). 이 브라우저 IndexedDB에만 둔다.
+// 비밀 열쇠(ECDH · ECDSA)와 잠금 열쇠(AES-GCM)는 꺼낼 수 없는 CryptoKey 그대로 넣는다(structured clone). 글자로 꺼내지 않는다(AC-19103.1).
+// 밖(서버)으로 줄 수 있는 것은 공개 열쇠 글자뿐이다. 한 브라우저에 쪽마다 짝 하나(폰 하나에 PC 하나, AC-19103.3).
+// 저장소를 못 쓰면(체험판 · IndexedDB 없음) 읽기는 없음(null), 저장 · 지우기는 E-PHONE-LINK로 거절한다.
+
+export type KeyRole = 'pc' | 'phone'
+
+/** PC가 [폰 연결하기]로 연 짝을 기다리는 중: 내 ECDH 비밀 열쇠와 공개 열쇠 */
+export type PcWait = { role: 'pc'; stage: 'wait'; link: string; ecdh: CryptoKey; pcKey: string }
+/** PC 짝: 폰 공개 열쇠 둘 · 이름 · 짝지은 때 · 잠금 열쇠 */
+export type PcOn = { role: 'pc'; stage: 'on'; link: string; ecdh: CryptoKey; pcKey: string; phoneKey: string; signKey: string; label: string; pairedAt: string; key: CryptoKey }
+/** 폰 짝: 내 ECDH · 서명 비밀 열쇠, 세 공개 열쇠, 잠금 열쇠 */
+export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKey; sign: CryptoKey; pcKey: string; phoneKey: string; signKey: string; key: CryptoKey }
+export type KeyRecord = PcWait | PcOn | PhoneOn
+export type RecordOf<R extends KeyRole> = Extract<KeyRecord, { role: R }>
+
+/** 아직 짝 id가 없는 PC 열쇠(화면 메모리에만) */
+export type PcDraft = { ecdh: CryptoKey; pcKey: string }
+/** PC가 [연결]하기 전 폰 열쇠(화면 메모리에만). PC가 짝을 켜면 finishPhone으로 둔다 */
+export type PhoneDraft = { ecdh: CryptoKey; sign: CryptoKey; phoneKey: string; signKey: string }
+/** 짝이 된 폰의 공개 쪽(서버 phone_links 줄) */
+export type PhoneSideOf = { phoneKey: string; signKey: string; label: string; pairedAt?: string }
+
+/** 기록 상자: 쪽(role)마다 한 줄. 진짜는 IndexedDB, 시험은 메모리 */
+export type KeyBox = {
+  get(role: KeyRole): Promise<unknown>
+  put(record: KeyRecord): Promise<void>
+  del(role: KeyRole): Promise<void>
+}
+
+type Obj = Record<string, unknown>
+const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null
+const LABEL_MAX = 20
+
+/** 꺼낼 수 없는 그 종류의 CryptoKey인가 */
+function isKey(x: unknown, type: KeyType, name: string): x is CryptoKey {
+  return typeof CryptoKey !== 'undefined' && x instanceof CryptoKey && x.type === type && !x.extractable && x.algorithm.name === name
+}
+const isLabel = (x: unknown): x is string => typeof x === 'string' && [...x].length >= 1 && [...x].length <= LABEL_MAX
+
+/** 상자에서 꺼낸 값을 그 쪽 기록 모양으로. 하나라도 틀리면 null(지어내지 않는다) */
+function readRecord(role: KeyRole, x: unknown): KeyRecord | null {
+  if (!isObj(x) || x.role !== role || !isLinkId(x.link) || typeof x.pcKey !== 'string' || !isPublicKey(x.pcKey) || !isKey(x.ecdh, 'private', 'ECDH')) return null
+  const { link, ecdh, pcKey } = x
+  if (role === 'pc' && x.stage === 'wait') return { role, stage: 'wait', link, ecdh, pcKey }
+  if (x.stage !== 'on' || typeof x.phoneKey !== 'string' || !isPublicKey(x.phoneKey) || typeof x.signKey !== 'string' || !isPublicKey(x.signKey) || !isKey(x.key, 'secret', 'AES-GCM')) return null
+  const { phoneKey, signKey, key } = x
+  if (role === 'pc') {
+    if (!isLabel(x.label) || typeof x.pairedAt !== 'string') return null
+    return { role, stage: 'on', link, ecdh, pcKey, phoneKey, signKey, label: x.label, pairedAt: x.pairedAt, key }
+  }
+  return isKey(x.sign, 'private', 'ECDSA') ? { role, stage: 'on', link, ecdh, sign: x.sign, pcKey, phoneKey, signKey, key } : null
+}
+
+export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number = Date.now) {
+  async function load<R extends KeyRole>(role: R): Promise<RecordOf<R> | null> {
+    try {
+      return readRecord(role, await box.get(role)) as RecordOf<R> | null
+    } catch {
+      return null
+    }
+  }
+  async function keep<T extends KeyRecord>(record: T): Promise<T> {
+    try {
+      await box.put(record)
+    } catch {
+      throw new PhoneLinkError('E-PHONE-LINK')
+    }
+    return record
+  }
+  async function drop(role: KeyRole): Promise<void> {
+    try {
+      await box.del(role)
+    } catch {
+      throw new PhoneLinkError('E-PHONE-LINK')
+    }
+  }
+  /** 내 ECDH 비밀 열쇠 + 상대 공개 열쇠 → 잠금 열쇠. 상대 열쇠가 틀리면 E-PHONE-BAD */
+  async function lockOf(ecdh: CryptoKey, other: string, link: string): Promise<CryptoKey> {
+    if (!isLinkId(link)) throw new PhoneLinkError('E-PHONE-LINK')
+    try {
+      return await deriveKey(ecdh, other, link)
+    } catch {
+      throw new PhoneLinkError('E-PHONE-BAD')
+    }
+  }
+
+  return {
+    load,
+    drop,
+    /** PC [폰 연결하기]: 새 ECDH 한 쌍. 서버에는 pcKey만 보낸다 */
+    async makePc(): Promise<PcDraft> {
+      const pair = await makeEcdh()
+      return { ecdh: pair.privateKey, pcKey: await publicOf(pair.publicKey) }
+    },
+    /** 서버가 준 짝 id로 기다리는 열쇠를 둔다(앞 PC 짝 기록은 바뀐다) */
+    async waitPc(draft: PcDraft, link: string): Promise<PcWait> {
+      if (!isLinkId(link) || !isPublicKey(draft.pcKey)) throw new PhoneLinkError('E-PHONE-LINK')
+      return keep({ role: 'pc', stage: 'wait', link, ecdh: draft.ecdh, pcKey: draft.pcKey })
+    },
+    /** 도우미 창 [연결] · phone_link_on 뒤: 잠금 열쇠를 만들어 PC 짝으로 둔다 */
+    async finishPc(wait: PcWait, phone: PhoneSideOf): Promise<PcOn> {
+      if (!isPublicKey(phone.phoneKey) || !isPublicKey(phone.signKey)) throw new PhoneLinkError('E-PHONE-BAD')
+      if (!isLabel(phone.label)) throw new PhoneLinkError('E-PHONE-LINK')
+      const key = await lockOf(wait.ecdh, phone.phoneKey, wait.link)
+      const pairedAt = phone.pairedAt ?? new Date(now()).toISOString()
+      return keep({ ...wait, stage: 'on', phoneKey: phone.phoneKey, signKey: phone.signKey, label: phone.label, pairedAt, key })
+    },
+    /** 폰 [이 폰 연결]: 앞 짝 열쇠를 지우고(그 짝 id를 돌려주면 화면이 서버에서도 끊는다) 새 ECDH · 서명 한 쌍을 만든다 */
+    async makePhone(): Promise<{ draft: PhoneDraft; dropped: string | null }> {
+      const old = await load('phone')
+      if (old) await drop('phone')
+      const [ecdh, sign] = await Promise.all([makeEcdh(), makeSigner()])
+      const [phoneKey, signKey] = await Promise.all([publicOf(ecdh.publicKey), publicOf(sign.publicKey)])
+      return { draft: { ecdh: ecdh.privateKey, sign: sign.privateKey, phoneKey, signKey }, dropped: old?.link ?? null }
+    },
+    /** 서버 짝이 on이 되면: 잠금 열쇠를 만들어 폰 짝으로 둔다 */
+    async finishPhone(draft: PhoneDraft, link: string, pcKey: string): Promise<PhoneOn> {
+      if (!isPublicKey(pcKey)) throw new PhoneLinkError('E-PHONE-BAD')
+      const key = await lockOf(draft.ecdh, pcKey, link)
+      return keep({ role: 'phone', stage: 'on', link, ecdh: draft.ecdh, sign: draft.sign, pcKey, phoneKey: draft.phoneKey, signKey: draft.signKey, key })
+    },
+  }
+}
+export type PhoneKeys = ReturnType<typeof createPhoneKeys>
+
+// ── IndexedDB 상자(얇게: 열기 · 한 줄 읽기 · 넣기 · 지우기) ──
+
+const DB_NAME = 'ssk-phone-link'
+const STORE = 'keys'
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    // IndexedDB가 없으면(ReferenceError) · 체험판이면(바꿔 끼운 open이 던짐) 여기서 거절된다
+    const request = indexedDB.open(DB_NAME, 1)
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(STORE, { keyPath: 'role' })
+    }
+    request.onsuccess = () => {
+      const db = request.result
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(new Error('blocked'))
+  })
+}
+
+export function indexedDbBox(): KeyBox {
+  let opening: Promise<IDBDatabase> | null = null
+  const db = () => (opening ??= openDb())
+  async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    try {
+      const open = await db()
+      return await new Promise<T>((resolve, reject) => {
+        const tx = open.transaction(STORE, mode)
+        const request = work(tx.objectStore(STORE))
+        tx.oncomplete = () => resolve(request.result)
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
+      })
+    } catch (error) {
+      opening = null // 닫힌 연결 · 실패한 열기는 다음에 다시 연다
+      throw error
+    }
+  }
+  return {
+    get: (role) => run('readonly', (store) => store.get(role)),
+    put: async (record) => {
+      await run('readwrite', (store) => store.put(record))
+    },
+    del: async (role) => {
+      await run('readwrite', (store) => store.delete(role))
+    },
+  }
+}
