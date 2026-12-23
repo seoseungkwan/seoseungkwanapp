@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { ourClinicPhrases } from '@/lib/precheck/memo'
+import { ourClinicPhrases, type LearnRule } from '@/lib/precheck/memo'
 import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson } from '@/types/precheck'
 import { createPrecheckJobs, dxViews, loadMonth, memoViews } from './jobs'
 import { loadTables } from './tables'
@@ -26,8 +26,8 @@ async function stream(jobs: Jobs, id: string, text: string) {
 }
 
 type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; loads: number }
-type Work = { bit?: MemoRowRaw[]; store?: Partial<StoreMonthJson>; month?: string }
-async function load(made: Made, { bit = [], store = {}, month = MONTH }: Work = {}, keepEdits = false) {
+type Work = { bit?: MemoRowRaw[]; store?: Partial<StoreMonthJson>; month?: string; settings?: CheckSettings; beforeCheck?(): Promise<void> }
+async function load(made: Made, { bit = [], store = {}, month = MONTH, settings = SETTINGS, beforeCheck }: Work = {}, keepEdits = false) {
   const { jobs, posts, sent } = made
   const n = ++made.loads
   await jobs.fromScreen({ type: 'loadStart', load: n, ...(keepEdits ? { keepEdits: true } : {}) } as PrecheckFromScreen)
@@ -37,7 +37,8 @@ async function load(made: Made, { bit = [], store = {}, month = MONTH }: Work = 
   await jobs.fromScreen({ type: 'loadPart', part: 'memos', id: `memos${n}`, load: n } satisfies PrecheckFromScreen)
   await stream(jobs, `store${n}`, JSON.stringify({ months: { '2026-10': { drafts: {}, done: {}, journal: {}, ...store } } } satisfies StoreLoadJson))
   await jobs.fromScreen({ type: 'loadPart', part: 'store', id: `store${n}`, load: n } satisfies PrecheckFromScreen)
-  await jobs.fromScreen({ type: 'check', check: n, load: n, visible: DAY, settings: SETTINGS } satisfies PrecheckFromScreen)
+  await beforeCheck?.()
+  await jobs.fromScreen({ type: 'check', check: n, load: n, visible: DAY, settings } satisfies PrecheckFromScreen)
   expect(posts.find((m) => m.type === 'check' && m.check === n)).toMatchObject({ ok: true })
   posts.length = 0
   sent.length = 0
@@ -97,6 +98,31 @@ describe('REQ-19202 직접 쓴 글은 우리 메모다', { timeout: 60_000 }, ()
     expect(counts.rows).toEqual([expect.objectContaining({ visit_date: DAY.from, need_memo: need + 1, entered: 1 })])
   })
 
+  it('AC-19202.1: 써서 생기거나 지워서 없어지면 날짜별 건수를 곧바로 다시 보내고, 쓴 글을 다시 고칠 때는 보내지 않는다', async () => {
+    const made = await ready()
+    const need = (await viewOf(made)).table.filter((row) => row.hasMemo).length
+    const needs = () => made.posts.flatMap((m) => (m.type === 'dayCounts' ? [m.rows.map((row) => row.need_memo)] : []))
+    await edit(made, TEXT)
+    expect(needs()).toEqual([[need + 1]])
+    await edit(made, `${TEXT} 고침`)
+    expect(needs()).toHaveLength(1)
+    await edit(made, '')
+    expect(needs()).toEqual([[need + 1], [need]])
+  })
+
+  it('AC-19202.1: 같은 날 두 번 온 진료에 쓴 글은 다른 메모처럼 직접 입력이고 묶음에 들지 않는다', async () => {
+    const raw = JSON.parse(MONTH) as { counts: Record<string, number>; s83: Record<string, string>[]; history: Record<string, unknown>[] }
+    raw.s83.push(...raw.s83.filter((row) => row['내원번호'] === NONE.key).map((row) => ({ ...row, 내원번호: 'm36b' })))
+    raw.history.push(...raw.history.filter((row) => row.v === NONE.key).map((row) => ({ ...row, v: 'm36b' })))
+    raw.counts = { ...raw.counts, s83: raw.s83.length, history: raw.history.length }
+    const made = await ready({ month: JSON.stringify(raw) })
+    await edit(made, TEXT)
+    const view = await viewOf(made)
+    expect(rowOf(view)).toMatchObject({ hasMemo: true, typed: true, sameDay: 2 })
+    expect(groupOf(view)).toBe('manual')
+    expect((await press(made)).some((item) => item.visitKey === NONE.key)).toBe(false)
+  })
+
   it('AC-19202.1: 확인 표시가 남은 글은 확인 필요이고, 비트에 다른 메모가 있으면 그 글을 바꿔 넣는다', async () => {
     const made = await ready({ bit: [memoRow('비트의 가상 글')] })
     expect(groupOf(await viewOf(made))).toBe('nomemo')
@@ -118,6 +144,25 @@ describe('REQ-19202 직접 쓴 글은 우리 메모다', { timeout: 60_000 }, ()
     expect(view.table.some((row) => row.key === HAND)).toBe(false)
     const entered = await ready({ store: { drafts: { [NONE.key]: TEXT, [HAND]: '1' }, done: { [NONE.key]: TEXT }, journal: { [NONE.key]: 'done' } }, bit: [memoRow(TEXT)] })
     expect(groupOf(await viewOf(entered))).toBe('done')
+  })
+
+  it('AC-19202.2: 점검 답이 오기 전에 고친 글이 와도 있던 표시는 남는다', async () => {
+    const made = await ready()
+    await load(made, { store: { drafts: { [NONE.key]: TEXT, [HAND]: '1' } }, beforeCheck: () => edit(made, `${TEXT} 고침`) })
+    expect(rowOf(await viewOf(made))).toMatchObject({ hasMemo: true, typed: true, text: `${TEXT} 고침` })
+  })
+
+  it('AC-19202.3: 자동 메모가 있는 진료를 고치면 남아 있던 표시를 지운다: 뒤에 자동 메모가 없어져도 그 글은 들어가지 않는다', async () => {
+    const made = await ready({ store: { drafts: { m04: '옛 가상 글', ' hand:m04': '1' } } })
+    await edit(made, '고친 가상 글', 'm04')
+    expect(saves(made).at(-1)?.drafts).toEqual({ m04: '고친 가상 글' })
+  })
+
+  it('AC-19202.3: 옛 글의 줄바꿈 모양만 바뀌어 오면 고친 것이 아니다', async () => {
+    const made = await ready({ store: { drafts: { [NONE.key]: '옛 가상 글\r\n둘째 줄' } } })
+    await edit(made, '옛 가상 글\n둘째 줄')
+    expect(saves(made)).toEqual([])
+    expect(groupOf(await viewOf(made))).toBe('nomemo')
   })
 
   it('AC-19202.3: 표시 없이 저장돼 있던 옛 글은 지금처럼 메모 없음이고 묶음에 들지 않는다. 그 글을 고치면 그때부터 직접 쓴 글이다', async () => {
@@ -177,6 +222,17 @@ describe('REQ-19203 직접 쓴 글에서는 배우지 않는다', { timeout: 60_
     await viewOf(made)
     await edit(made, '◈Rt MBB L4,5 시행(가상)', 'm41')
     expect(made.posts.filter((m) => m.type === 'learnAuto')).toHaveLength(1)
+  })
+
+  it('AC-19203.1: 직접 쓴 글을 복사해 끝내도 지킨 학습(learnUsed)으로 세지 않는다', async () => {
+    const LINE = '◈경과 관찰(가상)'
+    const add: LearnRule = { id: 'l0000a001', name: 'LA247', kind: 'add', from: '', to: LINE, after: '', when: { codes: ['LA247'], regions: [], chartWords: [], withCodes: [], doctors: [] }, on: true, left: 3, made: '2026-11-01' }
+    const settings: CheckSettings = { ...SETTINGS, phrases: { ...ourClinicPhrases(), learned: [add] } }
+    const store = { drafts: { [NONE.key]: `${LINE}\n${TEXT}`, [HAND]: '1' } }
+    const copied = await ready({ settings, store })
+    await copied.jobs.fromScreen({ type: 'memoCopied', visitKey: NONE.key, text: `${LINE}\n${TEXT}` } satisfies PrecheckFromScreen)
+    expect(rowOf(await viewOf(copied)).done).toBe(true)
+    expect(copied.posts.filter((m) => m.type === 'learnUsed')).toEqual([])
   })
 
   it('AC-19203.2: 상병 확인은 직접 쓴 글이 아니라 부위 메모만 본다', async () => {

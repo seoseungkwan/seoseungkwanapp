@@ -15,7 +15,7 @@
 ## TASK-2: 칸 열기와 복사 (화면)
 - Step: Phase 1
 - REQ: REQ-19201
-- AC: AC-19201.1, AC-19201.2
+- AC: AC-19201.1, AC-19201.2, AC-19201.3
 - Files: src/components/claim/rows/MemoDetail.tsx, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel.test.tsx
 - Tests: src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/memo/MemoPanel.test.tsx
 - TDD: required

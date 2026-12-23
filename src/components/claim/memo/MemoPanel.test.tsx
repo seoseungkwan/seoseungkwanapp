@@ -934,6 +934,56 @@ describe('REQ-3105 오른쪽 상세', () => {
     expect(clip.writes).toEqual(['직접 쓴 메모 n'])
   })
 
+  it('AC-19201.2: 옛 글이 윈도우 줄바꿈이어도 열었다 그대로 닫거나 그대로 [C 복사(완료)]를 누르면 보내지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '옛 가상 글\r\n둘째 줄', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.tab()
+    await settle()
+    expect(worker.of('editMemo')).toEqual([])
+    await openMemo(user)
+    await user.click(copyButton())
+    await settle()
+    expect(worker.of('editMemo')).toEqual([])
+    expect(clip.writes).toEqual([])
+    expect(copyButton().disabled).toBe(true)
+  })
+
+  it('AC-19201.3: 메모 없는 사람에게 쓴 바로 뒤 새 목록이 오기 전에 [비트에 입력]을 누르면 시작하지 않고, 새 수가 보인 뒤에 누르면 시작한다', async () => {
+    const before = memoView({ noAsk: true })
+    const none = row('n', { hasMemo: false, text: '', chip: null })
+    before.targets = { ...before.targets, left: [{ reason: 'nomemo', rows: [none] }] }
+    const after = memoView({ noAsk: true })
+    after.targets = { ...after.targets, batch: [...after.targets.batch, { ...none, hasMemo: true, text: '직접 쓴 메모 n', chip: '메모 바꿈' }], replacing: 1 }
+    let arrived = false
+    const { user, worker } = await toMemo(() => (arrived ? after : before))
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    await user.click(inputButton(2))
+    await settle()
+    expect(worker.of('editMemo')).toHaveLength(1)
+    expect(worker.of('buildInputBatch')).toEqual([])
+    arrived = true
+    await act(async () => worker.emit({ type: 'memoSave', ok: true }))
+    await user.click(await screen.findByRole('button', { name: '비트에 입력 (3명)' }))
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
+  it('AC-19201.3: 빈칸만 쓰고 나온 사람이 있어도 [비트에 입력]은 막히지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(view)
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), ' ')
+    await user.click(inputButton(2))
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
   it('AC-3105.2: 지운 글을 고치는 칸에서 빈 채로 나가면 보내지 않고 복사도 막힌 채다', async () => {
     const view = memoView()
     view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('e', { hasMemo: true, text: '', chip: null })] }] }

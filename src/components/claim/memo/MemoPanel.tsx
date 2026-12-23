@@ -12,6 +12,7 @@ import { APPEND_HELPER, EXTRA_HELPER, MADE_NOTE_HELPER } from '@/lib/bridge/vers
 import { errorInfo } from '@/lib/errors'
 import { valueOnlyText } from '@/lib/precheck/memo/autoText'
 import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
+import { isBlankMemo, sameTyped } from '@/lib/precheck/memoCompare'
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
@@ -810,24 +811,26 @@ function Panel(props: MemoPanelProps) {
   /** 우리 메모(고친 글이 있으면 그 글) */
   const textOf = (row: TargetRow) => drafts.valueOf(row.key, row.text)
 
-  /** 우리 메모가 있나: Worker 답보다 먼저 쓴 글이 있으면 메모 없는 사람도 있는 것이다(memo-write-own AC-19201.2). 빈 글은 canCopy · copyStatus가 따로 본다 */
-  const written = (row: TargetRow, text: string) => row.hasMemo || text !== row.text
+  /** 우리 메모가 있나: Worker 답보다 먼저 쓴 글이 있으면 메모 없는 사람도 있는 것이다(memo-write-own AC-19201.2). 빈칸뿐인 글은 쓴 것이 아니다 */
+  const written = (row: TargetRow, text: string) => row.hasMemo || (text !== row.text && !isBlankMemo(text))
 
   /** 그 글의 확인 표시: Worker가 준 글 그대로면 Worker 값, 고친 글이면 그 글로 다시 본다(claim-memo-tune AC-9417.5, design.md 12-4) */
   const marked = (row: TargetRow, text: string) => (text === row.text ? row.unfinished : unfinished(text))
 
   /**
    * 고친 글 반영(칸 밖 누름·Esc·고치는 중 복사, AC-3105.4·claim-memo-tune AC-9417.4·AC-9417.5): 칸을 닫고, 글이 바뀌었으면 Worker에 보낸다.
-   * 같은 글이면 보내지 않는다. 완료한 사람을 고치면 Worker가 완료를 푼다(AC-2202.1). 그 사람의 상태 줄이 알린다(AC-3104.6)
+   * 같은 글이면(줄바꿈 모양만 다른 것도, memo-write-own AC-19201.2) 보내지 않는다. 완료한 사람을 고치면 Worker가 완료를 푼다(AC-2202.1). 그 사람의 상태 줄이 알린다(AC-3104.6).
+   * 답은 이제 우리 메모인 글이다
    */
-  const reflect = (key: string, before: string, done: boolean, text: string) => {
+  const reflect = (key: string, before: string, done: boolean, text: string): string => {
     setEditing(null)
-    if (text === before) return
+    if (sameTyped(text, before)) return before
     drafts.change(key, text)
     drafts.flush(key)
     setJustCopied(null)
     setCopiedNote(null)
     if (done) setReopened(key)
+    return text
   }
 
   /**
@@ -842,8 +845,7 @@ function Panel(props: MemoPanelProps) {
     const key = row.key
     let text = textOf(row)
     if (edited !== undefined && editing === key && !locked) {
-      reflect(key, text, row.done, edited)
-      text = edited
+      text = reflect(key, text, row.done, edited)
     } else if (editing === key) return
     if (copyingRef.current || locked || storeStuck || settingsStale) return
     if (!canCopy({ ...row, text, hasMemo: written(row, text), unfinished: marked(row, text) })) return
@@ -877,6 +879,8 @@ function Panel(props: MemoPanelProps) {
   useSplitKeys({ enabled: stage === 'pick' && !dialog && learned.dialog === null && view !== null, onMove: move, onCopy: () => void copy() })
 
   const batch = targets?.batch ?? []
+  /** 메모 없는 사람에게 방금 쓴 글이 아직 새 목록에 없다: 화면의 수가 옛 수다(memo-write-own AC-19201.3) */
+  const listLate = targets?.left.some((group) => group.reason === 'nomemo' && group.rows.some((item) => !item.hasMemo && written(item, textOf(item)))) ?? false
   const marks = targets?.left.find((group) => group.reason === 'mark')?.rows ?? []
   /** [비트에 입력 (N명)]: 입력할 사람 가운데 완료를 뺀 수(AC-3104.5) */
   const doneCount = batch.filter((item) => item.done).length
@@ -889,6 +893,7 @@ function Panel(props: MemoPanelProps) {
   function press() {
     if (startBlocked || view?.stuck || settingsStale || locked) return
     drafts.flushAll()
+    if (listLate) return // 새 목록의 수가 보인 뒤에 다시 누른다
     if (marks.length > 0) {
       setDialog(true)
       return

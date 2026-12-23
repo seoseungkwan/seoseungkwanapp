@@ -6,13 +6,15 @@
 
 ## 2. `workers/precheck/jobs.ts`
 - `memoViewsOf`: `typed = 부위 메모가 없고 byHand에 있고 저장된 글이 빈칸뿐이 아님`. `hasMemo = 부위 메모 있음 || typed`, `typed`일 때만 칸을 싣는다. 그 뒤(비교 · 묶음 · 건수 · 복사 완료 · 쓰다 멈춤)는 `hasMemo`를 보는 지금 규칙 그대로다
-- `saveEdit`: 고치기 전 보기에서 부위 메모가 없는 진료면 표시를 두고, 빈 글이면 글과 표시를 함께 지운다. 부위 메모가 있는 진료면 표시를 지운다(남아 있었다면). 저장 못 한 고침(`unsaved`)에도 표시를 실어 다시 얹을 때 같게 한다
-- 같은 글 그대로면 저장하지 않는 규칙은 그대로다: 옛 글이 보이는 메모 없는 진료를 열었다 그냥 닫아도 넣을 사람이 되지 않는다
-- 학습: `postLearnAuto`는 `typed`면 부르지 않는다. `firstLearnKinds`는 `typed` 줄을 건너뛴다. `dxViews`는 `typed`를 부위 메모로 보지 않는다
+- `saveEdit`: 고치기 전 보기에서 부위 메모가 없는 진료면 표시를 두고, 빈 글이면 글과 표시를 함께 지운다. 부위 메모가 있는 진료면 표시를 지운다(남아 있었다면). 아직 점검 전이라 보기가 없으면 있던 표시를 그대로 둔다. 저장 못 한 고침(`unsaved`)에도 표시를 실어 다시 얹을 때 같게 한다
+- 같은 글 그대로면 저장하지 않는 규칙은 그대로다: 옛 글이 보이는 메모 없는 진료를 열었다 그냥 닫아도 넣을 사람이 되지 않는다. 고치는 칸(textarea)은 줄바꿈을 `\n`으로 바꾸므로 `sameTyped`(`memoCompare.ts`)로 줄바꿈 모양을 맞춰 견준다. 화면(`MemoPanel`)도 같은 함수를 쓴다
+- 직접 쓴 글이 생기거나 없어지면(`typed`가 바뀌면) `saveEdit`이 `postDayCounts`를 부른다
+- 학습: `postLearnAuto`는 `typed`면 부르지 않는다. 끝낼 때 보는 `keptNow` · `counterNow`도 `typed`면 빈 목록이다. `firstLearnKinds`는 `typed` 줄을 건너뛴다. `dxViews`는 `typed`를 부위 메모로 보지 않는다
 
 ## 3. 화면
 - `MemoDetail`: 칸을 여는 조건에서 `hasMemo`를 뺀다(입력 중 · 고치는 중만 막음). 빈 칸 안내 한 줄을 더한다
 - `MemoPanel`: 고치는 칸을 `hasMemo`와 상관없이 연다. Worker 답보다 먼저 쓴 글이 있으면(`textOf`가 Worker 글과 다르고 빈칸뿐이 아님) 그 사람은 우리 메모가 있는 것으로 본다(`written`): 쓴 바로 뒤에도 복사된다
+- `MemoPanel.press`: '메모 없음' 묶음에 `written`인 사람이 있으면 새 보기가 아직 안 온 것이라 시작하지 않는다(보기는 고친 글을 보낼 때 이미 물었다). 빈칸뿐인 글은 `written`이 아니라 막힌 채 남지 않는다
 
 ## 3-1. 진행 고리 `ProgressRing`
 - 안 동그라미는 43px이고 13px 글자는 다섯 자(약 36px)까지 들어간다. 더 길면 `flex-col`로 두 줄(`text-caption`, 줄 높이 1)이다. 네 자리 수는 한 줄에 약 28px이라 들어간다

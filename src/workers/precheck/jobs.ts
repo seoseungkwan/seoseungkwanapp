@@ -8,7 +8,7 @@ import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
 import { autoLearn, autoLines, counterWaits, HOLE, holeCount, keptLearned, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { buildMemoBook } from '@/lib/precheck/memoBook'
-import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
+import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, sameTyped, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { needFindings, type NeedResult } from '@/lib/precheck/needFindings'
 import { ownRules, readPairs } from '@/lib/precheck/ownDx'
@@ -751,6 +751,9 @@ export function createPrecheckJobs(deps: {
     return viewsCache
   }
 
+  /** 자동 메모가 없는 진료에 사람이 직접 쓴 글인가(memo-write-own). 메모 보기를 먼저 만든다 */
+  const typedNow = (key: string): boolean => currentViews().memos.some((memo) => memo.visitKey === key && memo.typed === true)
+
   /** 사람이 고친 글이 있는 진료(달 칸 drafts·저장 답을 못 받은 고친 글, claim-learn AC-9318.1) */
   function draftedKeys(): ReadonlySet<string> {
     const keys = new Set(unsaved.keys())
@@ -760,10 +763,10 @@ export function createPrecheckJobs(deps: {
 
   /**
    * 끝낸 글에서 지킨 학습(claim-memo-tune design.md 6-2·4-4, AC-9406.2·AC-9407.2): 그 진료에 덧씌운 학습(학습을 쓰는 진료일 때만) 가운데 끝낸 글에 그 틀이 남은 것.
-   * 사람이 고친 글이어도 본다. 메모 보기를 먼저 만든다
+   * 사람이 고친 글이어도 본다. 자동 메모가 없는 진료에 직접 쓴 글(typed)은 지킨 것이 아니라 보지 않는다(memo-write-own AC-19203.1). 메모 보기를 먼저 만든다
    */
   function keptNow(key: string, text: string | undefined): string[] {
-    currentViews()
+    if (typedNow(key)) return []
     const learn = learnCache.get(key)
     const setup = learnNow
     if (text === undefined || !learn?.eligible || !learn.used.length || !setup) return []
@@ -775,7 +778,7 @@ export function createPrecheckJobs(deps: {
    * 병원 문구 후보 가운데 그 진료 엔진 글에서 줄 틀·조건(줄 정보)과 맞는 엔진 줄이 끝낸 글에 그대로(앞뒤 빈칸 무시) 남은 후보 번호. keptNow와 같은 때에 부른다
    */
   function counterNow(key: string, text: string | undefined): string[] {
-    currentViews()
+    if (typedNow(key)) return []
     const learn = learnCache.get(key)
     const setup = learnNow
     const waits = Array.isArray(setup?.phrases.learnWait) ? setup.phrases.learnWait : []
@@ -1524,15 +1527,17 @@ export function createPrecheckJobs(deps: {
     approved.delete(visit.key) // 우리 메모를 고치면 승인이 풀린다(AC-018.14)
     // 완료한 사람을 고치면 완료가 풀리고 다음 입력에서 '메모 바꿈'으로 든다. 같은 store.save에 drafts와 함께 간다(AC-2202.1)
     const release = finishedKeys().has(visit.key) || unsaved.get(visit.key)?.release === true
-    // 고치기 전에 부위 메모가 없던 진료면 직접 쓴 글이다(memo-write-own AC-19202.1)
+    // 고치기 전에 부위 메모가 없던 진료면 직접 쓴 글이다(memo-write-own AC-19202.1). 점검 전이라 보기가 없으면 있던 표시를 따른다
     const before = currentViews().memos.find((memo) => memo.visitKey === visit.key)
-    const hand = before !== undefined && (!before.hasMemo || before.typed === true)
+    const hand = before ? !before.hasMemo || before.typed === true : work.byHand.has(visit.key)
     if (release) releaseDone(visit.key, visit.month)
     putDraft(visit.key, visit.month, text, hand)
     unsaved.set(visit.key, { text, month: visit.month, ...(release ? { release: true as const } : {}), ...(hand ? { hand: true as const } : {}) })
     viewsCache = null
     markMonth(visit.month)
     saveMonth(visit.month)
+    // 직접 쓴 글이 생기거나 없어지면 그날 메모 필요 수가 바뀐다(memo-write-own AC-19202.1)
+    if (before && typedNow(visit.key) !== (before.typed === true)) postDayCounts()
   }
 
   /**
@@ -1899,7 +1904,7 @@ export function createPrecheckJobs(deps: {
         const shownMemo = currentViews().memos.find((memo) => memo.visitKey === visit.key)
         // 견주는 글은 화면에 보인 글이다: 빈 줄만 다른 진료는 비트 글을 보인다(memo-blank-choice AC-18803.3)
         const shownText = memoRows().rows.find((row) => row.key === visit.key)?.text ?? shownMemo?.text
-        if (shownText === m.text) return
+        if (shownText !== undefined && sameTyped(shownText, m.text)) return
         // 저절로 학습의 재료는 고친 글을 적기 전에 잡는다: 보이던 글(엔진 + 학습)과 그 출처(claim-learn design.md 5-1절)
         const learn = learnCache.get(visit.key)
         const setup = learnNow
