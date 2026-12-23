@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider } from '@/components/shell/viewing'
+import { DemoContext } from '@/components/demo/useDemo'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 import type { PcSay, PhoneItem } from '@/types/phoneMemo'
 
@@ -352,6 +353,18 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
     expect(note.compareDocumentPosition(screen.getByTestId('outside-counts')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('AC-19113.4 체험판의 폰(좁은 터치 화면)에는 폰 화면 대신 폰 기능 전과 같은 "열 수 없어요" 안내를 둔다', async () => {
+    noHelper(767, true)
+    render(
+      <DemoContext.Provider value={true}>
+        <ClaimEntry />
+      </DemoContext.Provider>,
+    )
+    expect(await screen.findByText(offline)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '이 폰 연결' })).toBeNull()
+    expect(screen.queryByText('폰으로 청구메모 넣기')).toBeNull()
+  })
+
   it.each([
     [1280, false],
     [768, true],
@@ -429,6 +442,16 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
     cleanup()
     mocks.useBridge.mockReturnValue(bridge(null))
     render(<ClaimEntry />)
+    expect(pcScreen().phone).toBeUndefined()
+  })
+
+  it('AC-19113.4 체험판이면 도우미 판이 0.32.0이어도 PC 청구 화면에 폰 부품을 주지 않는다(체험 도우미 · 체험 자료에는 폰 짝이 없다)', () => {
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.0' }))
+    render(
+      <DemoContext.Provider value={true}>
+        <ClaimEntry />
+      </DemoContext.Provider>,
+    )
     expect(pcScreen().phone).toBeUndefined()
   })
 

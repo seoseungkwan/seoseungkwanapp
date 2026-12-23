@@ -116,6 +116,7 @@
 - AC-19113.1: Given 폰(좁은 터치 화면, 도우미 없음), When /claim을 열면, Then "이 PC에서는 청구 점검을 열 수 없어요" 대신 폰 화면(시안 ①~⑧)을 보이고, 건수(OutsideCounts)는 그 아래에 그대로 둔다
 - AC-19113.2: Given PC 크롬(넓은 화면), When /claim을 열면, Then 지금과 같다(폰 화면 없음)
 - AC-19113.3: Given 관리자 보는 중, When 폰 화면을 열면, Then 짝짓기 · 넣기 단추가 없다(함수가 거절)
+- AC-19113.4: Given 체험판(/demo, 체험 도우미 · 체험 자료에는 폰 짝이 없다), When 청구 탭을 열면, Then 폰 화면 · PC 폰 카드를 보이지 않는다 — 폰(좁은 터치 화면)이면 폰 기능 전과 같이 "이 PC에서는 청구 점검을 열 수 없어요"다
 
 ### REQ-19114: 울타리
 - AC-19114.1: Given `lib/phoneMemo`, When lint, Then 환자 자료 구역 규칙 전부(네트워크 · console · 브라우저 저장소 · React/Next/supabase/auth import 금지) 아래 있다

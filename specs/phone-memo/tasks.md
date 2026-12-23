@@ -62,8 +62,8 @@
 
 ## TASK-9: 다른 기능 시험의 판 · 명령 수 맞추기
 - REQ: REQ-19115 (AC-19115.1)
-- Files: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts, helper/tests/input-period.dotnet.test.ts, public/helper-update/latest.json
-- Tests: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts
+- Files: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts, helper/tests/input-period.dotnet.test.ts, public/helper-update/latest.json, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts, src/googleLinkDocs.test.ts, src/lib/demo/walk.test.data.ts
+- Tests: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts, src/googleLinkDocs.test.ts, src/lib/demo/walk.test.ts
 - TDD: exempt
 
 ## TASK-10: 짝 숫자 먼저 잠그기 · 다른 병원 등록 뒤 옛 짝 무효 (검토 고침 R4 · H3)

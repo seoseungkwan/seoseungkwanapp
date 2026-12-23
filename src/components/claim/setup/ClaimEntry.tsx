@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { useDemo } from '@/components/demo/useDemo'
 import { useReadOnly, ViewWritable } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
@@ -68,8 +69,9 @@ function titleOf(headline: ClaimHeadline | null) {
 /** PC 청구 탭의 폰 카드 부품(specs/phone-memo design.md 4-4): 짝 열쇠는 이 브라우저 IndexedDB, 서버는 RPC, 시계는 Worker */
 const phoneParts: PhoneParts = () => ({ keys: createPhoneKeys(), server: createPhoneServer(), makeTicks: () => createTicker() })
 /** 폰 카드는 도우미가 PHONE_HELPER 이상이고 관리자가 다른 의원을 보는 중이 아닐 때만(AC-19115.2 · AC-19113.3) */
-const phonePartsFor = (helperVersion: string | undefined, readOnly: boolean): PhoneParts | undefined =>
-  !readOnly && helperVersion !== undefined && compareVersions(helperVersion, PHONE_HELPER) >= 0 ? phoneParts : undefined
+// 체험판에는 폰 짝이 없다(체험 도우미는 phone.* 명령을 모르고 체험 자료에 phone_links가 없다, AC-19113.4)
+const phonePartsFor = (helperVersion: string | undefined, readOnly: boolean, demo: boolean): PhoneParts | undefined =>
+  !readOnly && !demo && helperVersion !== undefined && compareVersions(helperVersion, PHONE_HELPER) >= 0 ? phoneParts : undefined
 
 const frameClass = claimHead
 /** 연결을 확인하는 동안의 한 줄(AC-9313.2) */
@@ -95,9 +97,10 @@ function watchScreen(change: () => void) {
 function WithoutHelper() {
   const phone = useSyncExternalStore(watchScreen, isPhoneScreen, () => false)
   const readOnly = useReadOnly()
+  const demo = useDemo()
   return (
     <div className="max-w-150 pt-2">
-      {phone ? !readOnly && <PhoneMemo /> : <ClaimOffline />}
+      {phone && !demo ? !readOnly && <PhoneMemo /> : <ClaimOffline />}
       <p className={`${chipLine} mt-8 border-t border-line pt-4`}>
         <span>다른 PC에서는 건수만 볼 수 있어요</span>
       </p>
@@ -177,6 +180,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   /** 청구 화면이 준 결과 · 메모 칸의 작은 단추 "폰"(phone-memo design.md 4-4) */
   const [phoneButton, setPhoneButton] = useState<ReactNode | null>(null)
   const readOnly = useReadOnly()
+  const demo = useDemo()
   /** 메모 설정 파일을 저장할 때마다 오른다: 청구 화면이 불러온 청구를 새 설정으로 다시 점검한다(AC-16203.5) */
   const [settingsTick, setSettingsTick] = useState(0)
   // hello가 오류 번호로 끝나 연결 중에 멈췄어도 비트 PC 연결로(거기서 번호와 [다시 확인]을 보인다)
@@ -283,7 +287,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             nav={navOf}
             reconnect={reconnect}
             settingsTick={settingsTick}
-            phone={phonePartsFor(hello?.helperVersion, readOnly)}
+            phone={phonePartsFor(hello?.helperVersion, readOnly, demo)}
             onPhoneButton={setPhoneButton}
           />
         ) : (

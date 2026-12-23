@@ -39,7 +39,7 @@ export function PhoneCard({ item, on, onToggle, onEdit }: {
       <button type="button" role="switch" aria-label={item.name} aria-checked={on} onClick={onToggle}
         className={`absolute top-1.5 right-2 flex h-11 cursor-pointer items-center rounded-float px-1.5 ${ds.focusRing}`}>
         <span className={`flex h-7.5 w-13 rounded-float p-0.75 ${on ? 'justify-end bg-accent' : 'bg-line-strong'}`}>
-          <span className={`size-6 rounded-float ${on ? 'bg-ink' : 'bg-muted'}`} />
+          <span className={`size-6 rounded-float ${on ? 'bg-on-action' : 'bg-muted'}`} />
         </span>
       </button>
     </div>
