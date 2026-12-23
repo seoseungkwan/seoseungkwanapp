@@ -42,16 +42,17 @@ describe('AC-19305.2 위에 붙는 띠', () => {
 })
 
 describe('AC-19305.3 · AC-19305.4 직원 화면', () => {
-  it('AC-19305.3: 단추 묶음은 폰에서 줄지 않고 글자 양옆 여백이 PC와 같다', () => {
+  it('AC-19305.3: 단추 묶음은 폰에서도 글자 양옆 여백이 PC와 같다(묶음이 줄지 않는다)', () => {
     render(<Segment label="보기" options={[['week', '주'], ['month', '달']] as const} value="week" onChange={vi.fn()} />)
+    expect(Array.from(screen.getByRole('group', { name: '보기' }).classList)).toContain('shrink-0')
     for (const button of screen.getAllByRole('button')) {
       const got = Array.from(button.classList)
-      expect(got).toEqual(expect.arrayContaining(['px-3.25', 'shrink-0']))
+      expect(got).toEqual(expect.arrayContaining(['px-3.25', 'max-md:h-11']))
       expect(got.filter((cls) => /^max-md:px-/.test(cls))).toEqual([])
     }
   })
 
-  it('AC-19305.4: 직원 상세는 폰에서 한 열이고 PC 두 칸은 그대로다', () => {
-    expect(source('staff/roster/MemberCard.tsx')).toContain('grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-3 max-md:grid-cols-1')
+  it('AC-19305.4: 직원 상세는 폰에서 한 열이고 PC 두 칸과 인쇄는 그대로다', () => {
+    expect(source('staff/roster/MemberCard.tsx')).toContain('grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-3 not-print:max-md:grid-cols-1')
   })
 })

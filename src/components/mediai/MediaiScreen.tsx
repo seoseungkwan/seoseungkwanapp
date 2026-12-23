@@ -55,7 +55,7 @@ export function MediaiScreen({ isAdmin, hospitalName }: { isAdmin: boolean; hosp
   }, [])
 
   return (
-    <div className={view === 'ask' ? `${frame} h-[calc(100dvh-117px)] min-h-120 max-md:h-[calc(100dvh-48px-var(--phone-bar))]` : frame}>
+    <div className={view === 'ask' ? `${frame} h-[calc(100dvh-117px)] min-h-120 not-print:max-md:h-[calc(100dvh-48px-var(--phone-bar))]` : frame}>
       <div className="flex h-14 flex-none items-center gap-8 px-6">
         {/* 대화 창 높이가 머리말 높이에 맞춰져 있어 작은 크기 그대로(ui-mockb TASK-8) */}
         <PageHeadline size="page">MediAi</PageHeadline>

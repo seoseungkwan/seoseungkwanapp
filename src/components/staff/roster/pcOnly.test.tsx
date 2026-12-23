@@ -34,7 +34,7 @@ const BREAKPOINT = /^(?:2xl|xl|lg|md|sm|max-(?:sm|md|lg|xl)|min-\[.*\]|max-\[.*\
 const SHAPE = /^(?:grid|grid-cols-.+|flex|flex-col|flex-row|block|hidden|w-full|col-span-.+)$/
 
 /** 직원 상세 두 칸의 폰 쌓기(phone-app AC-19305.4) */
-const STACK = 'max-md:grid-cols-1'
+const STACK = 'not-print:max-md:grid-cols-1'
 
 /** 그린 화면에서 폭 경계 접두 + 모양 클래스를 모은다(ds 손가락 크기 max-md:h-11 같은 것은 모양이 아니라 통과) */
 function phoneShapes(): string[] {

@@ -26,7 +26,7 @@ const HTML = /dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/
 const COLOR = /\[#|\b(?:rgba?|hsla?)\(/
 
 /** 물어보기 틀의 폰 높이 한 곳만 예외 — 위쪽 띠 48px과 아래 메뉴를 뺀 나머지(specs/phone-app AC-19301.7, 사용자 승인 2026-12-23) */
-const PHONE_FRAME = 'max-md:h-[calc(100dvh-48px-var(--phone-bar))]'
+const PHONE_FRAME = 'not-print:max-md:h-[calc(100dvh-48px-var(--phone-bar))]'
 
 describe('MediAi 탭 소스', () => {
   it('AC-13005.1: 빈 검사가 아니고 규칙이 잡아야 할 것을 잡는다', () => {

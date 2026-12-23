@@ -34,6 +34,13 @@ function keepTabInside(event: KeyboardEvent<HTMLElement>) {
 const PHONE_SHEET =
   'overscroll-contain max-md:top-auto max-md:bottom-(--phone-bar) max-md:left-0 max-md:max-h-[calc(100dvh-var(--phone-bar)-32px)] max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:px-4 max-md:pt-4 max-md:pb-4'
 
+// 앱 틀 창은 한 번에 하나다: 새 창이 열리면 앞 창을 닫는다. 폰은 계정 창이 열려 있어도 아래 메뉴가 눌려(가림막이 메뉴를 덮지 않음) 두 창이 겹칠 수 있고,
+// 겹치면 Esc · 뒤로 가기 한 번에 둘 다 닫힌다(specs/phone-app AC-19304.2)
+let closeOpen: (() => void) | null = null
+
+/** 열린 앱 틀 창을 닫는다(없으면 아무것도 안 함) — 폰 아래 메뉴의 칸을 누를 때 */
+export const closeShellDialog = () => closeOpen?.()
+
 export function ShellDialog({
   id,
   title,
@@ -53,6 +60,14 @@ export function ShellDialog({
   useEffect(() => {
     latest.current = onClose
   })
+  useEffect(() => {
+    closeOpen?.()
+    const close = () => latest.current()
+    closeOpen = close
+    return () => {
+      if (closeOpen === close) closeOpen = null
+    }
+  }, [])
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return

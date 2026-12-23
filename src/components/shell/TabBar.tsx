@@ -223,7 +223,7 @@ function runnerSpot(nav: HTMLElement, strip: HTMLElement | null): RunnerSpot | n
 /** 탭 밑줄을 놓는다. place(false)는 새 자리로 미끄러지게, place(true)는 그 자리에 바로 세운다. watch가 바뀌면(탭 띠 칸이 바뀜) 지켜볼 탭을 다시 고른다 */
 function useTabRunner(navRef: RefObject<HTMLElement | null>, stripRef: RefObject<HTMLElement | null>, watch: string) {
   const runnerRef = useRef<HTMLSpanElement>(null)
-  const last = useRef<RunnerSpot | null>(null)
+  const last = useRef<(RunnerSpot & { on: HTMLElement }) | null>(null)
   const frame = useRef(0)
 
   // 밑줄의 hidden · data-still · 인라인 자리는 React가 그리지 않는 값이라 여기서만 바꾼다(다시 그려도 지워지지 않는다)
@@ -238,9 +238,10 @@ function useTabRunner(navRef: RefObject<HTMLElement | null>, stripRef: RefObject
         last.current = null
         return
       }
-      const prev = last.current
+      // 폰 폭에 갔다 오면 밑줄이 새로 생긴다 → 옛 밑줄의 자리는 '앞 자리'가 아니다(phone-app AC-19301.5)
+      const prev = last.current?.on === runner ? last.current : null
       if (prev !== null && prev.left === spot.left && prev.width === spot.width) return
-      last.current = spot
+      last.current = { ...spot, on: runner }
       const stand = still || prev === null
       if (stand) runner.setAttribute('data-still', '')
       runner.hidden = false

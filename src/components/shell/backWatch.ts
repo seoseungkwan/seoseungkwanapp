@@ -36,12 +36,15 @@ export function topDialog(): HTMLElement | null {
 /** 맨 위 창을 닫아 달라고 한다 */
 export function askToClose(dialog: HTMLElement): void {
   const button = dialog.querySelector<HTMLButtonElement>('[data-back-close]')
+  const active = document.activeElement
+  const inside = active !== null && dialog.contains(active) ? active : null
   if (button !== null) {
+    // 손가락으로 [닫기]를 누르면 적던 칸이 먼저 초점을 잃고, 초점을 잃을 때 저장하는 칸(급여 조정 금액 · 까닭)이 있다 → 같은 차례로 한다
+    if (inside instanceof HTMLElement) inside.blur()
     button.click() // 막힌(disabled) 단추는 click()해도 눌리지 않는다
     return
   }
-  const active = document.activeElement
-  const target = active !== null && dialog.contains(active) ? active : dialog
+  const target = inside ?? dialog
   target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
 }
 

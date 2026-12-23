@@ -41,8 +41,7 @@ describe('AC-7611.4: 근무표 화면은 폰 전용 모양이 없다', () => {
     const files = readdirSync(DIR).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
     expect(files.length).toBeGreaterThan(5)
     for (const name of files) {
-      // 예외 하나: ds 단추에서 폰 좌우 여백을 빼는 줄(phone-app AC-19305.3) — 폰 모양을 더하는 것이 아니라 없애는 것이다
-      const text = readFileSync(join(DIR, name), 'utf8').replace(".replace(' max-md:px-1', '')", '')
+      const text = readFileSync(join(DIR, name), 'utf8')
       expect(BREAKPOINT_IN_SOURCE.exec(text)?.[0] ?? null, name).toBeNull()
       expect(text.includes('segment.group'), name).toBe(false)
     }

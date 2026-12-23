@@ -123,7 +123,7 @@ describe('AC-13006.1: 안 메뉴', () => {
     const look = () => Array.from(container.querySelectorAll('[class]')).flatMap((el) => el.getAttribute('class')!.split(/\s+/))
     const narrow = /(^|:)(?:max-|min-)?(?:sm|md|lg|\d*xl):|(^|:)(?:min|max)-\[[^\]]*\]:/
     // 물어보기 틀의 폰 높이 하나만 예외(specs/phone-app AC-19301.7)
-    expect(look().filter((c) => narrow.test(c))).toEqual(['max-md:h-[calc(100dvh-48px-var(--phone-bar))]'])
+    expect(look().filter((c) => narrow.test(c))).toEqual(['not-print:max-md:h-[calc(100dvh-48px-var(--phone-bar))]'])
     fireEvent.click(screen.getByRole('button', { name: '메뉴얼 관리' }))
     await flush()
     expect(look().filter((c) => narrow.test(c))).toEqual([])

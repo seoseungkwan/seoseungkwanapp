@@ -169,13 +169,33 @@ describe('REQ-19304 뒤로 가기는 열린 창부터', () => {
     document.removeEventListener('keydown', onKey)
   })
 
+  it('AC-19304.6: 뒤로 가기 단추를 누르기 전에 적던 칸이 초점을 잃는다 — 초점을 잃을 때 저장하는 칸(급여 조정 금액)의 값이 남는다', async () => {
+    const order: string[] = []
+    render(
+      <>
+        <BackCloses />
+        <div role="dialog" aria-label="급여 더하고 빼기">
+          <input aria-label="조정 금액" onBlur={() => order.push('저장')} />
+          <button type="button" data-back-close="" onClick={() => order.push('닫기')}>
+            닫기
+          </button>
+        </div>
+      </>,
+    )
+    await settle()
+    screen.getByLabelText('조정 금액').focus()
+    await back()
+    expect(order).toEqual(['저장', '닫기'])
+  })
+
   it('AC-19304.6: 앱의 모든 창은 Esc나 뒤로 가기 단추로 닫힌다(뒤로 가기에 갇히는 창이 없다)', () => {
     const dir = join(process.cwd(), 'src/components')
     const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx$/.test(f) && !/\.test\.tsx$/.test(f))
     const stuck = files.filter((file) => {
       const source = readFileSync(join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-      // 선택자 글('[role="dialog"]')은 창이 아니다. <Pop>은 Esc를 스스로 듣는 수납일지 작은 창 틀이다
-      return /(?<!\[)role="dialog"/.test(source) && !/'Escape'|useEscape|data-back-close|<Pop /.test(source)
+      // 선택자 글('[role="dialog"]')은 창이 아니다. 창 이름을 값으로 넘기는 것(role={kind})도 본다. <Pop>은 Esc를 스스로 듣는 수납일지 작은 창 틀이다
+      const dialog = /(?<!\[)role="(?:alert)?dialog"/.test(source) || (/role=\{/.test(source) && /'(?:alert)?dialog'/.test(source))
+      return dialog && !/'Escape'|useEscape|data-back-close|<Pop /.test(source)
     })
     expect(stuck.map((file) => file.split(sep).join('/'))).toEqual([])
   }, 60_000)

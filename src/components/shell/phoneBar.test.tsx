@@ -20,7 +20,8 @@ vi.mock('next/navigation', () => ({ usePathname: pathname, useRouter: () => ({ r
 vi.mock('@/lib/storage/notices', () => ({ NOTICES_CHANGED: 'notices:changed', unreadCount }))
 vi.mock('@/components/auth/SignOutButton', () => ({ SignOutButton: () => <button type="button">로그아웃</button> }))
 
-const PHONE = '(max-width: 767.98px)'
+// Tailwind max-md:와 같은 글이어야 한다 — 브라우저 글꼴을 크게 쓰면 rem 폭과 px 폭이 갈려 위 · 아래 메뉴가 둘 다 사라진다
+const PHONE = '(width < 48rem)'
 let phone = true
 let listeners: (() => void)[] = []
 // jsdom은 다른 문서로 옮기지 못한다 → 앱이 누름을 다 본 뒤(문서까지 올라온 뒤) 옮김만 막는다
@@ -56,6 +57,7 @@ afterEach(() => {
   announceLive.set(null)
   fillStatus.reset()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const bar = () => screen.getByRole('navigation', { name: '아래 메뉴' })
@@ -142,13 +144,13 @@ describe('REQ-19301 아래 고정 메뉴', () => {
     const at = css.indexOf('[data-app-header]:not(:has([data-view-band]))')
     expect(at).toBeGreaterThan(0)
     expect(css.slice(at, css.indexOf('}', at))).toMatch(/position:\s*relative/)
-    expect(css.lastIndexOf('@media screen and (max-width: 767.98px)', at)).toBeGreaterThan(0)
+    expect(css.lastIndexOf('@media screen and (width < 48rem)', at)).toBeGreaterThan(0)
   })
 
   it('AC-19301.7: 아래 메뉴 높이(--phone-bar)는 화면의 768px 미만에서만 60px + 손잡이 자리이고 본문이 그만큼 비운다', () => {
     const css = source('app/globals.css')
     expect(css).toMatch(/\.app-ui \{\s*--phone-bar:\s*0px;/)
-    expect(css).toMatch(/@media screen and \(max-width: 767\.98px\) \{\s*:has\(> \[data-app-header\]\) \{\s*--phone-bar:\s*calc\(60px \+ env\(safe-area-inset-bottom, 0px\)\);/)
+    expect(css).toMatch(/@media screen and \(width < 48rem\) \{\s*:has\(> \[data-app-header\]\) \{\s*--phone-bar:\s*calc\(60px \+ env\(safe-area-inset-bottom, 0px\)\);/)
     expect(css).toMatch(/\.app-ui > :where\(main\) \{\s*padding-bottom:\s*var\(--phone-bar\);/)
   })
 
@@ -166,6 +168,26 @@ describe('REQ-19301 아래 고정 메뉴', () => {
     for (const file of ['ui/Toast.tsx', 'calendar/CalendarScreen.tsx', 'gcalSettings/frame/notice.tsx']) {
       expect(source(`components/${file}`), file).toContain('max-md:bottom-[calc(var(--phone-bar)+16px)]')
     }
+  })
+
+  it('AC-19301.1: 아래 메뉴는 본문에서 붙는 것(z 10 — 목록 제목 줄 · 저장 줄)보다 위, 본문이 여는 창(z 20부터)보다 아래다', () => {
+    expect(source('app/globals.css')).toMatch(/@media screen and \(width < 48rem\) \{[\s\S]*?\n {2}\[data-app-header\] \{\s*z-index:\s*15;\s*\}/)
+  })
+
+  it('AC-19301.5: 폰 폭으로 갔다가 돌아오면 위쪽 탭 줄의 지금 탭 밑줄이 다시 선다(폰을 돌리거나 창을 좁혔다 넓힐 때)', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [left, width] = this.hasAttribute('data-tab-shown') ? [100, 80] : [0, 1000]
+      return { left, width, right: left + width, top: 0, bottom: 40, height: 40, x: left, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+    phone = false
+    render(<TabBar />)
+    const runner = () => screen.getByRole('navigation', { name: '메뉴' }).querySelector<HTMLElement>('[data-tab-runner]')!
+    const width = runner().style.width
+    expect(width).not.toBe('')
+    setPhone(true)
+    setPhone(false)
+    expect(runner().hidden).toBe(false)
+    expect(runner().style.width).toBe(width)
   })
 })
 
@@ -241,6 +263,33 @@ describe('REQ-19302 전체 메뉴', () => {
 })
 
 describe('계정 창', () => {
+  it('AC-19302.1 · AC-19302.2: 창이 열려 있어도 아래 메뉴는 가림막에 덮이지 않고 눌린다 — 지금 화면의 칸을 눌러도 창이 닫힌다', () => {
+    render(<TabBar />)
+    const dialog = openAll()
+    // 창 · 가림막(z 40)은 아래 메뉴(z 50) 안이 아니라 그 옆에 그린다
+    expect(bar().contains(dialog)).toBe(false)
+    expect(bar().querySelector('[data-scrim]')).toBeNull()
+    fireEvent.click(within(bar()).getByRole('link', { name: '대시보드' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('AC-19302.2 · AC-19304.2: 앱 틀 창은 한 번에 하나다 — 계정 창을 연 채 [전체]를 누르면 계정 창이 닫히고 초점은 전체 메뉴 안이다', () => {
+    render(
+      <>
+        <AccountMenu email="a@example.com" hospitalName="가짜의원" isAdmin={false} />
+        <TabBar />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /계정 메뉴/ }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    const dialog = openAll()
+    expect(screen.getAllByRole('dialog')).toEqual([dialog])
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    // 거꾸로도 같다
+    fireEvent.click(screen.getByRole('button', { name: /계정 메뉴/ }))
+    expect(screen.getAllByRole('dialog').map((el) => el.contains(screen.getByRole('menu', { name: '계정' })))).toEqual([true])
+  })
+
   it('AC-19302.2: 계정 창을 연 채 아래 메뉴로 다른 화면에 가면 창이 닫힌다', () => {
     const view = render(<AccountMenu email="demo@example.com" hospitalName="샘플의원" isAdmin={false} />)
     fireEvent.click(screen.getByRole('button', { name: /계정 메뉴/ }))

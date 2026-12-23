@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-app",
-  "approved_at": "2026-12-23T01:51:48Z",
+  "approved_at": "2026-12-23T01:57:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "1c378f21060602eba15ff1f2ba82949e485b3e14833eef72da0d6515f4bd5a2f",
+  "spec_sha256": "c77ec0728d72511724e25188c235a8609e3fd46eed4386da4837537be0132aed",
   "scope": [
     "src/app/*.test.ts",
     "src/app/globals.css",
