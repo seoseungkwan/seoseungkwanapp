@@ -432,6 +432,29 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     expect(await pcSays(made, { k: 'done' })).toEqual({ k: 'done', entered: 0, lines: [], stopped: true, code: 'E-PHONE-NEED-PC', left: 2 })
   })
 
+  it('AC-19109.7 도우미가 묶음 가운데서 멈춰 미처리로 돌려준 사람은 폰 줄에 한 번만 나오고 left에 다시 세지 않는다(확인 필요 = 줄 + left)', async () => {
+    const { made } = await readyWith(7)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const [first] = inputs(made)
+    const [a, b, ...rest] = first.payload.items
+    expect(rest).toHaveLength(3)
+    const lines = [
+      { visitKey: a.visitKey, result: '완료', reason: '' },
+      { visitKey: b.visitKey, result: '완료', reason: '' },
+      ...rest.map((item) => ({ visitKey: item.visitKey, result: '확인 필요', reason: '미처리 · 멈춤' })),
+    ]
+    await answer(made, first.ticket, lines, { status: 'stopped', code: 'E-INPUT-STOPPED', reason: null })
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', entered: 2, left: 5 })
+    const done = await pcSays(made, { k: 'done' })
+    expect(done).toMatchObject({ k: 'done', entered: 2, stopped: true, code: 'E-INPUT-STOPPED' })
+    if (done?.k !== 'done') throw new Error('끝 글 없음')
+    expect(done.lines).toHaveLength(3)
+    expect(done.left).toBe(2)
+    expect(done.lines.length + done.left).toBe(5)
+  })
+
   it('AC-19109.4 입력 기록 저장 실패(finished + E-STORE-FAILED)면 다음 묶음을 보내지 않고 그 번호를 지킨다', async () => {
     const { made } = await readyWith(7)
     const list = await listOf(made)
@@ -456,7 +479,9 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     await answer(made, first.ticket, doneOf(first.payload.items))
     const second = inputs(made)[1]
     expect(second.payload.items.map((item) => item.visitKey)).toEqual([rest[1]])
-    expect(second.payload.remote).toMatchObject({ from: 5, of: 7 })
+    expect(second.payload.remote).toMatchObject({ from: 5, of: 6 })
+    // 뺀 사람은 도우미가 셀 전체 수에서도 빠진다: 마지막 묶음은 from + 사람 수 = of라 도우미가 그 승인을 닫는다(AC-19111.3 · AC-19110.2)
+    expect((second.payload.remote?.from ?? -1) + second.payload.items.length).toBe(second.payload.remote?.of)
     expect(made.posts.filter((m) => m.type === 'inputPart').at(-1)).toEqual({ type: 'inputPart', run, from: 5, total: 6 })
     await answer(made, second.ticket, doneOf(second.payload.items))
     const result = lastDone(made)

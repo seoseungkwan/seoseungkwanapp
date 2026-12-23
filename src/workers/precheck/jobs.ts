@@ -599,6 +599,8 @@ export function createPrecheckJobs(deps: {
   /** 저장 답을 기다리는 폰 고치기: 물음 번호 → 그날 · 남은 저장 표 · 먼저 온 실패 번호(fix-round1 K8) */
   const phoneEdits = new Map<number, { day: string; tickets: Set<number>; code: string | null }>()
   /** 마지막 결과: [이어서 하기]·[다시 하기]·[엑셀로 저장]의 재료 */
+  /** 마지막 입력 결과에서 left로 센 사람(결과 줄이 없는 사람 + 미처리) — 폰 끝 글이 줄과 겹치지 않게 센다 */
+  let lastLeft: ReadonlySet<string> = new Set()
   let lastInput: { items: InputItem[]; code: string | null; resume: string[]; retry: string[]; placeholders: Map<string, { date: string | null; month: string }>; rows: import('@/lib/precheck/excel').InputExcelRow[] } | null = null
 
   /** 특정내역 문구를 채우는 재료(specs/dx-input REQ-18511): 메모 보기가 분석해 둔 진료를 다시 쓴다 */
@@ -1445,6 +1447,7 @@ export function createPrecheckJobs(deps: {
     const answered = new Set(end.results.map((line) => line.visitKey))
     const unanswered = run.items.filter((item) => !answered.has(item.visitKey) && !isDeclined(item.visitKey)).map((item) => item.visitKey)
     const notDone = (line: EndLine) => line.result === '확인 필요' && line.reason.startsWith(NOT_DONE) && !isDeclined(line.visitKey)
+    lastLeft = new Set([...unanswered, ...end.results.filter(notDone).map((line) => line.visitKey)])
     const resume = [...unanswered, ...end.results.filter((line) => notDone(line) || stuckLine(line)).map((line) => line.visitKey)]
     const retry = lines.filter((line) => line.retry).map((line) => line.key)
     lastInput = {
@@ -1597,7 +1600,8 @@ export function createPrecheckJobs(deps: {
 
   /**
    * 끝 글(AC-19109.6 · AC-19109.7): 이번에 넣으러 보냈거나 바뀌어 뺀 사람 가운데 폰에 알릴 사람(완료가 아니거나 특정내역 · 상병을 넣지 못함)만, 가린 이름 · 날짜 · 까닭.
-   * code는 멈춘(또는 다 끝났지만 번호가 있는) 까닭 번호, left는 넣지 못하고 남은 사람 수(PC [이어서 하기]의 수와 같다)
+   * code는 멈춘(또는 다 끝났지만 번호가 있는) 까닭 번호, left는 넣지 못하고 남은 사람(PC [이어서 하기]의 사람) 가운데 lines에 없는 수다 —
+   * 도우미가 묶음 가운데서 멈춰 미처리로 돌려준 사람은 lines에 한 번만 나오고 다시 세지 않는다(폰 확인 필요 = lines + left, AC-19109.7)
    */
   async function phoneDoneOf(run: InputRun, phone: PhoneRun, result: InputResultView): Promise<Extract<PcSay, { k: 'done' }>> {
     const mine = new Set([...run.items.map((item) => item.visitKey), ...phone.changed])
@@ -1606,7 +1610,9 @@ export function createPrecheckJobs(deps: {
       return reason === null ? [] : [{ line, reason }]
     })
     const lines = await Promise.all(shown.map(async ({ line, reason }) => ({ id: await itemId(line.key), name: maskName(line.name ?? '').slice(0, 40), date: line.date ?? `${line.month}-01`, reason })))
-    return { k: 'done', entered: result.entered, lines, stopped: result.status !== 'finished', code: isPhoneCode(result.code) ? result.code : null, left: result.left }
+    const listed = new Set(shown.map(({ line }) => line.key))
+    const left = [...lastLeft].filter((key) => !listed.has(key)).length
+    return { k: 'done', entered: result.entered, lines, stopped: result.status !== 'finished', code: isPhoneCode(result.code) ? result.code : null, left }
   }
 
   /** 폰에서 본 뒤 PC에서 바뀐 사람의 결과 줄(AC-19109.3) */
@@ -1618,14 +1624,17 @@ export function createPrecheckJobs(deps: {
   /** 다음 묶음을 보낼 수 없을 때 합칠 멈춘 답 */
   const cutEnd = (phone: PhoneRun, code: string): InputEnd => ({ status: 'stopped', code, reason: null, fields: [], results: [], noAsk: phone.ends.at(-1)?.noAsk ?? noAsk })
 
-  /** 폰 입력 묶음 하나를 보낸다(AC-19109.4): 앞 묶음이 다 끝난 뒤에만 부른다. remote.of는 처음 넣기로 한 수 그대로, from은 지금까지 보낸 수다 */
+  /**
+   * 폰 입력 묶음 하나를 보낸다(AC-19109.4): 앞 묶음이 다 끝난 뒤에만 부른다. from은 지금까지 보낸 수, of는 보낸 수 + 이번 묶음 + 아직 남은 사람이다 —
+   * 바뀌어 뺀 사람은 세지 않아야 마지막 묶음에서 from + 사람 수 = of가 되어 도우미가 그 승인을 닫는다(AC-19110.2 · AC-19111.3). of는 서명에 들지 않는다
+   */
   function sendPhoneChunk(run: InputRun, phone: PhoneRun) {
     const items = phone.queue.splice(0, CHUNK)
     const from = phone.sent
     const ticket = nextTicket++
     run.ticket = ticket
     phone.sent += items.length
-    deps.toPort!({ type: 'send', ticket, cmd: 'bit.input', payload: JSON.stringify({ ...(run.code ? { code: run.code } : {}), items, remote: { ...phone.remote, from, of: phone.of } }) })
+    deps.toPort!({ type: 'send', ticket, cmd: 'bit.input', payload: JSON.stringify({ ...(run.code ? { code: run.code } : {}), items, remote: { ...phone.remote, from, of: from + items.length + phone.queue.length } }) })
     deps.post({ type: 'inputPart', run: run.run, from, total: run.items.length })
   }
 
