@@ -504,10 +504,9 @@ export function MemoDetail(props: {
   const { row, group, groupName, position, tableRow, canPrev, canNext, onPrev, onNext, status, copying, failed, copyDisabled, undoDisabled } = props
   const { editing, locked, reading, startBlocked, showUnsaved, heldCount, card, canAppend = false, onCopy, onUndone, onEdit, onEditDone, onApprove, onHeldRetry } = props
   const { onFill, onDrug, onWhy, why, learnBand, extras, copiedName = '', mark = '◈' } = props
-  // 우리 메모가 있는 사람이면 고칠 수 있다. 글을 다 지워 '메모 없음'으로 간 사람도 다시 쓸 수 있다(AC-3105.2). 복사는 화면이 빈 글이면 막는다(canCopy)
-  const editable = row.hasMemo
-  // 우리 메모 칸을 눌러(Enter도) 열 수 있다: 우리 메모가 있고 입력 중이 아니고 고치는 중이 아닐 때(claim-memo-tune AC-9417.1·AC-9417.6·AC-9417.7)
-  const canOpen = editable && !locked && !editing
+  // 우리 메모 칸을 눌러(Enter도) 열 수 있다: 입력 중이 아니고 고치는 중이 아닐 때(claim-memo-tune AC-9417.1·AC-9417.6·AC-9417.7).
+  // 우리 메모가 없는 사람('메모 없음')도 직접 쓴다(memo-write-own AC-19201.1). 복사는 화면이 빈 글이면 막는다(canCopy)
+  const canOpen = !locked && !editing
   /** 고치는 칸을 열 글자 자리. null이면 글 끝. 고치는 칸이 처음 그릴 때 한 번 쓰고 비운다(design.md 12-3) */
   const caret = useRef<number | null>(null)
   const editor = useRef<HTMLTextAreaElement | null>(null)
@@ -731,7 +730,10 @@ export function MemoDetail(props: {
               ) : hasText ? (
                 <MemoText row={row} canFill={!locked} mark={mark} onFill={onFill} onType={openAt} onDrug={onDrug} />
               ) : (
-                <p className="text-small text-muted">우리 메모가 없어요.</p>
+                <>
+                  <p className="text-small text-muted">우리 메모가 없어요.</p>
+                  {canOpen && <p className="text-caption text-muted">눌러서 직접 쓸 수 있어요.</p>}
+                </>
               )}
             </div>
             {card}

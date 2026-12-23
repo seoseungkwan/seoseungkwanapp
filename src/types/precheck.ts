@@ -268,10 +268,10 @@ export type DxPickRow = { code: string; name: string; n: number; more?: true }
 /** 규칙 설정(원본 저장 모양 {schema: 1, off, on, grade}). 등급은 {규칙: 등급}으로도, 원본처럼 [[규칙, 등급]]으로도 받는다 */
 export type RuleSettings = { schema?: 1; off: string[]; on: string[]; grade: Record<string, Grade> | [string, Grade][] }
 
-/** 진료 하나의 메모(TASK-14). text는 비트에 들어가는 글: 사람이 고쳤거나 완료했으면 그 글, 아니면 새 초안(fullText). missing은 고친 글에 빠진 사유 문장, hasMemo는 부위 메모가 있나(원본 v.memos), unfinished는 확인 표시가 남았나 */
-export type VisitMemoView = { visitKey: string; text: string; edited: boolean; missing: string[]; hasMemo: boolean; unfinished: boolean }
-/** 메모 재료. phrases는 claim_hospital_settings.phrases(줄이 없으면 null). saved는 사람이 고쳤거나 완료한 메모: 내원번호 → 글. store.load에서 받은 값은 jobs.check·jobs.memoInput·jobs.memoState가 채운다(TASK-16) */
-export type MemoInput = { phrases: unknown; saved?: ReadonlyMap<string, string>; finished?: ReadonlySet<string> }
+/** 진료 하나의 메모(TASK-14). text는 비트에 들어가는 글: 사람이 고쳤거나 완료했으면 그 글, 아니면 새 초안(fullText). missing은 고친 글에 빠진 사유 문장, hasMemo는 부위 메모가 있나(원본 v.memos) 또는 사람이 직접 쓴 글인가, unfinished는 확인 표시가 남았나. typed는 부위 메모가 없는 진료에 사람이 직접 쓴 글일 때만 칸이 있다(memo-write-own AC-19202.1) */
+export type VisitMemoView = { visitKey: string; text: string; edited: boolean; missing: string[]; hasMemo: boolean; unfinished: boolean; typed?: true }
+/** 메모 재료. phrases는 claim_hospital_settings.phrases(줄이 없으면 null). saved는 사람이 고쳤거나 완료한 메모: 내원번호 → 글. store.load에서 받은 값은 jobs.check·jobs.memoInput·jobs.memoState가 채운다(TASK-16). byHand는 부위 메모가 없는 진료에 직접 썼다는 표시가 있는 내원번호(memo-write-own) */
+export type MemoInput = { phrases: unknown; saved?: ReadonlyMap<string, string>; finished?: ReadonlySet<string>; byHand?: ReadonlySet<string> }
 /**
  * 메모 결과. memoBlocked면 메모를 만들지 않았다(AC-014.8: 설정이 검사를 지나지 못함).
  * defaultPhrases는 병원 문구 줄이 없어(phrases null) 기본 문구(neutralPhrases)로 만들었을 때만 칸이 있다(claim-learn AC-9310.1)
@@ -289,6 +289,7 @@ export type ClaimMemosJson = { version: 1; period: DateRange; truncated: boolean
  * drafts: 내원번호 → 사람이 고친 글. done: 내원번호 → 완료 때의 글(글이 아니면 표시일 뿐 메모로 쓰지 않는다). 같은 진료에 둘 다 있으면 drafts가 앞선다.
  * done에는 붙임 기록도 있다(clinic-profile AC-6611.3): 키 ' appendedFrom:' + 내원번호(공백으로 시작해 내원번호와 겹치지 않는다) → [뒤에 붙이기]로 넣을 때 본 앞 글(끝 공백 뺌, 글자)
  * 특정내역 · 상병(specs/dx-input)도 빈칸으로 시작하는 열쇠다: ' note:' + 내원번호|처방코드(대문자) → 글, ' dx:' + 내원번호 → 상병코드(쉼표). drafts는 적은 것 · 고른 것, done은 넣은 것이고 메모 완료가 아니다
+ * 부위 메모가 없는 진료에 사람이 직접 썼다는 표시(memo-write-own)도 drafts에 있다: ' hand:' + 내원번호 → '1'
  * journal: 내원번호 → 입력 기록의 마지막 상태(writing·done·skipped·skippedByHand·check·writeUnconfirmed, 도우미만 쓴다)
  */
 export type StoreMonthJson = { drafts: Record<string, string>; done: Record<string, string | boolean>; journal: Record<string, string> }
@@ -309,6 +310,8 @@ export type VisitMemo = {
   date: string
   text: string // 우리 메모(고친 것은 고친 글)
   hasMemo: boolean
+  /** 자동 메모가 없는 진료에 사람이 직접 쓴 글(memo-write-own AC-19202.1). 그때만 칸이 있고 hasMemo는 참이다 */
+  typed?: true
   unfinished: boolean
   compare: MemoCompare
   inBit?: string

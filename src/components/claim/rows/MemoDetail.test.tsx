@@ -269,10 +269,11 @@ describe('AC-3105.2 단추 줄', () => {
     await user.click(memo().querySelector('p')!)
     expect(locked.on.onEdit).not.toHaveBeenCalled()
     cleanup()
+    // 우리 메모가 없는 사람도 단추 없이 칸을 눌러 쓴다(memo-write-own AC-19201.1)
     const none = show({ row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
     expect(screen.queryByRole('button', { name: '메모 고치기' })).toBeNull()
     await user.click(memo())
-    expect(none.on.onEdit).not.toHaveBeenCalled()
+    expect(none.on.onEdit).toHaveBeenCalledTimes(1)
   })
 
   it("AC-3105.2·AC-9417.2: 글을 다 지워 '메모 없음'으로 간 사람(우리 메모는 있고 글이 빔)도 우리 메모 칸을 누르면 다시 쓸 수 있다. 복사는 막힌 채다", async () => {
@@ -280,7 +281,7 @@ describe('AC-3105.2 단추 줄', () => {
     const blank = { row: row({ hasMemo: true, text: '   \n ', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true } as const
     const { on } = show(blank)
     expect(copyButton().disabled).toBe(true)
-    expect(screen.getByRole('group', { name: '우리 메모' }).textContent).toBe('우리 메모우리 메모가 없어요.')
+    expect(screen.getByRole('group', { name: '우리 메모' }).textContent).toBe('우리 메모우리 메모가 없어요.눌러서 직접 쓸 수 있어요.')
     expect(screen.queryByRole('button', { name: '메모 고치기' })).toBeNull()
     await user.click(screen.getByText('우리 메모가 없어요.'))
     expect(on.onEdit).toHaveBeenCalledTimes(1)
@@ -430,8 +431,12 @@ describe('AC-3105.3 두 칸', () => {
     expect(actionBar().compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it("AC-3105.3: 우리 메모가 없으면 '우리 메모가 없어요.'", () => {
-    show({ row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none' })
+  it("AC-3105.3·AC-19201.1: 우리 메모가 없으면 '우리 메모가 없어요.' 아래에 '눌러서 직접 쓸 수 있어요.'가 있고, 입력 중이면 그 안내가 없다", () => {
+    const none = { row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none' } as const
+    show(none)
+    expect(screen.getByRole('group', { name: '우리 메모' }).textContent).toBe('우리 메모우리 메모가 없어요.눌러서 직접 쓸 수 있어요.')
+    cleanup()
+    show({ ...none, locked: true, status: 'locked' })
     expect(screen.getByRole('group', { name: '우리 메모' }).textContent).toBe('우리 메모우리 메모가 없어요.')
   })
 
@@ -1442,19 +1447,31 @@ describe('claim-memo-tune 우리 메모 바로 고치기 (REQ-9417)', () => {
     expect(on.onEdit).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-9417.2: 우리 메모는 있고 글이 빈 사람은 칸을 누르면 빈 고치는 칸이 열린다. 우리 메모가 없는 사람은 열리지 않고 칸 모양도 지금 그대로다', async () => {
+  it('AC-9417.2·AC-19201.1: 글이 빈 사람은 칸을 누르면 빈 고치는 칸이 열린다. 우리 메모가 없는 사람(hasMemo 거짓)도 누르거나 Enter로 열리고 칸 모양이 같다. 입력 중이면 열리지 않는다', async () => {
     const user = userEvent.setup()
     showLive({ row: row({ text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
     await user.click(screen.getByText('우리 메모가 없어요.'))
     expect(editor().value).toBe('')
     expect(document.activeElement).toBe(editor())
     cleanup()
-    const { on } = show({ row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
+    const none = { row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true } as const
+    const { on } = show(none)
+    expect(classes(memoBox())).toEqual(expect.arrayContaining([...BASE.split(' '), ...OPEN]))
+    expect(memoBox().getAttribute('tabindex')).toBe('0')
+    await user.click(screen.getByText('눌러서 직접 쓸 수 있어요.'))
+    fireEvent.keyDown(memoBox(), { key: 'Enter' })
+    expect(on.onEdit).toHaveBeenCalledTimes(2)
+    cleanup()
+    showLive(none)
+    await user.click(memoBox())
+    expect(document.activeElement).toBe(editor())
+    cleanup()
+    const busy = show({ ...none, locked: true, status: 'locked' })
     expect(memoBox().getAttribute('class')).toBe(BASE)
     expect(memoBox().getAttribute('tabindex')).toBeNull()
-    await user.click(screen.getByText('우리 메모가 없어요.'))
+    await user.click(memoBox())
     fireEvent.keyDown(memoBox(), { key: 'Enter' })
-    expect(on.onEdit).not.toHaveBeenCalled()
+    expect(busy.on.onEdit).not.toHaveBeenCalled()
   })
 
   it('AC-9417.6: 입력 중이면 우리 메모 칸을 누르거나 Enter를 눌러도 열리지 않고 글 커서·올림 테두리·Tab 초점이 없다', async () => {

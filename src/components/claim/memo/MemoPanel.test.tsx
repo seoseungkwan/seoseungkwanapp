@@ -900,6 +900,158 @@ describe('REQ-3105 오른쪽 상세', () => {
     await waitFor(() => expect(ourMemo()).toBe('다시 쓴 메모 e'))
   })
 
+  it('AC-19201.2: 메모 없는 사람(hasMemo 거짓)의 칸을 열어 쓰고 칸 밖을 누르면 editMemo가 가고 바로 복사할 수 있다. 아무것도 쓰지 않으면 보내지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    await user.click(rowOf('가상환자n'))
+    expect(copyButton().disabled).toBe(true)
+    await openMemo(user)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }))
+    await user.tab()
+    await settle()
+    expect(worker.of('editMemo')).toEqual([])
+    expect(copyButton().disabled).toBe(true)
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    // Worker가 새 보기를 주기 전에도 복사할 수 있다: 칸을 닫은 그 그림에서 본다
+    fireEvent.blur(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }))
+    expect(copyButton().disabled).toBe(false)
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'n', text: '직접 쓴 메모 n' }]))
+  })
+
+  it('AC-19201.2: 메모 없는 사람의 글을 고치는 중에 [C 복사(완료)]를 누르면 쓴 글이 저장되고 복사되어 완료로 간다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    await user.click(copyButton())
+    await waitFor(() => expect(worker.of('memoCopied')).toEqual([{ type: 'memoCopied', visitKey: 'n', text: '직접 쓴 메모 n' }]))
+    expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'n', text: '직접 쓴 메모 n' }])
+    expect(clip.writes).toEqual(['직접 쓴 메모 n'])
+  })
+
+  it('AC-19201.2: 옛 글이 윈도우 줄바꿈이어도 열었다 그대로 닫거나 그대로 [C 복사(완료)]를 누르면 보내지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '옛 가상 글\r\n둘째 줄', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.tab()
+    await settle()
+    expect(worker.of('editMemo')).toEqual([])
+    await openMemo(user)
+    await user.click(copyButton())
+    await settle()
+    expect(worker.of('editMemo')).toEqual([])
+    expect(clip.writes).toEqual([])
+    expect(copyButton().disabled).toBe(true)
+  })
+
+  it('AC-19201.3: 메모 없는 사람에게 쓴 바로 뒤 새 목록이 오기 전에 [비트에 입력]을 누르면 시작하지 않고, 새 수가 보인 뒤에 누르면 시작한다', async () => {
+    const before = memoView({ noAsk: true })
+    const none = row('n', { hasMemo: false, text: '', chip: null })
+    before.targets = { ...before.targets, left: [{ reason: 'nomemo', rows: [none] }] }
+    const after = memoView({ noAsk: true })
+    after.targets = { ...after.targets, batch: [...after.targets.batch, { ...none, hasMemo: true, text: '직접 쓴 메모 n', chip: '메모 바꿈' }], replacing: 1 }
+    let arrived = false
+    const { user, worker } = await toMemo(() => (arrived ? after : before))
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    await user.click(inputButton(2))
+    await settle()
+    expect(worker.of('editMemo')).toHaveLength(1)
+    expect(worker.of('buildInputBatch')).toEqual([])
+    arrived = true
+    await act(async () => worker.emit({ type: 'memoSave', ok: true }))
+    await user.click(await screen.findByRole('button', { name: '비트에 입력 (3명)' }))
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
+  it('AC-19201.3: 단추를 누르는 사이에 새 목록이 와서 수가 늘어도 그 한 번으로는 시작하지 않는다', async () => {
+    const none = row('n', { hasMemo: false, text: '', chip: null })
+    const before = memoView({ noAsk: true })
+    before.targets = { ...before.targets, left: [{ reason: 'nomemo', rows: [none] }] }
+    const after = memoView({ noAsk: true })
+    after.targets = { ...after.targets, batch: [...after.targets.batch, { ...none, hasMemo: true, text: '직접 쓴 메모 n', chip: '새 메모' }] }
+    const { user, worker } = await toMemo((posted) => (posted.some((m) => m.type === 'editMemo') ? after : before))
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    await user.pointer({ keys: '[MouseLeft>]', target: inputButton(2) })
+    const button = await screen.findByRole('button', { name: '비트에 입력 (3명)' })
+    await user.pointer({ keys: '[/MouseLeft]', target: button })
+    await settle()
+    expect(worker.of('buildInputBatch')).toEqual([])
+    await user.click(button)
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
+  it('AC-19201.3: 완료 묶음에 있던 메모 없는 사람(옛 글이 비트 글과 같음)에게 쓴 바로 뒤도 같다', async () => {
+    const view = memoView({ noAsk: true })
+    view.targets = { ...view.targets, left: [{ reason: 'done', rows: [row('n', { hasMemo: false, text: '옛 가상 글', compare: '같음', done: true, chip: null })] }] }
+    const { user, worker } = await toMemo(view)
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), ' 고침')
+    await user.click(inputButton(2))
+    await settle()
+    expect(worker.of('editMemo')).toHaveLength(1)
+    expect(worker.of('buildInputBatch')).toEqual([])
+  })
+
+  it('AC-19201.3: 시작을 준비하는 동안(설정을 다시 읽음)에는 메모 칸이 열리지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(view)
+    await user.click(rowOf('가상환자n'))
+    let release = () => {}
+    db.gate = new Promise((resolve) => {
+      release = resolve
+    })
+    await user.click(inputButton(2))
+    await openMemo(user)
+    expect(screen.queryByRole('textbox', { name: '가상환자n 우리 메모 고치기' })).toBeNull()
+    db.gate = null
+    await act(async () => release())
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
+  it('AC-19201.2: 복사하는 사이 그 칸을 다시 열어 쓰면 복사가 끝나도 다음 사람으로 가지 않고 쓰던 글이 남는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null }), row('o', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    clip.hold = true
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '첫 글')
+    await user.click(copyButton())
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), ' 둘째')
+    await act(async () => clip.held!.ok())
+    expect(shown()).toContain('가상환자n')
+    expect((screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }) as HTMLTextAreaElement).value).toBe('첫 글 둘째')
+    await user.tab()
+    await waitFor(() => expect(worker.of('editMemo').at(-1)).toMatchObject({ visitKey: 'n', text: '첫 글 둘째' }))
+  })
+
+  it('AC-19201.3: 빈칸만 쓰고 나온 사람이 있어도 [비트에 입력]은 막히지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(view)
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), ' ')
+    await user.click(inputButton(2))
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
   it('AC-3105.2: 지운 글을 고치는 칸에서 빈 채로 나가면 보내지 않고 복사도 막힌 채다', async () => {
     const view = memoView()
     view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('e', { hasMemo: true, text: '', chip: null })] }] }

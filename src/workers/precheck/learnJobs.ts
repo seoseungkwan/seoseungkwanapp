@@ -239,7 +239,7 @@ export function kindKey(codes: readonly string[], regions: readonly string[]): s
 
 /**
  * 처음 학습 종류(AC-9305.1·AC-9305.3): 고른 기간에서 메모가 필요한 진료를 종류 열쇠로 묶어 진료 수 많은 차례(같으면 열쇠 차례).
- * total = 메모가 필요한 진료 수. 시술 코드도 부위도 없는 진료는 종류가 없다(덮은 비율의 분모에만 든다). done = 병원 문구 learnKinds에 있다.
+ * total = 메모가 필요한 진료 수(사람이 직접 쓴 진료 typed는 견줄 자동 메모가 없어 뺀다, memo-write-own AC-19203.1). 시술 코드도 부위도 없는 진료는 종류가 없다(덮은 비율의 분모에만 든다). done = 병원 문구 learnKinds에 있다.
  * 예시 진료는 완료하지 않은 진료가 먼저이고 차트 줄·처방·지금 메모를 싣는다
  */
 export function firstLearnKinds(rows: readonly VisitMemo[], visitOf: ReadonlyMap<string, MemoVisit>, setup: LearnSetup, finished: ReadonlySet<string>): { total: number; kinds: FirstLearnKind[] } {
@@ -248,7 +248,7 @@ export function firstLearnKinds(rows: readonly VisitMemo[], visitOf: ReadonlyMap
   let total = 0
   for (const row of rows) {
     const visit = visitOf.get(row.key)
-    if (!row.hasMemo || !visit) continue
+    if (!row.hasMemo || row.typed || !visit) continue
     total++
     const codes = [...visitCodes(visit, setup).codes].sort()
     const regions = [...visitRegions(visit)].sort()
