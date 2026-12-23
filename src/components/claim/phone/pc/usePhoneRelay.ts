@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { BridgeError } from '@/lib/bridge/protocol'
 import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import type { PcOn, PcWait, PhoneKeys } from '@/lib/phoneLink/keys'
@@ -36,7 +37,7 @@ type Sealed = Extract<PrecheckToScreen, { type: 'phoneSeal' }>
 
 export type RelayDeps = {
   keys: PhoneKeys
-  server: Pick<PhoneServer, 'open' | 'findWaiting' | 'join' | 'readLink' | 'on' | 'off' | 'send' | 'poll'>
+  server: Pick<PhoneServer, 'open' | 'findWaiting' | 'join' | 'readLink' | 'reveal' | 'on' | 'off' | 'send' | 'poll'>
   /** 시계 하나를 만든다(가려진 탭에서도 덜 늦는 Worker 시계, tickClient) */
   makeTicks(): TickSource
   call: UseBridge['call']
@@ -333,7 +334,10 @@ export function createPhoneRelay(deps: RelayDeps) {
     }
   }
 
-  /** 기다리는 짝 보기(4초마다): 폰이 열쇠를 넣으면(meet) 도우미 창을 띄운다(AC-19104.5) */
+  /**
+   * 기다리는 짝 보기(4초마다): 폰이 열쇠를 넣으면(meet) 먼저 PC 열쇠 · 한 번 값을 드러내고(phone_link_reveal, design.md 2-2),
+   * 서버가 받으면 도우미 창을 띄운다(AC-19104.5). 드러내기가 거절 · 실패하거나 도우미가 거절하면 짝을 끊고 열쇠를 지우고 ①
+   */
   async function watch(wait: PcWait, g: number) {
     if (g !== gen || pairing) return
     if (now() - waitFrom > WAIT_MS) return void relay.cancel()
@@ -349,11 +353,31 @@ export function createPhoneRelay(deps: RelayDeps) {
     pairing = true
     stopWait()
     const phone = { phoneKey: row.phoneKey, signKey: row.signKey, label: row.label }
-    let paired = false
+    let revealed: boolean
     try {
-      paired = (await deps.call('phone.pair', { link: wait.link, pcKey: wait.pcKey, ...phone })).paired === true
-    } catch {
+      revealed = await deps.server.reveal(wait.link, wait.pcKey, wait.pcNonce)
+    } catch (error) {
+      pairing = false
+      if (g === gen) await relay.cancel(linkCodeOf(error))
+      return
+    }
+    if (g !== gen) {
+      pairing = false
+      return
+    }
+    // 그새 짝이 바뀜 · 이미 드러냄 · 잠금 값이 다름: 도우미 창을 띄우지 않는다
+    if (!revealed) {
+      pairing = false
+      return void relay.cancel()
+    }
+    let paired = false
+    /** 도우미가 거절한 번호(등록 없음 E-PHONE-NOT-PAIRED 등). 번호 없는 실패 · [취소]는 null */
+    let refused: string | null = null
+    try {
+      paired = (await deps.call('phone.pair', { link: wait.link, pcKey: wait.pcKey, pcNonce: wait.pcNonce, ...phone })).paired === true
+    } catch (error) {
       paired = false
+      refused = error instanceof BridgeError ? error.code : null
     } finally {
       pairing = false
     }
@@ -362,7 +386,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       if (paired) await deps.call('phone.off', { link: wait.link }).catch(() => null)
       return
     }
-    if (!paired) return void relay.cancel() // 도우미 창 [취소] · 5분 지남(AC-19104.7)
+    if (!paired) return void relay.cancel(refused) // 도우미 창 [취소] · 5분 지남(AC-19104.7) · 도우미 거절(AC-19105.1)
     try {
       if (!(await deps.server.on(wait.link))) throw new Error('on')
       const after = await deps.server.readLink(wait.link).catch(() => null)
@@ -450,14 +474,14 @@ export function createPhoneRelay(deps: RelayDeps) {
       waitTicks = deps.makeTicks()
       waitTicks.start(POLL_MS.pc, () => void watch(wait, g))
     },
-    /** PC [취소] · 기다림 10분 지남 · 도우미 창 [취소](AC-19104.7) */
-    async cancel() {
+    /** PC [취소] · 기다림 10분 지남 · 도우미 창 [취소](AC-19104.7). 짝짓기가 오류로 끝났으면 그 번호를 ①에 보인다(AC-19104.5 · AC-19105.1) */
+    async cancel(code: string | null = null) {
       gen++
       stopWait()
       poller.stop()
       record = null
       await endPair(pairDeps, 'pc').catch(() => undefined)
-      set(OFF)
+      set(code ? { k: 'off', code } : OFF)
     },
     /** [연결 끊기](AC-19112.3) */
     async disconnect() {

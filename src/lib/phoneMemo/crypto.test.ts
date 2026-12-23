@@ -12,6 +12,7 @@ import {
   openSealed,
   pairCode,
   pairOf,
+  pcCommit,
   publicOf,
   seal,
   signApproval,
@@ -25,6 +26,8 @@ const LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
 const PC_KEY = 'BBucq/11jWcdzfH7NgjJvNRYU/oVDnJZdsGc8z8m2ot2Bt89gKX1Xg225rW1b6W42ncUgoqJX0hkXDaRsfiLe60='
 const PHONE_KEY = 'BCAbS4Xn4LEntEdornC0ZYOI9BpzzVuTGyY/WV3yLAh1XqA1VEYKsb1+VbJL6mQoVB0TPQMF/0vQLhcejdxHcRk='
 const SIGN_KEY = 'BGq3xxVuhrvOcp6uSwI7BUX+yGOEbgLbwwkgLPMNVSfMRxgbEZiAsV004bCnwecw8r746IGHq8Fvna6q6I1YIaI='
+const PC_NONCE = 'AAECAwQFBgcICQoLDA0ODw=='
+const COMMIT = 'MeOKbG1aSgVx0nFDX6v4NshGh6BArYpAbDurCF4rtI0='
 const ITEM_A: HashItem = { visitKey: '12345|2026-12-22|1', only: false, memo: 'Lt L4,5 MBB 시행함\n요통 지속', notes: [{ code: 'MM421', text: 'Rt shoulder' }], dx: ['M7531', 'M5456'] }
 const ITEM_B: HashItem = { visitKey: '67890|2026-12-22|2', only: true, memo: '', notes: [], dx: ['M5456'] }
 const PAIR_A = 'c94cf6648825448323b8aa7cd59c91837143f8b3e90a3612c65ab6f9634b4eda:0f529cc1c78dccfc2b756f7fb1e562603686589b2dbe18e59fd0b3c26e8ec945'
@@ -35,20 +38,43 @@ const SIG = 'kmnpqoCP903W9juZWVNrypasCUw5b7Z5x1nEsvW5YSSemT4lH615eMHEQm/Z2g66Lfy
 const hex = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 describe('AC-19102.1 짝 숫자', () => {
-  it('AC-19102.1 시험 값의 짝 숫자는 474582이고 "474 582"로 보인다', async () => {
-    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY)).toBe('474582')
-    expect(formatCode('474582')).toBe('474 582')
+  it('AC-19102.1 시험 값(design.md 2-2, ssk-phone-pair/2 · PC 한 번 값)의 짝 숫자는 888517이고 "888 517"로 보인다', async () => {
+    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY, PC_NONCE)).toBe('888517')
+    expect(formatCode('888517')).toBe('888 517')
     expect(formatCode('012345')).toBe('012 345')
   })
 
-  it('AC-19102.1 열쇠가 하나라도 다르면 다른 숫자다', async () => {
+  it('AC-19102.1 옛 판(ssk-phone-pair/1 · 한 번 값 없음)의 474582와 다르다', async () => {
+    const old = await hex(['ssk-phone-pair/1', LINK, PC_KEY, PHONE_KEY, SIGN_KEY].join('\n'))
+    expect(String(Number.parseInt(old.slice(0, 8), 16) % 1_000_000).padStart(6, '0')).toBe('474582')
+    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY, PC_NONCE)).not.toBe('474582')
+  })
+
+  it('AC-19102.1 열쇠 · 짝 id · PC 한 번 값이 하나라도 다르면 다른 숫자다', async () => {
     const other = await publicOf((await makeEcdh()).publicKey)
-    const base = await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY)
-    expect(await pairCode(LINK, other, PHONE_KEY, SIGN_KEY)).not.toBe(base)
-    expect(await pairCode(LINK, PC_KEY, other, SIGN_KEY)).not.toBe(base)
-    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, other)).not.toBe(base)
-    expect(await pairCode('6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e6', PC_KEY, PHONE_KEY, SIGN_KEY)).not.toBe(base)
-    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY)).toMatch(/^\d{6}$/)
+    const base = await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY, PC_NONCE)
+    expect(await pairCode(LINK, other, PHONE_KEY, SIGN_KEY, PC_NONCE)).not.toBe(base)
+    expect(await pairCode(LINK, PC_KEY, other, SIGN_KEY, PC_NONCE)).not.toBe(base)
+    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, other, PC_NONCE)).not.toBe(base)
+    expect(await pairCode('6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e6', PC_KEY, PHONE_KEY, SIGN_KEY, PC_NONCE)).not.toBe(base)
+    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY, 'AAECAwQFBgcICQoLDA0ODg==')).not.toBe(base)
+    expect(await pairCode(LINK, PC_KEY, PHONE_KEY, SIGN_KEY, PC_NONCE)).toMatch(/^\d{6}$/)
+  })
+})
+
+describe('AC-19102.5 PC 잠금 값(먼저 잠그기)', () => {
+  it('AC-19102.5 PC 열쇠 · 한 번 값의 잠금 값은 design.md 2-2 시험 값(44자 base64)이다', async () => {
+    const commit = await pcCommit(PC_KEY, PC_NONCE)
+    expect(commit).toBe(COMMIT)
+    expect(commit).toMatch(/^[A-Za-z0-9+/]{43}=$/)
+    expect(fromB64(commit)).toEqual(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`ssk-phone-commit/1\n${PC_KEY}\n${PC_NONCE}`))))
+  })
+
+  it('AC-19102.5 열쇠나 한 번 값이 하나라도 다르면 다른 잠금 값이다', async () => {
+    const other = await publicOf((await makeEcdh()).publicKey)
+    expect(await pcCommit(other, PC_NONCE)).not.toBe(COMMIT)
+    expect(await pcCommit(PC_KEY, 'AAECAwQFBgcICQoLDA0ODg==')).not.toBe(COMMIT)
+    expect(await pcCommit(PHONE_KEY, PC_NONCE)).not.toBe(COMMIT)
   })
 })
 

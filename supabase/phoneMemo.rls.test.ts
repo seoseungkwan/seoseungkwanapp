@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
@@ -45,6 +46,11 @@ const NO_LINK = '20000000-0000-4000-8000-000000000000'
 const PC = 'BBucq/11jWcdzfH7NgjJvNRYU/oVDnJZdsGc8z8m2ot2Bt89gKX1Xg225rW1b6W42ncUgoqJX0hkXDaRsfiLe60='
 const PHONE = 'BCAbS4Xn4LEntEdornC0ZYOI9BpzzVuTGyY/WV3yLAh1XqA1VEYKsb1+VbJL6mQoVB0TPQMF/0vQLhcejdxHcRk='
 const SIGN = 'BGq3xxVuhrvOcp6uSwI7BUX+yGOEbgLbwwkgLPMNVSfMRxgbEZiAsV004bCnwecw8r746IGHq8Fvna6q6I1YIaI='
+// PC 한 번 값(16바이트 base64 24자)과 PC 열쇠 · 한 번 값의 잠금 값(SHA-256 base64 44자) — design.md 2-2 시험 값
+const NONCE = 'AAECAwQFBgcICQoLDA0ODw=='
+const COMMIT = 'MeOKbG1aSgVx0nFDX6v4NshGh6BArYpAbDurCF4rtI0='
+/** design.md 2-2 잠금 값 공식(시험 쪽 셈) */
+const commitOf = (key: string, nonce: string) => createHash('sha256').update(`ssk-phone-commit/1\n${key}\n${nonce}`, 'utf8').digest('base64')
 const IV = 'AAECAwQFBgcICQoL' // 12바이트
 const BODY = 'c2VhbGVkIGJ5dGVz' // 아무 뜻 없는 바이트
 const TABLES = "('phone_links', 'phone_msgs')"
@@ -56,7 +62,9 @@ const LINK_COLUMNS = {
   made_by: 'uuid',
   met_at: 'timestamp with time zone',
   paired_at: 'timestamp with time zone',
+  pc_commit: 'text',
   pc_key: 'text',
+  pc_nonce: 'text',
   pc_seen: 'timestamp with time zone',
   phone_key: 'text',
   phone_label: 'text',
@@ -65,7 +73,7 @@ const LINK_COLUMNS = {
   state: 'text',
 }
 const MSG_COLUMNS = { body: 'text', created_at: 'timestamp with time zone', hospital_id: 'uuid', id: 'bigint', iv: 'text', link_id: 'uuid', side: 'text' }
-const FUNCTIONS = ['phone_link_join', 'phone_link_off', 'phone_link_on', 'phone_link_open', 'phone_msg_send', 'phone_poll']
+const FUNCTIONS = ['phone_link_join', 'phone_link_off', 'phone_link_on', 'phone_link_open', 'phone_link_reveal', 'phone_msg_send', 'phone_poll']
 
 type Row = Record<string, unknown>
 type Poll = { state: string; other_seen: string | null; msgs: { id: number; iv: string; body: string }[] }
@@ -116,18 +124,20 @@ const putMsgs = async (link: string, who: Who, side: string, n: number, ago = '0
     )
   ).map((row) => Number(row.id))
 
-const open = async (key = PC) => String(await value('select public.phone_link_open($1) as v', [key]))
+const open = async (commit = COMMIT) => String(await value('select public.phone_link_open($1) as v', [commit]))
 const join = (id: string, label: string | null = '원장님 폰', phone = PHONE, sign = SIGN) =>
   value('select public.phone_link_join($1, $2, $3, $4) as v', [id, phone, sign, label])
+const reveal = (id: string, key: string | null = PC, nonce: string | null = NONCE) => value('select public.phone_link_reveal($1, $2, $3) as v', [id, key, nonce])
 const turnOn = (id: string) => value('select public.phone_link_on($1) as v', [id])
 const turnOff = (id: string) => value('select public.phone_link_off($1) as v', [id])
 const send = async (link: string, side: string, body = BODY, iv = IV) => Number(await value('select public.phone_msg_send($1, $2, $3, $4) as v', [link, side, iv, body]))
 const trySend = (link: string, side: string, body = BODY, iv = IV) => tryRun('select public.phone_msg_send($1, $2, $3, $4)', [link, side, iv, body])
 const poll = async (link: string, side: string, after = 0) => (await value('select public.phone_poll($1, $2, $3) as v', [link, side, after])) as Poll
-/** 열고 → 폰이 열쇠를 넣고 → PC가 켠 짝 */
+/** 잠금 값으로 열고 → 폰이 열쇠를 넣고 → PC가 열쇠 · 한 번 값을 드러내고 → PC가 켠 짝 */
 async function pair() {
   const id = await open()
   expect(await join(id)).toBe(true)
+  expect(await reveal(id)).toBe(true)
   expect(await turnOn(id)).toBe(true)
   return id
 }
@@ -162,10 +172,10 @@ beforeAll(async () => {
   if (MIGRATION !== '') {
     await db.exec(`insert into auth.users (id, email) values ('${uid('99')}', 'x@fake.test'); insert into public.hospitals (id, owner_id, name, applicant_name, email, status) values ('${uid('98')}', '${uid('99')}', '가짜의원', '홍길동', 'x@fake.test', 'approved');`)
     await db.query(
-      `with l as (insert into public.phone_links (hospital_id, made_by, state, pc_key, phone_key, sign_key, phone_label, paired_at)
-                  values ($1, $2, 'on', $3, $4, $5, '남은 폰', now()) returning id, hospital_id)
-       insert into public.phone_msgs (link_id, hospital_id, side, iv, body) select id, hospital_id, 'pc', $6, $7 from l`,
-      [uid('98'), uid('99'), PC, PHONE, SIGN, IV, BODY],
+      `with l as (insert into public.phone_links (hospital_id, made_by, state, pc_commit, pc_key, pc_nonce, phone_key, sign_key, phone_label, paired_at)
+                  values ($1, $2, 'on', $3, $4, $5, $6, $7, '남은 폰', now()) returning id, hospital_id)
+       insert into public.phone_msgs (link_id, hospital_id, side, iv, body) select id, hospital_id, 'pc', $8, $9 from l`,
+      [uid('98'), uid('99'), COMMIT, PC, NONCE, PHONE, SIGN, IV, BODY],
     )
     await db.exec(MIGRATION)
     kept = await rows('select l.state, l.phone_label, count(m.id)::int as n from public.phone_links l left join public.phone_msgs m on m.link_id = l.id group by 1, 2')
@@ -199,10 +209,12 @@ describe('REQ-19101 표 모양', () => {
     expect([PC, PHONE, SIGN].map((key) => key.length)).toEqual([88, 88, 88])
   })
 
-  it('AC-19101.1: 공개 열쇠는 P-256 base64(88자) 모양만, 폰 이름은 20자까지 받고, 틀린 열쇠로 열면 앞 짝도 그대로다', async () => {
+  it('AC-19101.1: PC 잠금 값은 SHA-256 base64(44자) 모양만, 공개 열쇠는 P-256 base64(88자) 모양만, 폰 이름은 20자까지 받고, 틀린 값으로 열면 앞 짝도 그대로다', async () => {
     await become('owner')
     const id = await open()
-    for (const bad of [PC.slice(0, 87), `A${PC.slice(1)}`, `${PC.slice(0, 86)}-=`, `${PC.slice(0, 87)}A`, `${PC} `, '']) {
+    expect(COMMIT).toHaveLength(44)
+    expect(commitOf(PC, NONCE)).toBe(COMMIT)
+    for (const bad of [COMMIT.slice(0, 43), `${COMMIT.slice(1)}A`, `${COMMIT.slice(0, 42)}==`, `${COMMIT.slice(0, 42)}-=`, `${COMMIT.slice(0, 43)}A`, `${COMMIT} `, PC, NONCE, '']) {
       expect(await tryRun('select public.phone_link_open($1)', [bad]), bad).toBe('error 23514')
     }
     expect(await tryRun('select public.phone_link_open($1)', [null])).toBe('error 23502')
@@ -217,27 +229,43 @@ describe('REQ-19101 표 모양', () => {
     expect(await join(id, '가'.repeat(20))).toBe(true)
   })
 
-  it('AC-19101.1: 상태는 넷뿐이고, wait에는 폰 열쇠 · 이름이 없고 meet · on에는 꼭 있다', async () => {
-    const put = (state: string, phone: string | null, sign: string | null, label: string | null) =>
-      tryRun('insert into public.phone_links (hospital_id, made_by, state, pc_key, phone_key, sign_key, phone_label) values ($1, $2, $3, $4, $5, $6, $7)', [
-        hospital('owner'),
-        USERS.owner,
-        state,
-        PC,
-        phone,
-        sign,
-        label,
-      ])
-    expect(await put('wait', null, null, null)).toBe('ok')
-    expect(await put('wait', PHONE, null, null)).toBe('error 23514')
-    expect(await put('wait', null, null, '폰')).toBe('error 23514')
-    expect(await put('meet', PHONE, SIGN, '폰')).toBe('ok')
-    expect(await put('meet', null, SIGN, '폰')).toBe('error 23514')
-    expect(await put('on', PHONE, null, '폰')).toBe('error 23514')
-    expect(await put('on', PHONE, SIGN, null)).toBe('error 23514')
-    expect(await put('on', PHONE, SIGN, '폰')).toBe('ok')
-    expect(await put('off', null, null, null)).toBe('ok')
-    expect(await put('paired', PHONE, SIGN, '폰')).toBe('error 23514')
+  it('AC-19101.1: 상태는 넷뿐이고, wait에는 PC 열쇠 · 한 번 값 · 폰 열쇠 · 이름이 없고, meet에는 폰 열쇠 셋이 꼭 있고 PC 열쇠는 드러낸 뒤에만, on에는 모두 있다', async () => {
+    const put = (state: string, pc: string | null, nonce: string | null, phone: string | null, sign: string | null, label: string | null) =>
+      tryRun(
+        'insert into public.phone_links (hospital_id, made_by, state, pc_commit, pc_key, pc_nonce, phone_key, sign_key, phone_label) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [hospital('owner'), USERS.owner, state, COMMIT, pc, nonce, phone, sign, label],
+      )
+    expect(await put('wait', null, null, null, null, null)).toBe('ok')
+    expect(await put('wait', PC, NONCE, null, null, null)).toBe('error 23514')
+    expect(await put('wait', null, null, PHONE, null, null)).toBe('error 23514')
+    expect(await put('wait', null, null, null, null, '폰')).toBe('error 23514')
+    expect(await put('meet', null, null, PHONE, SIGN, '폰')).toBe('ok')
+    expect(await put('meet', PC, NONCE, PHONE, SIGN, '폰')).toBe('ok')
+    expect(await put('meet', PC, null, PHONE, SIGN, '폰')).toBe('error 23514')
+    expect(await put('meet', null, NONCE, PHONE, SIGN, '폰')).toBe('error 23514')
+    expect(await put('meet', PC, NONCE, null, SIGN, '폰')).toBe('error 23514')
+    expect(await put('on', null, null, PHONE, SIGN, '폰')).toBe('error 23514')
+    expect(await put('on', PC, NONCE, PHONE, null, '폰')).toBe('error 23514')
+    expect(await put('on', PC, NONCE, PHONE, SIGN, null)).toBe('error 23514')
+    expect(await put('on', PC, NONCE, PHONE, SIGN, '폰')).toBe('ok')
+    expect(await put('off', null, null, null, null, null)).toBe('ok')
+    expect(await put('paired', PC, NONCE, PHONE, SIGN, '폰')).toBe('error 23514')
+  })
+
+  it('AC-19101.1: PC 잠금 값은 44자 · PC 공개 열쇠는 88자 · PC 한 번 값은 16바이트 base64(24자) 모양만 받고, 잠금 값은 꼭 있다', async () => {
+    const put = (commit: string | null, pc: string | null, nonce: string | null) =>
+      tryRun(
+        `insert into public.phone_links (hospital_id, made_by, state, pc_commit, pc_key, pc_nonce, phone_key, sign_key, phone_label) values ($1, $2, 'meet', $3, $4, $5, $6, $7, '폰')`,
+        [hospital('owner'), USERS.owner, commit, pc, nonce, PHONE, SIGN],
+      )
+    expect(await put(COMMIT, PC, NONCE)).toBe('ok')
+    expect(await put(COMMIT, null, null)).toBe('ok')
+    expect(await put(null, null, null)).toBe('error 23502')
+    for (const bad of [COMMIT.slice(1), `${COMMIT}=`, PC]) expect(await put(bad, PC, NONCE), bad).toBe('error 23514')
+    for (const bad of [PC.slice(1), `A${PC.slice(1)}`, `${PC.slice(0, 86)}_=`]) expect(await put(COMMIT, bad, NONCE), bad).toBe('error 23514')
+    for (const bad of [NONCE.slice(1), `${NONCE.slice(0, 22)}=`, `${NONCE.slice(0, 22)}A=`, `${NONCE}A`, `${NONCE.slice(0, 21)}-==`, COMMIT]) {
+      expect(await put(COMMIT, PC, bad), bad).toBe('error 23514')
+    }
   })
 
   it('AC-19101.2: phone_msgs 칸은 정해 둔 것뿐이고 평문 칸이 없다', async () => {
@@ -351,11 +379,11 @@ describe('REQ-19101 권한', () => {
     await become('other')
     const theirs = await open()
     await operator()
-    await db.query('insert into public.phone_links (hospital_id, made_by, pc_key) values ($1, $2, $3)', [hospital('waiting'), USERS.waiting, PC])
+    await db.query('insert into public.phone_links (hospital_id, made_by, pc_commit) values ($1, $2, $3)', [hospital('waiting'), USERS.waiting, COMMIT])
     const seen = async () => (await rows('select id from public.phone_links order by id')).map((row) => row.id)
     await become('owner')
     expect(await seen()).toEqual([mine])
-    expect((await rows('select pc_key, state from public.phone_links'))[0]).toEqual({ pc_key: PC, state: 'wait' })
+    expect((await rows('select pc_commit, pc_key, pc_nonce, state from public.phone_links'))[0]).toEqual({ pc_commit: COMMIT, pc_key: null, pc_nonce: null, state: 'wait' })
     await become('other')
     expect(await seen()).toEqual([theirs])
     await become('owner', true)
@@ -376,8 +404,9 @@ describe('REQ-19101 권한', () => {
     if (who === 'viewing') await become('owner', true)
     else await become(who)
     const calls: [string, unknown[]][] = [
-      ['select public.phone_link_open($1)', [PC]],
+      ['select public.phone_link_open($1)', [COMMIT]],
       ['select public.phone_link_join($1, $2, $3, $4)', [wait, PHONE, SIGN, '폰']],
+      ['select public.phone_link_reveal($1, $2, $3)', [wait, PC, NONCE]],
       ['select public.phone_link_on($1)', [wait]],
       ['select public.phone_link_off($1)', [on]],
       ['select public.phone_msg_send($1, $2, $3, $4)', [on, 'pc', IV, BODY]],
@@ -388,7 +417,7 @@ describe('REQ-19101 권한', () => {
     expect(await peek('select * from public.phone_msgs order by id')).toEqual(msgs)
   })
 
-  it('AC-19101.4: 함수는 여섯뿐이고 모두 정의자 권한 · 빈 search_path이며 로그인한 사람만 부른다', async () => {
+  it('AC-19101.4 · AC-19101.11: 함수는 일곱뿐이고(phone_link_reveal 포함) 모두 정의자 권한 · 빈 search_path이며 로그인한 사람만 부른다', async () => {
     const fns = await rows(
       `select p.proname::text as name, p.prosecdef as definer, p.proconfig as config, p.proacl::text[] as acl
          from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'phone%' order by 1`,
@@ -405,17 +434,17 @@ describe('REQ-19101 권한', () => {
 })
 
 describe('REQ-19101 짝 상태', () => {
-  it('AC-19101.5: 원장이 열면 그 병원의 wait · meet 줄은 off가 되고 새 wait 줄의 id를 준다. on 줄 · 다른 병원 줄은 그대로다', async () => {
+  it('AC-19101.5: 원장이 PC 잠금 값으로 열면 그 병원의 wait · meet 줄은 off가 되고 새 wait 줄(PC 열쇠 · 한 번 값은 아직 비어 있음)의 id를 준다. on 줄 · 다른 병원 줄은 그대로다', async () => {
     await become('other')
     const theirs = await open()
     await become('owner')
     const on = await pair()
     const meet = await open()
     expect(await join(meet)).toBe(true)
-    const [extra] = await peek('insert into public.phone_links (hospital_id, made_by, pc_key) values ($1, $2, $3) returning id', [hospital('owner'), USERS.owner, PC])
+    const [extra] = await peek('insert into public.phone_links (hospital_id, made_by, pc_commit) values ($1, $2, $3) returning id', [hospital('owner'), USERS.owner, COMMIT])
     const fresh = await open()
     expect(fresh).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
-    expect(await linkOf(fresh)).toMatchObject({ hospital_id: hospital('owner'), made_by: USERS.owner, state: 'wait', pc_key: PC, phone_key: null, ended_at: null })
+    expect(await linkOf(fresh)).toMatchObject({ hospital_id: hospital('owner'), made_by: USERS.owner, state: 'wait', pc_commit: COMMIT, pc_key: null, pc_nonce: null, phone_key: null, ended_at: null })
     expect((await linkOf(fresh)).created_at).toBeInstanceOf(Date)
     for (const id of [meet, String(extra!.id)]) {
       expect(await stateOf(id)).toBe('off')
@@ -447,7 +476,7 @@ describe('REQ-19101 짝 상태', () => {
     await peek(`update public.phone_links set created_at = now() - interval '9 minutes 50 seconds' where id = $1`, [id])
     expect(await join(id, '원장님 폰')).toBe(true)
     const row = await linkOf(id)
-    expect(row).toMatchObject({ state: 'meet', pc_key: PC, phone_key: PHONE, sign_key: SIGN, phone_label: '원장님 폰', paired_at: null })
+    expect(row).toMatchObject({ state: 'meet', pc_commit: COMMIT, pc_key: null, pc_nonce: null, phone_key: PHONE, sign_key: SIGN, phone_label: '원장님 폰', paired_at: null })
     expect(row.met_at).toBeInstanceOf(Date)
   })
 
@@ -484,12 +513,16 @@ describe('REQ-19101 짝 상태', () => {
     expect(await join(NO_LINK)).toBe(false)
   })
 
-  it('AC-19101.7: PC가 meet 줄을 on으로 하면 참이고, meet가 아니거나 다른 병원 줄이면 거짓이다', async () => {
+  it('AC-19101.7 · AC-19101.11: PC가 열쇠를 드러낸 meet 줄을 on으로 하면 참이고, 드러내기 전이거나 meet가 아니거나 다른 병원 줄이면 거짓이다', async () => {
     await become('owner')
     const id = await open()
     expect(await turnOn(id)).toBe(false)
     expect(await stateOf(id)).toBe('wait')
     expect(await join(id)).toBe(true)
+    // PC 열쇠 · 한 번 값을 드러내기 전에는 켜지 않는다
+    expect(await turnOn(id)).toBe(false)
+    expect(await linkOf(id)).toMatchObject({ state: 'meet', pc_key: null, paired_at: null })
+    expect(await reveal(id)).toBe(true)
     expect(await turnOn(id)).toBe(true)
     const row = await linkOf(id)
     expect(row.state).toBe('on')
@@ -500,6 +533,7 @@ describe('REQ-19101 짝 상태', () => {
     await become('other')
     const theirs = await open()
     expect(await join(theirs)).toBe(true)
+    expect(await reveal(theirs)).toBe(true)
     await become('owner')
     expect(await turnOn(theirs)).toBe(false)
     expect(await stateOf(theirs)).toBe('meet')
@@ -507,6 +541,7 @@ describe('REQ-19101 짝 상태', () => {
 
     const ended = await open()
     expect(await join(ended)).toBe(true)
+    expect(await reveal(ended)).toBe(true)
     expect(await turnOff(ended)).toBe(true)
     expect(await turnOn(ended)).toBe(false)
     expect(await stateOf(ended)).toBe('off')
@@ -566,6 +601,78 @@ describe('REQ-19101 짝 상태', () => {
     await putMsgs(id, 'owner', 'phone', 2)
     expect(await poll(id, 'pc')).toEqual({ state: 'off', other_seen: null, msgs: [] })
     expect(await poll(id, 'phone')).toEqual({ state: 'off', other_seen: null, msgs: [] })
+  })
+})
+
+describe('REQ-19101 PC 열쇠 드러내기(먼저 잠그기)', () => {
+  it('AC-19101.11: meet 짝에 PC 열쇠 · 한 번 값의 잠금 값(design.md 2-2)이 연 때 넣은 잠금 값과 같으면 둘을 넣고 참이다', async () => {
+    await become('owner')
+    const id = await open()
+    expect(await join(id)).toBe(true)
+    const before = await linkOf(id)
+    expect(await reveal(id, PC, NONCE)).toBe(true)
+    expect(await linkOf(id)).toEqual({ ...before, pc_key: PC, pc_nonce: NONCE })
+    expect(await linkOf(id)).toMatchObject({ state: 'meet', pc_commit: COMMIT, phone_key: PHONE, sign_key: SIGN })
+    // 다른 열쇠 · 한 번 값도 그 잠금 값으로 연 짝이면 받는다(DB가 같은 공식으로 셈한다)
+    const OTHER_NONCE = 'AAECAwQFBgcICQoLDA0ODg=='
+    const other = await open(commitOf(PHONE, OTHER_NONCE))
+    expect(await join(other, '둘째 폰', SIGN, PC)).toBe(true)
+    expect(await reveal(other, PHONE, OTHER_NONCE)).toBe(true)
+    expect(await linkOf(other)).toMatchObject({ pc_key: PHONE, pc_nonce: OTHER_NONCE })
+  })
+
+  it('AC-19101.11: meet이 아니거나 이미 드러냈거나 잠금 값이 다르거나 다른 병원 줄이면 거짓이고 아무것도 바뀌지 않는다', async () => {
+    await become('owner')
+    const id = await open()
+    const waitBefore = await linkOf(id)
+    expect(await reveal(id)).toBe(false)
+    expect(await linkOf(id)).toEqual(waitBefore)
+
+    expect(await join(id)).toBe(true)
+    const meetBefore = await linkOf(id)
+    const wrong: [string | null, string | null][] = [
+      [PHONE, NONCE],
+      [PC, 'AAECAwQFBgcICQoLDA0ODg=='],
+      [PC, null],
+      [null, NONCE],
+      [null, null],
+    ]
+    for (const [key, nonce] of wrong) expect(await reveal(id, key, nonce), `${key} ${nonce}`).toBe(false)
+    expect(await linkOf(id)).toEqual(meetBefore)
+
+    expect(await reveal(id)).toBe(true)
+    const shown = await linkOf(id)
+    expect(await reveal(id)).toBe(false)
+    expect(await linkOf(id)).toEqual(shown)
+    expect(await turnOn(id)).toBe(true)
+    const onBefore = await linkOf(id)
+    expect(await reveal(id)).toBe(false)
+    expect(await linkOf(id)).toEqual(onBefore)
+
+    const ended = await open()
+    expect(await join(ended)).toBe(true)
+    expect(await turnOff(ended)).toBe(true)
+    expect(await reveal(ended)).toBe(false)
+    expect(await linkOf(ended)).toMatchObject({ state: 'off', pc_key: null, pc_nonce: null })
+
+    await become('other')
+    const theirs = await open()
+    expect(await join(theirs)).toBe(true)
+    const theirsBefore = await linkOf(theirs)
+    await become('owner')
+    expect(await reveal(theirs)).toBe(false)
+    expect(await linkOf(theirs)).toEqual(theirsBefore)
+    expect(await reveal(NO_LINK)).toBe(false)
+  })
+
+  it('AC-19101.11 · AC-19101.1: 잠금 값이 맞아도 PC 열쇠 · 한 번 값 모양이 틀리면 표 제약이 막는다(23514)', async () => {
+    await become('owner')
+    const badKey = `${PC.slice(0, 87)}A`
+    const id = await open(commitOf(badKey, NONCE))
+    expect(await join(id)).toBe(true)
+    const before = await linkOf(id)
+    expect(await tryRun('select public.phone_link_reveal($1, $2, $3)', [id, badKey, NONCE])).toBe('error 23514')
+    expect(await linkOf(id)).toEqual(before)
   })
 })
 

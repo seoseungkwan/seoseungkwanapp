@@ -11,12 +11,19 @@ const subtle = () => crypto.subtle
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' } as const
 const SIGN = { name: 'ECDSA', namedCurve: 'P-256' } as const
 const MEMO_INFO = 'ssk-phone-memo/1'
-const PAIR_HEAD = 'ssk-phone-pair/1'
+const PAIR_HEAD = 'ssk-phone-pair/2'
+const COMMIT_HEAD = 'ssk-phone-commit/1'
 const INPUT_HEAD = 'ssk-phone-input/1'
 
 /** P-256 공개 열쇠 raw 65바이트(04 ‖ X ‖ Y)의 base64 모양(DB 검사와 같다) */
 export const PUBLIC_KEY = /^B[A-Za-z0-9+/]{86}=$/
 export const isPublicKey = (text: string) => PUBLIC_KEY.test(text)
+/** PC 잠금 값: SHA-256 32바이트의 base64(44자, DB 검사와 같다) */
+export const COMMIT = /^[A-Za-z0-9+/]{43}=$/
+export const isCommit = (text: string) => COMMIT.test(text)
+/** PC 한 번 값: 무작위 16바이트의 base64(24자, DB · 도우미 검사와 같다) */
+export const NONCE = /^[A-Za-z0-9+/]{22}==$/
+export const isNonce = (text: string) => NONCE.test(text)
 
 const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 
@@ -75,14 +82,23 @@ export async function deriveKey(mine: CryptoKey, otherPublic: string, link: stri
   return subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode(link), info: enc.encode(MEMO_INFO) }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 
-// ── 짝 숫자(2-2) ──
+// ── 짝 숫자 · 먼저 잠그기(2-2) ──
 
-export async function pairCode(link: string, pcKey: string, phoneKey: string, signKey: string): Promise<string> {
-  const d = await sha256([PAIR_HEAD, link, pcKey, phoneKey, signKey].join('\n'))
+/**
+ * PC 잠금 값: base64(SHA-256(UTF-8("ssk-phone-commit/1\n" ‖ PC 공개 열쇠 ‖ "\n" ‖ PC 한 번 값)))(44자).
+ * PC는 열 때 이것만 서버에 넣고, 폰이 열쇠를 넣은 뒤에야 열쇠 · 한 번 값을 드러낸다(DB phone_link_reveal도 같은 식으로 맞춰 본다)
+ */
+export async function pcCommit(pcKey: string, pcNonce: string): Promise<string> {
+  return toB64(await sha256([COMMIT_HEAD, pcKey, pcNonce].join('\n')))
+}
+
+/** 짝 숫자: SHA-256("ssk-phone-pair/2\n" ‖ 짝 id ‖ PC 열쇠 ‖ 폰 열쇠 ‖ 서명 열쇠 ‖ PC 한 번 값, 줄바꿈으로 이음)의 앞 4바이트(큰 끝) % 1,000,000, 6자리 */
+export async function pairCode(link: string, pcKey: string, phoneKey: string, signKey: string, pcNonce: string): Promise<string> {
+  const d = await sha256([PAIR_HEAD, link, pcKey, phoneKey, signKey, pcNonce].join('\n'))
   const n = ((d[0] << 24) >>> 0) + (d[1] << 16) + (d[2] << 8) + d[3]
   return String(n % 1_000_000).padStart(6, '0')
 }
-/** "474582" → "474 582" */
+/** "888517" → "888 517" */
 export const formatCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`
 
 // ── 잠그기(2-3) ──

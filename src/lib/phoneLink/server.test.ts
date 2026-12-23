@@ -9,6 +9,8 @@ const LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
 const PC_KEY = 'BBucq/11jWcdzfH7NgjJvNRYU/oVDnJZdsGc8z8m2ot2Bt89gKX1Xg225rW1b6W42ncUgoqJX0hkXDaRsfiLe60='
 const PHONE_KEY = 'BCAbS4Xn4LEntEdornC0ZYOI9BpzzVuTGyY/WV3yLAh1XqA1VEYKsb1+VbJL6mQoVB0TPQMF/0vQLhcejdxHcRk='
 const SIGN_KEY = 'BGq3xxVuhrvOcp6uSwI7BUX+yGOEbgLbwwkgLPMNVSfMRxgbEZiAsV004bCnwecw8r746IGHq8Fvna6q6I1YIaI='
+const PC_NONCE = 'AAECAwQFBgcICQoLDA0ODw=='
+const COMMIT = 'MeOKbG1aSgVx0nFDX6v4NshGh6BArYpAbDurCF4rtI0='
 const IV = 'AAECAwQFBgcICQoL'
 const BODY = 'c2VhbGVkIGJvZHkgYmFzZTY0'
 const NOW = Date.parse('2026-12-23T01:00:00.000Z')
@@ -51,24 +53,37 @@ const codeOf = (run: Promise<unknown>) => run.then(() => 'ok', (error: unknown) 
 const ok = (data: unknown): Reply => ({ data, error: null })
 
 describe('AC-19101 · AC-19104.4 짝 함수 부르기', () => {
-  it('AC-19101.5: open은 PC 공개 열쇠 하나만 보내고 새 짝 id를 받는다. 열쇠 모양이 틀리면 부르지 않는다', async () => {
+  it('AC-19101.5: open은 PC 잠금 값(44자) 하나만 보내고 새 짝 id를 받는다. PC 공개 열쇠는 보내지 않고, 모양이 틀리면 부르지 않는다', async () => {
     const fake = fakeSb(() => ok(LINK))
     const server = serverOf(fake)
-    expect(await server.open(PC_KEY)).toBe(LINK)
-    expect(fake.calls).toEqual([{ name: 'phone_link_open', args: { p_pc_key: PC_KEY } }])
-    expect(await codeOf(server.open('not a key'))).toBe('E-PHONE-LINK')
+    expect(await server.open(COMMIT)).toBe(LINK)
+    expect(fake.calls).toEqual([{ name: 'phone_link_open', args: { p_commit: COMMIT } }])
+    for (const bad of ['not a commit', PC_KEY, PC_NONCE, COMMIT.slice(1), `${COMMIT.slice(0, 43)}A`]) expect(await codeOf(server.open(bad)), bad).toBe('E-PHONE-LINK')
     expect(fake.calls).toHaveLength(1)
-    expect(await codeOf(serverOf(fakeSb(() => ok('nope'))).open(PC_KEY))).toBe('E-PHONE-LINK')
+    expect(await codeOf(serverOf(fakeSb(() => ok('nope'))).open(COMMIT))).toBe('E-PHONE-LINK')
   })
 
-  it('AC-19104.4: findWaiting은 그 병원 wait 줄 가운데 10분 안 가장 새 것 하나의 id · PC 열쇠만 읽는다', async () => {
-    const fake = fakeSb(undefined, ok([{ id: LINK, pc_key: PC_KEY }]))
-    expect(await serverOf(fake).findWaiting()).toEqual({ id: LINK, pcKey: PC_KEY })
+  it('AC-19101.11: reveal은 짝 id · PC 공개 열쇠 · PC 한 번 값만 보내고 참거짓을 받는다. 모양이 틀리면 부르지 않는다', async () => {
+    const fake = fakeSb(() => ok(true))
+    const server = serverOf(fake)
+    expect(await server.reveal(LINK, PC_KEY, PC_NONCE)).toBe(true)
+    expect(fake.calls).toEqual([{ name: 'phone_link_reveal', args: { p_id: LINK, p_pc_key: PC_KEY, p_pc_nonce: PC_NONCE } }])
+    expect(await serverOf(fakeSb(() => ok(false))).reveal(LINK, PC_KEY, PC_NONCE)).toBe(false)
+    expect(await codeOf(server.reveal('LINK', PC_KEY, PC_NONCE))).toBe('E-PHONE-LINK')
+    expect(await codeOf(server.reveal(LINK, 'x', PC_NONCE))).toBe('E-PHONE-LINK')
+    for (const bad of ['', PC_NONCE.slice(1), `${PC_NONCE.slice(0, 22)}A=`, COMMIT]) expect(await codeOf(server.reveal(LINK, PC_KEY, bad)), bad).toBe('E-PHONE-LINK')
+    expect(fake.calls).toHaveLength(1)
+    expect(await codeOf(serverOf(fakeSb(() => ok('yes'))).reveal(LINK, PC_KEY, PC_NONCE))).toBe('E-PHONE-LINK')
+  })
+
+  it('AC-19104.4: findWaiting은 그 병원 wait 줄 가운데 10분 안 가장 새 것 하나의 id · PC 잠금 값만 읽는다(PC 열쇠는 아직 없다)', async () => {
+    const fake = fakeSb(undefined, ok([{ id: LINK, pc_commit: COMMIT }]))
+    expect(await serverOf(fake).findWaiting()).toEqual({ id: LINK, pcCommit: COMMIT })
     expect(fake.reads).toEqual([
       {
         table: 'phone_links',
         steps: [
-          ['select', ['id, pc_key']],
+          ['select', ['id, pc_commit']],
           ['eq', ['state', 'wait']],
           ['gt', ['created_at', '2026-12-23T00:50:00.000Z']],
           ['order', ['created_at', { ascending: false }]],
@@ -78,7 +93,9 @@ describe('AC-19101 · AC-19104.4 짝 함수 부르기', () => {
     ])
     expect(fake.calls).toEqual([])
     expect(await serverOf(fakeSb(undefined, ok([]))).findWaiting()).toBeNull()
-    expect(await codeOf(serverOf(fakeSb(undefined, ok([{ id: LINK, pc_key: 'x' }]))).findWaiting())).toBe('E-PHONE-LINK')
+    expect(await codeOf(serverOf(fakeSb(undefined, ok([{ id: LINK, pc_commit: 'x' }]))).findWaiting())).toBe('E-PHONE-LINK')
+    expect(await codeOf(serverOf(fakeSb(undefined, ok([{ id: LINK, pc_commit: PC_KEY }]))).findWaiting())).toBe('E-PHONE-LINK')
+    expect(await codeOf(serverOf(fakeSb(undefined, ok([{ id: LINK }]))).findWaiting())).toBe('E-PHONE-LINK')
     expect(await codeOf(serverOf(fakeSb(undefined, { data: null, error: { message: 'boom' } })).findWaiting())).toBe('E-PHONE-LINK')
   })
 
@@ -107,11 +124,13 @@ describe('AC-19101 · AC-19104.4 짝 함수 부르기', () => {
     expect(await codeOf(serverOf(fakeSb(() => ok(null))).off(LINK))).toBe('E-PHONE-LINK')
   })
 
-  it('AC-19112.1: readLink는 그 짝 줄의 상태 · 공개 열쇠 · 이름 · 때만 읽는다', async () => {
-    const line = { state: 'on', phone_key: PHONE_KEY, sign_key: SIGN_KEY, phone_label: '내 폰', paired_at: '2026-12-23T00:55:00+00:00', pc_seen: '2026-12-23T00:59:00+00:00', phone_seen: null }
+  it('AC-19112.1 · AC-19104.4: readLink는 그 짝 줄의 상태 · 공개 열쇠 · PC 한 번 값 · 이름 · 때만 읽는다', async () => {
+    const line = { state: 'on', pc_key: PC_KEY, pc_nonce: PC_NONCE, phone_key: PHONE_KEY, sign_key: SIGN_KEY, phone_label: '내 폰', paired_at: '2026-12-23T00:55:00+00:00', pc_seen: '2026-12-23T00:59:00+00:00', phone_seen: null }
     const fake = fakeSb(undefined, ok(line))
     expect(await serverOf(fake).readLink(LINK)).toEqual({
       state: 'on',
+      pcKey: PC_KEY,
+      pcNonce: PC_NONCE,
       phoneKey: PHONE_KEY,
       signKey: SIGN_KEY,
       label: '내 폰',
@@ -120,14 +139,23 @@ describe('AC-19101 · AC-19104.4 짝 함수 부르기', () => {
       phoneSeen: null,
     })
     expect(fake.reads[0].steps).toEqual([
-      ['select', ['state, phone_key, sign_key, phone_label, paired_at, pc_seen, phone_seen']],
+      ['select', ['state, pc_key, pc_nonce, phone_key, sign_key, phone_label, paired_at, pc_seen, phone_seen']],
       ['eq', ['id', LINK]],
       ['maybeSingle', []],
     ])
-    const wait = { state: 'wait', phone_key: null, sign_key: null, phone_label: null, paired_at: null, pc_seen: null, phone_seen: null }
-    expect(await serverOf(fakeSb(undefined, ok(wait))).readLink(LINK)).toMatchObject({ state: 'wait', phoneKey: null })
+    const wait = { state: 'wait', pc_key: null, pc_nonce: null, phone_key: null, sign_key: null, phone_label: null, paired_at: null, pc_seen: null, phone_seen: null }
+    expect(await serverOf(fakeSb(undefined, ok(wait))).readLink(LINK)).toMatchObject({ state: 'wait', pcKey: null, pcNonce: null, phoneKey: null })
     expect(await serverOf(fakeSb(undefined, ok(null))).readLink(LINK)).toBeNull()
-    for (const bad of [{ ...line, state: 'gone' }, { ...line, phone_key: 'x' }, { ...line, pc_seen: 'yesterday' }, { ...line, phone_label: 5 }]) {
+    const bads = [
+      { ...line, state: 'gone' },
+      { ...line, phone_key: 'x' },
+      { ...line, pc_key: 'x' },
+      { ...line, pc_nonce: 'x' },
+      { ...line, pc_nonce: COMMIT },
+      { ...line, pc_seen: 'yesterday' },
+      { ...line, phone_label: 5 },
+    ]
+    for (const bad of bads) {
       expect(await codeOf(serverOf(fakeSb(undefined, ok(bad))).readLink(LINK))).toBe('E-PHONE-LINK')
     }
     expect(await codeOf(serverOf(fakeSb()).readLink('x'))).toBe('E-PHONE-LINK')
@@ -206,7 +234,7 @@ describe('AC-19114.3 · AC-19114.4 서버로 가는 것 · 오류', () => {
     expect((lost as PhoneLinkError).cause).toBeUndefined()
   })
 
-  it('AC-19114.3: 서버로 가는 rpc 인자는 정해 둔 칸(공개 열쇠 · 짝 id · 쪽 · base64 IV · base64 잠긴 글 · 폰 이름 · 번호)뿐이고 이름 · 메모 · 차트번호 · 날짜 글자가 없다', async () => {
+  it('AC-19114.3: 서버로 가는 rpc 인자는 정해 둔 칸(공개 열쇠 · PC 잠금 값 · PC 한 번 값 · 짝 id · 쪽 · base64 IV · base64 잠긴 글 · 폰 이름 · 번호)뿐이고 이름 · 메모 · 차트번호 · 날짜 글자가 없다', async () => {
     // 지어낸 환자 줄을 진짜로 잠가 보낸다
     const pc = await makeEcdh()
     const phone = await makeEcdh()
@@ -224,17 +252,20 @@ describe('AC-19114.3 · AC-19114.4 서버로 가는 것 · 오류', () => {
       return ok(true)
     })
     const server = serverOf(fake)
-    await server.open(PC_KEY)
+    await server.open(COMMIT)
     await server.join(LINK, PHONE_KEY, SIGN_KEY, '내 폰')
+    await server.reveal(LINK, PC_KEY, PC_NONCE)
     await server.on(LINK)
     await server.send(LINK, 'pc', sealed)
     await server.poll(LINK, 'phone', 1)
     await server.off(LINK)
-    expect(fake.calls.map((call) => call.name)).toEqual(['phone_link_open', 'phone_link_join', 'phone_link_on', 'phone_msg_send', 'phone_poll', 'phone_link_off'])
+    expect(fake.calls.map((call) => call.name)).toEqual(['phone_link_open', 'phone_link_join', 'phone_link_reveal', 'phone_link_on', 'phone_msg_send', 'phone_poll', 'phone_link_off'])
 
     const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
     const KEY = /^B[A-Za-z0-9+/]{86}=$/
     const SHAPES: Record<string, (value: unknown) => boolean> = {
+      p_commit: (v) => typeof v === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(v),
+      p_pc_nonce: (v) => typeof v === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(v),
       p_pc_key: (v) => typeof v === 'string' && KEY.test(v),
       p_phone_key: (v) => typeof v === 'string' && KEY.test(v),
       p_sign_key: (v) => typeof v === 'string' && KEY.test(v),
