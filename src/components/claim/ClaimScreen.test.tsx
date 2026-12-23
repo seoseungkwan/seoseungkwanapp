@@ -427,6 +427,7 @@ describe('청구 입구에서 보는 단계별 머리말', () => {
     const made = await review(memos())
     await made.user.click(screen.getByRole('button', { name: '비트에 입력 (1명)' }))
     await screen.findByRole('status', { name: '입력 진행' })
+    await screen.findByRole('heading', { level: 1, name: '비트에 입력' }) // 제목은 진행 칸이 뜬 바로 다음 그림에서 바뀐다
     return made
   }
 
