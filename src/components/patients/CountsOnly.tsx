@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { useHandheld } from '@/components/shell/handheld'
 import { kstNow } from '@/components/shell/kstNow'
 import { ds } from '@/components/ui/classes'
 import { readContactCount, type StoredContactCount } from '@/lib/storage/contactCounts'
@@ -36,6 +37,7 @@ function CountCell({ name, value, note }: { name: string; value: number; note: s
 export function CountsOnly({ action }: { /** 다른 창 작업 중에서 왔을 때의 [다시 확인] */ action?: ReactNode }) {
   const [read, setRead] = useState<Read>(LOADING)
   const [attempt, setAttempt] = useState(0)
+  const where = useHandheld() ? '폰 · 태블릿' : '이 PC'
 
   useEffect(() => {
     let current = true
@@ -55,7 +57,7 @@ export function CountsOnly({ action }: { /** 다른 창 작업 중에서 왔을 
 
   return (
     <div>
-      <h2 className="text-title font-semibold text-ink">이 PC에서는 남은 건수만 볼 수 있어요</h2>
+      <h2 className="text-title font-semibold text-ink">{`${where}에서는 남은 건수만 볼 수 있어요`}</h2>
       <p className="mt-2 text-body text-ink-2">환자 이름과 전화는 비트 PC(비트가 깔린 의원 PC)에서만 보여요.</p>
 
       {read.status === 'loading' && (

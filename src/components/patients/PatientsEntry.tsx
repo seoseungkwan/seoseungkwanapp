@@ -8,6 +8,7 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
 import { helperGate } from '@/components/erp/gate'
 import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
+import { useHandheld } from '@/components/shell/handheld'
 import { useHiddenTabs } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
@@ -23,7 +24,8 @@ import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 
 // /patients 입구(REQ-610, 목업 page·toolBody·connectView·busyView). 맨 위 도구 단추 줄 아래에 연결 상태로 도구 자리를 고른다(ClaimEntry와 같은 갈래).
 // - 확장 없는 곳·휴대폰: 명단 도구 → 건수만
-// - 도우미 없음·업데이트·끊김(연결 중에 hello가 번호로 끝난 경우 포함): 명단 도구 → 비트 PC 연결 안내
+// - 도우미 없음·업데이트·끊김(연결 중에 hello가 번호로 끝난 경우 포함): 명단 도구 → 비트 PC 연결 안내. 폰 · 태블릿은 도우미를 깔 수 없어 건수만(phone-app AC-19312.1:
+//   폰 크롬은 도우미 허용을 '막힘' · '묻기 전'으로 답해 no-extension이 아니라 이 갈래로 온다)
 // - 다른 창 작업 중: 안내 + [건수만 보기](그 자리에서 건수). 글은 환자 탭 전용이다(docs/mockups/patients/README.md)
 // - 연결됨: PatientsScreen
 // 리비짓 설정(revisit_settings 한 줄)은 여기서 들어올 때 한 번 읽어 도구 줄과 명단 도구(PatientsScreen)가 같은 값을 쓴다(spec revisit-gcal AC-9001.2).
@@ -132,6 +134,7 @@ function ListBody({ tool, worker, revisitSettings, bridge }: { tool: PatientsToo
   const { state, hello, helloError, retry, stream, call } = bridge
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
+  const handheld = useHandheld()
 
   // 비트 명단 두 도구는 hello의 도우미 버전으로 읽을 수 있는지 본다(AC-2802.5)
   if (state === 'ready') {
@@ -168,10 +171,9 @@ function ListBody({ tool, worker, revisitSettings, bridge }: { tool: PatientsToo
       />
     )
   }
-  const reason = REASON_OF[state]
-  if (reason) return <ConnectFirst reason={reason} />
-  // hello가 번호로 끝나 연결 중에 멈췄다. 번호와 [다시 확인]은 비트 PC 연결 화면이 보인다(ClaimEntry와 같다)
-  if (helloError !== null) return <ConnectFirst reason="disconnected" />
+  // hello가 번호로 끝나 연결 중에 멈춘 것도 끊김이다. 번호와 [다시 확인]은 비트 PC 연결 화면이 보인다(ClaimEntry와 같다)
+  const reason = REASON_OF[state] ?? (helloError === null ? undefined : 'disconnected')
+  if (reason) return handheld ? <CountsOnly /> : <ConnectFirst reason={reason} />
   return <ConnectingView tool={tool} />
 }
 

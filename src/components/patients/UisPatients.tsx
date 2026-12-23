@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
+import { useHandheld } from '@/components/shell/handheld'
 import { ds } from '@/components/ui/classes'
 import type { PullHook } from '@/components/uispull/PullContext'
 import { boxMark, LEAD, NoticeBox } from '@/components/uispull/parts'
@@ -55,15 +56,17 @@ function NoData({ tool }: { tool: NoDataTool }) {
   )
 }
 
-/** 의사랑 PC가 아닌 곳(AC-18115.6) */
+/** 의사랑 PC가 아닌 곳(AC-18115.6). 폰 · 태블릿에는 도우미를 깔 수 없어 깔기 · 잇기를 권하지 않는다(phone-app AC-19312.3) */
 function Away({ pull }: { pull: PullHook }) {
   const { on, link } = pull
+  const handheld = useHandheld()
   return (
     <NoticeBox
       icon={boxMark('monitor')}
       title="환자 명단은 의사랑 PC에서만 보여요"
       actions={
-        link.canAsk && (
+        link.canAsk &&
+        !handheld && (
           <button type="button" className={ds.button.compact} onClick={link.connect}>
             의사랑 도우미와 잇기
           </button>
@@ -72,7 +75,7 @@ function Away({ pull }: { pull: PullHook }) {
     >
       <p className={LEAD}>
         환자 이름과 전화번호는 의사랑 자료를 불러온 PC 안에만 있고 서버에는 없어요.
-        {on && ' 이 PC가 의사랑 PC라면 대시보드에서 의사랑 도우미를 한 번만 깔아 주세요.'}
+        {on && !handheld && ' 이 PC가 의사랑 PC라면 대시보드에서 의사랑 도우미를 한 번만 깔아 주세요.'}
       </p>
     </NoticeBox>
   )
