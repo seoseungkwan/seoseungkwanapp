@@ -18,7 +18,7 @@ import { PrecheckError, shapeClaimMonth } from '@/lib/precheck/shape'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { Outcome } from '@/types/parse'
-import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, ExtraResult, Finding, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
+import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, ExtraResult, Finding, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PhoneSealWhat, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import type { SamPair } from '@/types/sam'
 import { createAssembler } from './assemble'
 import { loadForbidden, runBuild, runTune, type AutoClock } from './autoJobs'
@@ -26,6 +26,12 @@ import { createExtras, extraStoreOf, readExtraResults, takeExtra, type ExtraStor
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
 import { draftLines, drugTablesOf, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, valueKindsOf, visitCodes, visitDrugs, visitRegions, type DrugTables, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
+import { itemId, openSealed, seal } from '@/lib/phoneMemo/crypto'
+import { maskName, phoneItems, type PhoneSource } from '@/lib/phoneMemo/list'
+import { chunk, mergeEnds } from '@/lib/phoneMemo/merge'
+import { MAX_ITEMS, readPcSay, readPhoneAsk } from '@/lib/phoneMemo/messages'
+import type { PcSay, PhoneSealed } from '@/types/phoneMemo'
+import { daySelection, pairOfItem, PHONE_CHANGED, plainItem } from './phone'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
 // 통로 포트: chunk·end·abort → assemble로 모은다. sent → 설정 사본·달 칸 저장·입력 묶음의 답. 화면: loadStart(번호 load로 새 불러오기 시작, 옛 달을 버림) · month(그 불러오기의 id를 점검용 모양으로) · loadPart(claim.memos·store.load의 id를 받아 둠) · memoReloadStart(비트 메모 다시 불러오기 번호 run) · ruleList(설정 화면용 규칙 목록) · check(점검) · excel(엑셀 바이트) · memoView·editMemo·memoApprove·memoSaveRetry·storeBlock·buildInputBatch·inputExcel(메모 칸, TASK-18) · memoCopied·memoUndone(복사로 완료·완료 풀기, REQ-3104). 화면이 지킬 약속은 types/precheck.ts.
@@ -385,6 +391,8 @@ export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSett
 
 const isId = (x: unknown): x is string => typeof x === 'string' && x.length >= 1 && x.length <= 128
 const isLoad = (x: unknown): x is number => Number.isSafeInteger(x)
+const isCryptoKey = (x: unknown): x is CryptoKey => typeof CryptoKey !== 'undefined' && x instanceof CryptoKey
+const isSealed = (x: unknown): x is PhoneSealed => isRecord(x) && typeof x.iv === 'string' && typeof x.body === 'string'
 const isRange = (x: unknown): x is DateRange => isRecord(x) && typeof x.from === 'string' && typeof x.to === 'string' && isYmd(x.from) && isYmd(x.to)
 
 /** 진료 달(YYYY-MM)들, 이른 달부터 */
@@ -415,6 +423,8 @@ type InputItem = MemoItem | ExtraItem
 const sameText = (a: string, b: string) => a.replaceAll('\r\n', '\n') === b.replaceAll('\r\n', '\n')
 type EndLine = { visitKey: string; result: string; reason: string; previousMemo?: string; extras?: ExtraResult[] }
 type InputEnd = { status: 'finished' | 'cancelled' | 'stopped'; code: string | null; reason: string | null; fields: string[]; results: EndLine[]; unconfirmed?: { visitKey: string; date: string }[]; noAsk: boolean }
+/** 폰 입력(specs/phone-memo design.md 4-3): 5명씩 나눈 묶음 · 다음 차례 · 보낸 수 · 받은 끝 답 · 폰 멈춤 · 서명 · 바뀌어 뺀 사람 */
+type PhoneRun = { chunks: InputItem[][]; next: number; sent: number; ends: InputEnd[]; stop: boolean; remote: { link: string; at: string; nonce: string; sig: string; all: string[] }; changed: string[] }
 
 /** 도우미 끝 JSON(helper InputOutcome.ToJson)을 읽는다. 모양이 틀리면 null: 결과를 지어내지 않는다(AC-018.21) */
 export function readInputEnd(text: string): InputEnd | null {
@@ -558,7 +568,14 @@ export function createPrecheckJobs(deps: {
   const monthVersions = new Map<string, number>()
   const savingMonths = new Map<number, { month: string; version: number }>()
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
-  let inputRun: { run: number; ticket: number; items: InputItem[]; code: string | null; lines: InputResultLine[]; uncounted: number; placeholders: Map<string, { date: string | null; month: string }> } | null = null
+  let inputRun: { run: number; ticket: number; items: InputItem[]; code: string | null; lines: InputResultLine[]; uncounted: number; placeholders: Map<string, { date: string | null; month: string }>; phone?: PhoneRun } | null = null
+  /** 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다 */
+  let phoneApproval: { link: string; day: string; at: string; nonce: string; sig: string; all: string[] } | null = null
+  /** 마지막 폰 목록의 id → 내원 열쇠. 고치기는 목록에 있던 사람만 */
+  let phoneIds = new Map<string, string>()
+  /** 마지막 폰 입력의 차례 id · 모두 수, 끝 글 */
+  let phoneOrder: { order: string[]; total: number } | null = null
+  let phoneDone: Extract<PcSay, { k: 'done' }> | null = null
   /** 마지막 결과: [이어서 하기]·[다시 하기]·[엑셀로 저장]의 재료 */
   let lastInput: { items: InputItem[]; code: string | null; resume: string[]; retry: string[]; placeholders: Map<string, { date: string | null; month: string }>; rows: import('@/lib/precheck/excel').InputExcelRow[] } | null = null
 
@@ -1407,6 +1424,24 @@ export function createPrecheckJobs(deps: {
     }
   }
 
+  /** 메모 칸 글 고치기(editMemo). 폰에서 고친 글도 여기를 지난다(specs/phone-memo AC-19108.2) */
+  function editMemo(visitKey: string, text: string, via?: 'hole' | 'first') {
+    const visit = current?.visits.find((row) => row.key === visitKey)
+    if (!visit) return
+    // 글이 그대로면 고친 것이 아니다: 저장하면 자동 메모가 얼어 설정을 바꿔도 다시 만들어지지 않는다(AC-014.11)
+    const shownMemo = currentViews().memos.find((memo) => memo.visitKey === visit.key)
+    // 견주는 글은 화면에 보인 글이다: 빈 줄만 다른 진료는 비트 글을 보인다(memo-blank-choice AC-18803.3)
+    const shownText = memoRows().rows.find((row) => row.key === visit.key)?.text ?? shownMemo?.text
+    if (shownText === text) return
+    // 저절로 학습의 재료는 고친 글을 적기 전에 잡는다: 보이던 글(엔진 + 학습)과 그 출처(claim-learn design.md 5-1절)
+    const learn = learnCache.get(visit.key)
+    const setup = learnNow
+    const engine = engineNow
+    saveEdit(visit, text)
+    // 빈칸 단추로 채운 고침은 학습 셈이 없다(claim-memo-tune AC-9404.6). 처음 학습 [고치기]는 바로 학습(now, AC-9403.7)
+    if (via !== 'hole' && learn && setup && shownMemo?.hasMemo) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, text, via === 'first')
+  }
+
   /** 화면의 buildInputBatch: 묶음 글자는 여기서 만들어 포트로 바로 보낸다(AC-004.11). 답은 inputStart 하나다 */
   function startInput(runNumber: number, what: InputWhat, selection: InputSelection) {
     if (inputRun) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-BRIDGE-BUSY' })
@@ -1426,12 +1461,18 @@ export function createPrecheckJobs(deps: {
       if (inputRun === run) inputRun = null
       deps.post({ type: 'inputDone', run: run.run, ok: false, code })
     }
+    if (run.phone) return finishPhoneChunk(run, run.phone, answer, fail)
     if (answer.ok !== true) return fail(typeof answer.code === 'string' ? answer.code : 'E-BRIDGE-REJECTED')
     if (!isId(answer.id)) return fail('E-CLAIM-PARTIAL')
     const assembled = await assembler.take(answer.id)
     if (inputRun !== run) return // 그새 통로가 바뀌었다: 화면이 답을 기다리지 않는다
     const end = assembled.ok ? readInputEnd(assembled.text) : null
     if (!end) return fail('E-CLAIM-PARTIAL')
+    await completeInput(run, end)
+  }
+
+  /** 끝 답 하나(폰이면 묶음 답을 합친 것)를 적고 화면에 알린다 */
+  async function completeInput(run: NonNullable<typeof inputRun>, end: InputEnd) {
     inputRun = null
     // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1).
     // 반대 증거로 지울 후보도 같은 때에 모은다(AC-9416.1)
@@ -1442,8 +1483,177 @@ export function createPrecheckJobs(deps: {
     const drops = finished.flatMap((line) => counterNow(line.visitKey, sentText.get(line.visitKey)))
     const result = applyInputResults(end, run)
     postDayCounts()
+    if (run.phone) phoneDone = await phoneDoneOf(run, run.phone, result)
     deps.post({ type: 'inputDone', run: run.run, ok: true, result })
     postLearnUsed(used, drops)
+  }
+
+  // ── 폰으로 넣기(specs/phone-memo design.md 4-1 · 4-3) ──
+
+  /** 폰 목록(AC-19107.1 · AC-19107.6): 지금 [비트에 입력](그날 고르기)이 보낼 줄 그대로, 바꾸기 · 붙이기 없이 */
+  async function phoneList(day: string): Promise<{ say: PcSay } | { code: string }> {
+    if (!memoContext || !current || storeBlocked) return { code: 'E-CLAIM-PARTIAL' }
+    const { visible } = memoContext
+    if (!isYmd(day) || !inRange(day, visible)) return { code: 'E-CLAIM-PARTIAL' }
+    const { rows, visitOf, views } = memoRows()
+    if (views.memoBlocked || stuckView(rows, visitOf, visible)) return { code: 'E-PHONE-NEED-PC' }
+    const selection = daySelection(day)
+    const targets = targetsFor(selection, rows, visitOf, visible)
+    const built = buildBatch('selection', selection)
+    const rowOf = new Map([...targets.batch, ...targets.left.flatMap((group) => group.rows)].map((row) => [row.key, row]))
+    const warnsOf = new Map((lastCheck?.view.visits ?? []).map((visit) => [visit.key, [...new Set(visit.findings.map((finding) => finding.message))]]))
+    const sources: PhoneSource[] = (built?.items ?? []).flatMap((item) => {
+      const row = rowOf.get(item.visitKey)
+      const visit = visitOf.get(item.visitKey)
+      if (!row || !visit) return []
+      const plain = plainItem(item)
+      return [{ visitKey: item.visitKey, name: visit.name, date: visit.date, rxNames: row.rxNames, send: { only: plain.extraOnly === true, memo: plain.extraOnly ? '' : plain.memo, notes: plain.notes ?? [], dx: plain.dx ?? [] }, warns: warnsOf.get(item.visitKey) ?? [], ...(row.extra ? { extra: row.extra } : {}), today: compareYmd(visit.date, today()) >= 0, manual: row.sameDay > 1 || row.foundByPc, chart: [...row.chartLines] }]
+    })
+    if (sources.length > MAX_ITEMS) return { code: 'E-PHONE-TOO-BIG' }
+    const items = await phoneItems(sources)
+    phoneIds = new Map(items.map((item, i) => [item.id, sources[i].visitKey]))
+    const only = new Set(targets.extras?.only ?? [])
+    const check = targets.left.reduce((sum, group) => sum + (group.reason === 'done' || group.reason === 'nomemo' ? 0 : group.rows.length), 0)
+    const done = targets.left.find((group) => group.reason === 'done')?.rows.filter((row) => !only.has(row.key)).length ?? 0
+    return { say: { k: 'list', day, items, counts: { go: items.length, check, done } } }
+  }
+
+  /** 끝 글(AC-19109.6): 이번에 넣으러 보냈거나 바뀌어 뺀 사람 가운데 완료가 아닌 사람만, 가린 이름 · 날짜 · 까닭 */
+  async function phoneDoneOf(run: NonNullable<typeof inputRun>, phone: PhoneRun, result: InputResultView): Promise<Extract<PcSay, { k: 'done' }>> {
+    const mine = new Set([...run.items.map((item) => item.visitKey), ...phone.changed])
+    const shown = [...result.check, ...result.skipped].filter((line) => mine.has(line.key))
+    const lines = await Promise.all(shown.map(async (line) => ({ id: await itemId(line.key), name: maskName(line.name ?? ''), date: line.date ?? `${line.month}-01`, reason: line.reason })))
+    return { k: 'done', entered: result.entered, lines, stopped: result.status !== 'finished' }
+  }
+
+  /** 폰 입력 묶음 하나를 보낸다(AC-19109.4): 앞 묶음이 다 끝난 뒤에만 부른다 */
+  function sendPhoneChunk(run: NonNullable<typeof inputRun>, phone: PhoneRun) {
+    const items = phone.chunks[phone.next]
+    const from = phone.sent
+    const ticket = nextTicket++
+    run.ticket = ticket
+    phone.next += 1
+    phone.sent += items.length
+    deps.toPort!({ type: 'send', ticket, cmd: 'bit.input', payload: JSON.stringify({ ...(run.code ? { code: run.code } : {}), items, remote: { ...phone.remote, from, of: run.items.length } }) })
+    deps.post({ type: 'inputPart', run: run.run, from, total: run.items.length })
+  }
+
+  /** 폰 [넣기](AC-19109.3 · AC-19109.7): 승인 목록에 (id, c)가 그대로 있는 사람만. 그새 PC에서 바뀐 사람은 까닭을 남기고 뺀다 */
+  async function startPhoneInput(runNumber: number, selection: InputSelection) {
+    const refuse = (code: string) => deps.post({ type: 'inputStart', run: runNumber, ok: false, code })
+    if (inputRun) return refuse('E-BRIDGE-BUSY')
+    const approval = phoneApproval
+    phoneApproval = null
+    if (!approval || approval.day !== selection.day || selection.kind !== 'day' || !deps.toPort) return refuse('E-PHONE-SIGN')
+    if (!memoContext || !current || storeBlocked) return refuse('E-CLAIM-PARTIAL')
+    const { rows, visitOf, views } = memoRows()
+    if (views.memoBlocked || stuckView(rows, visitOf, memoContext.visible)) return refuse('E-PHONE-NEED-PC')
+    const built = buildBatch('selection', selection)
+    if (!built) return refuse('E-PHONE-CHANGED')
+    const allowed = new Set(approval.all)
+    const seen = new Set(approval.all.map((pair) => pair.slice(0, 64)))
+    const items: InputItem[] = []
+    const changed: InputItem[] = []
+    for (const item of built.items) {
+      const plain = plainItem(item)
+      const pair = await pairOfItem(plain)
+      if (allowed.has(pair)) items.push(plain)
+      else if (seen.has(pair.slice(0, 64))) changed.push(item)
+    }
+    if (items.length === 0) return refuse('E-PHONE-CHANGED')
+    if (inputRun) return refuse('E-BRIDGE-BUSY') // 해시를 셈하는 사이에 다른 입력이 시작됐다
+    const lines: InputResultLine[] = [
+      ...built.preLeft.map(({ reason, row }) => ({ key: row.key, date: row.date, month: row.month, name: row.name, chart: row.chart, result: '건너뜀', reason: PRE_LEFT_REASON[reason] ?? '', memo: row.text, retry: reason === 'held' })),
+      ...changed.map((item) => {
+        const visit = visitOf.get(item.visitKey)!
+        return { key: item.visitKey, date: visit.date, month: visit.month, name: visit.name, chart: visit.chart, result: '건너뜀', reason: PHONE_CHANGED, memo: item.extraOnly ? '' : item.memo, retry: false }
+      }),
+    ]
+    const { link, at, nonce, sig, all } = approval
+    const phone: PhoneRun = { chunks: chunk(items), next: 0, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map((item) => item.visitKey) }
+    const run: NonNullable<typeof inputRun> = { run: runNumber, ticket: -1, items, code: built.code, lines, uncounted: built.uncounted, placeholders: built.placeholders, phone }
+    inputRun = run
+    phoneDone = null
+    phoneOrder = { order: await Promise.all(items.map((item) => itemId(item.visitKey))), total: items.length }
+    if (inputRun !== run) return
+    sendPhoneChunk(run, phone)
+    deps.post({ type: 'inputStart', run: runNumber, ok: true, count: items.length, askPc: false })
+  }
+
+  /** 폰 묶음 하나의 답(AC-19109.4 · AC-19111.1 · AC-19111.3). 다 끝났고 멈추지 않았으면 다음 묶음, 아니면 합쳐 한 번의 입력으로 적는다 */
+  async function finishPhoneChunk(run: NonNullable<typeof inputRun>, phone: PhoneRun, answer: Rec, fail: (code: string) => void) {
+    const left = () => phone.next < phone.chunks.length
+    const cut = (code: string) => {
+      if (phone.ends.length === 0) return fail(code)
+      return completeInput(run, mergeEnds([...phone.ends, { status: 'stopped', code, reason: null, fields: [], results: [], noAsk: phone.ends.at(-1)!.noAsk }], false))
+    }
+    if (answer.ok !== true) return cut(typeof answer.code === 'string' ? answer.code : 'E-BRIDGE-REJECTED')
+    if (!isId(answer.id)) return cut('E-CLAIM-PARTIAL')
+    const assembled = await assembler.take(answer.id)
+    if (inputRun !== run) return
+    const end = assembled.ok ? readInputEnd(assembled.text) : null
+    if (!end) return cut('E-CLAIM-PARTIAL')
+    phone.ends.push(end)
+    if (end.status === 'finished' && !phone.stop && left()) return sendPhoneChunk(run, phone)
+    return completeInput(run, mergeEnds(phone.ends, phone.stop && left()))
+  }
+
+  /** 폰 글 하나를 풀어(AC-19112.5) 고치기 · 승인 · 멈춤은 여기서 하고 화면에는 날짜 · 종류 · 수만 돌려준다 */
+  async function openPhone(ask: number, key: CryptoKey, link: string, sealed: PhoneSealed) {
+    const msg = readPhoneAsk(await openSealed(key, link, 'phone', sealed))
+    if (!msg) return deps.post({ type: 'phoneOpen', ask, ok: false, code: 'E-PHONE-BAD' })
+    const answer = (cmd: Extract<PrecheckToScreen, { type: 'phoneOpen'; ok: true }>['cmd']) => deps.post({ type: 'phoneOpen', ask, ok: true, cmd })
+    switch (msg.k) {
+      case 'ask':
+        return answer({ k: 'ask' })
+      case 'list':
+        return answer({ k: 'list', day: msg.day })
+      case 'edit': {
+        const visitKey = phoneIds.get(msg.id)
+        const visit = visitKey ? current?.visits.find((row) => row.key === visitKey) : undefined
+        if (!visitKey || !visit || visit.date !== msg.day) return answer({ k: 'edit', day: msg.day, ok: false })
+        if (msg.memo !== undefined) editMemo(visitKey, msg.memo)
+        for (const note of msg.notes ?? []) saveExtras(extras.editNote(visitKey, note.code, note.text))
+        for (const pick of msg.picks ?? []) saveExtras(extras.pickDx(visitKey, pick.code, pick.on))
+        return answer({ k: 'edit', day: msg.day, ok: true })
+      }
+      case 'input':
+        phoneApproval = { link, day: msg.day, at: msg.at, nonce: msg.nonce, sig: msg.sig, all: msg.all }
+        return answer({ k: 'input', day: msg.day, count: msg.all.length })
+      case 'stop':
+        stopPhone()
+        return answer({ k: 'stop' })
+    }
+  }
+
+  /** 폰 · PC 카드 [멈추기]: 지금 묶음 뒤 멈춘다(AC-19111.1) */
+  function stopPhone() {
+    phoneApproval = null
+    if (inputRun?.phone) inputRun.phone.stop = true
+  }
+
+  /** 폰에 보낼 글을 잠근다. 목록 · 진행 · 끝은 여기서 채운다 */
+  async function sealPhone(ask: number, key: CryptoKey, link: string, what: PhoneSealWhat) {
+    const refuse = (code: string) => deps.post({ type: 'phoneSeal', ask, ok: false, code })
+    let say: PcSay
+    if (what.k === 'list') {
+      const made = await phoneList(what.day)
+      if ('code' in made) return refuse(made.code)
+      say = made.say
+    } else if (what.k === 'run') {
+      if (!phoneOrder) return refuse('E-CLAIM-PARTIAL')
+      say = { k: 'run', order: phoneOrder.order, done: Math.min(Math.max(0, Math.trunc(what.done)), phoneOrder.total), total: phoneOrder.total }
+    } else if (what.k === 'done') {
+      if (!phoneDone) return refuse('E-CLAIM-PARTIAL')
+      say = phoneDone
+    } else {
+      say = what
+    }
+    // 폰이 읽지 못할 글은 보내지 않는다(폰도 같은 검사로 읽는다)
+    if (!readPcSay(say)) return refuse('E-PHONE-BAD')
+    const sealed = await seal(key, link, 'pc', say)
+    if (sealed.body.length > 2_000_000) return refuse('E-PHONE-TOO-BIG')
+    deps.post({ type: 'phoneSeal', ask, ok: true, sealed })
   }
 
   /**
@@ -1856,20 +2066,7 @@ export function createPrecheckJobs(deps: {
         const view = memoScreenView(m.selection as InputSelection)
         deps.post(view ? { type: 'memoView', ask: m.ask, ok: true, view } : { type: 'memoView', ask: m.ask, ok: false, code: 'E-CLAIM-PARTIAL' })
       } else if (m.type === 'editMemo' && typeof m.visitKey === 'string' && typeof m.text === 'string') {
-        const visit = current?.visits.find((row) => row.key === m.visitKey)
-        if (!visit) return
-        // 글이 그대로면 고친 것이 아니다: 저장하면 자동 메모가 얼어 설정을 바꿔도 다시 만들어지지 않는다(AC-014.11)
-        const shownMemo = currentViews().memos.find((memo) => memo.visitKey === visit.key)
-        // 견주는 글은 화면에 보인 글이다: 빈 줄만 다른 진료는 비트 글을 보인다(memo-blank-choice AC-18803.3)
-        const shownText = memoRows().rows.find((row) => row.key === visit.key)?.text ?? shownMemo?.text
-        if (shownText === m.text) return
-        // 저절로 학습의 재료는 고친 글을 적기 전에 잡는다: 보이던 글(엔진 + 학습)과 그 출처(claim-learn design.md 5-1절)
-        const learn = learnCache.get(visit.key)
-        const setup = learnNow
-        const engine = engineNow
-        saveEdit(visit, m.text)
-        // 빈칸 단추로 채운 고침은 학습 셈이 없다(claim-memo-tune AC-9404.6). 처음 학습 [고치기]는 바로 학습(now, AC-9403.7)
-        if (m.via !== 'hole' && learn && setup && shownMemo?.hasMemo) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, m.text, m.via === 'first')
+        editMemo(m.visitKey, m.text, m.via === 'hole' || m.via === 'first' ? m.via : undefined)
       } else if (m.type === 'memoCopied' && typeof m.visitKey === 'string' && typeof m.text === 'string') {
         // 화면이 우리 메모를 클립보드에 복사했다(AC-3104.1). 그 글이 지금 우리 메모일 때만 완료로 둔다: 다르면 엉뚱한 글이 완료로 언다.
         // 이미 완료면(다시 복사, 비교 '같음' 포함) 바꾸지 않고 보내지 않는다. 완료가 바뀌면 저장 뒤 날짜별 건수를 다시 보낸다(claim-learn AC-9312.1)
@@ -1944,7 +2141,14 @@ export function createPrecheckJobs(deps: {
       } else if (m.type === 'storeBlock') {
         storeBlocked = true
       } else if (m.type === 'buildInputBatch' && isLoad(m.run) && isRecord(m.selection) && typeof m.what === 'string') {
-        startInput(m.run, m.what as InputWhat, m.selection as InputSelection)
+        if (m.phone === true) await startPhoneInput(m.run, m.selection as InputSelection)
+        else startInput(m.run, m.what as InputWhat, m.selection as InputSelection)
+      } else if (m.type === 'phoneOpen' && isLoad(m.ask) && isCryptoKey(m.key) && typeof m.link === 'string' && isSealed(m.sealed)) {
+        await openPhone(m.ask, m.key, m.link, m.sealed)
+      } else if (m.type === 'phoneSeal' && isLoad(m.ask) && isCryptoKey(m.key) && typeof m.link === 'string' && isRecord(m.what)) {
+        await sealPhone(m.ask, m.key, m.link, m.what as PhoneSealWhat)
+      } else if (m.type === 'phoneStop') {
+        stopPhone()
       } else if (m.type === 'inputExcel' && isLoad(m.ask)) {
         await runInputExcel(m.ask)
       } else if (m.type === 'learnDraft' && typeof m.visitKey === 'string') {
@@ -1970,6 +2174,7 @@ export function createPrecheckJobs(deps: {
       extras.off()
       viewsCache = null
       inputRun = null
+      phoneApproval = null
       savingCopies.clear()
       savingMonths.clear()
     },

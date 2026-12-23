@@ -1,6 +1,7 @@
 // 청구 사전점검 모양(spec precheck). 원본은 양지바른 사전점검(seoseungkwan/shared@2a1069b)
 // 점검 표 네 개(src/lib/precheck/data, REQ-007): 원본에서 옮긴 그대로의 모양. 칸 이름도 원본 그대로(snake_case)
 // 계산 모양(ClaimMonth·Visit·Finding 등, design.md 6-3)과 도우미 claim.month JSON 모양은 TASK-9가 아래에 더했다
+import type { PhoneAbout, PhonePeriod, PhoneSealed } from './phoneMemo'
 import type { ClaimDayCountRow } from '@/types/db'
 import type { SamPair } from '@/types/sam'
 import type { ErrorCode } from '@/types/errors'
@@ -386,6 +387,15 @@ export type ClaimView = Omit<CheckView, 'visits'> & {
 
 /** 입력 방식(AC-018.8). 고르는 칸을 그대로 들고 있어 방식을 바꿔도 적은 값이 남는다. 고른 방식(mode)만 병원 설정 input_mode에 기억하고(clinic-profile AC-6610.1), 적은 값은 저장하지 않는다 */
 export type InputSelection = { mode: 'code' | 'date'; from: string; to: string; typed: string; chip: string; kind: 'day' | 'range'; day: string; rangeFrom: string; rangeTo: string }
+/** 폰에 보낼 글(specs/phone-memo design.md 3절). 목록 · 진행 · 끝은 Worker가 채운다 */
+export type PhoneSealWhat =
+  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean }
+  | { k: 'list'; day: string }
+  | { k: 'error'; code: string; about: PhoneAbout }
+  | { k: 'run'; done: number }
+  | { k: 'done' }
+/** 푼 폰 글에서 화면이 할 일. 환자 글자가 없다(날짜 · 수만). edit는 Worker가 이미 고쳤고 ok는 그 사람을 찾았는가 */
+export type PhoneCmd = { k: 'ask' } | { k: 'list'; day: string } | { k: 'edit'; day: string; ok: boolean } | { k: 'input'; day: string; count: number } | { k: 'stop' }
 /** 빠지는 까닭(AC-018.26): 이미 입력됨 · 메모 없음 · 확인 표시 · 직접 입력 · 다른 메모 · 읽지 못함 · 지난번 건너뜀 */
 export type LeftReason = 'done' | 'nomemo' | 'mark' | 'manual' | 'diff' | 'unread' | 'held'
 /** 증상 줄 종류: 메모 분석(memo/engine analyze의 k)이 본 것. 호소·검사·진단·영상·시술·처치·계획 */
@@ -598,7 +608,14 @@ export type PrecheckFromScreen =
   /** 넣을 상병을 고르거나 뺀다(AC-18503.1 · AC-18503.2). 답은 memoSave다 */
   | { type: 'dxPick'; visitKey: string; code: string; on: boolean }
   | { type: 'storeBlock' }
-  | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection }
+  /** phone이면 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo design.md 4-3). what은 'selection'뿐이다 */
+  | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection; phone?: true }
+  /** 폰 글 하나를 푼다(specs/phone-memo design.md 4-1). 답 phoneOpen에는 날짜 · 종류 · 수만 있다 */
+  | { type: 'phoneOpen'; ask: number; key: CryptoKey; link: string; sealed: PhoneSealed }
+  /** 폰에 보낼 글을 잠근다. 목록 · 진행 · 끝은 Worker가 채운다. 답은 phoneSeal 하나다 */
+  | { type: 'phoneSeal'; ask: number; key: CryptoKey; link: string; what: PhoneSealWhat }
+  /** 폰 [멈추기]: 다음 묶음을 보내지 않는다. 답은 없다 */
+  | { type: 'phoneStop' }
   | { type: 'inputExcel'; ask: number }
   /** 학습 창 재료를 묻는다(claim-learn AC-9301.2). 답은 learnDraft 하나 */
   | { type: 'learnDraft'; visitKey: string }
@@ -651,6 +668,12 @@ export type PrecheckToScreen =
   | { type: 'inputStart'; run: number; ok: false; code: string }
   | { type: 'inputDone'; run: number; ok: true; result: InputResultView }
   | { type: 'inputDone'; run: number; ok: false; code: string }
+  /** 폰 입력 묶음 하나를 보냈다: 진행 숫자는 from + 도우미 진행(done)이다 */
+  | { type: 'inputPart'; run: number; from: number; total: number }
+  | { type: 'phoneOpen'; ask: number; ok: true; cmd: PhoneCmd }
+  | { type: 'phoneOpen'; ask: number; ok: false; code: string }
+  | { type: 'phoneSeal'; ask: number; ok: true; sealed: PhoneSealed }
+  | { type: 'phoneSeal'; ask: number; ok: false; code: string }
   | { type: 'inputExcel'; ask: number; ok: true; bytes: ArrayBuffer; fileName: string }
   | { type: 'inputExcel'; ask: number; ok: false; code: ErrorCode }
   // 청구 메모 학습(claim-learn). learnAuto는 editMemo 저장 뒤 학습할 것이 있을 때만, learnUsed는 학습이 쓰인 메모를 끝냈거나(done: 복사 완료·입력 완료) 고쳤을 때(edited)만 간다.

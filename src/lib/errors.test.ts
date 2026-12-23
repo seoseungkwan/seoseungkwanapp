@@ -352,6 +352,17 @@ const ALL_CODES = [
   'E-AUDIT-FAILED',
   'E-AUDIT-PREP',
   'E-AUDIT-OWN',
+  'E-PHONE-LINK',
+  'E-PHONE-NO-PC',
+  'E-PHONE-BUSY',
+  'E-PHONE-NEED-PC',
+  'E-PHONE-SIGN',
+  'E-PHONE-NOT-PAIRED',
+  'E-PHONE-STOPPED',
+  'E-PHONE-TOO-BIG',
+  'E-PHONE-BAD',
+  'E-PHONE-CHANGED',
+  'E-BIT-LIST-WINDOW',
   'E-KAKAO-NOKEY',
   'E-KAKAO-KEY',
   'E-KAKAO-MONEY',
@@ -2880,5 +2891,26 @@ describe('AC-18107.1 의사랑 자료 불러오기 오류 번호', () => {
     expect(ALL_CODES, code).toContain(code)
     expect(errorInfo(code)).toEqual(UIS_PULL[code])
     expect(errorInfo(code).fix.endsWith('.'), code).toBe(false)
+  })
+})
+
+describe('폰으로 청구메모 넣기 오류 번호(specs/phone-memo design.md 9절)', () => {
+  const TEXTS: Record<string, { what: string; fix: string }> = {
+    'E-PHONE-LINK': { what: '폰 연결 자료를 읽거나 저장하지 못했어요', fix: '잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.' },
+    'E-PHONE-NO-PC': { what: '연결을 기다리는 PC가 없어요', fix: '비트 PC 청구 탭에서 [폰 연결하기]를 먼저 누르고 10분 안에 [이 폰 연결]을 눌러 주세요.' },
+    'E-PHONE-BUSY': { what: 'PC에서 청구 탭을 쓰는 중이에요', fix: 'PC에서 하던 일이 끝나면 다시 해 주세요.' },
+    'E-PHONE-NEED-PC': { what: 'PC에서 먼저 확인할 것이 있어 폰에서는 넣지 않았어요', fix: '비트 PC 청구 탭에서 넣어 주세요.' },
+    'E-PHONE-SIGN': { what: '폰에서 누른 것을 도우미가 확인하지 못해 넣지 않았어요', fix: '폰에서 다시 불러와 [넣기]를 눌러 주세요. 계속되면 폰 연결을 끊고 다시 지어 주세요.' },
+    'E-PHONE-NOT-PAIRED': { what: '이 PC 도우미에 폰 연결이 없어요', fix: '폰 연결을 끊고 PC 옆에서 다시 지어 주세요.' },
+    'E-PHONE-STOPPED': { what: '폰에서 [멈추기]를 눌러 멈췄어요', fix: '남은 사람은 다시 [넣기]를 누르거나 PC 청구 탭에서 [이어서 하기]를 눌러 주세요.' },
+    'E-PHONE-TOO-BIG': { what: '그날 메모가 너무 많아 폰으로 보내지 못했어요', fix: 'PC 청구 탭에서 넣어 주세요.' },
+    'E-PHONE-BAD': { what: 'PC와 주고받은 글을 풀지 못했어요', fix: '폰 연결을 끊고 PC 옆에서 다시 지어 주세요.' },
+    'E-PHONE-CHANGED': { what: '폰에서 본 뒤 PC에서 메모가 바뀌어 넣지 않았어요', fix: '폰에서 다시 불러와 확인한 뒤 [넣기]를 눌러 주세요.' },
+    'E-BIT-LIST-WINDOW': { what: '비트 내원내역 창을 찾지 못했어요', fix: '비트에서 외래진료실 내원내역 창을 띄워 주세요.' },
+  }
+  it.each(Object.entries(TEXTS))('AC-19109.7 · AC-19110.1 · AC-19111.1: %s는 명세 9절 글 그대로이고 번호 타입에도 있다', (code, text) => {
+    expect(isErrorCode(code)).toBe(true)
+    expect(errorInfo(code as ErrorCode)).toEqual(text)
+    expect(readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')).toContain(`'${code}'`)
   })
 })

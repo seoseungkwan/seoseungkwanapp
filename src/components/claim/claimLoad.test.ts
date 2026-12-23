@@ -1004,3 +1004,44 @@ describe('memo-auto 처음 만들기 · 다듬기 물음(AC-10711.1 · AC-10711.
     expect(built).toMatchObject({ type: 'memoAutoBuild', load, ok: false })
   })
 })
+
+describe('AC-19112.5 · AC-19109.4 폰 이어 주기 길(specs/phone-memo design.md 4-4)', () => {
+  const KEY = {} as CryptoKey
+  const SEALED = { iv: 'AAAAAAAAAAAAAAAA', body: 'AAAAAAAAAAAAAAAAAAAAAA==' }
+  const SELECT = { mode: 'date', from: '2026-10-12', to: '2026-10-12', typed: '', chip: '', kind: 'day', day: '2026-10-12', rangeFrom: '2026-10-12', rangeTo: '2026-10-12' } as const
+
+  it('AC-19112.5 phoneOpen · phoneSeal은 ask 번호로 답을 기다리고 잠긴 글만 지나간다', async () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const opened = channel.ask({ type: 'phoneOpen', ask: 7, key: KEY, link: 'l', sealed: SEALED })
+    const sealedAsk = channel.ask({ type: 'phoneSeal', ask: 8, key: KEY, link: 'l', what: { k: 'list', day: '2026-10-12' } })
+    worker.emit({ type: 'phoneSeal', ask: 8, ok: true, sealed: SEALED })
+    worker.emit({ type: 'phoneOpen', ask: 7, ok: true, cmd: { k: 'list', day: '2026-10-12' } })
+    await expect(opened).resolves.toEqual({ type: 'phoneOpen', ask: 7, ok: true, cmd: { k: 'list', day: '2026-10-12' } })
+    await expect(sealedAsk).resolves.toEqual({ type: 'phoneSeal', ask: 8, ok: true, sealed: SEALED })
+  })
+
+  it('AC-19109.4 폰 입력은 phone: true로 시키고 묶음마다 inputPart를 듣는다', async () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const parts: { from: number; total: number }[] = []
+    const off = channel.onPart((part) => parts.push({ from: part.from, total: part.total }))
+    const { started } = channel.startInput(3, 'selection', SELECT, { phone: true })
+    expect(worker.posted.at(-1)).toEqual({ type: 'buildInputBatch', run: 3, what: 'selection', selection: SELECT, phone: true })
+    worker.emit({ type: 'inputPart', run: 3, from: 0, total: 7 })
+    worker.emit({ type: 'inputStart', run: 3, ok: true, count: 7, askPc: false })
+    worker.emit({ type: 'inputPart', run: 3, from: 5, total: 7 })
+    await expect(started).resolves.toMatchObject({ ok: true, count: 7 })
+    expect(parts).toEqual([{ from: 0, total: 7 }, { from: 5, total: 7 }])
+    off()
+    worker.emit({ type: 'inputPart', run: 3, from: 6, total: 7 })
+    expect(parts).toHaveLength(2)
+  })
+
+  it('AC-19111.1 phoneStop은 답 없이 보낸다', () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    channel.tell({ type: 'phoneStop' })
+    expect(worker.posted.at(-1)).toEqual({ type: 'phoneStop' })
+  })
+})

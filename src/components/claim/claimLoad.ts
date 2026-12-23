@@ -18,8 +18,10 @@ export type ClaimWorker = {
 
 type CheckAnswer = Extract<PrecheckToScreen, { type: 'check' }>
 type ExcelAnswer = Extract<PrecheckToScreen, { type: 'excel' }>
-type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' }>
-type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' } | { type: 'loadPart' }>
+type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' | 'phoneOpen' | 'phoneSeal' }>
+type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' | 'phoneOpen' | 'phoneSeal' } | { type: 'loadPart' }>
+/** 폰 입력 묶음 하나(specs/phone-memo design.md 4-3) */
+export type InputPart = Extract<PrecheckToScreen, { type: 'inputPart' }>
 export type MemoSaveAnswer = Extract<PrecheckToScreen, { type: 'memoSave' }>
 export type MemoViewAnswer = Extract<PrecheckToScreen, { type: 'memoView' }>
 export type NotePreviewAnswer = Extract<PrecheckToScreen, { type: 'notePreview' }>
@@ -28,14 +30,14 @@ export type NotePreviewAnswer = Extract<PrecheckToScreen, { type: 'notePreview' 
 function askedKey(m: Asked): string {
   if (m.type === 'loadPart') return 'run' in m ? `${m.part}:${m.load}:${m.run}` : `${m.part}:${m.load}`
   if (m.type === 'month') return `month:${m.load}`
-  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune' || m.type === 'phoneOpen' || m.type === 'phoneSeal') return `${m.type}:${m.ask}`
   return `${m.type}:${m.check}`
 }
 function answerKey(m: PrecheckToScreen): string | null {
   if (m.type === 'month') return `month:${m.load}`
   if (m.type === 'loadPart') return m.run === undefined ? `${m.part}:${m.load}` : `${m.part}:${m.load}:${m.run}`
   if (m.type === 'check' || m.type === 'excel') return `${m.type}:${m.check}`
-  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune' || m.type === 'phoneOpen' || m.type === 'phoneSeal') return `${m.type}:${m.ask}`
   if (m.type === 'inputStart' || m.type === 'inputDone') return `${m.type}:${m.run}`
   return null
 }
@@ -73,10 +75,12 @@ export type ClaimChannel = {
   nextAsk(): number
   /** 물음을 보내고 그 번호의 답을 기다린다 */
   ask<A extends Answer>(message: Asked): Promise<A>
-  /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다 */
-  startInput(run: number, what: InputWhat, selection: InputSelection): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
+  /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone이면 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo) */
+  startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: true }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
   /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick) */
-  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' }>): void
+  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' }>): void
+  /** 폰 입력 묶음마다(inputPart)를 듣는다 */
+  onPart(fn: (part: InputPart) => void): () => void
   /** 저장 결과(memoSave)를 듣는다 */
   onSave(fn: (answer: MemoSaveAnswer) => void): () => void
   /** 입력 중인가. 입력하는 동안 떠나면 결과가 오지 않으므로 맡긴 결과를 버린다(AC-013.6) */
@@ -109,6 +113,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
   let askNumber = 0
   let busy = false
   const saveListeners = new Set<(answer: MemoSaveAnswer) => void>()
+  const partListeners = new Set<(part: InputPart) => void>()
   /** Worker가 시작하지 못했거나 죽었다. 이 뒤의 물음에는 답이 오지 않는다 */
   let dead = false
   const waiting = new Map<string, (answer: Answer) => void>()
@@ -118,6 +123,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     const data = (event as MessageEvent<PrecheckToScreen>).data
     if (data.type === 'memoSave') {
       for (const fn of [...saveListeners]) fn(data)
+      return
+    }
+    if (data.type === 'inputPart') {
+      for (const fn of [...partListeners]) fn(data)
       return
     }
     const key = answerKey(data)
@@ -176,7 +185,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
       askNumber += 1
       return askNumber
     },
-    startInput(number, what, selection) {
+    startInput(number, what, selection, options) {
       const wait = <A extends Answer>(key: string) =>
         new Promise<A>((resolve) => {
           if (dead) return resolve(FAILED as A)
@@ -184,7 +193,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
         })
       const started = wait<Extract<PrecheckToScreen, { type: 'inputStart' }>>(`inputStart:${number}`)
       const finished = wait<Extract<PrecheckToScreen, { type: 'inputDone' }>>(`inputDone:${number}`)
-      if (!dead) worker.postMessage({ type: 'buildInputBatch', run: number, what, selection } satisfies PrecheckFromScreen, [])
+      if (!dead) worker.postMessage({ type: 'buildInputBatch', run: number, what, selection, ...(options?.phone ? { phone: true as const } : {}) } satisfies PrecheckFromScreen, [])
       return { started, finished }
     },
     tell(message) {
@@ -193,6 +202,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     onSave(fn) {
       saveListeners.add(fn)
       return () => void saveListeners.delete(fn)
+    },
+    onPart(fn) {
+      partListeners.add(fn)
+      return () => void partListeners.delete(fn)
     },
     inputBusy: () => busy,
     setInputBusy(next) {
