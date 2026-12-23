@@ -134,7 +134,7 @@
 - `seal { key, link, msg }` → 잠금(AAD side `phone`)
 - `approve { key, sign, link, institution, day, items: {id,c}[] }` → 2-5대로 서명하고 `input` 글을 잠가 준다
 
-## 6. 도우미 (0.32.0)
+## 6. 도우미 (0.32.0 · 2차 0.32.1)
 
 ### 6-1. 명령 표 (`src/lib/bridge/commands.json`)
 - `phone.pair` (patient false, confirm true): `link`(uuid 모양) · `pcKey` · `phoneKey` · `signKey`(2-1 모양) · `pcNonce`(16바이트 base64, 24자, 2-2) · `label`(1~20자) → `{ paired: bool }`

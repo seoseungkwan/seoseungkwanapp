@@ -62,7 +62,7 @@ export type ClaimChannel = {
   lastPress(): number
   /** 답을 기다리는 불러오기를 버린다(화면을 떠날 때). loadStart를 보내지 않으므로 맡긴 결과가 남는다 */
   cancelPress(): void
-  /** 새 불러오기: 새 번호로 loadStart를 보내고 그 번호를 돌려준다. Worker는 전에 불러온 달을 버린다. keepEdits는 아직 저장하지 못한 고친 메모를 남긴다(AC-018.2·AC-018.17) */
+  /** 새 불러오기: 새 번호로 loadStart를 보내고 그 번호를 돌려준다. Worker는 전에 불러온 달을 버린다. keepEdits는 아직 저장하지 못한 고친 메모를 남긴다(AC-018.2·AC-018.17). keepChoices는 폰이 부른 다시 읽기다: PC에서 고른 것과 떠 있던 입력 결과를 남긴다(phone-memo AC-19107.1) */
   startLoad(options?: { keepEdits?: boolean; keepChoices?: boolean }): number
   lastLoad(): number | null
   /** 새 점검 번호(1씩) */
@@ -87,7 +87,7 @@ export type ClaimChannel = {
   inputBusy(): boolean
   setInputBusy(busy: boolean): void
   /** Worker의 달을 버리고 진행 중인 불러오기를 버린다([멈추기]·결과 없이 화면을 떠날 때). 맡긴 결과도 없어진다. keepEdits는 [멈추기]처럼 같은 사람·의원이 계속할 때 저장하지 못한 고친 메모를 남긴다 */
-  drop(options?: { keepEdits?: boolean }): void
+  drop(options?: { keepEdits?: boolean; keepChoices?: boolean }): void
   /** 맡긴 결과. 새 loadStart는 Worker의 달을 비우므로 함께 지운다 */
   kept(): KeptClaim | null
   keep(next: KeptClaim | null): void
@@ -163,7 +163,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
       load += 1
       latestLoad = load
       keptClaim = null
-      keptMemoState = null
+      keptMemoState = options?.keepChoices && keptMemoState?.result ? { result: keptMemoState.result, bit: null } : null
       busy = false
       worker.postMessage({ type: 'loadStart', load, ...(options?.keepEdits ? { keepEdits: true as const } : {}), ...(options?.keepChoices ? { keepChoices: true as const } : {}) } satisfies PrecheckFromScreen, [])
       return load

@@ -393,4 +393,30 @@ public sealed class InputSpeedNames
         Assert.Equal((InputResults.Skipped, "같은 날 내원이 여러 건이라 직접 입력해 주세요"), (result.Result, result.Reason));
         Assert.Empty(rig.Ui.Written);
     }
+
+    [Theory(DisplayName = "AC-19110.4 칸에 승인한 글이 보여도 비트에 저장된 글이 그새 달라졌으면 바꾸지도 붙이지도 않고 '바뀜'으로 건너뛴다")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StoredChangedSinceSeen(bool append)
+    {
+        const string seen = "폰에서 본 메모";
+        var item = append ? new InputItem(One.VisitKey, One.Chart, One.Name, One.Date, One.Memo, appends: seen) : Sample.Item(1, replaces: seen);
+        InputResult Go(string? stored, out RunnerRig rig)
+        {
+            rig = new RunnerRig { Reads = new StoredReads { Text = stored } };
+            rig.Ui.Bit[item.Chart] = seen;
+            return RunnerRig.ResultOf(rig.Run(new[] { item }), item.VisitKey);
+        }
+
+        var changed = Go("그새 다른 PC가 적은 메모", out var kept);
+        Assert.Equal((InputResults.Skipped, "입력 직전 기존 청구메모가 변경되었습니다. 현재 내용을 다시 비교해 주세요."), (changed.Result, changed.Reason));
+        Assert.Empty(kept.Ui.Written);
+        Assert.Equal(0, kept.Ui.Saves);
+
+        foreach (var stored in new[] { seen, null })
+        {
+            Assert.Equal(InputResults.Done, Go(stored, out var done).Result);
+            Assert.Single(done.Ui.Written);
+        }
+    }
 }

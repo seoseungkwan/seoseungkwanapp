@@ -37,14 +37,17 @@ export type PhoneView = {
   error: ErrorCode | null
   /** 자동 승인(REQ-19116) */
   auto: boolean
-  /** 손으로 켜고 끈 사람(id): 끔 = null, 켬 = 그때 본 내용 해시. 이 화면이 열려 있는 동안만 둔다 */
+  /** 손으로 켜고 끈 사람(id): 끔 = null, 켬 = 그때 본 내용 해시와 경고(seenOf). 이 화면이 열려 있는 동안만 둔다 */
   choices: ReadonlyMap<string, string | null>
 }
 
-/** 지금 켜진 사람인가. 손으로 끈 사람은 다음 목록에서도 꺼 두고, 경고를 보고 켠 선택은 그 내용이 그대로일 때만 이어진다 */
+/** 손으로 켤 때 본 것: 내용이나 규칙 경고가 달라지면 켠 선택이 풀린다 */
+const seenOf = (item: PhoneItem) => [item.c, ...item.warns].join('\n')
+
+/** 지금 켜진 사람인가. 손으로 끈 사람은 다음 목록에서도 꺼 두고, 경고를 보고 켠 선택은 본 것이 그대로일 때만 이어진다 */
 export function isOn(choices: PhoneView['choices'], item: PhoneItem) {
   const choice = choices.get(item.id)
-  return choice !== null && (item.on || item.c === choice)
+  return choice !== null && (item.on || seenOf(item) === choice)
 }
 
 type Request = Exclude<PhoneAsk, { k: 'input' }> | { k: 'input'; day: string; items: ApproveInput['items'] }
@@ -86,6 +89,13 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let ended = false
   /** 마지막 자동 확인이나 넣기가 끝난 때(AC-19116.3). 없으면 바로 확인한다 */
   let checkedAt: number | null = null
+  /** 마지막으로 상태를 물은 때: 준비 안 됨 · ⑧이면 5분마다 다시 묻는다 */
+  let statedAt = 0
+  /** 받거나 보낸 글의 마지막 번호와, 자동 승인을 켠 때의 그 번호(AC-19116.5) */
+  let lastId = 0
+  let autoFrom = 0
+  /** 폰 화면이 닫힌 사이 자동이 꺼진 까닭: 첫 상태 답 뒤에 보인다 */
+  let notice: ErrorCode | null = null
   /** 자동 승인이 보낸 사람 `id:c`(AC-19116.4)와 그 가운데 지금 넣기의 것 */
   const autoSent = new Set<string>()
   let batch: string[] = []
@@ -111,6 +121,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     stalled = false
     ended = false
     checkedAt = null
+    lastId = 0
+    notice = null
     autoSent.clear()
     batch = []
     held = false
@@ -126,6 +138,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const waiting = request.k === 'ask' ? 'state' : request.k
     const institution = view.info?.institution ?? ''
     if (request.k === 'input' && !institution) return
+    const byAuto = request.k === 'input' && view.auto
     if (request.k === 'list' || request.k === 'edit') requestedDay = request.day
     if (request.k === 'input') {
       ended = false
@@ -133,6 +146,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       for (const sent of batch) autoSent.add(sent)
     }
     if (request.k === 'stop') autoOff()
+    if (request.k === 'ask') statedAt = now()
     asked = now()
     update({ waiting, error: null })
     try {
@@ -140,11 +154,17 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         ? await client.approve({ key, sign, link, institution, day: request.day, items: request.items })
         : await client.seal(key, link, request)
       if (current !== record || closed) return
+      if (byAuto && !view.auto) {
+        // 서명하는 사이 자동 승인을 껐다: 보내지 않는다
+        forgetBatch()
+        return update({ waiting: null })
+      }
       const id = await server.send(link, 'phone', sealed)
+      if (current === record) lastId = Math.max(lastId, id)
       if (current === record && request.k === 'ask') firstAsk ??= id
     } catch (error) {
       if (current !== record) return
-      if (request.k === 'input') forgetBatch() // 보내지 못했다: 다음 확인에 다시 보낸다
+      if (request.k === 'input') forgetBatch() // 보내지 못했다: 다음 확인에 다시 보낸다. 답만 끊기고 PC가 받았으면 진행 · 끝이 와서 되돌린다
       update({ waiting: null, error: errorOf(error) })
     }
   }
@@ -152,14 +172,17 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   // ── 자동 승인(REQ-19116) ──
   function forgetBatch() {
     for (const sent of batch) autoSent.delete(sent)
-    batch = []
+  }
+  /** PC가 그 넣기를 받았다 */
+  function keepBatch() {
+    for (const sent of batch) autoSent.add(sent)
   }
 
   function autoOff() {
     const record = current
     if (!record || !view.auto) return
     update({ auto: false })
-    void keys.setAuto(record.link, false).catch((error) => {
+    void keys.setAuto(record.link, null).catch((error) => {
       if (current === record) update({ error: errorOf(error) })
     })
   }
@@ -168,8 +191,9 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const record = current
     if (!record || closed) return
     if (!on) return autoOff()
+    const from = Math.max(lastId, 1)
     try {
-      if (!(await keys.setAuto(record.link, true))) return
+      if (!(await keys.setAuto(record.link, from))) return
     } catch (error) {
       if (current === record) update({ error: errorOf(error) })
       return
@@ -178,6 +202,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     // 새로 켠 것은 새 승인이다: 앞서 보낸 사람도 다시 보낸다
     autoSent.clear()
     checkedAt = null
+    autoFrom = from
     update({ auto: true })
     autoSend()
     autoCheck()
@@ -197,14 +222,33 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const { page, info } = view
     const time = now()
     const today = todayInKorea(new Date(time))
-    if (!info?.ready || !info.period || today < info.period.from || today > info.period.to) return
+    // PC는 물어야 답한다: 준비 안 됨 · 오늘이 기간 밖(날이 바뀜 포함) · ⑧(보낸 요청에 답 없음)이면 상태를 다시 물어 저절로 이어 간다
+    const askAgain = () => {
+      if (time - statedAt >= AUTO_MS) void send(ask)
+    }
+    if (page.kind === 'away') return stalled ? askAgain() : undefined
     if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today)) return
+    if (!info?.ready || !info.period || today < info.period.from || today > info.period.to) return askAgain()
     if (checkedAt !== null && time - checkedAt < AUTO_MS) return
     checkedAt = time
     void send({ k: 'list', day: today, auto: true })
   }
 
+  /** 넣기가 멈춘 까닭: 끝까지 넣었으면 null(AC-19109.7) */
+  const stoppedBy = (say: Say<'done'>): ErrorCode | null => (say.code && isErrorCode(say.code) ? say.code : say.stopped || say.left > 0 ? 'E-INPUT-STOPPED' : null)
+  const codeOf = (say: Say<'error'>): ErrorCode => (isErrorCode(say.code) ? say.code : 'E-PHONE-BAD')
+
+  /** 폰 화면이 닫힌 사이 자동 넣기가 멈췄으면 끄고 까닭을 남긴다. 자동을 켜기 전의 글은 보지 않는다(AC-19116.5) */
+  function endedAway(say: PcSay, id: number) {
+    if (!view.auto || id <= autoFrom) return
+    const reason = say.k === 'done' ? stoppedBy(say) : say.k === 'error' && say.about === 'input' && !RETRY.has(say.code) ? codeOf(say) : null
+    if (reason === null) return
+    notice = reason
+    autoOff()
+  }
+
   function progress(run: Say<'run'>) {
+    keepBatch()
     const name = names.get(run.order[run.done])
     update({ page: { kind: 'run', run, name }, waiting: view.waiting === 'stop' ? 'stop' : null, error: null })
   }
@@ -212,6 +256,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   function receive(say: PcSay, id: number) {
     // 서버에 남은 한 시간의 이전 글은 새 요청의 답이 아니다. 진행 중이던 입력만 이어 본다.
     if (firstAsk === null || id < firstAsk) {
+      endedAway(say, id)
       if (say.k === 'list') names = new Map(say.items.map((item) => [item.id, item.name]))
       if (say.k === 'run') resume = say
       if (say.k === 'done') {
@@ -220,6 +265,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       }
       return
     }
+    /** ⑧에서 늦게 온 그 목록: 버리지 않고 보인다 */
+    const late = view.page.kind === 'away' && stalled && say.k === 'list' && say.day === requestedDay
     if (view.page.kind === 'away') {
       if (!stalled) return
       // 늦게라도 PC가 답했다: 넣기의 진행 · 끝이면 그 화면으로, 상태면 ③으로, 그 밖이면 ③에서 다시 묻는다
@@ -229,11 +276,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         update({ page: { kind: 'home' }, info: say, time: now(), seen: lastSeen, waiting: null, error: null })
         return
       }
-      if (say.k !== 'run' && say.k !== 'done') return home()
+      if (say.k !== 'run' && say.k !== 'done' && !late) return home()
     }
     switch (say.k) {
       case 'state':
-        update({ info: say, ...(view.waiting === 'state' ? { waiting: null, error: null } : {}) })
+        update({ info: say, ...(view.waiting === 'state' ? { waiting: null, error: notice } : {}) })
+        notice = null
         if (view.page.kind === 'home') {
           if (resume) progress(resume)
           else names.clear()
@@ -242,7 +290,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         autoCheck()
         break
       case 'list': {
-        if (say.day !== requestedDay || (view.waiting !== 'list' && view.waiting !== 'edit')) return
+        if (say.day !== requestedDay || (!late && view.waiting !== 'list' && view.waiting !== 'edit')) return
         requestedDay = null
         names = new Map(say.items.map((item) => [item.id, item.name]))
         // 빈 목록에서도 다른 날을 고를 수 있도록 날짜 칸에 안내를 남긴다.
@@ -261,9 +309,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         names.clear()
         ended = true
         checkedAt = now()
+        keepBatch()
         batch = []
         // 멈춘 까닭이 있으면 ⑦ 위에 그 번호의 오류 카드를 보인다(시안에 글이 없어 lib/errors.ts 문구, AC-19109.7)
-        const reason: ErrorCode | null = say.code && isErrorCode(say.code) ? say.code : say.stopped || say.left > 0 ? 'E-INPUT-STOPPED' : null
+        const reason = stoppedBy(say)
         update({ page: { kind: 'done', result: say }, waiting: null, error: reason })
         if (reason) autoOff()
         break
@@ -272,11 +321,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         // 진행 · 멈추기를 보낸 뒤에도 그 넣기의 끝 오류는 받는다: ⑥에 갇히지 않고 ③에서 번호를 보인다
         const inputEnd = say.about === 'input' && (view.page.kind === 'run' || view.waiting === 'stop')
         if (say.about !== view.waiting && !inputEnd) break
-        const code = isErrorCode(say.code) ? say.code : 'E-PHONE-BAD'
+        const code = codeOf(say)
         if (say.about === 'input') {
           checkedAt = now()
           if (RETRY.has(code)) forgetBatch()
           else autoOff()
+          batch = []
         }
         if (inputEnd) {
           ended = true
@@ -294,6 +344,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   function enqueue(msg: PolledMsg) {
     const record = current
     if (!record) return
+    lastId = Math.max(lastId, msg.id)
     pending = pending.then(async () => {
       if (record !== current || closed) return
       const say = await client.open(record.key, record.link, { iv: msg.iv, body: msg.body })
@@ -326,7 +377,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       stalled = true
       names.clear()
       resume = null
-      update({ time, seen: new Date(asked).toISOString(), page: { kind: 'away' }, info: null, waiting: null, error: null })
+      update({ time, seen: new Date(asked).toISOString(), page: { kind: 'away' }, waiting: null, error: null })
     } else if (view.page.kind === 'away' && otherSeen) {
       home()
     } else if (view.page.kind === 'home') {
@@ -355,7 +406,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   async function connected(record: PhoneOn, seen: string | null) {
     current = record
     lastSeen = seen
-    update({ auto: record.auto === true, page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
+    autoFrom = record.auto ?? 0
+    update({ auto: autoFrom > 0, page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
     await send(ask)
     if (closed || current !== record) return
     poller.start(record.link, 'phone', view.waiting ? POLL_MS.phoneWait : POLL_MS.phone)
@@ -463,7 +515,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   return {
     start, join, disconnect, send, home, setAuto,
     toggle(item: PhoneItem) {
-      update({ choices: new Map(view.choices).set(item.id, isOn(view.choices, item) ? null : item.c) })
+      update({ choices: new Map(view.choices).set(item.id, isOn(view.choices, item) ? null : seenOf(item)) })
     },
     /** 고치는 중 · 확인 창이 열린 동안은 저절로 부르지 않는다 */
     hold(on: boolean) {

@@ -92,6 +92,23 @@ describe('AC-013.12 번호는 Worker 하나에 하나', () => {
     ])
   })
 
+  it('AC-19107.1: 폰이 부른 다시 읽기(keepChoices)와 그 멈추기는 맡긴 입력 결과를 남긴다. PC 불러오기는 지금처럼 지운다', () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const result = { status: 'finished' } as unknown as NonNullable<ReturnType<typeof channel.keptMemo>>['result']
+    const bit = {} as NonNullable<ReturnType<typeof channel.keptMemo>>['bit']
+    channel.keepMemo({ result, bit })
+    channel.startLoad({ keepEdits: true, keepChoices: true })
+    expect(channel.keptMemo()).toEqual({ result, bit: null })
+    channel.drop({ keepEdits: true, keepChoices: true })
+    expect(channel.keptMemo()).toEqual({ result, bit: null })
+    expect(posted(worker, 'loadStart').at(-1)).toMatchObject({ keepEdits: true, keepChoices: true })
+    channel.startLoad({ keepEdits: true })
+    expect(channel.keptMemo()).toBeNull()
+    channel.startLoad({ keepChoices: true })
+    expect(channel.keptMemo()).toBeNull()
+  })
+
   it('AC-013.12: 다른 Worker는 따로 센다', () => {
     const a = claimChannel(fakeWorker()).startLoad()
     const b = claimChannel(fakeWorker()).startLoad()

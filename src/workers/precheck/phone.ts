@@ -17,17 +17,33 @@ export const PHONE_ALREADY = '비트에 다른 메모가 있어 건너뜀'
 const MAX_REASON = 500
 
 /**
- * 폰으로 보내면 안 되는 글이 든 사람(ADR-106: 차트번호 · 주민번호 · 전화는 보내지 않음): 메모 · 특정내역 · 비트에 있는 메모와 글 · 차트 줄 · 경고 글에
- * 전화 · 주민번호 · 메일 모양(lib/forms/private · lib/precheck/memo/learn과 같은 검사)이나 그 사람 이름 · 차트번호(autoJobs loadForbidden)가 있다
+ * 그 사람 차트번호가 든 글인가(앞 0을 뗀 글도). 6자부터는 어디에 있어도, 4 · 5자는 숫자가 따로 떨어져 있을 때만 본다:
+ * 더 짧은 번호 '30'이 '도수치료 30분'을 막지 않게 3자까지는 보지 않는다
  */
-export function privateSource(source: PhoneSource, forbidden: readonly string[]): boolean {
-  const hit = personalTest(forbidden)
+function chartTest(chart: string): (text: string) => boolean {
+  const own = chart.trim()
+  const values = [...new Set([own, own.replace(/^0+(?=\d)/, '')])]
+  const long = personalTest(values.filter((value) => value.length >= 6))
+  const short = values.filter((value) => /^\d{4,5}$/.test(value)).map((value) => new RegExp(`(?<!\\d)0*${value}(?!\\d)`))
+  return (text) => long(text) || short.some((shape) => shape.test(text))
+}
+
+/**
+ * 폰으로 보내면 안 되는 글이 든 사람(ADR-106: 차트번호 · 주민번호 · 전화는 보내지 않음). 폰에 가는 글을 모두 본다:
+ * 메모 · 특정내역 · 비트에 있는 메모와 글 · 차트 줄 · 처방 이름 · 상병 이름 · 경고 글에 전화 · 주민번호 · 메일 모양(lib/forms/private · lib/precheck/memo/learn과 같은 검사)이나
+ * 그 사람 차트번호가 있다. 이름은 폰에 그대로 보내므로(2차) 막지 않는다
+ */
+export function privateSource(source: PhoneSource, chart: string): boolean {
+  const hit = chartTest(chart)
   const texts = [
     source.send.memo,
     source.send.replaces ?? source.send.appends ?? '',
     ...source.send.notes.map((note) => note.text),
-    ...(source.extra?.notes ?? []).flatMap((note) => [note.text, note.inBit ?? '', note.made ?? '']),
+    ...(source.extra?.notes ?? []).flatMap((note) => [note.name, note.text, note.inBit ?? '', note.made ?? '']),
+    ...(source.extra?.picks ?? []).map((pick) => pick.name),
     ...source.chart.map((line) => line.text),
+    ...source.rx.flatMap((row) => [row.name, row.short]),
+    ...source.dx.map((row) => row.n),
     ...source.warns,
   ]
   return texts.some((text) => text !== '' && (isPrivateText(text) || hit(text)))

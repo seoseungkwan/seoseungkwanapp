@@ -106,7 +106,7 @@ public sealed class InputRunner
     /// <summary>처리기가 다듬은 묶음을 돈다: 열 사람, 미리 뺀 사람, 풀 사람, 묻는 글. 미리 뺀 사람의 줄은 어떻게 끝났는지에 따라 여기서 더한다.</summary>
     /// <param name="remote">
     /// 폰에서 승인한 묶음(spec phone-memo AC-19110.4 · .5): 승인은 처리기가 이미 확인했다. PC 확인 창을 띄우지 않고, 이 도우미의 묻지 않기를 쓰지도 켜지도 않는다
-    /// (비트에 다른 메모가 있는 사람은 건너뜀). 확인 창이 꼭 필요한 묶음(MustAsk)이면 아무도 열지 않고 stopped · E-PHONE-NEED-PC다.
+    /// (비트에 다른 메모가 있는 사람은 폰에서 본 그 글(replaces · appends)일 때만 바꾸거나 붙인다). 확인 창이 꼭 필요한 묶음(MustAsk)이면 아무도 열지 않고 stopped · E-PHONE-NEED-PC다.
     /// </param>
     internal InputOutcome Run(InputBatch batch, HospitalRegistration registration, NoAskSwitch? noAsk = null, bool remote = false)
     {
@@ -552,7 +552,7 @@ public sealed class InputRunner
                 return new InputResult(item.VisitKey, InputResults.Done, AlreadyInput);
             case MemoMatch.Different:
                 if (existing == null) throw Stop(InputErrors.Stopped, MemoUnreadable);
-                var refused = WhyNotReplace(item, existing, person);
+                var refused = WhyNotReplace(item, existing, stored?.Text, person);
                 if (refused != null)
                 {
                     person.Review = true;
@@ -589,12 +589,13 @@ public sealed class InputRunner
     /// 칸에 다른 메모가 있을 때 바꾸거나 붙이지 않는 까닭(design.md 19-6 표). 바꾸거나 붙여도 되면 null이다. 차례가 곧 우선순위다: 직접 확인으로 온 사람은 replaces·appends가 함께 와도 손대지 않고(AC-035.5),
     /// 승인이 있으면 칸 글이 그 글일 때만 바꾸며(AC-037.1·AC-037.2), [뒤에 붙이기]를 고른 사람은 칸 글이 그때 본 글일 때만 붙이고(AC-6611.2, 묻지 않기와 상관없다),
     /// 둘 다 없으면 묶음 시작 때 묻지 않기가 켜져 있고 직접 확인 기록이 없을 때만 바꾼다(AC-037.6). 묻지 않기는 붙이지 않는다.
+    /// 칸에 그 글이 보여도 비트에 저장된 글(stored)이 그새 달라졌으면 바꾸지 않는다: 다른 PC가 적은 글을 덮는다(phone-memo AC-19110.4). 저장된 글을 읽지 못하면(null) 칸 글만 본다.
     /// </summary>
-    private static string? WhyNotReplace(InputItem item, string existing, Person person)
+    private static string? WhyNotReplace(InputItem item, string existing, string? stored, Person person)
     {
         if (person.CheckedByHand) return AlreadyOther;
-        if (item.Replaces != null) return MemoApproval.Matches(existing, item.Replaces) ? null : ChangedBefore;
-        if (item.Appends != null) return MemoApproval.Matches(existing, item.Appends) ? null : ChangedBefore;
+        var seen = item.Replaces ?? item.Appends;
+        if (seen != null) return MemoApproval.Matches(existing, seen) && (stored == null || MemoApproval.Matches(stored, seen)) ? null : ChangedBefore;
         return person.NoAsk && !person.HandRecord ? null : AlreadyOther;
     }
 

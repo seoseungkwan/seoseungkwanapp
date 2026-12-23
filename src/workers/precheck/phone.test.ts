@@ -9,6 +9,8 @@ import { contentHash, deriveKey, itemId, makeEcdh, openSealed, publicOf, seal } 
 import { readPcSay } from '@/lib/phoneMemo/messages'
 import { createPrecheckJobs } from './jobs'
 import { loadTables } from './tables'
+import type { PhoneSource } from '@/lib/phoneMemo/list'
+import { privateSource } from './phone'
 
 // 폰으로 청구메모 넣기(specs/phone-memo design.md 4-1 · 4-3): PC Worker가 폰 글을 풀고, 목록을 잠가 주고, 폰이 승인한 사람만 5명씩 넣는다.
 // 자료는 저장소의 가짜 달이고 글 · 코드는 지어낸 값이다
@@ -247,6 +249,46 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
     await loadInto(made, 3, options)
     const again = await listOf(made)
     expect(again.items.filter((it) => it.old).map((it) => it.old!.how)).toEqual(['replace', 'replace'])
+  })
+
+  it('AC-19107.1 폰이 다시 읽어도 앞 입력의 [이어서 하기] · [다시 하기]가 남는다. PC [자료 불러오기]는 지금처럼 지운다', async () => {
+    const { made, keys } = await readyWith(3)
+    const view = await viewOf(await ready())
+    const options: Options = { store: { done: Object.fromEntries(view.targets.batch.map((r) => r.key).slice(3).map((key) => [key, true as const])) } }
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const [first] = inputs(made)
+    await answer(made, first.ticket, [{ visitKey: keys[0], result: '완료', reason: '' }, { visitKey: keys[1], result: '건너뜀', reason: '내원일 없음' }], { status: 'stopped', code: 'E-INPUT-STOPPED' })
+    const press = async (what: 'resume' | 'retry') => {
+      const before = inputs(made).length
+      const run = ++made.runs
+      await tell(made, { type: 'buildInputBatch', run, what, selection: SELECT })
+      const next = inputs(made)[before]
+      if (next) await answer(made, next.ticket, [], { status: 'stopped', code: 'E-INPUT-STOPPED' })
+      return next?.payload.items.map((item) => item.visitKey) ?? null
+    }
+    await loadInto(made, 2, options, { keepChoices: true })
+    expect(await press('resume')).toEqual([keys[2]])
+    await loadInto(made, 3, options)
+    expect(await press('resume')).toBeNull()
+    expect(await press('retry')).toBeNull()
+  })
+
+  it('AC-19107.2 보낼 글 어디든 전화 모양이나 그 사람 차트번호가 있으면 보내지 않는다. 이름이 든 글은 막지 않는다', () => {
+    const source = (over: Partial<PhoneSource> = {}): PhoneSource => ({ visitKey: 'v1', name: '이상', date: DAY, rx: [], dx: [], send: { only: false, memo: '이상 없음', notes: [], dx: [] }, warns: [], today: false, manual: false, chart: [{ kind: 'subj', text: '이상 소견' }], ...over })
+    const rx = (name: string, short = '') => ({ kind: 'other' as const, code: 'A', name, short, qty: 1, benefit: true })
+    expect(privateSource(source(), '900001')).toBe(false)
+    expect(privateSource(source({ rx: [rx('도수치료 30분')], dx: [{ c: 'M5456', n: '요통', m: true }] }), '30')).toBe(false)
+    const phone = '010-1234-5678'
+    for (const over of [
+      { rx: [rx('예약 ' + phone)] }, { rx: [rx('치료', phone)] }, { dx: [{ c: 'M5456', n: phone, m: true as const }] },
+      { chart: [{ kind: null, text: phone }] }, { warns: [phone] },
+      { send: { only: false, memo: '메모', notes: [], dx: [], replaces: phone } }, { send: { only: false, memo: '메모', notes: [], dx: [], appends: phone } },
+    ]) expect(privateSource(source(over), '900001'), JSON.stringify(over)).toBe(true)
+    const old = (text: string) => source({ send: { only: false, memo: '메모', notes: [], dx: [], replaces: text } })
+    // 짧은 차트번호(4 · 5자)는 숫자가 따로 떨어져 있을 때만
+    for (const [text, chart, hit] of [['차트 12345 참고', '12345', true], ['차트 012345', '12345', true], ['112345 단위', '12345', false], ['차트900001번', '900001', true], ['차트 1234', '001234', true]] as const) expect(privateSource(old(text), chart), text).toBe(hit)
   })
 
   it('AC-19107.3 규칙 경고가 있는 사람은 꺼진 채로 경고 글과 함께 온다', async () => {

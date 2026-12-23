@@ -226,6 +226,9 @@ export function createPhoneRelay(deps: RelayDeps) {
     return listed === null || listed.idle === null || listed.idle < IDLE_SECONDS
   }
 
+  /** 폰이 저절로 부른 목록(auto)을 마지막으로 보낸 날. 사람이 부른 목록을 보내면 없다: 그 목록의 넣기만 첫 묶음 앞에 다시 본다(AC-19116.6) */
+  let autoDay: string | null = null
+
   async function handle(msg: PolledMsg) {
     const mine = record
     if (!mine) return
@@ -248,6 +251,7 @@ export function createPhoneRelay(deps: RelayDeps) {
         if (cmd.auto && (await inUse())) return say(link, key, { k: 'error', code: 'E-PHONE-BUSY', about: 'list' }, 'list')
         // 늘 다시 읽는다: 그새 비트에 적힌 메모 · 새 환자 · 바뀐 설정이 든다(AC-19107.1)
         if (!(await deps.load(cmd.day).catch(() => false))) return say(link, key, { k: 'error', code: 'E-CLAIM-PARTIAL', about: 'list' }, 'list')
+        autoDay = cmd.auto ? cmd.day : null
         return say(link, key, { k: 'list', day: cmd.day }, 'list')
       }
       case 'edit': {
@@ -277,15 +281,18 @@ export function createPhoneRelay(deps: RelayDeps) {
     if (inputOn() || deps.busy() || deps.channel.inputBusy()) return say(link, key, { k: 'error', code: 'E-PHONE-BUSY', about: 'input' }, 'input')
     starting = true
     let same: boolean
+    let used: boolean
     try {
       same = await fresh()
+      // 목록을 읽는 사이 사람이 비트를 쓰기 시작했을 수 있다: 넣기는 비트 화면을 움직인다
+      used = autoDay === day && (await inUse())
     } finally {
       starting = false
     }
     if (record !== mine) return
     // 불러온 뒤 설정이 바뀌었다: PC [비트에 입력]처럼 넣지 않고, 폰이 다시 불러와 보게 한다(U6)
     if (!same) return say(link, key, { k: 'error', code: 'E-PHONE-CHANGED', about: 'input' }, 'input')
-    if (inputOn() || deps.busy() || deps.channel.inputBusy()) return say(link, key, { k: 'error', code: 'E-PHONE-BUSY', about: 'input' }, 'input')
+    if (used || inputOn() || deps.busy() || deps.channel.inputBusy()) return say(link, key, { k: 'error', code: 'E-PHONE-BUSY', about: 'input' }, 'input')
     const number = deps.channel.nextRun()
     const current = { day, done: 0, total: count, stopping: false, from: 0, sent: -1, at: Number.NEGATIVE_INFINITY, held: false }
     run = current

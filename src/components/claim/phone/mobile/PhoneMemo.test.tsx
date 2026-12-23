@@ -61,7 +61,7 @@ function exact(text: string) {
 }
 
 /** 실제 짝짓기와 열쇠 보관 순서를 쓰되, 한 시험 안에서만 살아 있는 메모리 상자를 준다. */
-async function phone(paired: boolean) {
+async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | null = null) {
   vi.stubGlobal('crypto', webcrypto)
   let time = NOW
   const now = () => time
@@ -144,6 +144,14 @@ async function phone(paired: boolean) {
     await waitFor(() => expect(server.send).toHaveBeenLastCalledWith(LINK, 'phone', locked))
   }
 
+  // 폰 화면이 닫힌 사이 와 있던 글(번호 1부터)과 켜 둔 자동 승인
+  if (before) {
+    await keys.setAuto(LINK, before.auto)
+    for (const say of before.old) {
+      msgs.push({ id: ++serial, ...sealed('pc-' + serial) })
+      client.open.mockResolvedValueOnce(structuredClone(say))
+    }
+  }
   const props = { server, keys, client, ticks, now }
   const view = render(<PhoneMemo {...props} />)
   if (paired) await sent(ASK)
@@ -781,7 +789,7 @@ describe('REQ-19116 자동 승인', () => {
     off()
     fireEvent.click(autoSwitch())
     await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
-    expect(await p.keys.load('phone')).toMatchObject({ link: LINK, auto: true })
+    expect(await p.keys.load('phone')).toMatchObject({ link: LINK, auto: expect.any(Number) })
     p.view.unmount()
     render(<PhoneMemo server={p.server} keys={p.keys} client={p.client} ticks={p.ticks} now={p.now} />)
     await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
@@ -993,5 +1001,149 @@ describe('REQ-19116 자동 승인', () => {
     await p.reply(list([{ ...kim, date: TODAY }], TODAY))
     await waitFor(() => expect(approvals(p)).toHaveLength(2))
     expect(approvals(p)[1]).toStrictEqual(approvals(p)[0])
+  })
+
+  it('AC-19116.3 PC가 준비 안 됨이면 5분마다 상태를 다시 묻고, 준비되면 저절로 오늘 목록을 부른다', async () => {
+    const p = await phone(true)
+    const notReady: PcSay = { k: 'state', period: null, ready: false, institution: INSTITUTION }
+    await p.reply(notReady)
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    const states = () => p.client.seal.mock.calls.filter(([, , ask]) => ask.k === 'ask').length
+    expect(states()).toBe(1)
+    await later(p, FIVE)
+    expect(states()).toBe(2)
+    await p.reply(notReady)
+    await later(p, FIVE - 1)
+    expect(states()).toBe(2)
+    await later(p, 1)
+    expect(states()).toBe(3)
+    await p.reply(state())
+    await p.sent(todayAsk)
+  })
+
+  it('AC-19116.3 켜 둔 채 날이 바뀌면 상태를 다시 물어 새 오늘을 부른다', async () => {
+    const p = await autoHome()
+    p.client.seal.mockClear()
+    await later(p, 12 * 60 * 60_000)
+    await p.sent(ASK)
+    await p.reply(state({ from: '2025-12-01', to: '2025-12-24' }))
+    await p.sent({ k: 'list', day: '2025-12-24', auto: true })
+  })
+
+  it('AC-19116.3 저절로 부른 목록에 답이 없어 ⑧이 되어도 상태를 다시 물어 저절로 이어 가고, 늦게 온 목록도 받는다', async () => {
+    const stuck = async () => {
+      const p = await home()
+      fireEvent.click(autoSwitch())
+      await p.sent(todayAsk)
+      await later(p, AWAY_MS + 1)
+      expect(screen.getByText(/분째 답이 없어요$/)).toBeTruthy()
+      return p
+    }
+    const p = await stuck()
+    await later(p, FIVE)
+    await p.sent(ASK)
+    await p.reply(state())
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    await later(p, 0)
+    await p.sent(todayAsk)
+    expect(p.client.approve).not.toHaveBeenCalled()
+    cleanup()
+
+    const q = await stuck()
+    await q.reply(list([{ ...kim, date: TODAY }], TODAY))
+    await waitFor(() => expect(approvals(q)).toStrictEqual([{ day: TODAY, items: ids([kim]) }]))
+  })
+
+  it('AC-19116.5 폰 화면이 닫힌 사이 멈춘 채 끝났거나 넣기 오류가 났으면 다시 열 때 꺼지고 까닭을 보인다', async () => {
+    for (const [old, code] of [
+      [done({ entered: 1, stopped: true, left: 2, code: 'E-PHONE-NEED-PC' }), 'E-PHONE-NEED-PC'],
+      [done({ entered: 1, stopped: true, left: 2 }), 'E-INPUT-STOPPED'],
+      [{ k: 'error', code: 'E-PHONE-SIGN', about: 'input' }, 'E-PHONE-SIGN'],
+    ] as [PcSay, string][]) {
+      const p = await phone(true, { auto: 1, old: [state(), old] })
+      await p.reply(state())
+      await isOff(p)
+      expect(within(screen.getByRole('alert')).getByText('오류 번호 ' + code)).toBeTruthy()
+      await later(p, FIVE)
+      expect(autoAsks(p)).toBe(0)
+      cleanup()
+    }
+  })
+
+  it('AC-19116.5 닫힌 사이 끝까지 넣었거나, 바쁨이었거나, 멈춘 뒤에 새로 켠 자동이면 그대로 켜져 있다', async () => {
+    for (const [auto, old] of [[1, done()], [1, busy('input')], [1, busy('list')], [2, done({ stopped: true, left: 1 })]] as [number, PcSay][]) {
+      const p = await phone(true, { auto, old: [state(), old] })
+      await p.reply(state())
+      await p.sent(todayAsk)
+      expect(autoSwitch().getAttribute('aria-checked')).toBe('true')
+      expect(screen.queryByRole('alert')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('AC-19116.5 서명하는 사이 자동 승인을 끄면 보내지 않는다', async () => {
+    const p = await autoHome()
+    let sign!: (sealed: PhoneSealed) => void
+    p.client.approve.mockReturnValueOnce(new Promise((resolve) => (sign = resolve)))
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([kim]))
+    expect(approvals(p)).toHaveLength(1)
+    fireEvent.click(autoSwitch())
+    await isOff(p)
+    p.server.send.mockClear()
+    await act(async () => sign(p.approved))
+    expect(p.server.send).not.toHaveBeenCalled()
+    expect(button('1명 비트에 넣기').disabled).toBe(false)
+  })
+
+  it('AC-19116.4 보내기 답만 끊기고 PC는 받아 넣었으면 그 사람을 다시 보내지 않고, PC가 못 받았으면 다음 확인에 다시 보낸다', async () => {
+    const lost = async () => {
+      const p = await autoHome()
+      await later(p, FIVE)
+      await p.sent(todayAsk)
+      p.server.send.mockRejectedValueOnce(new Error('끊김'))
+      await p.reply(list([{ ...kim, date: TODAY }], TODAY))
+      await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+      expect(approvals(p)).toHaveLength(1)
+      expect(autoSwitch().getAttribute('aria-checked')).toBe('true')
+      return p
+    }
+    const again = async (p: Phone) => {
+      await later(p, FIVE)
+      await p.sent(todayAsk)
+      await p.reply(list([{ ...kim, date: TODAY }], TODAY))
+    }
+    const p = await lost()
+    await p.reply({ k: 'run', order: [kim.id], done: 0, total: 1 })
+    await p.reply(done({ entered: 0, lines: [{ id: kim.id, name: kim.name, date: TODAY, reason: '차트를 열지 못함 · PC에서 확인' }] }))
+    await again(p)
+    expect(exact(kim.memo)).toBeTruthy()
+    expect(approvals(p)).toHaveLength(1)
+    cleanup()
+
+    const q = await lost()
+    await again(q)
+    await waitFor(() => expect(approvals(q)).toHaveLength(2))
+  })
+
+  it('AC-19107.3 손으로 켠 사람도 그새 새 규칙 경고가 생기면 꺼지고 경고가 보인다', async () => {
+    const p = await showList([kim, park])
+    toggle('김민수', true)
+    toggle('김민수', false)
+    click('2명 비트에 넣기')
+    click('넣기')
+    await waitFor(() => expect(p.client.approve).toHaveBeenCalled())
+    await p.reply({ k: 'run', order: [kim.id, park.id], done: 0, total: 2 })
+    await p.reply(done())
+    click('다른 날 넣기')
+    await p.sent(ASK)
+    await p.reply(state())
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([{ ...kim, on: false, warns: ['새로 생긴 경고'] }]))
+    expect(screen.getByRole('switch', { name: '김민수', checked: false })).toBeTruthy()
+    expect(exact('⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.')).toBeTruthy()
   })
 })

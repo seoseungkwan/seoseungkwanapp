@@ -134,7 +134,7 @@ public static class InputCommands
         // 받은 그대로 먼저 검사한다: 뺀 뒤에 하면 다 빠진 묶음을 틀린 묶음으로 본다(AC-035.8)
         BatchCheck.Validate(items);
         BatchCheck.ValidateCode(code);
-        // 폰 묶음은 PC에서만 정하는 칸(replaces · appends · checkedByHand)을 받지 않는다(spec phone-memo AC-19110.3)
+        // 폰 묶음은 PC에서만 정하는 칸(checkedByHand)을 받지 않는다(spec phone-memo AC-19110.3)
         if (remote != null) RemoteApprovals.CheckItems(remote, items);
 
         // 다른 프로세스가 쥐고 있으면 확인 창도 비트도 건드리지 않는다(AC-017.10)

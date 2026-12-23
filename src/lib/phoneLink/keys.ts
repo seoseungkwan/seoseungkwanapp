@@ -18,8 +18,8 @@ export type PcWait = { role: 'pc'; stage: 'wait'; link: string; ecdh: CryptoKey;
  * 청구 탭을 다시 열면 그 뒤 글부터 받아 지난 한 시간의 고치기 · 넣기를 다시 처리하지 않는다(fix-round1 U1)
  */
 export type PcOn = { role: 'pc'; stage: 'on'; link: string; ecdh: CryptoKey; pcKey: string; phoneKey: string; signKey: string; label: string; pairedAt: string; key: CryptoKey; read?: number }
-/** 폰 짝: 내 ECDH · 서명 비밀 열쇠, 세 공개 열쇠, 잠금 열쇠. auto = 자동 승인 켬(꺼져 있으면 없음, AC-19116.1) */
-export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKey; sign: CryptoKey; pcKey: string; phoneKey: string; signKey: string; key: CryptoKey; auto?: true }
+/** 폰 짝: 내 ECDH · 서명 비밀 열쇠, 세 공개 열쇠, 잠금 열쇠. auto = 자동 승인을 켠 때의 마지막 글 번호(꺼져 있으면 없음, AC-19116.1): 폰 화면이 닫힌 사이 멈춘 넣기가 켠 뒤의 것인지 가린다(AC-19116.5) */
+export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKey; sign: CryptoKey; pcKey: string; phoneKey: string; signKey: string; key: CryptoKey; auto?: number }
 export type KeyRecord = PcWait | PcOn | PhoneOn
 export type RecordOf<R extends KeyRole> = Extract<KeyRecord, { role: R }>
 
@@ -59,7 +59,7 @@ function readRecord(role: KeyRole, x: unknown): KeyRecord | null {
     if (!isLabel(x.label) || typeof x.pairedAt !== 'string') return null
     return { role, stage: 'on', link, ecdh, pcKey, phoneKey, signKey, label: x.label, pairedAt: x.pairedAt, key, ...(isRead(x.read) ? { read: x.read } : {}) }
   }
-  return isKey(x.sign, 'private', 'ECDSA') ? { role, stage: 'on', link, ecdh, sign: x.sign, pcKey, phoneKey, signKey, key, ...(x.auto === true ? { auto: true as const } : {}) } : null
+  return isKey(x.sign, 'private', 'ECDSA') ? { role, stage: 'on', link, ecdh, sign: x.sign, pcKey, phoneKey, signKey, key, ...(isRead(x.auto) ? { auto: x.auto } : {}) } : null
 }
 
 export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number = Date.now) {
@@ -127,12 +127,13 @@ export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number 
       await keep({ ...record, read: id })
       return true
     },
-    /** 폰 자동 승인 켜기 · 끄기(AC-19116.1). 그 짝이 이 폰의 짝이 아니면 거짓(남기지 않음). 저장이 안 되면 E-PHONE-LINK */
-    async setAuto(link: string, on: boolean): Promise<boolean> {
+    /** 폰 자동 승인 켜기(그때의 글 번호) · 끄기(null)(AC-19116.1). 그 짝이 이 폰의 짝이 아니면 거짓(남기지 않음). 저장이 안 되면 E-PHONE-LINK */
+    async setAuto(link: string, from: number | null): Promise<boolean> {
       const record = await load('phone')
       if (!record || record.link !== link) return false
-      const next: PhoneOn = { ...record, auto: true }
-      if (!on) delete next.auto
+      const next: PhoneOn = { ...record }
+      if (from === null) delete next.auto
+      else next.auto = from
       await keep(next)
       return true
     },

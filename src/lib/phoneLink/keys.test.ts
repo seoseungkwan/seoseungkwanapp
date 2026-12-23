@@ -480,40 +480,40 @@ describe('REQ-19116 자동 승인을 폰 짝 기록에 남긴다', () => {
     return { keys, map, pc }
   }
 
-  it('AC-19116.1: 새 짝은 꺼짐이고, 켜면 그 짝 기록에 남고 끄면 없어진다. 다른 짝이면 남기지 않는다', async () => {
+  it('AC-19116.1: 새 짝은 꺼짐이고, 켜면 그때의 글 번호가 그 짝 기록에 남고 끄면 없어진다. 다른 짝이면 남기지 않는다', async () => {
     const { keys, map } = await phoneOn()
     expect(await keys.load('phone')).not.toHaveProperty('auto')
-    expect(await keys.setAuto(OLD_LINK, true)).toBe(false)
+    expect(await keys.setAuto(OLD_LINK, 7)).toBe(false)
     expect(map.get('phone')).not.toHaveProperty('auto')
     const before = await keys.load('phone')
-    expect(await keys.setAuto(LINK, true)).toBe(true)
-    expect(await keys.load('phone')).toEqual({ ...before, auto: true })
-    expect(await keys.setAuto(LINK, false)).toBe(true)
+    expect(await keys.setAuto(LINK, 7)).toBe(true)
+    expect(await keys.load('phone')).toEqual({ ...before, auto: 7 })
+    expect(await keys.setAuto(LINK, null)).toBe(true)
     expect(map.get('phone')).not.toHaveProperty('auto')
     expect(await keys.load('phone')).toEqual(before)
   })
 
   it('AC-19116.1: 짝을 끊거나 새로 지으면 자동 승인도 지워진다', async () => {
     const { keys, pc } = await phoneOn()
-    await keys.setAuto(LINK, true)
+    await keys.setAuto(LINK, 7)
     await keys.finishPhone((await keys.makePhone()).draft, LINK, pc.pcKey)
     expect(await keys.load('phone')).not.toHaveProperty('auto')
-    await keys.setAuto(LINK, true)
+    await keys.setAuto(LINK, 7)
     await keys.drop('phone')
     expect(await keys.load('phone')).toBeNull()
-    expect(await keys.setAuto(LINK, true)).toBe(false)
+    expect(await keys.setAuto(LINK, 7)).toBe(false)
     expect(await keys.load('phone')).toBeNull()
   })
 
-  it('AC-19116.1: 참이 아닌 값이 적힌 기록은 꺼짐으로 읽는다. 저장이 안 되면 E-PHONE-LINK', async () => {
+  it('AC-19116.1: 글 번호가 아닌 값이 적힌 기록은 꺼짐으로 읽는다. 저장이 안 되면 E-PHONE-LINK', async () => {
     const { keys, map } = await phoneOn()
-    for (const auto of ['true', 1, null]) {
+    for (const auto of ['7', true, 0, -1, 1.5, null]) {
       map.set('phone', { ...(map.get('phone') as object), auto })
       expect(await keys.load('phone')).not.toBeNull()
       expect(await keys.load('phone')).not.toHaveProperty('auto')
     }
     const stored = map.get('phone')
     const broken = createPhoneKeys({ get: async () => structuredClone(stored), put: refused, del: refused })
-    expect(await codeOf(broken.setAuto(LINK, true))).toBe('E-PHONE-LINK')
+    expect(await codeOf(broken.setAuto(LINK, 7))).toBe('E-PHONE-LINK')
   })
 })

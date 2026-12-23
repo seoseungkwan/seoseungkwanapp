@@ -1584,7 +1584,7 @@ export function createPrecheckJobs(deps: {
       const visit = visitOf.get(item.visitKey)
       if (!row || !visit) continue
       const source: PhoneSource = { visitKey: item.visitKey, name: visit.name, date: visit.date, rx: row.rxRows, dx: row.dxLines ?? [], send: { only: item.extraOnly === true, memo: item.extraOnly ? '' : item.memo, notes: item.notes ?? [], dx: item.dx ?? [], ...(item.extraOnly ? {} : { replaces: item.replaces, appends: item.appends }) }, warns: warnsOf.get(item.visitKey) ?? [], ...(row.extra ? { extra: row.extra } : {}), today: compareYmd(visit.date, today()) >= 0, manual: row.sameDay > 1 || row.foundByPc, chart: [...row.chartLines] }
-      if (privateSource(source, loadForbidden([visit]))) check += 1
+      if (privateSource(source, visit.chart)) check += 1
       else sources.push(source)
     }
     const listed = await phoneItems(sources)
@@ -2150,9 +2150,12 @@ export function createPrecheckJobs(deps: {
         held.clear()
         foundByPc.clear()
         afterEntry.clear()
-        inputOutcomes.clear()
         copiedNow.clear() // 새 불러오기에서는 복사로 한 완료도 지금 규칙대로 '이미 입력됨'에 든다(AC-3104.4)
-        lastInput = null
+        // 폰이 부른 다시 읽기는 앞 입력의 결과 · [이어서 하기] · [다시 하기]도 남긴다: 폰 끝 화면이 "PC 청구 탭의 입력 결과에도 그대로 남아요"라고 한다
+        if (m.keepChoices !== true) {
+          inputOutcomes.clear()
+          lastInput = null
+        }
         savingMonths.clear()
         dropPhoneEdits('E-PHONE-BUSY') // 새로 불러오는 중이다: 저장 답은 오지 않는다
         extras.reset(m.keepEdits === true)

@@ -779,6 +779,32 @@ describe('AC-19109.5 · AC-19111.1 폰이 시킨 입력', () => {
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
   })
 
+  it('AC-19116.6 저절로 부른 목록에서 나온 넣기는 첫 묶음 앞에 PC를 쓰는 중인지 다시 보고, 쓰는 중이면 넣지 않고 E-PHONE-BUSY', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    const idle = (value: number | null) => (h.helper.period = { from: '2026-12-01', to: '2026-12-23', idle: value })
+    await h.phoneSays({ k: 'list', day: '2026-12-23', auto: true })
+    for (const value of [5, null]) {
+      idle(value)
+      await h.phoneSays({ k: 'input', day: '2026-12-23', count: 1 })
+      expect(h.inputs).toHaveLength(0)
+      expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
+    }
+    idle(600)
+    await h.phoneSays({ k: 'input', day: '2026-12-23', count: 1 })
+    expect(h.inputs).toHaveLength(1)
+  })
+
+  it('AC-19116.6 사람이 폰에서 부른 목록의 넣기는 지금처럼 청구 탭만 본다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'list', day: '2026-12-23', auto: true })
+    h.helper.period = { from: '2026-12-01', to: '2026-12-23', idle: 5 }
+    await h.phoneSays({ k: 'list', day: '2026-12-23' })
+    await h.phoneSays({ k: 'input', day: '2026-12-23', count: 1 })
+    expect(h.inputs).toHaveLength(1)
+  })
+
   it('AC-19111.1 PC 카드 [멈추기]는 phoneStop을 보내고 멈추는 중이 된다', async () => {
     const h = await running()
     h.inputs[0].started({ type: 'inputStart', run: h.inputs[0].run, ok: true, count: 7, askPc: false })

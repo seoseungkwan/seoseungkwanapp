@@ -946,7 +946,8 @@ export function ClaimScreen({
             void load(period)
           }}
           onStop={() => {
-            channel.drop({ keepEdits: true })
+            // 폰이 부른 다시 읽기를 멈춰도 PC에서 고른 [바꾸지 않기]가 남는다. PC 불러오기는 시작할 때 이미 지웠다(phone-memo AC-19107.1)
+            channel.drop({ keepEdits: true, keepChoices: true })
             setRun({ kind: 'idle' })
           }}
           onRetryDates={() => {
