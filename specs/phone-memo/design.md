@@ -256,3 +256,11 @@
 - 웹만 고친다. 누를 때마다 기다리는 시간은 PC 묻기(4초) + 폰 묻기(2초) 사이였다: 평균 3초 · 길면 6초. 둘 다 1초로 하면 평균 1초 · 길면 2초다. 비트에서 자료를 읽는 시간과 한 명씩 넣는 시간(도우미)은 그대로다.
 - 늘 1초로 묻지 않는다: 폰을 쓰지 않는 동안 PC마다 하루 종일 서버를 부르게 된다. 폰은 화면이 열려 있으면 5초마다 묻어 서버의 `phone_seen`이 바뀌므로, PC는 그것이 바뀌는 동안만 1초다(`NEAR_MS` 15초).
 - 글 수 한도(1시간 300글)는 묻기와 관계없다. 진행 글 사이(2초)와 다시 묻기(30초)는 그대로다.
+
+## 6차: 날짜별 · 처방코드별 (REQ-19120 · REQ-19121, 시안 pick.html)
+- 웹만 고친다. 도우미 `RemoteApprovals`는 날을 보지 않고 서명 · 때 · 목록만 본다. SQL · 도우미 새 판 없음.
+- 글 모양(messages.ts): `PhoneAsk` list · edit · input과 `PcSay` list에 선택 칸 `to`를 더한다(없으면 하루, 하루일 때는 싣지 않는다 — 옛 화면과도 하루는 그대로 통한다). `PhoneCmd` · `PhoneSealWhat` list · edit · input도 같다. 기간 검사는 `isListSpan(day, to)` 하나다: 날짜 둘 · 시작 < 끝 · `MAX_LIST_DAYS`(35, 시험이 명령 표 claim.month maxDays와 견준다). `PhoneRx`에 선택 칸 `code`.
+- 고르기: `daySelection(day)`에 `to`를 받아 하루면 `kind:'day'`, 기간이면 `kind:'range'`(rangeFrom · rangeTo). `inputTargets`는 이미 기간을 안다. `phoneBatch` · `phoneList` · 승인 기록 · `PhoneRun`은 기간(`day` · `to`)을 들고, 안에 드는지는 한 함수로 본다.
+- 이어 주기(usePhoneRelay): `has` · `load`가 (day, to)를 받는다. 저절로 부른 날(autoDay)은 하루뿐이다.
+- 화면: 거르기(칩 · 글)는 MemoList 안 상태다. 셈은 `lib/phoneMemo/codes.ts`(순수 함수: 코드 모으기 · 사람 거르기)에 두고 폰 · 태블릿이 함께 쓴다. 코드 칸 모양은 `rows/PhoneCodes.tsx` 하나다. 거르는 동안 `session.hold(true)`로 자동을 멈춘다.
+- session: `requestedDay`는 기간을 함께 견준다. `autoSend`는 `to`가 있는 목록이면 아무것도 하지 않는다. `autoCheck`의 '오늘 목록'도 `to`가 없을 때만이다.

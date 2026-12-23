@@ -122,3 +122,11 @@
 - Files: src/lib/phoneLink/**, src/components/claim/phone/**, src/components/erp/phone/**
 - Tests: src/lib/phoneLink/poll.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/erp/phone/erpSession.test.ts
 - TDD: required
+
+# Phase 9 (6차: 날짜별 · 처방코드별)
+
+## TASK-18: 기간으로 부르기와 처방코드로 거르기
+- REQ: REQ-19120, REQ-19121
+- Files: src/types/phoneMemo.ts, src/types/precheck.ts, src/lib/phoneMemo/**, src/lib/errors.ts, src/lib/errors.test.ts, src/workers/precheck/**, src/workers/phone/**, src/workers/phoneClient.ts, src/components/claim/phone/**, src/components/claim/rows/Phone*.tsx, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, docs/mockups/phone-memo/**
+- Tests: src/lib/phoneMemo/messages.test.ts, src/lib/phoneMemo/list.test.ts, src/lib/phoneMemo/codes.test.ts, src/workers/precheck/phone.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/lib/errors.test.ts
+- TDD: required
