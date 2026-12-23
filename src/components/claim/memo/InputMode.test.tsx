@@ -55,7 +55,7 @@ describe('AC-3106.3·AC-018.8 처음 화면', () => {
     render(<Harness />)
     expect(screen.getByText('입력 전에 비트 내원내역 창을 띄워 두세요. 날짜는 저절로 맞춰요. 처방코드·상병 검색칸은 비워 두세요.')).toBeTruthy()
     await user.click(screen.getByRole('radio', { name: /처방코드별/ }))
-    expect(screen.getByText('입력 전에 비트 내원내역 창을 띄워 두세요. 날짜는 저절로 맞춰요. 처방코드 칸은 비우거나 같은 코드로 맞추고, 상병 검색칸은 비워 두세요.')).toBeTruthy()
+    expect(screen.getByText('입력 전에 비트 내원내역 창을 띄워 두세요. 날짜는 저절로 맞춰요. 처방코드·상병 검색칸은 비워 두세요.')).toBeTruthy()
     expect((screen.getByLabelText('시작') as HTMLInputElement).value).toBe(VISIBLE.from)
     expect((screen.getByLabelText('끝') as HTMLInputElement).value).toBe(VISIBLE.to)
     await user.click(screen.getByRole('radio', { name: /날짜별/ }))

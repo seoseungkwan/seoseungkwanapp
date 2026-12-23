@@ -240,7 +240,7 @@ describe('AC-018.10·AC-018.11 처방코드별', () => {
     expect(result.typedOverChip).toBe(true)
   })
 
-  it.each([['도수'], ['EB422-도수'], ['NEO6*7'], ['!가상'], ['.'], ['A_1']])('AC-018.10·AC-018.11: 의원이 만든 코드(%s)도 비트 글자 그대로 찾는다', (code) => {
+  it.each([['도수'], ['EB422-도수'], ['NEO6*7'], ['!가상'], ['.'], ['A_1'], ['_도수'], ['*도수']])('AC-018.10·AC-018.11: 의원이 만든 코드(%s)도 비트 글자 그대로 찾는다', (code) => {
     const result = inputTargets([visit('a', { rx: [code] }), visit('b', { rx: ['LA358'] })], byCode({ typed: ` ${code} ` }), context())
     expect(result.problem).toBeNull()
     expect(keys(result.batch)).toEqual(['a'])

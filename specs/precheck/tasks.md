@@ -508,7 +508,7 @@
 - Step: 어느 Phase에도 속하지 않는 고침 (2026-12-23 사용자가 처방코드별 칸에 '도수'를 넣고 "이거 왜 도수는 안돼". 비트의 도수치료 처방코드는 글자 그대로 `도수`다)
 - AC: AC-018.10, AC-018.11, AC-036.1
 - REQ: REQ-018, REQ-036
-- Files: src/lib/precheck/inputTargets.ts, src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts
-- Tests: src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.test.ts
+- Files: src/lib/precheck/inputTargets.ts, src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/components/claim/memo/InputMode.tsx, src/components/claim/memo/InputMode.test.tsx, src/components/claim/memo/headline.test.ts
+- Tests: src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.test.ts, src/components/claim/memo/InputMode.test.tsx
 - TDD: required
-- 도우미는 그대로다: 받는 code 모양 밖이면 웹이 칸을 빼고 보낸다. 화면 글자도 그대로다.
+- 도우미는 그대로다: 받는 code 모양 밖이면 웹이 칸을 빼고 보낸다. 그때 비트의 처방코드 칸에 같은 코드를 적어 두면 멈추므로 안내 글은 두 방식 모두 '처방코드·상병 검색칸은 비워 두세요.'다.
