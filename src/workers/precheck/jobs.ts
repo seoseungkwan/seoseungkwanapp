@@ -8,7 +8,7 @@ import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
 import { autoLearn, autoLines, counterWaits, HOLE, holeCount, keptLearned, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { buildMemoBook } from '@/lib/precheck/memoBook'
-import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, sameTyped, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
+import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, isBlankTyped, joinedMemo, readBitMemos, replacesOf, sameTyped, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { needFindings, type NeedResult } from '@/lib/precheck/needFindings'
 import { ownRules, readPairs } from '@/lib/precheck/ownDx'
@@ -159,8 +159,8 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
     }
     for (const [key, value] of Object.entries(drafts)) {
       if (takeExtra(extraStore.drafts, key, value)) continue
-      if (key.startsWith(HAND_RECORD)) work.byHand.add(key.slice(HAND_RECORD.length))
-      else work.saved.set(key, value as string)
+      if (!key.startsWith(HAND_RECORD)) work.saved.set(key, value as string)
+      else if (value === '1') work.byHand.add(key.slice(HAND_RECORD.length))
     }
     for (const [key, value] of Object.entries(journal)) {
       work.journal.set(key, value as string)
@@ -242,7 +242,7 @@ function memoViewsOf(month: ClaimMonth, tables: Tables, checked: PhraseCheck, sa
         if (fills.length) extra.fillOut.set(visit.key, fills)
       }
       const text = saved ?? (learn.eligible ? learn.text : learn.engine)
-      const typed = visit.memos.length === 0 && saved !== undefined && !isBlankMemo(saved) && extra.byHand?.has(visit.key) === true
+      const typed = visit.memos.length === 0 && saved !== undefined && !isBlankTyped(saved) && extra.byHand?.has(visit.key) === true
       return { visitKey: visit.key, text, edited: saved !== undefined, missing: engine.savedMemoMissing(saved, visit), hasMemo: typed || visit.memos.length > 0, unfinished: unfinished(text), ...(typed ? { typed: true as const } : {}) }
     }),
     ...(extra.fallback ? { defaultPhrases: true as const } : {}),
@@ -700,7 +700,7 @@ export function createPrecheckJobs(deps: {
    */
   function putDraft(key: string, month: string, text: string, hand: boolean) {
     const drafts = work.months.get(month)?.drafts
-    const erased = hand && isBlankMemo(text)
+    const erased = hand && isBlankTyped(text)
     if (erased) {
       work.saved.delete(key)
       drafts?.delete(key)

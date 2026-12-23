@@ -18,6 +18,10 @@ const SELECT: InputSelection = { mode: 'date', from: DAY.from, to: DAY.to, typed
 const NONE = { key: 'm36', chart: '900064' }
 const HAND = ` hand:${NONE.key}`
 const TEXT = '◈직접 쓴 가상 메모'
+/** 메모 없는 진료의 처방(LA247)에 줄을 더하는 학습 */
+const LINE = '◈경과 관찰(가상)'
+const ADD: LearnRule = { id: 'l0000a001', name: 'LA247', kind: 'add', from: '', to: LINE, after: '', when: { codes: ['LA247'], regions: [], chartWords: [], withCodes: [], doctors: [] }, on: true, left: 3, made: '2026-11-01' }
+const LEARNED: CheckSettings = { ...SETTINGS, phrases: { ...ourClinicPhrases(), learned: [ADD] } }
 
 type Jobs = ReturnType<typeof createPrecheckJobs>
 async function stream(jobs: Jobs, id: string, text: string) {
@@ -152,6 +156,23 @@ describe('REQ-19202 직접 쓴 글은 우리 메모다', { timeout: 60_000 }, ()
     expect(rowOf(await viewOf(made))).toMatchObject({ hasMemo: true, typed: true, text: `${TEXT} 고침` })
   })
 
+  it('AC-19202.2·AC-19203.1: 비트에 넣어 완료로 끝나면 완료가 저장되고, 지킨 학습(learnUsed)으로 세지 않는다', async () => {
+    const made = await ready({ settings: LEARNED, store: { drafts: { [NONE.key]: `${LINE}\n${TEXT}`, [HAND]: '1' } } })
+    expect((await press(made)).find((item) => item.visitKey === NONE.key)).toMatchObject({ memo: `${LINE}\n${TEXT}` })
+    const send = made.sent.find((m) => m.cmd === 'bit.input')!
+    await stream(made.jobs, 'input1', JSON.stringify({ status: 'finished', code: null, reason: null, fields: [], noAsk: false, results: [{ visitKey: NONE.key, result: '완료', reason: '' }] }))
+    await made.jobs.fromPort({ type: 'sent', ticket: send.ticket, ok: true, id: 'input1', count: 1 })
+    expect(made.posts.filter((m) => m.type === 'inputDone')).toEqual([expect.objectContaining({ ok: true })])
+    expect(saves(made).at(-1)?.done).toEqual({ [NONE.key]: `${LINE}\n${TEXT}` })
+    expect(groupOf(await viewOf(made))).toBe('done')
+    expect(made.posts.filter((m) => m.type === 'learnUsed')).toEqual([])
+  })
+
+  it('AC-19202.3: 표시 값이 1이 아니면 표시로 보지 않는다', async () => {
+    const made = await ready({ store: { drafts: { [NONE.key]: '옛 가상 글', [HAND]: '0' } } })
+    expect(groupOf(await viewOf(made))).toBe('nomemo')
+  })
+
   it('AC-19202.3: 자동 메모가 있는 진료를 고치면 남아 있던 표시를 지운다: 뒤에 자동 메모가 없어져도 그 글은 들어가지 않는다', async () => {
     const made = await ready({ store: { drafts: { m04: '옛 가상 글', ' hand:m04': '1' } } })
     await edit(made, '고친 가상 글', 'm04')
@@ -178,7 +199,7 @@ describe('REQ-19202 직접 쓴 글은 우리 메모다', { timeout: 60_000 }, ()
     expect(groupOf(await viewOf(made))).toBe('batch')
   })
 
-  it.each(['', ' \n '])('AC-19202.4: 직접 쓴 글을 모두 지우면(%j) 글과 표시가 함께 없어지고 메모 없음으로 돌아간다', async (blank) => {
+  it.each(['', ' \n ', '\uFEFF'])('AC-19202.4: 직접 쓴 글을 모두 지우면(%j) 글과 표시가 함께 없어지고 메모 없음으로 돌아간다', async (blank) => {
     const made = await ready({ store: { drafts: { other: '파일 글', [NONE.key]: TEXT, [HAND]: '1' } } })
     await edit(made, blank)
     expect(saves(made).at(-1)?.drafts).toEqual({ other: '파일 글' })
@@ -225,11 +246,8 @@ describe('REQ-19203 직접 쓴 글에서는 배우지 않는다', { timeout: 60_
   })
 
   it('AC-19203.1: 직접 쓴 글을 복사해 끝내도 지킨 학습(learnUsed)으로 세지 않는다', async () => {
-    const LINE = '◈경과 관찰(가상)'
-    const add: LearnRule = { id: 'l0000a001', name: 'LA247', kind: 'add', from: '', to: LINE, after: '', when: { codes: ['LA247'], regions: [], chartWords: [], withCodes: [], doctors: [] }, on: true, left: 3, made: '2026-11-01' }
-    const settings: CheckSettings = { ...SETTINGS, phrases: { ...ourClinicPhrases(), learned: [add] } }
     const store = { drafts: { [NONE.key]: `${LINE}\n${TEXT}`, [HAND]: '1' } }
-    const copied = await ready({ settings, store })
+    const copied = await ready({ settings: LEARNED, store })
     await copied.jobs.fromScreen({ type: 'memoCopied', visitKey: NONE.key, text: `${LINE}\n${TEXT}` } satisfies PrecheckFromScreen)
     expect(rowOf(await viewOf(copied)).done).toBe(true)
     expect(copied.posts.filter((m) => m.type === 'learnUsed')).toEqual([])

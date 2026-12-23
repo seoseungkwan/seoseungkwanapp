@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-write-own",
-  "approved_at": "2026-12-23T00:12:34Z",
+  "approved_at": "2026-12-23T00:30:46Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "8d8f78a1c9b8363505cc9fc1dea1d812805ad86b9811eb25d0c0b2479e98b30c",
+  "spec_sha256": "c31ae145d5e4c1a3ff02d1380d33554f19425e260650a10babd371d42297f325",
   "scope": [
     "src/components/claim/memo/MemoPanel.test.tsx",
     "src/components/claim/memo/MemoPanel.tsx",

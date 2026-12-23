@@ -973,6 +973,74 @@ describe('REQ-3105 오른쪽 상세', () => {
     await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
   })
 
+  it('AC-19201.3: 단추를 누르는 사이에 새 목록이 와서 수가 늘어도 그 한 번으로는 시작하지 않는다', async () => {
+    const none = row('n', { hasMemo: false, text: '', chip: null })
+    const before = memoView({ noAsk: true })
+    before.targets = { ...before.targets, left: [{ reason: 'nomemo', rows: [none] }] }
+    const after = memoView({ noAsk: true })
+    after.targets = { ...after.targets, batch: [...after.targets.batch, { ...none, hasMemo: true, text: '직접 쓴 메모 n', chip: '새 메모' }] }
+    const { user, worker } = await toMemo((posted) => (posted.some((m) => m.type === 'editMemo') ? after : before))
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    await user.pointer({ keys: '[MouseLeft>]', target: inputButton(2) })
+    const button = await screen.findByRole('button', { name: '비트에 입력 (3명)' })
+    await user.pointer({ keys: '[/MouseLeft]', target: button })
+    await settle()
+    expect(worker.of('buildInputBatch')).toEqual([])
+    await user.click(button)
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
+  it('AC-19201.3: 완료 묶음에 있던 메모 없는 사람(옛 글이 비트 글과 같음)에게 쓴 바로 뒤도 같다', async () => {
+    const view = memoView({ noAsk: true })
+    view.targets = { ...view.targets, left: [{ reason: 'done', rows: [row('n', { hasMemo: false, text: '옛 가상 글', compare: '같음', done: true, chip: null })] }] }
+    const { user, worker } = await toMemo(view)
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), ' 고침')
+    await user.click(inputButton(2))
+    await settle()
+    expect(worker.of('editMemo')).toHaveLength(1)
+    expect(worker.of('buildInputBatch')).toEqual([])
+  })
+
+  it('AC-19201.3: 시작을 준비하는 동안(설정을 다시 읽음)에는 메모 칸이 열리지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(view)
+    await user.click(rowOf('가상환자n'))
+    let release = () => {}
+    db.gate = new Promise((resolve) => {
+      release = resolve
+    })
+    await user.click(inputButton(2))
+    await openMemo(user)
+    expect(screen.queryByRole('textbox', { name: '가상환자n 우리 메모 고치기' })).toBeNull()
+    db.gate = null
+    await act(async () => release())
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+  })
+
+  it('AC-19201.2: 복사하는 사이 그 칸을 다시 열어 쓰면 복사가 끝나도 다음 사람으로 가지 않고 쓰던 글이 남는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null }), row('o', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    clip.hold = true
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '첫 글')
+    await user.click(copyButton())
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), ' 둘째')
+    await act(async () => clip.held!.ok())
+    expect(shown()).toContain('가상환자n')
+    expect((screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }) as HTMLTextAreaElement).value).toBe('첫 글 둘째')
+    await user.tab()
+    await waitFor(() => expect(worker.of('editMemo').at(-1)).toMatchObject({ visitKey: 'n', text: '첫 글 둘째' }))
+  })
+
   it('AC-19201.3: 빈칸만 쓰고 나온 사람이 있어도 [비트에 입력]은 막히지 않는다', async () => {
     const view = memoView()
     view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }

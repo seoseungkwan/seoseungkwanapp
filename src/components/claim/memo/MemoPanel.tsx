@@ -12,7 +12,7 @@ import { APPEND_HELPER, EXTRA_HELPER, MADE_NOTE_HELPER } from '@/lib/bridge/vers
 import { errorInfo } from '@/lib/errors'
 import { valueOnlyText } from '@/lib/precheck/memo/autoText'
 import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
-import { isBlankMemo, sameTyped } from '@/lib/precheck/memoCompare'
+import { isBlankTyped, sameTyped } from '@/lib/precheck/memoCompare'
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
@@ -564,6 +564,10 @@ function Panel(props: MemoPanelProps) {
   const mounted = useRef(true)
   const asked = useRef(false)
   const starting = useRef(false)
+  /** 입력을 시작하려고 설정을 다시 읽는 동안: 새로 쓴 글이 끼어들거나 쓰던 글이 없어지지 않게 칸을 잠근다(memo-write-own AC-19201.3) */
+  const [preparing, setPreparing] = useState(false)
+  /** [비트에 입력]을 누르기 시작한 때 보인 수. 뗄 때와 다르면 시작하지 않는다(memo-write-own AC-19201.3) */
+  const pressedAt = useRef<string | null>(null)
 
   const onStageRef = useRef(onStage)
   onStageRef.current = onStage
@@ -684,6 +688,8 @@ function Panel(props: MemoPanelProps) {
   })
 
   const locked = stage === 'wait' || stage === 'run'
+  /** 입력 중이거나 입력을 시작하려는 중: 환자 칸 · 입력 방식을 잠근다 */
+  const frozen = locked || preparing
   const reading = bit.state.status === 'reading'
   const startBlocked = storeStuck || reading || demo
   useEffect(() => {
@@ -702,6 +708,7 @@ function Panel(props: MemoPanelProps) {
       // 설정을 다시 읽는 사이에 또 누른 것도 막는다: 지나가면 Worker가 거절하고 진행 중인데 busy가 꺼진다
       if (starting.current || channel.inputBusy()) return
       starting.current = true
+      setPreparing(true)
       setNotice(false)
       setInputError(null)
       setDialog(false)
@@ -709,6 +716,7 @@ function Panel(props: MemoPanelProps) {
       drafts.flushAll()
       const fresh = await checkFresh()
       starting.current = false
+      if (mounted.current && !fresh) setPreparing(false)
       if (!fresh) return // 설정이 바뀌었다: 띠가 뜨고 [다시 점검] 전까지 보내지 않는다(design.md 6-5)
       if (!mounted.current) return
       tellCodesRef.current()
@@ -718,6 +726,7 @@ function Panel(props: MemoPanelProps) {
       const begin = await started
       if (!begin.ok) channel.setInputBusy(false)
       if (!mounted.current) return
+      setPreparing(false)
       if (!begin.ok) {
         setInputError(whileWorking(begin.code))
         return
@@ -812,7 +821,7 @@ function Panel(props: MemoPanelProps) {
   const textOf = (row: TargetRow) => drafts.valueOf(row.key, row.text)
 
   /** 우리 메모가 있나: Worker 답보다 먼저 쓴 글이 있으면 메모 없는 사람도 있는 것이다(memo-write-own AC-19201.2). 빈칸뿐인 글은 쓴 것이 아니다 */
-  const written = (row: TargetRow, text: string) => row.hasMemo || (text !== row.text && !isBlankMemo(text))
+  const written = (row: TargetRow, text: string) => row.hasMemo || (text !== row.text && !isBlankTyped(text))
 
   /** 그 글의 확인 표시: Worker가 준 글 그대로면 Worker 값, 고친 글이면 그 글로 다시 본다(claim-memo-tune AC-9417.5, design.md 12-4) */
   const marked = (row: TargetRow, text: string) => (text === row.text ? row.unfinished : unfinished(text))
@@ -844,10 +853,10 @@ function Panel(props: MemoPanelProps) {
     if (row === null) return
     const key = row.key
     let text = textOf(row)
-    if (edited !== undefined && editing === key && !locked) {
+    if (edited !== undefined && editing === key && !frozen) {
       text = reflect(key, text, row.done, edited)
     } else if (editing === key) return
-    if (copyingRef.current || locked || storeStuck || settingsStale) return
+    if (copyingRef.current || frozen || storeStuck || settingsStale) return
     if (!canCopy({ ...row, text, hasMemo: written(row, text), unfinished: marked(row, text) })) return
     const next = neighbor(groups, key, 1)
     const at = moves.current
@@ -880,20 +889,24 @@ function Panel(props: MemoPanelProps) {
 
   const batch = targets?.batch ?? []
   /** 메모 없는 사람에게 방금 쓴 글이 아직 새 목록에 없다: 화면의 수가 옛 수다(memo-write-own AC-19201.3) */
-  const listLate = targets?.left.some((group) => group.reason === 'nomemo' && group.rows.some((item) => !item.hasMemo && written(item, textOf(item)))) ?? false
+  const listLate = targets?.left.some((group) => group.rows.some((item) => !item.hasMemo && written(item, textOf(item)))) ?? false
   const marks = targets?.left.find((group) => group.reason === 'mark')?.rows ?? []
   /** [비트에 입력 (N명)]: 입력할 사람 가운데 완료를 뺀 수(AC-3104.5) */
   const doneCount = batch.filter((item) => item.done).length
   /** 메모 없이 특정내역 · 상병만 넣는 사람도 센다(specs/dx-input AC-18505.3) */
   const extras = targets?.extras
   const batchCount = batch.length - doneCount + (extras?.only.length ?? 0)
+  /** 단추와 안내에 보이는 수: 입력할 수 · 바뀌는 메모 수 */
+  const shownCounts = `${batchCount}|${targets?.replacing ?? 0}`
   /** 확인 표시가 남아 메모는 빼지만 특정내역 · 상병은 넣는 사람 */
   const markedExtras = marks.filter((item) => extras?.only.includes(item.key)).length
 
   function press() {
-    if (startBlocked || view?.stuck || settingsStale || locked) return
+    const seen = pressedAt.current
+    pressedAt.current = null
+    if (startBlocked || view?.stuck || settingsStale || frozen) return
     drafts.flushAll()
-    if (listLate) return // 새 목록의 수가 보인 뒤에 다시 누른다
+    if (listLate || (seen !== null && seen !== shownCounts)) return // 새 목록의 수가 보인 뒤에 다시 누른다
     if (marks.length > 0) {
       setDialog(true)
       return
@@ -968,7 +981,7 @@ function Panel(props: MemoPanelProps) {
           failed: failed.has(key),
           reopened: reopened === key,
           justCopied: justCopied === key,
-          locked,
+          locked: frozen,
           storeStuck,
           stale: settingsStale,
           copiedNext: copiedNote?.key === key,
@@ -977,10 +990,10 @@ function Panel(props: MemoPanelProps) {
         copying={copying === key}
         failed={failed.has(key)}
         // 고치는 중에는 고친 글로 보므로 확인 표시·빈 글로는 막지 않는다(claim-memo-tune AC-9417.5)
-        copyDisabled={locked || storeStuck || settingsStale || copying !== null || (!isEditing && !canCopy(row))}
-        undoDisabled={locked || storeStuck}
+        copyDisabled={frozen || storeStuck || settingsStale || copying !== null || (!isEditing && !canCopy(row))}
+        undoDisabled={frozen || storeStuck}
         editing={isEditing}
-        locked={locked}
+        locked={frozen}
         reading={reading}
         startBlocked={startBlocked}
         showUnsaved={storeStuck || saveError !== null}
@@ -993,7 +1006,7 @@ function Panel(props: MemoPanelProps) {
               extra={row.extra}
               manual={row.sameDay > 1 || row.foundByPc}
               today={row.date >= todayInKorea()}
-              locked={locked || storeStuck}
+              locked={frozen || storeStuck}
               onNote={(code, text) => {
                 tellCodesRef.current() // 도우미에 다시 붙은 바로 뒤면 Worker가 이 기능을 꺼 두었다: 쓴 글을 버리지 않게 먼저 켠다
                 channel.tell({ type: 'noteEdit', visitKey: key, code, text })
@@ -1015,13 +1028,14 @@ function Panel(props: MemoPanelProps) {
         canAppend={canAppend}
         onCopy={(edited) => void copy(edited)}
         onUndone={() => {
-          if (locked || storeStuck) return
+          if (frozen || storeStuck) return
           channel.tell({ type: 'memoUndone', visitKey: key })
           setJustCopied(null)
           setCopiedNote(null)
           void refreshRef.current()
         }}
         onEdit={() => {
+          moves.current += 1 // 앞 복사가 끝나도 저절로 다음 사람으로 가지 않는다: 쓰던 글이 없어진다(memo-write-own AC-19201.2)
           setEditing(key)
           setJustCopied(null)
           setCopiedNote(null)
@@ -1035,7 +1049,7 @@ function Panel(props: MemoPanelProps) {
         mark={lineMark}
         onFill={(text) => {
           // 빈칸 후보 단추(AC-9307.3·AC-9412.3)·빈칸 [빼기](AC-9419.4): 고치는 칸 저장과 같은 길(고친 글)로 보내고 via 'hole'을 붙인다(학습 셈 없음, AC-9404.6)
-          if (locked || text === before) return
+          if (frozen || text === before) return
           viaHole.current.add(key)
           drafts.change(key, text)
           drafts.flush(key)
@@ -1046,7 +1060,7 @@ function Panel(props: MemoPanelProps) {
         }}
         onDrug={(pick) => {
           // [약 확인: 이름](AC-9413.2·AC-9413.3): 이 메모만 Worker가 다시 만들어 저장한다. 답이 오면 메모를 다시 묻고 '약 앞으로도'를 묻는다
-          if (locked) return
+          if (frozen) return
           learned.drug(key, pick)
           setJustCopied(null)
           setCopiedNote(null)
@@ -1204,7 +1218,7 @@ function Panel(props: MemoPanelProps) {
                 </button>
               )}
               {stage === 'pick' && (
-                <button type="button" className={ds.button.secondary} disabled={startBlocked || stuck !== null || settingsStale} aria-disabled={batchCount === 0 || undefined} onClick={press}>
+                <button type="button" className={ds.button.secondary} disabled={startBlocked || stuck !== null || settingsStale} aria-disabled={batchCount === 0 || undefined} onPointerDown={() => (pressedAt.current = shownCounts)} onKeyDown={() => (pressedAt.current = null)} onClick={press}>
                   비트에 입력 ({batchCount}명)
                 </button>
               )}
@@ -1215,7 +1229,7 @@ function Panel(props: MemoPanelProps) {
                 {targets.problem}
               </p>
             )}
-            <InputMode visible={visible} selection={selection} onSelection={changeSelection} problem={targets.problem} chips={targets.chips} typedOverChip={targets.typedOverChip} locked={locked} />
+            <InputMode visible={visible} selection={selection} onSelection={changeSelection} problem={targets.problem} chips={targets.chips} typedOverChip={targets.typedOverChip} locked={frozen} />
           </section>
           {noteCodes && (
             <NoteCodesPanel

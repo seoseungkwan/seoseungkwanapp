@@ -20,6 +20,9 @@ export const isBlankMemo = (text: string): boolean => BLANK.test(text)
 /** 원본 MemoApproval.Matches: 윈도우 줄바꿈 CRLF만 LF로 맞춘다. 홀로 있는 CR·앞뒤 공백·유니코드 조합은 그대로다 */
 const lf = (text: string) => text.replaceAll('\r\n', '\n')
 
+/** 사람이 직접 쓴 글이 비었나: 화면은 trim()으로 보므로 U+FEFF만 남은 글도 빈 글이다(memo-write-own AC-19202.4). 비트 글과의 비교는 isBlankMemo 그대로다 */
+export const isBlankTyped = (text: string): boolean => isBlankMemo(text) || text.trim() === ''
+
 /** 고치는 칸(textarea)을 지난 글이 그대로인가: 칸은 CRLF · 홀로 있는 CR을 LF로 바꾸므로 줄바꿈 모양은 보지 않는다(memo-write-own AC-19201.2 · AC-19202.3) */
 export const sameTyped = (a: string, b: string): boolean => a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n')
 
