@@ -1,3 +1,4 @@
+import { todayInKorea } from '@/lib/analytics/dates'
 import { isErrorCode } from '@/lib/errors'
 import { linkCodeOf } from '@/lib/phoneLink/errors'
 import { createPhoneKeys, type PhoneKeys, type PhoneOn } from '@/lib/phoneLink/keys'
@@ -5,7 +6,7 @@ import { checkPair, checkReveal, endPair, joinPhone, type PhoneJoin } from '@/li
 import { AWAY_MS, createPoller, isAway, POLL_MS } from '@/lib/phoneLink/poll'
 import { createPhoneServer, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { ErrorCode } from '@/types/errors'
-import type { PcSay, PhoneAsk } from '@/types/phoneMemo'
+import type { PcSay, PhoneAsk, PhoneItem } from '@/types/phoneMemo'
 import { createPhoneClient, PhoneWorkerError, type ApproveInput, type PhoneClient } from '@/workers/phoneClient'
 import { createTicker, type TickSource } from '@/workers/tickClient'
 
@@ -34,6 +35,16 @@ export type PhoneView = {
   time: number
   waiting: 'pair' | 'off' | 'state' | 'list' | 'edit' | 'input' | 'stop' | null
   error: ErrorCode | null
+  /** 자동 승인(REQ-19116) */
+  auto: boolean
+  /** 손으로 켜고 끈 사람(id): 끔 = null, 켬 = 그때 본 내용 해시. 이 화면이 열려 있는 동안만 둔다 */
+  choices: ReadonlyMap<string, string | null>
+}
+
+/** 지금 켜진 사람인가. 손으로 끈 사람은 다음 목록에서도 꺼 두고, 경고를 보고 켠 선택은 그 내용이 그대로일 때만 이어진다 */
+export function isOn(choices: PhoneView['choices'], item: PhoneItem) {
+  const choice = choices.get(item.id)
+  return choice !== null && (item.on || item.c === choice)
 }
 
 type Request = Exclude<PhoneAsk, { k: 'input' }> | { k: 'input'; day: string; items: ApproveInput['items'] }
@@ -42,6 +53,10 @@ const pairLimit = 5 * 60_000
 /** 보낸 요청(상태 · 목록 · 고치기 · 넣기)의 답을 기다리는 한도: 넘으면 PC가 살아 있어도 ⑧ 'PC 답 없음'으로 간다(멈추기는 묶음 끝까지 걸릴 수 있어 뺀다) */
 const replyLimit = AWAY_MS
 const replied = new Set<PhoneView['waiting']>(['state', 'list', 'edit', 'input'])
+/** 자동 확인 사이(AC-19116.3) */
+const AUTO_MS = 5 * 60_000
+/** 자동 승인을 켜 둔 채 다음 확인에 다시 보내는 넣기 오류(AC-19116.5) */
+const RETRY: ReadonlySet<string> = new Set(['E-PHONE-BUSY', 'E-PHONE-CHANGED'])
 const errorOf = (error: unknown) => error instanceof PhoneWorkerError ? error.code : linkCodeOf(error)
 
 function phoneLabel() {
@@ -53,7 +68,7 @@ function phoneLabel() {
 export function createSession(ports: PhonePorts, show: (view: PhoneView) => void) {
   const { now = Date.now, keys = createPhoneKeys(), server = createPhoneServer(), client = createPhoneClient(), ticks = createTicker() } = ports
   const deps = { keys, server }
-  const initial = (): PhoneView => ({ page: { kind: 'start' }, info: null, seen: null, time: now(), waiting: null, error: null })
+  const initial = (): PhoneView => ({ page: { kind: 'start' }, info: null, seen: null, time: now(), waiting: null, error: null, auto: false, choices: new Map() })
   let view = initial()
   let closed = false
   let joining: PhoneJoin | null = null
@@ -69,6 +84,13 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let stalled = false
   /** 이 넣기의 끝(done · 넣기 오류)을 받았다: 늦게 온 그 넣기의 진행은 버린다. 새 넣기를 보내면 풀린다 */
   let ended = false
+  /** 마지막 자동 확인이나 넣기가 끝난 때(AC-19116.3). 없으면 바로 확인한다 */
+  let checkedAt: number | null = null
+  /** 자동 승인이 보낸 사람 `id:c`(AC-19116.4)와 그 가운데 지금 넣기의 것 */
+  const autoSent = new Set<string>()
+  let batch: string[] = []
+  /** 고치는 중 · 확인 창(AC-19116.3) */
+  let held = false
 
   function update(change: Partial<PhoneView>) {
     if (closed) return
@@ -88,6 +110,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     resume = null
     stalled = false
     ended = false
+    checkedAt = null
+    autoSent.clear()
+    batch = []
+    held = false
     view = initial()
   }
 
@@ -101,7 +127,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const institution = view.info?.institution ?? ''
     if (request.k === 'input' && !institution) return
     if (request.k === 'list' || request.k === 'edit') requestedDay = request.day
-    if (request.k === 'input') ended = false
+    if (request.k === 'input') {
+      ended = false
+      batch = view.auto ? request.items.map(({ id, c }) => `${id}:${c}`) : []
+      for (const sent of batch) autoSent.add(sent)
+    }
+    if (request.k === 'stop') autoOff()
     asked = now()
     update({ waiting, error: null })
     try {
@@ -112,8 +143,65 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       const id = await server.send(link, 'phone', sealed)
       if (current === record && request.k === 'ask') firstAsk ??= id
     } catch (error) {
-      if (current === record) update({ waiting: null, error: errorOf(error) })
+      if (current !== record) return
+      if (request.k === 'input') forgetBatch() // 보내지 못했다: 다음 확인에 다시 보낸다
+      update({ waiting: null, error: errorOf(error) })
     }
+  }
+
+  // ── 자동 승인(REQ-19116) ──
+  function forgetBatch() {
+    for (const sent of batch) autoSent.delete(sent)
+    batch = []
+  }
+
+  function autoOff() {
+    const record = current
+    if (!record || !view.auto) return
+    update({ auto: false })
+    void keys.setAuto(record.link, false).catch((error) => {
+      if (current === record) update({ error: errorOf(error) })
+    })
+  }
+
+  async function setAuto(on: boolean) {
+    const record = current
+    if (!record || closed) return
+    if (!on) return autoOff()
+    try {
+      if (!(await keys.setAuto(record.link, true))) return
+    } catch (error) {
+      if (current === record) update({ error: errorOf(error) })
+      return
+    }
+    if (current !== record || closed) return
+    // 새로 켠 것은 새 승인이다: 앞서 보낸 사람도 다시 보낸다
+    autoSent.clear()
+    checkedAt = null
+    update({ auto: true })
+    autoSend()
+    autoCheck()
+  }
+
+  /** 보고 있는 목록에서 처음 켜져 나온(경고 없는) 사람 가운데 손으로 끄지 않았고 아직 보내지 않은 사람을 확인 창 없이 보낸다 */
+  function autoSend() {
+    if (!view.auto || view.waiting || view.page.kind !== 'list') return
+    const { day, items } = view.page.list
+    const chosen = items.filter((item) => item.on && isOn(view.choices, item) && !autoSent.has(`${item.id}:${item.c}`))
+    if (chosen.length) void send({ k: 'input', day, items: chosen.map(({ id, c }) => ({ id, c })) })
+  }
+
+  /** 오늘 목록을 저절로 부를 때인가(묻기마다 본다) */
+  function autoCheck() {
+    if (!view.auto || view.waiting || held || document.visibilityState === 'hidden') return
+    const { page, info } = view
+    const time = now()
+    const today = todayInKorea(new Date(time))
+    if (!info?.ready || !info.period || today < info.period.from || today > info.period.to) return
+    if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today)) return
+    if (checkedAt !== null && time - checkedAt < AUTO_MS) return
+    checkedAt = time
+    void send({ k: 'list', day: today, auto: true })
   }
 
   function progress(run: Say<'run'>) {
@@ -151,6 +239,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
           else names.clear()
         }
         resume = null
+        autoCheck()
         break
       case 'list': {
         if (say.day !== requestedDay || (view.waiting !== 'list' && view.waiting !== 'edit')) return
@@ -159,6 +248,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         // 빈 목록에서도 다른 날을 고를 수 있도록 날짜 칸에 안내를 남긴다.
         const page: Page = say.items.length ? { kind: 'list', list: say, id } : { kind: 'home', emptyDay: say.day }
         update({ page, waiting: null, error: null })
+        autoSend()
         break
       }
       case 'run':
@@ -170,9 +260,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         resume = null
         names.clear()
         ended = true
+        checkedAt = now()
+        batch = []
         // 멈춘 까닭이 있으면 ⑦ 위에 그 번호의 오류 카드를 보인다(시안에 글이 없어 lib/errors.ts 문구, AC-19109.7)
         const reason: ErrorCode | null = say.code && isErrorCode(say.code) ? say.code : say.stopped || say.left > 0 ? 'E-INPUT-STOPPED' : null
         update({ page: { kind: 'done', result: say }, waiting: null, error: reason })
+        if (reason) autoOff()
         break
       }
       case 'error': {
@@ -180,6 +273,11 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         const inputEnd = say.about === 'input' && (view.page.kind === 'run' || view.waiting === 'stop')
         if (say.about !== view.waiting && !inputEnd) break
         const code = isErrorCode(say.code) ? say.code : 'E-PHONE-BAD'
+        if (say.about === 'input') {
+          checkedAt = now()
+          if (RETRY.has(code)) forgetBatch()
+          else autoOff()
+        }
         if (inputEnd) {
           ended = true
           resume = null
@@ -242,7 +340,9 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     poll: server.poll, ticks, now,
     onMsg: enqueue,
     onState({ otherSeen, state }) {
-      if (state === 'on') contact(otherSeen)
+      if (state !== 'on') return
+      contact(otherSeen)
+      autoCheck()
     },
     onOff() {
       reset()
@@ -255,7 +355,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   async function connected(record: PhoneOn, seen: string | null) {
     current = record
     lastSeen = seen
-    update({ page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
+    update({ auto: record.auto === true, page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
     await send(ask)
     if (closed || current !== record) return
     poller.start(record.link, 'phone', view.waiting ? POLL_MS.phoneWait : POLL_MS.phone)
@@ -361,7 +461,14 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   }
 
   return {
-    start, join, disconnect, send, home,
+    start, join, disconnect, send, home, setAuto,
+    toggle(item: PhoneItem) {
+      update({ choices: new Map(view.choices).set(item.id, isOn(view.choices, item) ? null : item.c) })
+    },
+    /** 고치는 중 · 확인 창이 열린 동안은 저절로 부르지 않는다 */
+    hold(on: boolean) {
+      held = on
+    },
     close() {
       closed = true
       reset()

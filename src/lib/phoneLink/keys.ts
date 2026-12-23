@@ -18,8 +18,8 @@ export type PcWait = { role: 'pc'; stage: 'wait'; link: string; ecdh: CryptoKey;
  * 청구 탭을 다시 열면 그 뒤 글부터 받아 지난 한 시간의 고치기 · 넣기를 다시 처리하지 않는다(fix-round1 U1)
  */
 export type PcOn = { role: 'pc'; stage: 'on'; link: string; ecdh: CryptoKey; pcKey: string; phoneKey: string; signKey: string; label: string; pairedAt: string; key: CryptoKey; read?: number }
-/** 폰 짝: 내 ECDH · 서명 비밀 열쇠, 세 공개 열쇠, 잠금 열쇠 */
-export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKey; sign: CryptoKey; pcKey: string; phoneKey: string; signKey: string; key: CryptoKey }
+/** 폰 짝: 내 ECDH · 서명 비밀 열쇠, 세 공개 열쇠, 잠금 열쇠. auto = 자동 승인 켬(꺼져 있으면 없음, AC-19116.1) */
+export type PhoneOn = { role: 'phone'; stage: 'on'; link: string; ecdh: CryptoKey; sign: CryptoKey; pcKey: string; phoneKey: string; signKey: string; key: CryptoKey; auto?: true }
 export type KeyRecord = PcWait | PcOn | PhoneOn
 export type RecordOf<R extends KeyRole> = Extract<KeyRecord, { role: R }>
 
@@ -59,7 +59,7 @@ function readRecord(role: KeyRole, x: unknown): KeyRecord | null {
     if (!isLabel(x.label) || typeof x.pairedAt !== 'string') return null
     return { role, stage: 'on', link, ecdh, pcKey, phoneKey, signKey, label: x.label, pairedAt: x.pairedAt, key, ...(isRead(x.read) ? { read: x.read } : {}) }
   }
-  return isKey(x.sign, 'private', 'ECDSA') ? { role, stage: 'on', link, ecdh, sign: x.sign, pcKey, phoneKey, signKey, key } : null
+  return isKey(x.sign, 'private', 'ECDSA') ? { role, stage: 'on', link, ecdh, sign: x.sign, pcKey, phoneKey, signKey, key, ...(x.auto === true ? { auto: true as const } : {}) } : null
 }
 
 export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number = Date.now) {
@@ -125,6 +125,14 @@ export function createPhoneKeys(box: KeyBox = indexedDbBox(), now: () => number 
       if (!record || record.stage !== 'on' || record.link !== link || !isRead(id)) return false
       if ((record.read ?? 0) >= id) return true
       await keep({ ...record, read: id })
+      return true
+    },
+    /** 폰 자동 승인 켜기 · 끄기(AC-19116.1). 그 짝이 이 폰의 짝이 아니면 거짓(남기지 않음). 저장이 안 되면 E-PHONE-LINK */
+    async setAuto(link: string, on: boolean): Promise<boolean> {
+      const record = await load('phone')
+      if (!record || record.link !== link) return false
+      const { auto: _, ...rest } = record
+      await keep(on ? { ...rest, auto: true as const } : rest)
       return true
     },
     /** 폰 [이 폰 연결]: 앞 짝 열쇠를 지우고(그 짝 id를 돌려주면 화면이 서버에서도 끊는다) 새 ECDH · 서명 한 쌍을 만든다 */

@@ -1,17 +1,76 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { cleanNote, noteSize, pendingExtra } from '@/lib/precheck/extras'
 import type { PhoneAsk, PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
 import { monthDay, phoneUi, shortDay } from '../phone/mobile/phoneUi'
+import { dxRole } from './dxRole'
 import { ExtraBoxes } from './ExtraBoxes'
 
-// props로 받은 가린 이름과 글만 그린다. 같은 날 여러 진료 · 오늘 · 보호환자는 PC에서 실제로 넣는 것만 센다.
+// props로 받은 이름과 글만 그린다. 같은 날 여러 진료 · 오늘 · 보호환자는 PC에서 실제로 넣는 것만 센다.
 export function extraSummary(item: PhoneItem) {
   const pending = item.extra && !item.manual && pendingExtra(item.extra)
   if (!pending) return ''
   const notes = pending.notes.length
   const dx = item.today || item.extra?.medicaid ? 0 : pending.dx.length
   return [notes && `특정내역 ${notes}`, dx && `상병 ${dx}`].filter(Boolean).join(' · ')
+}
+
+/** 켜기 단추의 그림. 누르는 단추는 부르는 쪽이 만든다 */
+export function SwitchKnob({ on }: { on: boolean }) {
+  return (
+    <span className={`flex h-7.5 w-13 shrink-0 rounded-float p-0.75 ${on ? 'justify-end bg-accent' : 'bg-line-strong'}`}>
+      <span className={`size-6 rounded-float ${on ? 'bg-on-action' : 'bg-muted'}`} />
+    </span>
+  )
+}
+
+/** 비트 메모를 지우고 바꾸는 사람인가(뒤에 붙이는 사람은 아니다, AC-19107.7) */
+export const swapsMemo = (item: PhoneItem) => item.old?.how === 'replace'
+
+// 카드는 통째로 누르는 단추라 안에는 span만 쓴다
+function Lines({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  return (
+    <span data-lines="" className="flex w-full flex-col gap-1">
+      <span className="text-caption font-semibold text-muted">{title}{count !== undefined && <small className="ml-1 font-normal">{count}개</small>}</span>
+      {children}
+    </span>
+  )
+}
+
+/** 증상 · 상병 · 처방내역(시안 p-list-full · p-edit-full): 접지 않는다. 없는 칸은 제목째 그리지 않는다 */
+function VisitLines({ item }: { item: PhoneItem }) {
+  return (
+    <>
+      {item.chart.length > 0 && (
+        <Lines title="증상">
+          {item.chart.map((line, i) => <span key={i} className="text-body leading-normal break-words whitespace-pre-wrap text-ink">{line.text}</span>)}
+        </Lines>
+      )}
+      {item.dx.length > 0 && (
+        <Lines title="상병" count={item.dx.length}>
+          {item.dx.map((dx, i) => {
+            const role = dxRole(dx).replace('상병', '')
+            return (
+              <span key={i} className="flex items-start gap-2 text-body text-ink">
+                {role && <span className={`mt-0.5 shrink-0 rounded-tile border px-1.5 text-caption ${dx.m === true ? 'border-accent-rim text-accent-strong' : 'border-line-strong text-muted'}`}>{role}</span>}
+                <span className="min-w-0 break-words"><b className="font-semibold">{dx.c}</b> {dx.n}</span>
+              </span>
+            )
+          })}
+        </Lines>
+      )}
+      {item.rx.length > 0 && (
+        <Lines title="처방내역" count={item.rx.length}>
+          {item.rx.map((rx, i) => (
+            <span key={i} className="flex justify-between gap-2.5 text-body text-ink">
+              <span className="min-w-0 break-words">{rx.name}</span>
+              <span className={`shrink-0 text-small tabular-nums ${rx.benefit ? 'text-muted' : 'text-warning'}`}>×{rx.qty ?? '?'}{!rx.benefit && ' · 비급여'}</span>
+            </span>
+          ))}
+        </Lines>
+      )}
+    </>
+  )
 }
 
 export function PhoneCard({ item, on, onToggle, onEdit }: {
@@ -27,9 +86,20 @@ export function PhoneCard({ item, on, onToggle, onEdit }: {
         <span className="pr-16 text-lead font-semibold text-ink">
           {item.name}<small className="ml-1.5 text-small font-normal text-muted">{shortDay(item.date)}</small>
         </span>
-        <span className="-mt-1.5 pr-16 text-small text-muted">{item.rx}</span>
         {!on && item.warns.length > 0 && (
           <span className="text-small text-warning">⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.</span>
+        )}
+        <VisitLines item={item} />
+        {item.old && (
+          <>
+            <span className="flex w-full flex-col gap-1 rounded-tile border border-dashed border-warning-edge bg-warning-soft px-3 py-2">
+              <span className="text-caption font-semibold text-warning">
+                {swapsMemo(item) ? '비트에 있는 메모 — 넣으면 지우고 아래 메모로 바꿔요' : '비트에 있는 메모 — 이 글 뒤에 아래 메모를 붙여요'}
+              </span>
+              <span className={`text-body leading-normal whitespace-pre-wrap text-muted ${swapsMemo(item) ? 'line-through' : ''}`}>{item.old.text}</span>
+            </span>
+            <span className="-mb-1 text-caption font-semibold text-accent-strong">넣을 메모</span>
+          </>
         )}
         <span className="w-full rounded-tile border border-line bg-canvas px-3 py-2.5 text-body leading-relaxed whitespace-pre-wrap text-ink">
           {item.only ? '청구메모는 비트에 넣었어요 · 특정내역 · 상병만 넣어요' : item.memo}
@@ -38,9 +108,7 @@ export function PhoneCard({ item, on, onToggle, onEdit }: {
       </button>
       <button type="button" role="switch" aria-label={item.name} aria-checked={on} onClick={onToggle}
         className={`absolute top-1.5 right-2 flex h-11 cursor-pointer items-center rounded-float px-1.5 ${ds.focusRing}`}>
-        <span className={`flex h-7.5 w-13 rounded-float p-0.75 ${on ? 'justify-end bg-accent' : 'bg-line-strong'}`}>
-          <span className={`size-6 rounded-float ${on ? 'bg-on-action' : 'bg-muted'}`} />
-        </span>
+        <SwitchKnob on={on} />
       </button>
     </div>
   )
@@ -56,7 +124,6 @@ export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
 }) {
   const [memo, setMemo] = useState(item.memo)
   const [extra, setExtra] = useState(item.extra)
-  const [expanded, setExpanded] = useState(false)
 
   function changeNote(code: string, text: string) {
     setExtra((prev) => prev && { ...prev, notes: prev.notes.map((note) => note.code === code ? { ...note, text } : note) })
@@ -92,7 +159,6 @@ export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
   return (
     <>
       <h1 className={phoneUi.heading}>{item.name} · {monthDay(item.date)}</h1>
-      <p className="-mt-2 text-small text-muted">{item.rx}</p>
       {item.warns.length > 0 && (
         <div className="flex flex-col gap-1 rounded-card border border-warning-edge bg-warning-soft px-3 py-2.5 text-body text-warning">
           <b className="font-semibold">⚠ 규칙 경고</b>
@@ -109,12 +175,8 @@ export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
         <ExtraBoxes phone name={item.name} extra={extra} manual={item.manual} today={item.today}
           locked={saving} onNote={changeNote} onPick={pick} />
       )}
-      <button type="button" className={`${phoneUi.chip} self-start border-line-strong bg-surface`}
-        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>차트 보기 ▾</button>
-      {expanded && item.chart.length > 0 && (
-        <div className={phoneUi.panel}>
-          {item.chart.map((line, i) => <p className="break-words whitespace-pre-wrap" key={i}>{line.text}</p>)}
-        </div>
+      {item.chart.length + item.dx.length + item.rx.length > 0 && (
+        <div className={`${phoneUi.panel} gap-3`}><VisitLines item={item} /></div>
       )}
       <p className={phoneUi.note}>고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.</p>
       <div className={phoneUi.dock}>

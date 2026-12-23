@@ -469,7 +469,7 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
     noHelper(390, true)
     const date = '2025-12-22'
     const item: PhoneItem = {
-      id: 'a'.repeat(64), c: 'b'.repeat(64), name: '박○진', date, rx: 'IA 주사 · 초음파',
+      id: 'a'.repeat(64), c: 'b'.repeat(64), name: '박서진', date, rx: [{ name: '초음파 유도', qty: 1, benefit: false }], dx: [],
       memo: 'Rt knee IA 시행 (초음파 유도)', only: false, on: true, warns: [], today: false, manual: false, chart: [],
     }
     phone.load.mockResolvedValue({ role: 'phone', stage: 'on', link: '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5', key: {}, sign: {} })

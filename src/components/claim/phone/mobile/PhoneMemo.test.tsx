@@ -28,10 +28,11 @@ const INSTITUTION = '73518246'
 const ASK = { k: 'ask', q: 'state' } as const
 const state = (period: PhonePeriod | null = PERIOD): PcSay => ({ k: 'state', period, ready: true, institution: INSTITUTION })
 const kim: PhoneItem = {
-  id: 'a'.repeat(64), c: '1'.repeat(64), name: '김○수', date: DAY, rx: 'MBB · 물리치료',
+  id: 'a'.repeat(64), c: '1'.repeat(64), name: '김민수', date: DAY,
+  rx: [{ name: '가상 신경차단술', qty: 2, benefit: true }], dx: [{ c: 'M5136', n: '가상 추간판 변성', m: true }],
   memo: 'Lt L4,5 MBB 시행함\n요통 및 하지방사통 지속',
   only: false, on: true, warns: [], today: false, manual: false,
-  chart: [{ kind: 'subj', text: '가상 차트 900123' }],
+  chart: [{ kind: 'subj', text: '가상 허리 통증 3개월째' }],
   extra: {
     medicaid: false,
     notes: [{ code: 'MM421', name: '가상 처방', text: 'Lt L4,5' }, { code: 'MM422', name: '가상 처방 둘', text: '' }],
@@ -39,17 +40,19 @@ const kim: PhoneItem = {
   },
 }
 const park: PhoneItem = {
-  id: 'b'.repeat(64), c: '2'.repeat(64), name: '박○진', date: DAY, rx: 'IA 주사 · 초음파',
+  id: 'b'.repeat(64), c: '2'.repeat(64), name: '박서진', date: DAY,
+  rx: [{ name: '초음파 유도', qty: 1, benefit: false }], dx: [],
   memo: 'Rt knee IA 시행 (초음파 유도)', only: false, on: true, warns: [], today: false, manual: false, chart: [],
 }
 const lee: PhoneItem = {
-  ...park, id: 'c'.repeat(64), c: '3'.repeat(64), name: '이○영', rx: '충격파 · 물리치료',
+  ...park, id: 'c'.repeat(64), c: '3'.repeat(64), name: '이가영', rx: [{ name: '체외충격파', qty: 1, benefit: false }],
   memo: 'Rt shoulder ESWT 시행\n석회성건염 F/U', on: false,
   warns: ['충격파는 같은 부위 한 달에 3번째예요. 메모에 까닭을 적어 주세요.'],
 }
 const list = (items: PhoneItem[], day = DAY): PcSay => ({ k: 'list', day, items, counts: { go: items.length, check: 4, done: 31 } })
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 const click = (name: string) => fireEvent.click(button(name))
+const autoSwitch = () => screen.getByRole('switch', { name: '자동 승인' })
 const toggle = (name: string, checked: boolean) => fireEvent.click(screen.getByRole('switch', { name: new RegExp(name), checked }))
 const textbox = (name: string) => screen.getByRole('textbox', { name }) as HTMLTextAreaElement
 // 강조 태그로 나눈 글도 공백 · 문장 부호를 포함해 통째로 맞춘다.
@@ -393,17 +396,17 @@ describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
 })
 
 describe('④ 목록 · ④-2 고치기', () => {
-  it('AC-19107.2 AC-19107.4 목록 제목 · 알약 · 처방 · 메모 · 특정내역과 상병을 보이고 차트번호와 해시는 숨긴다', async () => {
+  it('AC-19107.2 AC-19107.4 목록 제목 · 알약 · 이름 전체 · 증상 · 상병 · 처방내역 · 메모 · 특정내역과 상병을 보이고 해시는 숨긴다', async () => {
     await showList([kim, park])
     for (const line of [
       '12월 22일 · 넣을 메모 2명', '넣기 2', '확인 필요 4', '이미 넣음 31',
-      'MBB · 물리치료', kim.memo, '특정내역 1 · 상병 1', 'IA 주사 · 초음파', park.memo,
+      '가상 허리 통증 3개월째', '상병1개', 'M5136 가상 추간판 변성', '가상 신경차단술×2', kim.memo, '특정내역 1 · 상병 1', '초음파 유도×1 · 비급여', park.memo,
     ]) expect(exact(line)).toBeTruthy()
-    expect(screen.getByText('김○수')).toBeTruthy()
-    expect(screen.getByText('박○진')).toBeTruthy()
+    expect(screen.getByText('김민수')).toBeTruthy()
+    expect(screen.getByText('박서진')).toBeTruthy()
     expect(screen.getAllByText('12/22')).toHaveLength(2)
     expect(screen.getAllByRole('switch', { checked: true })).toHaveLength(2)
-    for (const hidden of ['차트번호', '900123', kim.id, kim.c, park.id, park.c]) {
+    for (const hidden of ['차트번호', '비트 메모 바꿈', kim.id, kim.c, park.id, park.c]) {
       expect(document.body.textContent).not.toContain(hidden)
     }
   })
@@ -425,15 +428,15 @@ describe('④ 목록 · ④-2 고치기', () => {
   it('AC-19107.2 빈 목록에는 그날 넣을 메모가 없다고 알린다', async () => {
     await showList([])
     expect(exact('그날 넣을 메모가 없어요.')).toBeTruthy()
-    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getAllByRole('switch')).toEqual([autoSwitch()])
   })
 
   it('AC-19107.3 경고가 있는 줄만 처음에 꺼지고 켜면 넣기 수에 더한다', async () => {
     await showList()
     expect(exact('⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.')).toBeTruthy()
     expect(exact('넣기 2')).toBeTruthy()
-    toggle('이○영', false)
-    expect(screen.getByRole('switch', { name: /이○영/, checked: true })).toBeTruthy()
+    toggle('이가영', false)
+    expect(screen.getByRole('switch', { name: /이가영/, checked: true })).toBeTruthy()
     expect(exact('넣기 3')).toBeTruthy()
     expect(button('3명 비트에 넣기').disabled).toBe(false)
   })
@@ -443,9 +446,9 @@ describe('④ 목록 · ④-2 고치기', () => {
     const note = exact('메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.')
     expect(exact(lee.memo).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(note.compareDocumentPosition(button('2명 비트에 넣기')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    toggle('김○수', true)
+    toggle('김민수', true)
     expect(button('1명 비트에 넣기').disabled).toBe(false)
-    toggle('박○진', true)
+    toggle('박서진', true)
     expect(exact('넣기 0')).toBeTruthy()
     expect(button('0명 비트에 넣기').disabled).toBe(true)
     click('0명 비트에 넣기')
@@ -462,7 +465,7 @@ describe('④ 목록 · ④-2 고치기', () => {
   it('AC-19108.1 AC-19108.2 청구메모만 고치면 메모만 잠가 보내고 PC가 새 목록을 줄 때 그 목록으로 돌아온다', async () => {
     const p = await showList()
     fireEvent.click(exact(kim.memo))
-    expect(exact('김○수 · 12월 22일')).toBeTruthy()
+    expect(exact('김민수 · 12월 22일')).toBeTruthy()
     expect(textbox('청구메모').value).toBe(kim.memo)
     const memo = kim.memo + ', 통증 지속(VAS 6)'
     fireEvent.change(textbox('청구메모'), { target: { value: memo } })
@@ -504,7 +507,7 @@ describe('④ 목록 · ④-2 고치기', () => {
     p.client.seal.mockClear()
     p.server.send.mockClear()
     fireEvent.click(exact(lee.memo))
-    expect(exact('이○영 · 12월 22일')).toBeTruthy()
+    expect(exact('이가영 · 12월 22일')).toBeTruthy()
     expect(exact('⚠ 규칙 경고')).toBeTruthy()
     expect(exact(lee.warns[0])).toBeTruthy()
     fireEvent.change(textbox('청구메모'), { target: { value: '가상 수정' } })
@@ -542,15 +545,32 @@ describe('⑤ 넣기 전 확인', () => {
     const dialog = within(screen.getByRole('dialog'))
     for (const line of [
       '비트에 청구메모를 넣을까요?', '날짜', '12월 22일(월)', '사람', '2명', '기관기호', '7351****',
-      together, '비트에 다른 메모가 있는 사람은 바꾸지 않고 건너뛰어요.',
+      together,
       '넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.',
     ]) expect(dialog.getByText(line)).toBeTruthy()
+    expect(dialog.queryByText(/비트 메모 바꿈|다른 메모가 있는/)).toBeNull()
     expect(document.body.textContent).not.toContain(INSTITUTION)
     expect(dialog.getByRole('button', { name: '넣기' })).toBeTruthy()
     fireEvent.click(dialog.getByRole('button', { name: '취소' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(button('2명 비트에 넣기')).toBeTruthy()
     expect(p.client.approve).not.toHaveBeenCalled()
+  })
+
+  it('AC-19107.7 AC-19109.1 비트 메모를 바꾸는 사람은 켠 사람 가운데서만 알약과 확인 창에 세고, 뒤에 붙이는 사람은 세지 않는다', async () => {
+    await showList([
+      { ...kim, old: { how: 'replace', text: '직원이 넣은 다른 메모' } },
+      { ...park, old: { how: 'append', text: '앞에 있던 메모' } },
+      { ...lee, old: { how: 'replace', text: '꺼 둔 사람의 메모' } },
+    ])
+    expect(exact('비트 메모 바꿈 1')).toBeTruthy()
+    click('2명 비트에 넣기')
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('비트 메모 바꿈').parentElement?.textContent).toBe('비트 메모 바꿈1명')
+    expect(dialog.getByText('비트에 다른 메모가 있는 1명은 그 메모를 지우고 새 메모로 바꿔요.')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: '취소' }))
+    toggle('김민수', true)
+    expect(screen.queryByText(/비트 메모 바꿈/)).toBeNull()
   })
 
   it('AC-19109.1 특정내역 · 상병이 있는 사람을 끄면 함께 넣는다는 줄이 없다', async () => {
@@ -560,7 +580,7 @@ describe('⑤ 넣기 전 확인', () => {
     click('12월 23일 메모 불러오기')
     await p.sent({ k: 'list', day })
     await p.reply(list([kim, park].map((item) => ({ ...item, date: day, today: true })), day))
-    toggle('김○수', true)
+    toggle('김민수', true)
     click('1명 비트에 넣기')
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByText('12월 23일(화)')).toBeTruthy()
@@ -570,8 +590,8 @@ describe('⑤ 넣기 전 확인', () => {
 
   it('AC-19109.2 확인 창에서 넣기를 눌러야 지금 켠 사람들의 id와 c만 승인하고 그 잠긴 글을 보낸다', async () => {
     const p = await showList()
-    toggle('김○수', true)
-    toggle('이○영', false)
+    toggle('김민수', true)
+    toggle('이가영', false)
     click('2명 비트에 넣기')
     expect(p.client.approve).not.toHaveBeenCalled()
     p.server.send.mockClear()
@@ -600,14 +620,14 @@ async function running() {
 }
 
 describe('⑥ 넣는 중 · ⑦ 끝', () => {
-  it('AC-19109.5 진행마다 order[done]의 id로 목록에서 가린 이름을 찾는다', async () => {
+  it('AC-19109.5 진행마다 order[done]의 id로 목록에서 이름을 찾는다', async () => {
     const p = await running()
     expect(exact('PC가 비트에 넣고 있어요')).toBeTruthy()
     expect(exact('0 / 2명')).toBeTruthy()
-    expect(exact('박○진 넣는 중 · 한 명에 15초쯤')).toBeTruthy()
+    expect(exact('박서진 넣는 중 · 한 명에 15초쯤')).toBeTruthy()
     await p.reply(run(1))
     expect(exact('1 / 2명')).toBeTruthy()
-    expect(exact('김○수 넣는 중 · 한 명에 15초쯤')).toBeTruthy()
+    expect(exact('김민수 넣는 중 · 한 명에 15초쯤')).toBeTruthy()
     expect(exact('폰 화면을 꺼도 PC는 계속 넣어요. 다시 열면 이어서 보여요.')).toBeTruthy()
     expect(button('멈추기').disabled).toBe(false)
   })
@@ -638,14 +658,14 @@ describe('⑥ 넣는 중 · ⑦ 끝', () => {
     })
     for (const line of [
       '0명 넣었어요', '넣음 0', '확인 필요 2',
-      '김○수 · 12/22', '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요', '박○진 · 12/22', '차트를 열지 못함 · PC에서 확인',
+      '김민수 · 12/22', '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요', '박서진 · 12/22', '차트를 열지 못함 · PC에서 확인',
       '확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.',
     ]) expect(exact(line)).toBeTruthy()
     p.client.seal.mockClear()
     click('다른 날 넣기')
     await p.sent(ASK)
     expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
-    expect(screen.queryByText('박○진 · 12/22')).toBeNull()
+    expect(screen.queryByText('박서진 · 12/22')).toBeNull()
   })
 
   it('AC-19109.6 끝을 받은 뒤 늦게 온 그 넣기의 진행은 버리고 ⑦을 그대로 둔다', async () => {
@@ -684,7 +704,7 @@ describe('⑥ 넣는 중 · ⑦ 끝', () => {
       k: 'done', entered: 1, stopped: true, code: 'E-PHONE-NEED-PC', left: 3,
       lines: [{ id: kim.id, name: kim.name, date: DAY, reason: '차트를 열지 못함 · PC에서 확인' }],
     })
-    for (const line of ['1명 넣었어요', '넣음 1', '확인 필요 4', '김○수 · 12/22', '확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.']) expect(exact(line)).toBeTruthy()
+    for (const line of ['1명 넣었어요', '넣음 1', '확인 필요 4', '김민수 · 12/22', '확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.']) expect(exact(line)).toBeTruthy()
     const alert = within(screen.getByRole('alert'))
     expect(alert.getByText(errorInfo('E-PHONE-NEED-PC').what)).toBeTruthy()
     expect(alert.getByText('오류 번호 E-PHONE-NEED-PC')).toBeTruthy()
@@ -705,5 +725,273 @@ describe('⑥ 넣는 중 · ⑦ 끝', () => {
     await q.reply({ k: 'done', entered: 2, stopped: false, code: null, left: 0, lines: [] })
     expect(exact('2명 넣었어요')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+const TODAY = '2025-12-23'
+const FIVE = 5 * 60_000
+const todayAsk = { k: 'list', day: TODAY, auto: true } as const
+const busy = (about: 'list' | 'input'): PcSay => ({ k: 'error', code: 'E-PHONE-BUSY', about })
+const ids = (items: PhoneItem[]) => items.map(({ id, c }) => ({ id, c }))
+type Phone = Awaited<ReturnType<typeof phone>>
+/** PC가 살아 있는 채로 시간이 흐른다 */
+async function later(p: Phone, ms: number) {
+  p.row.pcSeen = new Date(p.now() + ms).toISOString()
+  await p.tick(ms)
+}
+const autoAsks = (p: Phone) => p.client.seal.mock.calls.filter(([, , ask]) => ask.k === 'list' && ask.auto).length
+const approvals = (p: Phone) => p.client.approve.mock.calls.map(([input]) => ({ day: input.day, items: input.items }))
+/** ③에서 자동 승인을 켜고, 바로 간 오늘 확인에 PC가 쓰는 중이라고 답한 상태 */
+async function autoHome() {
+  const p = await home()
+  fireEvent.click(autoSwitch())
+  await p.sent(todayAsk)
+  await p.reply(busy('list'))
+  return p
+}
+/** 자동으로 넣기를 보낸 뒤 진행이 온 상태 */
+async function autoRunning(items = [kim, park]) {
+  const p = await autoHome()
+  click('12월 22일 메모 불러오기')
+  await p.sent({ k: 'list', day: DAY })
+  await p.reply(list(items))
+  await waitFor(() => expect(p.server.send).toHaveBeenLastCalledWith(LINK, 'phone', p.approved))
+  await p.reply({ k: 'run', order: items.map((item) => item.id), done: 0, total: items.length })
+  return p
+}
+const done = (over: Partial<Extract<PcSay, { k: 'done' }>> = {}): PcSay => ({ k: 'done', entered: 2, stopped: false, code: null, left: 0, lines: [], ...over })
+
+describe('REQ-19116 자동 승인', () => {
+  it('AC-19116.1 ③ · ④ · ⑦에 처음엔 꺼진 자동 승인 단추와 설명이 있고, 켠 값은 짝 기록에 남아 다시 열어도 켜져 있다', async () => {
+    const p = await running()
+    await p.reply(done())
+    const about = '켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.'
+    const off = () => {
+      expect(autoSwitch().getAttribute('aria-checked')).toBe('false')
+      expect(exact(about)).toBeTruthy()
+    }
+    off()
+    click('다른 날 넣기')
+    await p.sent(ASK)
+    await p.reply(state())
+    off()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([lee]))
+    off()
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    expect(await p.keys.load('phone')).toMatchObject({ link: LINK, auto: true })
+    p.view.unmount()
+    render(<PhoneMemo server={p.server} keys={p.keys} client={p.client} ticks={p.ticks} now={p.now} />)
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    click('이 폰 연결 끊기')
+    await screen.findByRole('button', { name: '이 폰 연결' })
+    expect(await p.keys.load('phone')).toBeNull()
+  })
+
+  it('AC-19116.2 켜져 있으면 목록이 올 때 확인 창 없이 경고 없는 사람만(비트 메모를 바꾸는 사람도) 서명해 보낸다', async () => {
+    const p = await autoHome()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    const swap: PhoneItem = { ...park, old: { how: 'replace', text: '직원이 넣은 다른 메모' } }
+    await p.reply(list([kim, swap, lee]))
+    await waitFor(() => expect(p.server.send).toHaveBeenLastCalledWith(LINK, 'phone', p.approved))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([kim, swap]) }])
+  })
+
+  it('AC-19116.2 보던 목록에서 켜면 손으로 끈 사람을 빼고 그 목록을 보낸다. 끈 사람은 다음 목록에서도 꺼져 있고 저절로 보내지 않는다', async () => {
+    const p = await showList()
+    toggle('김민수', true)
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([park]) }]))
+    await p.reply({ k: 'run', order: [park.id], done: 0, total: 1 })
+    await p.reply(done({ entered: 1 }))
+    click('다른 날 넣기')
+    await p.sent(ASK)
+    await p.reply(state())
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([kim, lee]))
+    expect(screen.getByRole('switch', { name: '김민수', checked: false })).toBeTruthy()
+    expect(approvals(p)).toHaveLength(1)
+  })
+
+  it('AC-19116.2 보낼 사람이 없으면 목록을 그대로 보이고, 고친 뒤 온 목록은 저절로 보낸다', async () => {
+    const p = await autoHome()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([lee]))
+    expect(exact(lee.memo)).toBeTruthy()
+    expect(p.client.approve).not.toHaveBeenCalled()
+    fireEvent.click(exact(lee.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '까닭을 적은 가상 메모' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: lee.id, memo: '까닭을 적은 가상 메모' })
+    const fixed: PhoneItem = { ...lee, memo: '까닭을 적은 가상 메모', c: '5'.repeat(64), on: true, warns: [] }
+    await p.reply(list([fixed]))
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([fixed]) }]))
+  })
+
+  it('AC-19116.2 자동일 때는 경고를 보고 켠 사람을 [비트에 넣기]로 확인 창 없이 바로 보낸다', async () => {
+    const p = await autoHome()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([lee]))
+    toggle('이가영', false)
+    click('1명 비트에 넣기')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([lee]) }]))
+  })
+
+  it('AC-19116.3 켜면 바로, 그 뒤로는 5분마다 auto를 단 오늘 목록을 부른다. PC가 쓰는 중이라고 하면 까닭을 보이고 켜 둔 채 다음에 다시 부른다', async () => {
+    const p = await autoHome()
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 E-PHONE-BUSY')).toBeTruthy()
+    expect(autoSwitch().getAttribute('aria-checked')).toBe('true')
+    expect(autoAsks(p)).toBe(1)
+    await later(p, FIVE - 1)
+    expect(autoAsks(p)).toBe(1)
+    await later(p, 1)
+    await p.sent(todayAsk)
+    expect(autoAsks(p)).toBe(2)
+    await p.reply(list([{ ...kim, date: TODAY }], TODAY))
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: TODAY, items: ids([kim]) }]))
+  })
+
+  it('AC-19116.3 넣기가 끝난 ⑦에서도 끝난 때부터 5분 뒤에 부른다', async () => {
+    const p = await autoRunning()
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(1)
+    await p.reply(done())
+    expect(exact('2명 넣었어요')).toBeTruthy()
+    await later(p, FIVE - 1)
+    expect(autoAsks(p)).toBe(1)
+    await later(p, 1)
+    await p.sent(todayAsk)
+  })
+
+  it('AC-19116.3 꺼져 있거나, 오늘이 기간 밖이거나, 화면이 가려졌거나, 다른 날 ④ · 고치는 중이면 저절로 부르지 않는다', async () => {
+    const plain = await home()
+    await later(plain, FIVE)
+    expect(autoAsks(plain)).toBe(0)
+    cleanup()
+
+    const outside = await home({ from: '2025-12-01', to: '2025-12-22' })
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    await later(outside, FIVE)
+    expect(autoAsks(outside)).toBe(0)
+    cleanup()
+
+    const p = await autoHome()
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(1)
+    visible.mockReturnValue('visible')
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([lee]))
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(1)
+    cleanup()
+
+    const editing = await autoHome()
+    await later(editing, FIVE)
+    await editing.reply(list([{ ...lee, date: TODAY }], TODAY))
+    fireEvent.click(exact(lee.memo))
+    await later(editing, FIVE)
+    expect(autoAsks(editing)).toBe(2)
+    click('취소')
+    await later(editing, 0)
+    expect(autoAsks(editing)).toBe(3)
+  })
+
+  it('AC-19116.4 저절로 한 번 보낸 사람은 내용이 그대로면 다시 보내지 않고, 내용이나 비트 메모가 바뀌면 새로 보낸다', async () => {
+    const p = await autoRunning()
+    await p.reply(done({ entered: 1, lines: [{ id: park.id, name: park.name, date: DAY, reason: '차트를 열지 못함 · PC에서 확인' }] }))
+    const again = async (items: PhoneItem[]) => {
+      click('다른 날 넣기')
+      await p.sent(ASK)
+      await p.reply(state())
+      click('12월 22일 메모 불러오기')
+      await p.sent({ k: 'list', day: DAY })
+      await p.reply(list(items))
+    }
+    await again([park])
+    expect(exact(park.memo)).toBeTruthy()
+    expect(approvals(p)).toHaveLength(1)
+    p.view.unmount()
+
+    const q = await autoRunning()
+    await q.reply(done())
+    click('다른 날 넣기')
+    await q.sent(ASK)
+    await q.reply(state())
+    click('12월 22일 메모 불러오기')
+    await q.sent({ k: 'list', day: DAY })
+    const changed: PhoneItem = { ...park, c: '6'.repeat(64), old: { how: 'replace', text: '그새 적힌 메모' } }
+    await q.reply(list([kim, changed]))
+    await waitFor(() => expect(approvals(q).at(-1)).toStrictEqual({ day: DAY, items: ids([changed]) }))
+  })
+
+  it('AC-19116.4 껐다가 다시 켜면 새 승인이라 같은 사람도 다시 보낸다', async () => {
+    const p = await autoRunning([park])
+    await p.reply(done({ entered: 0, lines: [{ id: park.id, name: park.name, date: DAY, reason: '차트를 열지 못함 · PC에서 확인' }] }))
+    click('다른 날 넣기')
+    await p.sent(ASK)
+    await p.reply(state())
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([park]))
+    expect(approvals(p)).toHaveLength(1)
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('false'))
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(approvals(p)).toHaveLength(2))
+  })
+
+  const isOff = async (p: Phone) => {
+    await waitFor(async () => expect(await p.keys.load('phone')).not.toHaveProperty('auto'))
+    expect(autoSwitch().getAttribute('aria-checked')).toBe('false')
+  }
+
+  it('AC-19116.5 멈추기를 누르면 꺼진다', async () => {
+    const p = await autoRunning()
+    click('멈추기')
+    await p.sent({ k: 'stop' })
+    await p.reply(done({ entered: 1, stopped: true, left: 1 }))
+    await isOff(p)
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 E-INPUT-STOPPED')).toBeTruthy()
+  })
+
+  it('AC-19116.5 멈춘 채 끝나면 꺼지고 까닭을 보인다', async () => {
+    const p = await autoRunning()
+    await p.reply(done({ entered: 0, stopped: true, code: 'E-PHONE-NEED-PC', left: 2 }))
+    await isOff(p)
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 E-PHONE-NEED-PC')).toBeTruthy()
+  })
+
+  it('AC-19116.5 쓰는 중 · 바뀜이 아닌 넣기 오류면 꺼지고 까닭을 보인다', async () => {
+    const p = await autoRunning()
+    await p.reply({ k: 'error', code: 'E-PHONE-SIGN', about: 'input' })
+    await isOff(p)
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 E-PHONE-SIGN')).toBeTruthy()
+  })
+
+  it.each(['E-PHONE-BUSY', 'E-PHONE-CHANGED'])('AC-19116.5 넣기가 %s로 거절되면 켜 둔 채 다음 확인에 그 사람을 다시 보낸다', async (code) => {
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.sent(todayAsk)
+    await p.reply(list([{ ...kim, date: TODAY }], TODAY))
+    await waitFor(() => expect(approvals(p)).toHaveLength(1))
+    await p.reply({ k: 'error', code, about: 'input' })
+    expect(within(screen.getByRole('alert')).getByText('오류 번호 ' + code)).toBeTruthy()
+    expect(autoSwitch().getAttribute('aria-checked')).toBe('true')
+    await later(p, FIVE)
+    await p.sent(todayAsk)
+    await p.reply(list([{ ...kim, date: TODAY }], TODAY))
+    await waitFor(() => expect(approvals(p)).toHaveLength(2))
+    expect(approvals(p)[1]).toStrictEqual(approvals(p)[0])
   })
 })

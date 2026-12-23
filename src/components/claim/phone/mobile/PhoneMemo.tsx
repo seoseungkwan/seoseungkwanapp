@@ -7,9 +7,9 @@ import { addDays, todayInKorea, weekdayOf } from '@/lib/analytics/dates'
 import { awayMinutes } from '@/lib/phoneLink/poll'
 import { formatCode } from '@/lib/phoneMemo/crypto'
 import type { PhoneItem } from '@/types/phoneMemo'
-import { extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName } from '../../rows/PhoneRows'
+import { extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
 import { monthDay, phoneUi, shortDay } from './phoneUi'
-import { createSession, type PhonePorts, type PhoneSession, type PhoneView } from './session'
+import { createSession, isOn, type PhonePorts, type PhoneSession, type PhoneView } from './session'
 
 const ROUND = { borderRadius: '50%' } as const
 
@@ -96,6 +96,22 @@ function Away({ view, session }: Screen) {
   )
 }
 
+/** 자동 승인 켜기 · 끄기(AC-19116.1): ③ · ④ · ⑦ 아래 줄 */
+function AutoRow({ view, session }: Screen) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-0.5 pb-1">
+      <div className="min-w-0">
+        <b className="block text-lead font-semibold">자동 승인</b>
+        <span id="phone-auto" className="mt-0.5 block text-caption leading-normal text-muted">켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.</span>
+      </div>
+      <button type="button" role="switch" aria-label="자동 승인" aria-describedby="phone-auto" aria-checked={view.auto}
+        onClick={() => session.setAuto(!view.auto)} className={`flex h-11 shrink-0 cursor-pointer items-center rounded-float px-1.5 ${ds.focusRing}`}>
+        <SwitchKnob on={view.auto} />
+      </button>
+    </div>
+  )
+}
+
 function Home({ view, session }: Screen) {
   const today = todayInKorea(new Date(view.time))
   const yesterday = addDays(today, -1)
@@ -135,6 +151,7 @@ function Home({ view, session }: Screen) {
       <p className={phoneUi.note}>PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>
       {!loading && emptyDay === day && <p role="status" className={phoneUi.note}>그날 넣을 메모가 없어요.</p>}
       <div className={phoneUi.dock}>
+        <AutoRow view={view} session={session} />
         <button type="button" className={phoneUi.primary} disabled={!inside(day) || !view.info?.ready || !!view.waiting}
           onClick={() => session.send({ k: 'list', day })}>{day && monthDay(day)} 메모 불러오기</button>
         <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
@@ -151,6 +168,7 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
   onConfirm(): void
 }) {
   const sheet = useRef<HTMLDialogElement>(null)
+  const swaps = selected.filter(swapsMemo).length
   useEffect(() => {
     const element = sheet.current!
     if (element.showModal) element.showModal()
@@ -167,11 +185,12 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
         <div className={phoneUi.panel}>
           <div className={row}><span className="text-muted">날짜</span><span>{monthDay(day)}({'월화수목금토일'[weekdayOf(day) - 1]})</span></div>
           <div className={row}><span className="text-muted">사람</span><span>{selected.length}명</span></div>
+          {swaps > 0 && <div className={row}><span className="text-muted">비트 메모 바꿈</span><span>{swaps}명</span></div>}
           <div className={row}><span className="text-muted">기관기호</span><span>{institution.slice(0, -4)}****</span></div>
         </div>
         <ul className="list-disc pl-5 text-body leading-relaxed text-muted">
           {selected.some(extraSummary) && <li>고른 특정내역 · 상병도 함께 넣어요.</li>}
-          <li>비트에 다른 메모가 있는 사람은 바꾸지 않고 건너뛰어요.</li>
+          {swaps > 0 && <li>비트에 다른 메모가 있는 {swaps}명은 그 메모를 지우고 새 메모로 바꿔요.</li>}
           <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
         </ul>
         <button type="button" className={phoneUi.primary} onClick={onConfirm}>넣기</button>
@@ -181,13 +200,14 @@ function Confirm({ day, institution, selected, onCancel, onConfirm }: {
   )
 }
 
-function Summary({ count, check, done }: { count: number; check: number; done?: number }) {
+function Summary({ count, check, done, swaps = 0 }: { count: number; check: number; done?: number; swaps?: number }) {
   return (
     <div className="flex flex-wrap gap-2">
       {done === undefined
         ? <span className={`${phoneUi.pill} border-positive-edge bg-positive-soft text-positive`}>넣음 {count}</span>
         : <span className={`${phoneUi.pill} border-accent-rim bg-accent-soft text-accent-strong`}>넣기 {count}</span>}
       <span className={`${phoneUi.pill} border-warning-edge bg-warning-soft text-warning`}>확인 필요 {check}</span>
+      {swaps > 0 && <span className={`${phoneUi.pill} border-warning-edge bg-warning-soft text-warning`}>비트 메모 바꿈 {swaps}</span>}
       {done !== undefined && <span className={`${phoneUi.pill} border-positive-edge bg-positive-soft text-positive`}>이미 넣음 {done}</span>}
     </div>
   )
@@ -195,20 +215,17 @@ function Summary({ count, check, done }: { count: number; check: number; done?: 
 
 function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['page'], { kind: 'list' }> }) {
   const { items, counts, day } = page.list
-  // 고친 뒤에도 직접 끈 사람은 꺼 둔다. 경고를 보고 켠 선택은 그 내용이 그대로일 때만 이어진다.
-  const [choices, setChoices] = useState(new Map<string, string | null>())
   const [edit, setEdit] = useState<{ listId: number; id: string } | null>(null)
   const [confirm, setConfirm] = useState(false)
   const institution = view.info?.institution
   const editing = edit?.listId === page.id ? items.find((item) => item.id === edit.id) : null
-  function enabled(item: PhoneItem) {
-    const choice = choices.get(item.id)
-    return choice !== null && (item.on || item.c === choice)
-  }
-  const selected = items.filter(enabled)
-  function toggle(item: PhoneItem) {
-    setChoices(new Map(choices).set(item.id, enabled(item) ? null : item.c))
-  }
+  const selected = items.filter((item) => isOn(view.choices, item))
+  const held = !!editing || confirm
+  useEffect(() => {
+    session.hold(held)
+    return () => session.hold(false)
+  }, [session, held])
+  const insert = () => void session.send({ k: 'input', day, items: selected.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
     return <PhoneEdit item={editing} saving={view.waiting === 'edit'} onCancel={() => setEdit(null)}
@@ -218,23 +235,24 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   return (
     <>
       <h1 className={phoneUi.heading}>{monthDay(day)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></h1>
-      <Summary count={selected.length} check={counts.check} done={counts.done} />
+      <Summary count={selected.length} check={counts.check} done={counts.done} swaps={selected.filter(swapsMemo).length} />
       <div className="flex flex-col gap-3.5" inert={!!view.waiting || confirm}>
         {items.map((item) => (
-          <PhoneCard key={item.id} item={item} on={enabled(item)} onToggle={() => toggle(item)}
+          <PhoneCard key={item.id} item={item} on={isOn(view.choices, item)} onToggle={() => session.toggle(item)}
             onEdit={() => setEdit({ listId: page.id, id: item.id })} />
         ))}
       </div>
       <p className={phoneUi.note}>메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
-      <div className={phoneUi.dock}>
+      <div className={`${phoneUi.dock} border-t border-line`}>
+        <AutoRow view={view} session={session} />
         <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
-          onClick={() => setConfirm(true)}>{selected.length}명 비트에 넣기</button>
+          onClick={() => view.auto ? insert() : setConfirm(true)}>{selected.length}명 비트에 넣기</button>
       </div>
       {confirm && institution && (
         <Confirm day={day} institution={institution} selected={selected} onCancel={() => setConfirm(false)}
           onConfirm={() => {
             setConfirm(false)
-            void session.send({ k: 'input', day, items: selected.map(({ id, c }) => ({ id, c })) })
+            insert()
           }} />
       )}
     </>
@@ -283,6 +301,7 @@ function Content({ view, session }: Screen) {
           </div>
           <p className={phoneUi.note}>확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.</p>
           <div className={phoneUi.dock}>
+            <AutoRow view={view} session={session} />
             <button type="button" className={phoneUi.primary} onClick={session.home}>다른 날 넣기</button>
           </div>
         </>

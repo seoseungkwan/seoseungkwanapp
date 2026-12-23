@@ -10,7 +10,7 @@ import { PhoneCard, PhoneDoneRow, PhoneEdit } from './PhoneRows'
 
 afterEach(cleanup)
 
-// 시안 ④ · ④-2의 가상 진료. 차트 글은 [차트 보기]를 눌렀을 때만 보인다.
+// 시안 p-list-full · p-edit-full 꼴의 가상 진료. 증상 · 상병 · 처방내역은 늘 펼쳐 보인다.
 const extra: VisitExtra = {
   medicaid: false,
   notes: [{ code: 'MM421', name: '체외충격파', text: 'Rt shoulder calcific tendinitis' }],
@@ -20,14 +20,18 @@ const extra: VisitExtra = {
   ],
 }
 const item: PhoneItem = {
-  id: 'a'.repeat(64), c: 'b'.repeat(64), name: '이○영', date: '2025-12-22',
-  rx: '충격파 · 물리치료', memo: 'Rt shoulder ESWT 시행\n석회성건염 F/U',
+  id: 'a'.repeat(64), c: 'b'.repeat(64), name: '이가영', date: '2025-12-22',
+  rx: [{ name: '체외충격파', qty: 1, benefit: false }, { name: '표층열치료', qty: 2, benefit: true }, { name: '가상주사제', qty: null, benefit: true }],
+  dx: [{ c: 'M7511', n: '어깨의 회전근개 증후군', m: true }, { c: 'M7531', n: '어깨의 석회성 건염', m: false }, { c: 'M1700', n: '가상 배제 상병', m: 'x' }, { c: 'M2550', n: '구분 모름', m: null }],
+  memo: 'Rt shoulder ESWT 시행\n석회성건염 F/U',
   only: false, on: false, today: false, manual: false, extra,
   warns: ['충격파는 같은 부위 한 달에 3번째예요. 메모에 까닭을 적어 주세요.'],
   chart: [{ kind: 'subj', text: '가상 오른쪽 어깨 통증' }, { kind: 'plan', text: '가상 재진 계획' }],
 }
 
 const button = (name: string) => screen.getByRole('button', { name })
+/** 증상 · 상병 · 처방내역 칸: 제목 → 줄마다 글 */
+const sections = () => Object.fromEntries([...document.querySelectorAll('[data-lines]')].map((el) => [el.firstElementChild!.textContent, [...el.children].slice(1).map((row) => row.textContent)]))
 function edit(over: Partial<PhoneItem> = {}) {
   const actions = { onSave: vi.fn(), onCancel: vi.fn() }
   render(<PhoneEdit item={{ ...item, ...over }} {...actions} />)
@@ -35,15 +39,19 @@ function edit(over: Partial<PhoneItem> = {}) {
 }
 
 describe('④ 메모 카드', () => {
-  it('AC-19107.2 가린 이름 · 월일 · 처방 · 메모만 보이고 메모를 누르면 고치기를 알린다', () => {
+  it('AC-19107.2 이름 전체 · 월일 · 증상 · 상병 · 처방내역 · 메모를 접지 않고 보이고 메모를 누르면 고치기를 알린다', () => {
     const onEdit = vi.fn()
     const onToggle = vi.fn()
     const { container } = render(<PhoneCard item={item} on={false} onEdit={onEdit} onToggle={onToggle} />)
-    expect(screen.getByText('이○영')).toBeTruthy()
+    expect(screen.getByText('이가영')).toBeTruthy()
     expect(screen.getByText('12/22')).toBeTruthy()
-    expect(screen.getByText('충격파 · 물리치료')).toBeTruthy()
+    expect(sections()).toEqual({
+      증상: ['가상 오른쪽 어깨 통증', '가상 재진 계획'],
+      '상병4개': ['주M7511 어깨의 회전근개 증후군', '부M7531 어깨의 석회성 건염', '배제M1700 가상 배제 상병', 'M2550 구분 모름'],
+      '처방내역3개': ['체외충격파×1 · 비급여', '표층열치료×2', '가상주사제×?'],
+    })
     const memo = screen.getByText(item.memo, { normalizer: (text) => text })
-    for (const hidden of [item.id, item.c, ...item.chart.map((line) => line.text)]) {
+    for (const hidden of [item.id, item.c, '비트에 있는 메모', '넣을 메모']) {
       expect(container.textContent).not.toContain(hidden)
     }
     fireEvent.click(memo)
@@ -51,21 +59,43 @@ describe('④ 메모 카드', () => {
     expect(onToggle).not.toHaveBeenCalled()
   })
 
+  it('AC-19107.2 없는 칸은 제목째 그리지 않는다', () => {
+    const { container } = render(<PhoneCard item={{ ...item, rx: [], dx: [], chart: [] }} on onEdit={vi.fn()} onToggle={vi.fn()} />)
+    expect(sections()).toEqual({})
+    for (const title of ['증상', '상병0', '처방내역']) expect(container.textContent).not.toContain(title)
+  })
+
+  it('AC-19107.7 비트에 다른 메모가 있으면 지울 글(줄 그음)과 넣을 메모를 나눠 보이고, 뒤에 붙이는 사람은 줄을 긋지 않는다', () => {
+    const card = (how: 'replace' | 'append') => <PhoneCard item={{ ...item, old: { how, text: '직원이 넣은\n다른 메모' } }} on onEdit={vi.fn()} onToggle={vi.fn()} />
+    const { rerender } = render(card('replace'))
+    const old = () => screen.getByText('직원이 넣은\n다른 메모', { normalizer: (text) => text })
+    const order = (a: Node, b: Node) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+    expect(screen.getByText('비트에 있는 메모 — 넣으면 지우고 아래 메모로 바꿔요')).toBeTruthy()
+    expect(old().className).toContain('line-through')
+    expect(order(old(), screen.getByText('넣을 메모'))).toBeTruthy()
+    expect(order(screen.getByText('넣을 메모'), screen.getByText(item.memo, { normalizer: (text) => text }))).toBeTruthy()
+    rerender(card('append'))
+    expect(screen.getByText('비트에 있는 메모 — 이 글 뒤에 아래 메모를 붙여요')).toBeTruthy()
+    expect(screen.queryByText('비트에 있는 메모 — 넣으면 지우고 아래 메모로 바꿔요')).toBeNull()
+    expect(old().className).not.toContain('line-through')
+    expect(screen.getByText('넣을 메모')).toBeTruthy()
+  })
+
   it('AC-19107.3 경고 줄의 스위치는 고치기를 열지 않고 부모가 준 켜짐 값을 따른다', () => {
     const actions = { onToggle: vi.fn(), onEdit: vi.fn() }
     const card = (on: boolean) => <PhoneCard item={item} on={on} {...actions} />
     const { rerender } = render(card(false))
     expect(screen.getByText('⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('switch', { name: /이○영/, checked: false }))
+    fireEvent.click(screen.getByRole('switch', { name: /이가영/, checked: false }))
     expect(actions.onToggle).toHaveBeenCalledTimes(1)
     expect(actions.onEdit).not.toHaveBeenCalled()
     rerender(card(true))
-    expect(screen.getByRole('switch', { name: /이○영/, checked: true })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: /이가영/, checked: true })).toBeTruthy()
   })
 
   it('AC-19107.4 특정내역과 고른 상병은 있는 것만 센다. 청구메모를 이미 넣은 줄에는 별도 안내가 있다', () => {
     const card = (fields: VisitExtra, only = false) => (
-      <PhoneCard item={{ ...item, extra: fields, only, memo: only ? '' : item.memo }} on={false} onEdit={vi.fn()} onToggle={vi.fn()} />
+      <PhoneCard item={{ ...item, dx: [], extra: fields, only, memo: only ? '' : item.memo }} on={false} onEdit={vi.fn()} onToggle={vi.fn()} />
     )
     const { rerender } = render(card(extra))
     expect(screen.getByText('특정내역 1 · 상병 1')).toBeTruthy()
@@ -80,10 +110,9 @@ describe('④ 메모 카드', () => {
 })
 
 describe('④-2 메모 고치기', () => {
-  it('AC-19108.1 경고 · 청구메모 · PC의 특정내역 메모와 넣을 상병 칸을 보이고 차트는 그 자리에서 펼친다', () => {
+  it('AC-19108.1 경고 · 청구메모 · PC의 특정내역 메모와 넣을 상병 칸과 증상 · 상병 · 처방내역을 접지 않고 보인다', () => {
     edit()
-    expect(screen.getByText('이○영 · 12월 22일')).toBeTruthy()
-    expect(screen.getByText('충격파 · 물리치료')).toBeTruthy()
+    expect(screen.getByText('이가영 · 12월 22일')).toBeTruthy()
     expect(screen.getByText('⚠ 규칙 경고')).toBeTruthy()
     expect(screen.getByText('충격파는 같은 부위 한 달에 3번째예요. 메모에 까닭을 적어 주세요.')).toBeTruthy()
     expect(screen.getByText('청구메모')).toBeTruthy()
@@ -106,10 +135,11 @@ describe('④-2 메모 고치기', () => {
     expect(screen.getByText('고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.')).toBeTruthy()
     expect(button('저장')).toBeTruthy()
     expect(button('취소')).toBeTruthy()
-    for (const line of item.chart) expect(screen.queryByText(line.text)).toBeNull()
-    fireEvent.click(button('차트 보기 ▾'))
+    expect(screen.queryByRole('button', { name: /차트 보기/ })).toBeNull()
+    expect(Object.keys(sections())).toEqual(['증상', '상병4개', '처방내역3개'])
     for (const line of item.chart) expect(screen.getByText(line.text)).toBeTruthy()
-    expect(screen.getByRole('textbox', { name: '청구메모' })).toBeTruthy()
+    const save = button('저장')
+    expect(screen.getByText('가상 재진 계획').compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('AC-19108.2 특정내역을 고치고 상병을 빼면 저장할 때 바뀐 두 칸만 알린다', () => {
@@ -154,14 +184,14 @@ describe('④-2 메모 고치기', () => {
   })
 })
 
-it('AC-19109.6 끝 줄은 받은 가린 이름 · 월일과 그 사람의 까닭을 보인다', () => {
-  const line: PhoneDoneLine = { id: item.id, name: '정○미', date: '2025-12-22', reason: '비트에 다른 메모가 있어 건너뜀' }
+it('AC-19109.6 끝 줄은 받은 이름 · 월일과 그 사람의 까닭을 보인다', () => {
+  const line: PhoneDoneLine = { id: item.id, name: '정하미', date: '2025-12-22', reason: '비트에 다른 메모가 있어 건너뜀' }
   const { container, rerender } = render(<PhoneDoneRow line={line} />)
-  expect(screen.getByText('정○미 · 12/22')).toBeTruthy()
+  expect(screen.getByText('정하미 · 12/22')).toBeTruthy()
   expect(screen.getByText('비트에 다른 메모가 있어 건너뜀')).toBeTruthy()
   expect(container.textContent).not.toContain(line.id)
-  rerender(<PhoneDoneRow line={{ ...line, name: '한○우', date: '2025-02-03', reason: '차트를 열지 못함 · PC에서 확인' }} />)
-  expect(screen.getByText('한○우 · 02/03')).toBeTruthy()
+  rerender(<PhoneDoneRow line={{ ...line, name: '한지우', date: '2025-02-03', reason: '차트를 열지 못함 · PC에서 확인' }} />)
+  expect(screen.getByText('한지우 · 02/03')).toBeTruthy()
   expect(screen.getByText('차트를 열지 못함 · PC에서 확인')).toBeTruthy()
   expect(screen.queryByText('비트에 다른 메모가 있어 건너뜀')).toBeNull()
 })
