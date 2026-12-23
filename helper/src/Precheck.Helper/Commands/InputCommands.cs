@@ -29,6 +29,8 @@ internal static class ServeInputCommands
             new MemoMatcher(),
             browser.CaptureBefore(() => WorkLock.TryAcquire(WorkLock.InputWait)),
             log,
+            phone: PhoneHelperServices.Approvals,
+            openPhoneProgress: browser.LowerBefore(_ => ProgressWindow.ForPhone()),
             logCounts: new DiagnosticLog().WriteCounts);
         InputCommands.Register(dispatcher, services);
     }

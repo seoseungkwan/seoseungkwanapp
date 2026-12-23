@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Precheck.Core.Bit;
+using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 using Precheck.Core.Registration;
 
@@ -23,7 +24,9 @@ public sealed class InputServices
         Func<IDisposable?>? tryLock = null,
         Action<string?, string?>? log = null,
         NoAskSwitch? noAsk = null,
-        Action<string, IReadOnlyDictionary<string, long>>? logCounts = null)
+        Action<string, IReadOnlyDictionary<string, long>>? logCounts = null,
+        RemoteApprovals? phone = null,
+        Func<int, IProgressWindow>? openPhoneProgress = null)
     {
         Bit = bit ?? throw new ArgumentNullException(nameof(bit));
         Signal = signal ?? throw new ArgumentNullException(nameof(signal));
@@ -36,6 +39,8 @@ public sealed class InputServices
         Log = log;
         NoAsk = noAsk ?? new NoAskSwitch();
         LogCounts = logCounts;
+        Phone = phone;
+        OpenPhoneProgress = openPhoneProgress ?? openProgress;
     }
 
     public BitServices Bit { get; }
@@ -62,6 +67,12 @@ public sealed class InputServices
 
     /// <summary>이 도우미 프로세스의 묻지 않기(AC-037.4). Program.cs가 처리기를 한 번 붙이므로 프로세스마다 하나다.</summary>
     public NoAskSwitch NoAsk { get; }
+
+    /// <summary>폰 묶음(remote) 승인 검사(spec phone-memo REQ-19110). 프로세스마다 하나다. 없으면 폰 묶음은 E-PHONE-NOT-PAIRED.</summary>
+    public RemoteApprovals? Phone { get; }
+
+    /// <summary>폰 묶음 진행 창(인자: 폰 묶음 전체 수 of, AC-19110.6). 숫자는 from + 이 묶음에서 한 수로 간다. 없으면 보통 진행 창.</summary>
+    public Func<int, IProgressWindow> OpenPhoneProgress { get; }
 }
 
 /// <summary>
@@ -75,21 +86,48 @@ public static class InputCommands
 {
     public const string Name = "bit.input";
 
+    /// <summary>비트 내원내역 창의 조회 기간만 읽는다(spec phone-memo AC-19105.3). bit.input과 같은 부품(잠금 · 등록 확인 · 비트 화면)을 쓴다.</summary>
+    public const string ListPeriodName = "bit.listPeriod";
+
     public static void Register(Dispatcher dispatcher, InputServices services)
     {
         if (dispatcher == null) throw new ArgumentNullException(nameof(dispatcher));
         if (services == null) throw new ArgumentNullException(nameof(services));
         dispatcher.Register(Name, (request, sink) => Handle(request, sink, services));
+        dispatcher.Register(ListPeriodName, (request, sink) => sink.Send(Envelope.Result(request.Id, ListPeriod(services))));
+    }
+
+    /// <summary>
+    /// 잠금 → 등록 확인 → 비트 화면 → 내원내역 기간. 창이 하나도 없으면 E-BIT-LIST-WINDOW, 창이 여럿이거나 날짜를 못 읽으면 from · to가 null이다.
+    /// 아무도 열지 않고 칸에 쓰지 않는다(읽기만).
+    /// </summary>
+    private static object ListPeriod(InputServices services)
+    {
+        using var workLock = services.TryLock() ?? throw new HelperException(InputErrors.Busy);
+        HospitalRegistration registration;
+        using (var hospital = HospitalGate.Open(services.Bit))
+        {
+            registration = hospital.Registration;
+        }
+        using var ui = services.OpenUi(registration.InstallPath);
+        var filter = ui.ReadListFilter();
+        if (filter.WindowMissing) throw new HelperException(InputErrors.ListWindow);
+        var ok = filter.Error == null && FieldSpec.TryParseDate(filter.From, out _) && FieldSpec.TryParseDate(filter.To, out _)
+            && string.CompareOrdinal(filter.From, filter.To) <= 0;
+        return new { from = ok ? filter.From : null, to = ok ? filter.To : null };
     }
 
     private static void Handle(Request request, IReplySink sink, InputServices services)
     {
         var items = ReadItems(request);
         var code = ReadCode(request);
+        var remote = RemoteRequest.Read(request.Args, request.Id);
 
         // 받은 그대로 먼저 검사한다: 뺀 뒤에 하면 다 빠진 묶음을 틀린 묶음으로 본다(AC-035.8)
         BatchCheck.Validate(items);
         BatchCheck.ValidateCode(code);
+        // 폰 묶음은 PC에서만 정하는 칸(replaces · appends · checkedByHand)을 받지 않는다(spec phone-memo AC-19110.3)
+        if (remote != null) RemoteApprovals.CheckItems(remote, items);
 
         // 다른 프로세스가 쥐고 있으면 확인 창도 비트도 건드리지 않는다(AC-017.10)
         using var workLock = services.TryLock() ?? throw new HelperException(InputErrors.Busy);
@@ -100,12 +138,16 @@ public static class InputCommands
         using (var hospital = HospitalGate.Open(services.Bit))
         {
             registration = hospital.Registration;
+            // 폰 승인은 이 PC 등록 기관기호로 확인한다: 틀리면 내원 수도 읽지 않고 아무도 열지 않는다(AC-19110.1~.3)
+            if (remote != null) (services.Phone ?? throw new HelperException(PhoneErrors.NotPaired)).Check(remote, registration.InstitutionCode, items);
             visits = InputBatch.ReadVisits(hospital.Db, items);
         }
 
         var journal = services.OpenJournal(registration);
         var batch = InputBatch.Prepare(items, visits, journal, code);
-        var outcome = (batch.Stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services)).TellExtras(items);
+        // 확인 창이 꼭 필요한 묶음은 폰에서 넣지 않는다: 비트 화면도 진행 창도 열지 않는다(AC-19110.5)
+        var stop = batch.Stop ?? (remote != null && batch.MustAsk ? NeedPc() : null);
+        var outcome = (stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services, remote)).TellExtras(items);
 
         if (outcome.Results.Count > 0)
         {
@@ -130,20 +172,26 @@ public static class InputCommands
         }
     }
 
-    private static InputOutcome RunPrepared(InputBatch batch, HospitalRegistration registration, IInputJournal journal, string requestId, IReplySink sink, InputServices services)
+    /// <summary>폰 묶음이 PC 확인이 필요해 멈춤(AC-19110.5): 아무도 열지 않아 결과 줄이 없다.</summary>
+    internal static InputOutcome NeedPc() => new InputOutcome(InputStatus.Stopped, PhoneErrors.NeedPc, null, null, null);
+
+    private static InputOutcome RunPrepared(InputBatch batch, HospitalRegistration registration, IInputJournal journal, string requestId, IReplySink sink, InputServices services, RemoteRequest? remote)
     {
         if (batch.Remaining.Count == 0 && batch.Released.Count == 0)
         {
             return batch.WithExcluded(new InputOutcome(InputStatus.Finished, null, null, null, null));
         }
 
-        using var reply = new ProgressReply(sink, requestId, services.OpenProgress);
+        // 폰 묶음은 진행 창에 폰 글로 폰 묶음 전체 숫자(from + 한 수 / of)를 보인다. 웹에는 이 묶음 안 숫자 그대로 간다(AC-19110.6)
+        using var reply = remote == null
+            ? new ProgressReply(sink, requestId, services.OpenProgress)
+            : new ProgressReply(sink, requestId, _ => services.OpenPhoneProgress(remote.Of), remote.From, remote.Of);
         using var ui = services.OpenUi(registration.InstallPath);
         var runner = new InputRunner(ui, services.Confirm, reply, journal, services.Matcher,
             () => services.Signal.StdinClosed || reply.StopPressed || reply.OutputClosed,
             new BitInputReads(services.Bit),
             ui is IHasChartExtras screen ? new ExtrasRunner(screen.Extras, new BitExtrasReads(services.Bit), new SystemWaitClock(), services.Bit.Today) : null);
-        var outcome = runner.Run(batch, registration, services.NoAsk);
+        var outcome = runner.Run(batch, registration, services.NoAsk, remote: remote != null);
         if (runner.Pace.People > 0) services.LogCounts?.Invoke(Name, runner.Pace.Counts(reply.ElapsedMs));
         return outcome;
     }
@@ -219,13 +267,19 @@ public static class InputCommands
         private readonly string requestId;
         private readonly Func<int, IProgressWindow> openWindow;
         private readonly Stopwatch watch = new Stopwatch();
+        private readonly int offset;
+        private readonly int? overall;
         private IProgressWindow? window;
 
-        public ProgressReply(IReplySink sink, string requestId, Func<int, IProgressWindow> openWindow)
+        /// <param name="offset">창 숫자에 더할 앞서 한 수(폰 묶음의 from). 웹에 보내는 숫자에는 더하지 않는다.</param>
+        /// <param name="overall">창의 전체 수(폰 묶음의 of). 없으면 이 묶음 수.</param>
+        public ProgressReply(IReplySink sink, string requestId, Func<int, IProgressWindow> openWindow, int offset = 0, int? overall = null)
         {
             this.sink = sink;
             this.requestId = requestId;
             this.openWindow = openWindow;
+            this.offset = offset;
+            this.overall = overall;
         }
 
         public bool StopPressed => window != null && window.StopPressed;
@@ -241,8 +295,8 @@ public static class InputCommands
         public void Report(int done, int total)
         {
             watch.Start();
-            window ??= openWindow(total);
-            window.Update(done, total);
+            window ??= openWindow(overall ?? total);
+            window.Update(offset + done, overall ?? total);
             if (OutputClosed || replyGone) return;
             try
             {

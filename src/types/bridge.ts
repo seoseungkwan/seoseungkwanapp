@@ -10,11 +10,15 @@ import type { RevisitLink, RevisitPing, RevisitStatus } from './revisit'
  * 숫자·상태 명령: 답은 result 하나(모양을 검사해 돌려준다, AC-004.6). hello는 Bridge.hello()로만 부른다.
  * revisit.status·link·ping(spec revisit-sync design.md 3-9)은 환자 자료 아님 — 숫자·참거짓·짧은 글자만(lib/revisit/reply가 본다)
  * closing.codes·day·findCodes와 erp.open(spec erp-tab design.md 2-2)도 환자 자료 아님 — 날짜별 집계·처방 코드·채울 숫자 쪽지뿐(closingResult가 본다)
+ * phone.pair·off·links와 bit.listPeriod(spec phone-memo design.md 6-1, PHONE_HELPER부터)도 환자 자료 아님 — 짝 id·공개 열쇠·폰 이름·짝지은 때·비트 내원내역 기간뿐
  */
 export type SmallCommand = 'bit.check' | 'bit.register' | 'claim.dates'
   | 'revenue.days'
   | 'revisit.status' | 'revisit.link' | 'revisit.ping'
   | ClosingCommand | 'erp.open'
+  | PhoneCommand | 'bit.listPeriod'
+/** 폰 짝 명령(spec phone-memo): 짓기는 그 PC 도우미 창 [연결]로만 된다 */
+export type PhoneCommand = 'phone.pair' | 'phone.off' | 'phone.links'
 /** 환자 자료 명령: 답은 늘 chunk … end(통로는 풀지 않는다, AC-004.5) */
 export type PatientCommand = 'claim.month' | 'claim.memos' | 'store.load' | 'sam.latest' | 'contact.targets' | 'stats.rows'
 /**
@@ -84,6 +88,11 @@ export type ArgsMap = {
   'closing.findCodes': { text: string }
   // 도우미가 ERP 창을 열고 쪽지를 싣는다. 부르기 전에 readFillJob을 지난 것만 넘긴다(도우미도 다시 본다)
   'erp.open': { job: FillJob }
+  // 짝 id(소문자 uuid) · 공개 열쇠 셋(raw 65바이트 base64) · 폰 이름(1~20자). 도우미가 짝 숫자를 스스로 셈해 창에 보인다(spec phone-memo AC-19105.1)
+  'phone.pair': { link: string; pcKey: string; phoneKey: string; signKey: string; label: string }
+  'phone.off': { link: string }
+  'phone.links': Empty
+  'bit.listPeriod': Empty
 }
 export type ArgsOf<C extends keyof ArgsMap> = ArgsMap[C]
 
@@ -111,7 +120,14 @@ export type ResultMap = {
   'closing.day': ClosingDay
   'closing.findCodes': FoundCodes
   'erp.open': { v: 1; opened: true; browser: 'chrome' | 'edge' }
+  'phone.pair': { paired: boolean }
+  'phone.off': { ok: true }
+  'phone.links': { links: PhoneLinkRow[] }
+  // 비트 내원내역 창의 조회 기간(YYYY-MM-DD). 못 읽으면 둘 다 null(창이 없으면 E-BIT-LIST-WINDOW)
+  'bit.listPeriod': { from: string | null; to: string | null }
 } & Record<SheetCommand, SheetResult>
+/** 도우미에 저장된 폰 짝 한 줄(서명 열쇠 · 마지막 승인 때는 도우미 밖으로 나오지 않는다). pairedAt은 ISO 글자(UTC) */
+export type PhoneLinkRow = { link: string; label: string; pairedAt: string }
 export type ResultOf<C extends CallCommand> = ResultMap[C]
 
 /** 환자 자료 답이 끝났다: 조각은 sink(Worker)로 갔고, 부른 쪽에는 이것만 */
