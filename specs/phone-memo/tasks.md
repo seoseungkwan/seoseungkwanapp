@@ -106,3 +106,11 @@
 - Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/rows/ExtraBoxes.tsx, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/lib/errors.ts, src/lib/errors.test.ts, src/types/errors.ts
 - Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/lib/errors.test.ts
 - TDD: required
+
+# Phase 7 (4차: 폰 · 태블릿 함께)
+
+## TASK-16: 한 PC에 기기 여러 대
+- REQ: REQ-19118
+- Files: src/lib/phoneLink/**, src/components/claim/phone/**, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/types/precheck.ts, src/workers/precheck/**, docs/mockups/phone-memo/**
+- Tests: src/lib/phoneLink/keys.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/pc/PcPhoneCard.test.tsx, src/workers/precheck/phone.test.ts, src/components/claim/claimLoad.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/ClaimScreen.test.tsx
+- TDD: required
