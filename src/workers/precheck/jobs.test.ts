@@ -2396,6 +2396,17 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
       expect((await press(made)).payload).not.toHaveProperty('code')
     })
 
+    it('AC-018.10·AC-036.1: 한글 코드(도수)로 골라도 그 환자만 보내고, 도우미가 모르는 모양의 code는 싣지 않는다(실으면 묶음 전체를 거절한다)', async () => {
+      const month = JSON.parse(MEMO_MONTH) as { s47: Record<string, string>[]; counts: Record<string, number> }
+      const like = month.s47.find((row) => row['차트번호'] === A.chart && row['처방일자'] === DAY.from.replaceAll('-', ''))!
+      month.s47.push({ ...like, 처방코드: '도수', 처방명칭: '도수치료', 급여구분: '비급여' })
+      month.counts.s47 += 1
+      const made = await ready({ month: JSON.stringify(month) })
+      const sent = await press(made, 'selection', { ...SELECT, mode: 'code', typed: '도수' })
+      expect(sent.payload?.items.map((item) => item.visitKey)).toEqual([A.key])
+      expect(sent.payload).not.toHaveProperty('code')
+    })
+
     it('AC-037.5: 묶음에 묻지 않기 칸이 없다', async () => {
       const made = await ready()
       const { ticket } = await press(made)

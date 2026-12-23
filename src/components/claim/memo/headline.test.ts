@@ -69,7 +69,7 @@ describe('실제 inputTargets의 안내와 메모 머리말', () => {
     expect(headline(data)).toStrictEqual({ kind: 'done' })
   })
 
-  it.each([{ rangeFrom: '' }, { mode: 'code', typed: '!' }] as const)('AC-17115.4 날짜·코드 오류는 완료가 아니다 (%j)', (selection) => {
+  it.each([{ rangeFrom: '' }, { mode: 'code', typed: '-' }] as const)('AC-17115.4 날짜·코드 오류는 완료가 아니다 (%j)', (selection) => {
     const data = selected([finished], selection)
     expect(data.targets.problem).not.toBeNull()
     expect(headline(data)).toStrictEqual({ kind: 'plain' })
