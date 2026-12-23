@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-memo",
-  "approved_at": "2026-12-23T03:24:19Z",
+  "approved_at": "2026-12-23T03:47:31Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "32ef0da16a43f6a6395a03cb3b076ec604a6c35c868d28f5253437cbf6132d9b",
+  "spec_sha256": "89373261d7135ca103fd105f3adbde825755ab321bd83aa91c9d23ec3566eb41",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
