@@ -5,6 +5,7 @@
 import type { ChartLine, VisitExtra } from '@/types/precheck'
 import type { PhoneItem } from '@/types/phoneMemo'
 import { contentHash, itemId, type HashNote } from './crypto'
+import { ITEM_LIMITS } from './messages'
 
 /** 이름 가운데 가리기 '김○수' · '이○'. 이름이 없으면 '○○'(lib/kakao/view maskName과 같은 꼴) */
 export function maskName(name: string): string {
@@ -28,22 +29,37 @@ export type PhoneSource = {
   chart: readonly ChartLine[]
 }
 
+const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text)
+
+/** 보이기만 하는 특정내역 · 상병 글(이름 · 비트에 있는 글 · 문구로 만든 글)을 한도 안으로. 고칠 글(text)과 고를 코드는 그대로다 */
+function shownExtra(extra: VisitExtra): VisitExtra {
+  return {
+    medicaid: extra.medicaid,
+    notes: extra.notes.map((note) => ({ ...note, name: cut(note.name, ITEM_LIMITS.extraName), ...(note.inBit === undefined ? {} : { inBit: cut(note.inBit, ITEM_LIMITS.text) }), ...(note.made === undefined ? {} : { made: cut(note.made, ITEM_LIMITS.text) }) })),
+    picks: extra.picks.map((pick) => ({ ...pick, name: cut(pick.name, ITEM_LIMITS.extraName) })),
+  }
+}
+
+/**
+ * 한 사람. 넣을 내용(c · 메모)은 보낼 줄 그대로이고, 보이기만 하는 칸(가린 이름 · 처방 이름 · 경고 · 차트 줄 · 특정내역 이름)은 폰 글 모양 한도 안으로 자른다:
+ * 한 사람 글이 길다고 그날 목록 전체를 보내지 못하면 안 된다(messages.ts ITEM_LIMITS)
+ */
 export async function phoneItem(row: PhoneSource): Promise<PhoneItem> {
   const memo = row.send.only ? '' : row.send.memo
   return {
     id: await itemId(row.visitKey),
     c: await contentHash({ ...row.send, memo }),
-    name: maskName(row.name),
+    name: cut(maskName(row.name), ITEM_LIMITS.name),
     date: row.date,
-    rx: [...new Set(row.rxNames)].join(' · '),
+    rx: cut([...new Set(row.rxNames)].join(' · '), ITEM_LIMITS.rx),
     memo,
     only: row.send.only,
     on: row.warns.length === 0,
-    warns: [...row.warns],
-    ...(row.extra ? { extra: row.extra } : {}),
+    warns: row.warns.slice(0, ITEM_LIMITS.warns).map((warn) => cut(warn, ITEM_LIMITS.warn)),
+    ...(row.extra ? { extra: shownExtra(row.extra) } : {}),
     today: row.today,
     manual: row.manual,
-    chart: row.chart.map((line) => ({ kind: line.kind, text: line.text })),
+    chart: row.chart.slice(0, ITEM_LIMITS.chart).map((line) => ({ kind: line.kind, text: cut(line.text, ITEM_LIMITS.text) })),
   }
 }
 

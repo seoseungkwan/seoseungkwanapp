@@ -1103,6 +1103,11 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '폰에서 본 뒤 PC에서 메모가 바뀌어 넣지 않았어요',
     fix: '폰에서 다시 불러와 확인한 뒤 [넣기]를 눌러 주세요.',
   },
+  // 폰 고치기의 대상이 PC 목록에 없다: 그새 PC에서 다시 불러왔거나 완료돼 목록에서 빠졌다
+  'E-PHONE-GONE': {
+    what: '고칠 사람을 PC 청구 탭에서 찾지 못했어요',
+    fix: '폰에서 그날 메모를 다시 불러온 뒤 고쳐 주세요.',
+  },
   'E-BIT-LIST-WINDOW': {
     what: '비트 내원내역 창을 찾지 못했어요',
     fix: '비트에서 외래진료실 내원내역 창을 띄워 주세요.',

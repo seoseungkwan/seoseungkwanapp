@@ -20,11 +20,26 @@ const SELECT: InputSelection = { mode: 'date', from: DAY, to: DAY, typed: '', ch
 const SETTINGS: CheckSettings = { rules: { schema: 1, off: [], on: [], grade: [] }, phrases: ourClinicPhrases(), dxLinks: [], pairs: [{ code: 'LA247', dx: ['M5456', 'S8350'], mode: 'need', grade: '확인필요' }] }
 const CODES = [{ code: 'la247', name: '' }, { code: 'A15', name: '가상 주사' }]
 const LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
-const monthText = () => JSON.stringify({ ...(JSON.parse(MONTH) as object), medicaid: [], lineNotes: [] })
+type Row = Record<string, string>
+type MonthData = { s83: Row[]; s83d: Row[]; s47: Row[]; history: Row[]; counts: Record<string, number> }
+/** 가짜 달. edit로 줄을 더하면 건수(counts)도 맞춘다 */
+const monthText = (edit?: (data: MonthData) => void) => {
+  const data = JSON.parse(MONTH) as MonthData
+  if (edit) {
+    edit(data)
+    data.counts = { ...data.counts, s83: data.s83.length, s83d: data.s83d.length, s47: data.s47.length, history: data.history.length }
+  }
+  return JSON.stringify({ ...data, medicaid: [], lineNotes: [] })
+}
+/** 그 진료에 증상(차트) 줄 하나를 더한다 */
+const chartLine = (key: string, text: string) => (data: MonthData) => {
+  const row = data.s83.find((r) => r['내원번호'] === key)!
+  data.s83.push({ ...row, 증상: text })
+}
 
 type Jobs = ReturnType<typeof createPrecheckJobs>
-type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; runs: number; ids: number }
-type Options = { store?: Partial<StoreMonthJson>; extras?: boolean }
+type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; runs: number; ids: number; acked: Set<number> }
+type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void }
 
 let pcKey: CryptoKey
 let phoneKey: CryptoKey
@@ -46,9 +61,9 @@ const storeJson = (work: Partial<StoreMonthJson>) => JSON.stringify({ months: { 
 async function ready(options: Options = {}): Promise<Made> {
   const posts: PrecheckToScreen[] = []
   const sent: PrecheckToPort[] = []
-  const made: Made = { jobs: createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m), today: () => '2026-12-23' }), posts, sent, asks: 0, runs: 0, ids: 0 }
+  const made: Made = { jobs: createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m), today: () => '2026-12-23' }), posts, sent, asks: 0, runs: 0, ids: 0, acked: new Set() }
   await tell(made, { type: 'loadStart', load: 1 })
-  await stream(made.jobs, 'month1', monthText())
+  await stream(made.jobs, 'month1', monthText(options.month))
   await tell(made, { type: 'month', id: 'month1', load: 1 })
   await stream(made.jobs, 'memos1', memosJson())
   await tell(made, { type: 'loadPart', part: 'memos', id: 'memos1', load: 1 })
@@ -75,11 +90,32 @@ async function readyWith(keep: number, options: Options = {}) {
   return { made: await ready({ ...options, store: { done } }), keys: keys.slice(0, keep) }
 }
 
-/** 폰이 잠가 PC Worker에 넘긴다 → 풀린 명령 */
-async function phoneSays(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed) {
+/** 폰이 잠가 PC Worker에 넘긴다 → 물음 번호 */
+async function phoneSend(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed) {
   const ask = ++made.asks
   await tell(made, { type: 'phoneOpen', ask, key: pcKey, link: LINK, sealed: sealed ?? (await seal(phoneKey, LINK, 'phone', msg)) })
-  const answer = made.posts.filter((m) => m.type === 'phoneOpen' && m.ask === ask).at(-1)
+  return ask
+}
+const openAnswer = (made: Made, ask: number) => made.posts.filter((m) => m.type === 'phoneOpen' && m.ask === ask)
+/** 폰이 잠가 PC Worker에 넘긴다 → 풀린 명령 */
+async function phoneSays(made: Made, msg: PhoneAsk | Record<string, unknown>, sealed?: PhoneSealed) {
+  const answer = openAnswer(made, await phoneSend(made, msg, sealed)).at(-1)
+  if (answer?.type !== 'phoneOpen') throw new Error('phoneOpen 답이 없다')
+  return answer
+}
+/** 아직 답하지 않은 저장(store.save)에 도우미처럼 답한다 */
+async function ackSaves(made: Made, reply: { ok: true } | { ok: false; code: string } = { ok: true }) {
+  for (const m of [...made.sent]) {
+    if (m.cmd !== 'store.save' || made.acked.has(m.ticket)) continue
+    made.acked.add(m.ticket)
+    await made.jobs.fromPort({ type: 'sent', ticket: m.ticket, ...reply })
+  }
+}
+/** 폰 고치기: 저장 답을 준 뒤의 답 */
+async function phoneEdit(made: Made, msg: PhoneAsk, reply: { ok: true } | { ok: false; code: string } = { ok: true }) {
+  const ask = await phoneSend(made, msg)
+  await ackSaves(made, reply)
+  const answer = openAnswer(made, ask).at(-1)
   if (answer?.type !== 'phoneOpen') throw new Error('phoneOpen 답이 없다')
   return answer
 }
@@ -109,7 +145,7 @@ async function pressPhone(made: Made) {
   await tell(made, { type: 'buildInputBatch', run, what: 'selection', selection: SELECT, phone: true })
   return run
 }
-async function answer(made: Made, ticket: number, results: { visitKey: string; result: string; reason: string }[], over: Record<string, unknown> = {}) {
+async function answer(made: Made, ticket: number, results: { visitKey: string; result: string; reason: string; extras?: unknown[] }[], over: Record<string, unknown> = {}) {
   const id = `input${++made.ids}`
   await stream(made.jobs, id, JSON.stringify({ status: 'finished', code: null, reason: null, fields: [], noAsk: false, results, ...over }))
   await made.jobs.fromPort({ type: 'sent', ticket, ok: true, id, count: 1 })
@@ -195,7 +231,7 @@ describe('AC-19108.2 폰에서 고치기', { timeout: 60_000 }, () => {
     const target = before.items.find((item) => item.id === id)!
     const notes = target.extra?.notes ?? []
     const pick = target.extra?.picks[0]
-    const ok = await phoneSays(made, { k: 'edit', day: DAY, id, memo: '폰에서 고친 글', ...(notes[0] ? { notes: [{ code: notes[0].code, text: '폰 특정내역' }] } : {}), ...(pick ? { picks: [{ code: pick.code, on: !pick.on }] } : {}) })
+    const ok = await phoneEdit(made, { k: 'edit', day: DAY, id, memo: '폰에서 고친 글', ...(notes[0] ? { notes: [{ code: notes[0].code, text: '폰 특정내역' }] } : {}), ...(pick ? { picks: [{ code: pick.code, on: !pick.on }] } : {}) })
     expect(ok).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: true } })
     const row = (await viewOf(made)).targets.batch.find((r) => r.key === key)!
     expect(row.text).toBe('폰에서 고친 글')
@@ -206,10 +242,109 @@ describe('AC-19108.2 폰에서 고치기', { timeout: 60_000 }, () => {
     expect(after.items.find((item) => item.id === id)!.memo).toBe('폰에서 고친 글')
   })
 
-  it('AC-19108.2 목록에 없는 사람이면 고치지 않는다', async () => {
+  it('AC-19108.2 목록에 없는 사람이면 고치지 않고 E-PHONE-GONE으로 답한다', async () => {
     const made = await ready()
     await listOf(made)
-    expect(await phoneSays(made, { k: 'edit', day: DAY, id: 'c'.repeat(64), memo: 'x' })).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false } })
+    expect(await phoneSays(made, { k: 'edit', day: DAY, id: 'c'.repeat(64), memo: 'x' })).toEqual({ type: 'phoneOpen', ask: made.asks, ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-PHONE-GONE' } })
+  })
+
+  it('AC-19108.2 저장했다는 답이 온 뒤에만 성공으로 답한다', async () => {
+    const { made, keys } = await readyWith(2)
+    await listOf(made)
+    const ask = await phoneSend(made, { k: 'edit', day: DAY, id: await itemId(keys[0]), memo: '폰에서 고친 글' })
+    expect(openAnswer(made, ask)).toEqual([])
+    expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(true)
+    await ackSaves(made)
+    expect(openAnswer(made, ask)).toEqual([{ type: 'phoneOpen', ask, ok: true, cmd: { k: 'edit', day: DAY, ok: true } }])
+  })
+
+  it('AC-19108.2 저장이 실패하면 그 번호로 ok:false다', async () => {
+    const { made, keys } = await readyWith(2)
+    await listOf(made)
+    const answer = await phoneEdit(made, { k: 'edit', day: DAY, id: await itemId(keys[0]), memo: '폰에서 고친 글' }, { ok: false, code: 'E-STORE-FAILED' })
+    expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-STORE-FAILED' } })
+  })
+
+  it('AC-19108.2 고친 것이 없으면(글이 그대로) 저장 없이 바로 성공이다', async () => {
+    const { made, keys } = await readyWith(2)
+    const list = await listOf(made)
+    const id = await itemId(keys[0])
+    const answer = await phoneSays(made, { k: 'edit', day: DAY, id, memo: list.items.find((item) => item.id === id)!.memo })
+    expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: true } })
+    expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(false)
+  })
+
+  it('AC-19108.2 저장이 막혔으면 고치지 않고 E-STORE-FAILED', async () => {
+    const { made, keys } = await readyWith(2)
+    const list = await listOf(made)
+    const id = await itemId(keys[0])
+    await tell(made, { type: 'storeBlock' })
+    const answer = await phoneSays(made, { k: 'edit', day: DAY, id, memo: '폰에서 고친 글' })
+    expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-STORE-FAILED' } })
+    expect((await viewOf(made)).targets.batch.find((row) => row.key === keys[0])?.text).toBe(list.items.find((item) => item.id === id)!.memo)
+  })
+
+  it('AC-19108.2 넣는 중이면 고치지 않고 E-PHONE-BUSY', async () => {
+    const { made, keys } = await readyWith(7)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const id = await itemId(keys[6])
+    const answer = await phoneSays(made, { k: 'edit', day: DAY, id, memo: '넣는 중에 고친 글' })
+    expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-PHONE-BUSY' } })
+    expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(false)
+  })
+})
+
+describe('AC-19107 폰 목록 거르기', { timeout: 120_000 }, () => {
+  it('AC-19107.2 · AC-19107.6 차트 글에 전화 모양이나 그 사람 차트번호가 있으면 그 사람은 보내지 않고 확인 필요로 센다', async () => {
+    const base = await listOf((await readyWith(3)).made)
+    const { made, keys } = await readyWith(3, { month: (data) => { chartLine('m01', '보호자 연락 010-1234-5678')(data); chartLine('m02', '차트 900002 다시 확인')(data) } })
+    expect(keys.slice(0, 2)).toEqual(['m01', 'm02'])
+    const list = await listOf(made)
+    expect(list.items.map((item) => item.id)).toEqual([await itemId(keys[2])])
+    expect(list.counts).toEqual({ go: 1, check: base.counts.check + 2, done: base.counts.done })
+    expect(JSON.stringify(list)).not.toContain('010-1234-5678')
+    expect(JSON.stringify(list)).not.toContain('900002')
+  })
+
+  it('AC-19107.2 메모가 폰 글 한도(4000자)를 넘는 사람만 빼고 그날 목록을 보낸다', async () => {
+    const { made, keys } = await readyWith(2)
+    const base = await listOf(made)
+    await tell(made, { type: 'editMemo', visitKey: keys[0], text: '가'.repeat(4001) })
+    const list = await listOf(made)
+    expect(list.items.map((item) => item.id)).toEqual([await itemId(keys[1])])
+    expect(list.counts.check).toBe(base.counts.check + 1)
+  })
+
+  it('AC-19107.4 특정내역 · 상병만 넣는 사람은 메모가 이미 들어간 사람뿐이고, 메모가 없거나 다른 까닭으로 빠진 사람은 확인 필요로 센다', async () => {
+    const { made } = await readyWith(2, { extras: true })
+    const base = await listOf(made)
+    for (const key of ['m04', 'm36', 'k04']) await tell(made, { type: 'noteEdit', visitKey: key, code: 'la247', text: 'Rt SSNB' })
+    const list = await listOf(made)
+    const ids = list.items.map((item) => item.id)
+    expect(ids).toContain(await itemId('m04'))
+    expect(list.items.find((item) => item.id === createHash('sha256').update('m04').digest('hex'))?.only).toBe(true)
+    expect(ids).not.toContain(await itemId('m36'))
+    expect(ids).not.toContain(await itemId('k04'))
+    expect(list.counts).toEqual({ go: base.counts.go + 1, check: base.counts.check + 1, done: base.counts.done - 1 })
+  })
+
+  it('AC-19107.1 넣을 메모가 500명을 넘는 날은 빈 목록 대신 E-PHONE-TOO-BIG', async () => {
+    const clone = (data: MonthData) => {
+      const s83 = data.s83.filter((r) => r['내원번호'] === 'm01')
+      const s47 = data.s47.filter((r) => r['차트번호'] === '900001' && r['처방일자'] === '20261012')
+      for (let i = 1; i <= 501; i++) {
+        const chart = String(800000 + i)
+        for (const r of s83) data.s83.push({ ...r, 내원번호: `z${i}`, 차트번호: chart, 환자명: `복제환자${i}` })
+        for (const r of s47) data.s47.push({ ...r, 차트번호: chart })
+      }
+    }
+    const made = await ready({ month: clone })
+    expect(await pcSays(made, { k: 'list', day: DAY })).toEqual({ code: 'E-PHONE-TOO-BIG' })
+    await phoneSays(made, approve([{ id: 'a'.repeat(64), c: 'b'.repeat(64) }]))
+    await pressPhone(made)
+    expect(made.posts.find((m) => m.type === 'inputStart')).toMatchObject({ ok: false, code: 'E-PHONE-TOO-BIG' })
   })
 })
 
@@ -267,10 +402,80 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     await phoneSays(made, approve(list.items))
     await pressPhone(made)
     const [first] = inputs(made)
-    await answer(made, first.ticket, [{ visitKey: first.payload.items[0].visitKey, result: '완료', reason: '' }, { visitKey: first.payload.items[1].visitKey, result: '건너뜀', reason: '이미 있음: 비트에 다른 메모가 있어요' }])
+    // 도우미가 주는 까닭 '이미 있음'(InputRunner.AlreadyOther)은 시안 ⑦ 글로 바꿔 보낸다
+    await answer(made, first.ticket, [{ visitKey: first.payload.items[0].visitKey, result: '완료', reason: '' }, { visitKey: first.payload.items[1].visitKey, result: '건너뜀', reason: '이미 있음' }])
     const done = await pcSays(made, { k: 'done' })
-    expect(done).toEqual({ k: 'done', entered: 1, stopped: false, code: null, left: 0, lines: [{ id: await itemId(first.payload.items[1].visitKey), name: list.items.find((i) => i.id === createHash('sha256').update(first.payload.items[1].visitKey).digest('hex'))!.name, date: DAY, reason: '이미 있음: 비트에 다른 메모가 있어요' }] })
+    expect(done).toEqual({ k: 'done', entered: 1, stopped: false, code: null, left: 0, lines: [{ id: await itemId(first.payload.items[1].visitKey), name: list.items.find((i) => i.id === createHash('sha256').update(first.payload.items[1].visitKey).digest('hex'))!.name, date: DAY, reason: '비트에 다른 메모가 있어 건너뜀' }] })
     expect(JSON.stringify(done)).not.toContain(first.payload.items[1].chart)
+  })
+
+  it('AC-19109.6 메모는 넣었어도 특정내역 · 상병을 넣지 못한 사람은 PC 결과와 같은 말로 확인할 줄에 든다', async () => {
+    const { made } = await readyWith(2)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const [first] = inputs(made)
+    const [a, b] = first.payload.items
+    await answer(made, first.ticket, [{ visitKey: a.visitKey, result: '완료', reason: '', extras: [{ kind: 'dx', code: 'M5456', state: 'skip', reason: '보호환자' }, { kind: 'note', code: 'LA247', state: 'check' }] }, { visitKey: b.visitKey, result: '완료', reason: '' }])
+    const done = await pcSays(made, { k: 'done' })
+    expect(done).toMatchObject({ k: 'done', entered: 2, stopped: false, code: null, left: 0, lines: [{ id: await itemId(a.visitKey), date: DAY, reason: '상병 M5456 넣지 않음: 보호환자 · 특정내역 LA247 확인 필요' }] })
+  })
+
+  it('AC-19109.7 도우미가 폰 묶음을 PC 확인이 필요해 멈추면(E-PHONE-NEED-PC) 그 번호와 남은 수를 폰에 알린다', async () => {
+    const { made } = await readyWith(2)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const [first] = inputs(made)
+    await answer(made, first.ticket, [], { status: 'stopped', code: 'E-PHONE-NEED-PC', reason: null })
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-PHONE-NEED-PC', entered: 0, left: 2 })
+    expect(await pcSays(made, { k: 'done' })).toEqual({ k: 'done', entered: 0, lines: [], stopped: true, code: 'E-PHONE-NEED-PC', left: 2 })
+  })
+
+  it('AC-19109.4 입력 기록 저장 실패(finished + E-STORE-FAILED)면 다음 묶음을 보내지 않고 그 번호를 지킨다', async () => {
+    const { made } = await readyWith(7)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await pressPhone(made)
+    const [first] = inputs(made)
+    await answer(made, first.ticket, doneOf(first.payload.items), { code: 'E-STORE-FAILED' })
+    expect(inputs(made)).toHaveLength(1)
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-STORE-FAILED', entered: 5, left: 2 })
+    expect(await pcSays(made, { k: 'done' })).toMatchObject({ k: 'done', entered: 5, stopped: true, code: 'E-STORE-FAILED', left: 2 })
+  })
+
+  it('AC-19109.3 첫 묶음을 넣는 동안 PC에서 고친 사람은 다음 묶음에서 빼고 까닭을 남긴다', async () => {
+    const { made, keys } = await readyWith(7)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    const run = await pressPhone(made)
+    const [first] = inputs(made)
+    const rest = keys.filter((key) => !first.payload.items.some((item) => item.visitKey === key))
+    expect(rest).toHaveLength(2)
+    await tell(made, { type: 'editMemo', visitKey: rest[0], text: '넣는 동안 PC에서 고친 글' })
+    await answer(made, first.ticket, doneOf(first.payload.items))
+    const second = inputs(made)[1]
+    expect(second.payload.items.map((item) => item.visitKey)).toEqual([rest[1]])
+    expect(second.payload.remote).toMatchObject({ from: 5, of: 7 })
+    expect(made.posts.filter((m) => m.type === 'inputPart').at(-1)).toEqual({ type: 'inputPart', run, from: 5, total: 6 })
+    await answer(made, second.ticket, doneOf(second.payload.items))
+    const result = lastDone(made)
+    expect(result).toMatchObject({ status: 'finished', entered: 6, left: 0 })
+    expect(result.skipped.find((line) => line.key === rest[0])?.reason).toBe('폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요')
+    const done = await pcSays(made, { k: 'done' })
+    expect(done).toMatchObject({ k: 'done', entered: 6, stopped: false, code: null, left: 0, lines: [{ id: await itemId(rest[0]), reason: '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요' }] })
+  })
+
+  it('AC-19109.3 승인한 사람이 다시 만든 묶음에 없으면(메모를 지움) 보내지 않고 바뀐 사람으로 남긴다', async () => {
+    const { made, keys } = await readyWith(3)
+    const list = await listOf(made)
+    await phoneSays(made, approve(list.items))
+    await tell(made, { type: 'editMemo', visitKey: keys[1], text: '' })
+    await pressPhone(made)
+    const [first] = inputs(made)
+    expect(first.payload.items.map((item) => item.visitKey)).toEqual([keys[0], keys[2]])
+    await answer(made, first.ticket, doneOf(first.payload.items))
+    expect(lastDone(made).skipped.find((line) => line.key === keys[1])?.reason).toBe('폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요')
   })
 
   it('AC-19109.5 진행 글은 차례 id · 넣은 수 · 모두 수다', async () => {
@@ -312,7 +517,7 @@ describe('AC-19111 멈추기', { timeout: 60_000 }, () => {
     expect(inputs(made)).toHaveLength(1)
     const result = lastDone(made)
     expect(result).toMatchObject({ status: 'stopped', code: 'E-PHONE-STOPPED', reason: '폰에서 [멈추기]를 눌러 멈췄어요.', entered: 5, left: 2 })
-    expect(await pcSays(made, { k: 'done' })).toMatchObject({ k: 'done', entered: 5, stopped: true })
+    expect(await pcSays(made, { k: 'done' })).toMatchObject({ k: 'done', entered: 5, stopped: true, code: 'E-PHONE-STOPPED', left: 2 })
   })
 
   it('AC-19111.3 도우미 창에서 멈춘 묶음 뒤에는 다음 묶음을 보내지 않는다', async () => {

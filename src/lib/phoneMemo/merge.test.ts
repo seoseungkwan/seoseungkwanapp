@@ -39,3 +39,21 @@ describe('AC-19109.6 묶음 답 합치기', () => {
     expect(mergeEnds([], true)).toEqual({ status: 'stopped', code: 'E-PHONE-STOPPED', reason: STOPPED_REASON, fields: [], results: [], noAsk: false })
   })
 })
+
+// 다 끝난 묶음에 번호가 있는 답(도우미 입력 기록 저장 실패: finished + E-STORE-FAILED)은 지운 채 합치지 않는다(fix-round1 K5)
+describe('AC-19109.4 다 끝났지만 번호가 있는 묶음', () => {
+  it('AC-19109.4 보내지 않은 사람이 남았으면 그 번호 · 까닭으로 stopped다', () => {
+    const merged = mergeEnds([end({ results: [line('a')], code: 'E-STORE-FAILED' })], false, true)
+    expect(merged).toMatchObject({ status: 'stopped', code: 'E-STORE-FAILED', results: [line('a')] })
+  })
+
+  it('AC-19109.4 마지막 묶음이면 finished 그대로 번호를 지킨다', () => {
+    const merged = mergeEnds([end({ results: [line('a')] }), end({ results: [line('b')], code: 'E-STORE-FAILED' })], false, false)
+    expect(merged).toMatchObject({ status: 'finished', code: 'E-STORE-FAILED', results: [line('a'), line('b')] })
+  })
+
+  it('AC-19109.4 폰 멈추기보다 번호가 앞선다', () => {
+    const merged = mergeEnds([end({ results: [line('a')], code: 'E-STORE-FAILED' })], true, true)
+    expect(merged).toMatchObject({ status: 'stopped', code: 'E-STORE-FAILED' })
+  })
+})

@@ -685,4 +685,12 @@ describe('REQ-19101 잠긴 글', () => {
     expect(await tryRun('select public.phone_poll($1, $2, $3)', [id, 'both', 0])).toBe('error 22023')
     expect(await linkOf(theirs)).toMatchObject({ pc_seen: null, phone_seen: null })
   })
+
+  // 같은 때 phone_link_off가 끝내도 끝난 짝의 글을 주지 않게(fix-round1 K10): 짝 줄을 잠근 채 상태를 보고, 고칠 때도 on일 때만 고친다
+  it('AC-19101.10 · AC-19101.8: phone_poll은 짝 줄을 잠그고(for update) 상태를 본 뒤 on일 때만 고치며, 못 고치면 빈 글 목록이다', async () => {
+    const [{ def }] = (await peek(`select pg_get_functiondef('public.phone_poll(uuid,text,bigint)'::regprocedure) as def`)) as { def: string }[]
+    const body = def.replace(/\s+/g, ' ')
+    expect(body).toContain('from public.phone_links l where l.id = p_link and l.hospital_id = v_hospital for update;')
+    expect(body).toMatch(/update public\.phone_links l set .+ where l\.id = p_link and l\.state = 'on' returning \* into v_link; if not found then return jsonb_build_object\('state', 'off', 'other_seen', null, 'msgs', '\[\]'::jsonb\); end if;/)
+  })
 })

@@ -3,6 +3,7 @@
  * 모양이 맞는 값만 그대로(남는 칸 없이) 돌려준다.
  */
 import { isYmd } from '@/lib/analytics/dates'
+import { cleanDxCode, isNoteCode } from '@/lib/precheck/extras'
 import type { ChartLine, ExtraNote, ExtraPick, VisitExtra } from '@/types/precheck'
 import type { PcSay, PhoneAbout, PhoneAsk, PhoneCounts, PhoneDoneLine, PhoneItem, PhoneNoteEdit, PhonePeriod, PhonePickEdit } from '@/types/phoneMemo'
 
@@ -10,6 +11,8 @@ import type { PcSay, PhoneAbout, PhoneAsk, PhoneCounts, PhoneDoneLine, PhoneItem
 export const MAX_ITEMS = 500
 /** 메모 · 특정내역 글 한도 */
 const MAX_TEXT = 4000
+/** 목록 한 사람의 칸 한도. 보이기만 하는 칸은 목록을 만드는 쪽(list.ts)이 이 안으로 자른다 */
+export const ITEM_LIMITS = { name: 40, rx: 2000, text: MAX_TEXT, warns: 50, warn: 500, chart: 200, extraName: 200 } as const
 
 type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -21,9 +24,14 @@ const isCount = (x: unknown): x is number => Number.isSafeInteger(x) && (x as nu
 const HEX64 = /^[0-9a-f]{64}$/
 const isId = (x: unknown): x is string => typeof x === 'string' && HEX64.test(x)
 const PAIR = /^[0-9a-f]{64}:[0-9a-f]{64}$/
-const CODE = /^[A-Za-z0-9.]{1,20}$/
-const isCode = (x: unknown): x is string => typeof x === 'string' && CODE.test(x)
+/** 특정내역 처방코드: PC 목록 코드와 같은 모양(lib/precheck/extras isNoteCode, `도수` · `a_b` · `a-b`도 된다) */
+const isNote = (x: unknown): x is string => typeof x === 'string' && isNoteCode(x)
+/** 넣을 상병: 그 파일의 상병 모양(cleanDxCode, 점 · 빈칸 없는 대문자). 더 긴 세부 코드가 있는 추천(more)은 고를 수 없어 짧은 모양도 보이기만 한다 */
+const isDx = (x: unknown): x is string => typeof x === 'string' && cleanDxCode(x) === x
+const MORE_DX = /^[0-9A-Z]{1,20}$/
 const ERROR_CODE = /^E-[A-Z0-9]+(-[A-Z0-9]+)*$/
+/** 폰에 보낼 수 있는 오류 번호 모양 */
+export const isPhoneCode = (x: unknown): x is string => typeof x === 'string' && ERROR_CODE.test(x)
 const NONCE = /^[A-Za-z0-9+/]{22}==$/
 const SIG = /^[A-Za-z0-9+/]{86}==$/
 const AT = /^[1-9][0-9]{0,15}$/
@@ -43,8 +51,8 @@ function list<T>(x: unknown, read: (row: unknown) => T | null, max = MAX_ITEMS, 
 
 // ── 폰 → PC ──
 
-const noteEdit = (x: unknown): PhoneNoteEdit | null => (isObj(x) && onlyKeys(x, ['code', 'text']) && isCode(x.code) && isText(x.text) ? { code: x.code, text: x.text } : null)
-const pickEdit = (x: unknown): PhonePickEdit | null => (isObj(x) && onlyKeys(x, ['code', 'on']) && isCode(x.code) && typeof x.on === 'boolean' ? { code: x.code, on: x.on } : null)
+const noteEdit = (x: unknown): PhoneNoteEdit | null => (isObj(x) && onlyKeys(x, ['code', 'text']) && isNote(x.code) && isText(x.text) ? { code: x.code, text: x.text } : null)
+const pickEdit = (x: unknown): PhonePickEdit | null => (isObj(x) && onlyKeys(x, ['code', 'on']) && isDx(x.code) && typeof x.on === 'boolean' ? { code: x.code, on: x.on } : null)
 const pairText = (x: unknown): string | null => (typeof x === 'string' && PAIR.test(x) ? x : null)
 
 export function readPhoneAsk(x: unknown): PhoneAsk | null {
@@ -83,12 +91,13 @@ const chartLine = (x: unknown): ChartLine | null =>
   isObj(x) && onlyKeys(x, ['kind', 'text']) && (x.kind === null || CHART_KINDS.includes(x.kind as (typeof CHART_KINDS)[number])) && isText(x.text) ? { kind: x.kind as ChartLine['kind'], text: x.text } : null
 
 function extraNote(x: unknown): ExtraNote | null {
-  if (!isObj(x) || !onlyKeys(x, ['code', 'name', 'text', 'inBit', 'sent', 'made', 'auto']) || !isCode(x.code) || !isText(x.name, 200) || !isText(x.text)) return null
+  if (!isObj(x) || !onlyKeys(x, ['code', 'name', 'text', 'inBit', 'sent', 'made', 'auto']) || !isNote(x.code) || !isText(x.name, ITEM_LIMITS.extraName) || !isText(x.text)) return null
   if ((x.inBit !== undefined && !isText(x.inBit)) || (x.made !== undefined && !isText(x.made)) || (x.sent !== undefined && x.sent !== true) || (x.auto !== undefined && x.auto !== true)) return null
   return x as ExtraNote
 }
 function extraPick(x: unknown): ExtraPick | null {
-  if (!isObj(x) || !onlyKeys(x, ['code', 'name', 'n', 'more', 'on', 'sent']) || !isCode(x.code) || !isText(x.name, 200) || !isCount(x.n) || typeof x.on !== 'boolean') return null
+  if (!isObj(x) || !onlyKeys(x, ['code', 'name', 'n', 'more', 'on', 'sent']) || !isText(x.name, ITEM_LIMITS.extraName) || !isCount(x.n) || typeof x.on !== 'boolean') return null
+  if (!(x.more === true ? typeof x.code === 'string' && MORE_DX.test(x.code) : isDx(x.code))) return null
   if ((x.more !== undefined && x.more !== true) || (x.sent !== undefined && x.sent !== true)) return null
   return x as ExtraPick
 }
@@ -100,11 +109,12 @@ function visitExtra(x: unknown): VisitExtra | null {
 }
 
 const ITEM_KEYS = ['id', 'c', 'name', 'date', 'rx', 'memo', 'only', 'on', 'warns', 'extra', 'today', 'manual', 'chart'] as const
-function phoneItem(x: unknown): PhoneItem | null {
-  if (!isObj(x) || !onlyKeys(x, ITEM_KEYS) || !isId(x.id) || !isId(x.c) || !isText(x.name, 40) || !isDay(x.date) || !isText(x.rx, 2000) || !isText(x.memo)) return null
+/** 목록 한 사람. 모양이 틀리면 null(PC Worker는 이 검사를 지나지 못한 사람을 목록에서 빼고 확인 필요로 센다) */
+export function readPhoneItem(x: unknown): PhoneItem | null {
+  if (!isObj(x) || !onlyKeys(x, ITEM_KEYS) || !isId(x.id) || !isId(x.c) || !isText(x.name, ITEM_LIMITS.name) || !isDay(x.date) || !isText(x.rx, ITEM_LIMITS.rx) || !isText(x.memo)) return null
   if (typeof x.only !== 'boolean' || typeof x.on !== 'boolean' || typeof x.today !== 'boolean' || typeof x.manual !== 'boolean') return null
-  const warns = list(x.warns, (w) => (isText(w, 500) ? w : null), 50)
-  const chart = list(x.chart, chartLine, 200)
+  const warns = list(x.warns, (w) => (isText(w, ITEM_LIMITS.warn) ? w : null), ITEM_LIMITS.warns)
+  const chart = list(x.chart, chartLine, ITEM_LIMITS.chart)
   const extra = x.extra === undefined ? undefined : visitExtra(x.extra)
   if (!warns || !chart || extra === null) return null
   return { id: x.id, c: x.c, name: x.name, date: x.date, rx: x.rx, memo: x.memo, only: x.only, on: x.on, warns, ...(extra ? { extra } : {}), today: x.today, manual: x.manual, chart }
@@ -125,7 +135,7 @@ export function readPcSay(x: unknown): PcSay | null {
     }
     case 'list': {
       if (!onlyKeys(x, ['k', 'day', 'items', 'counts']) || !isDay(x.day)) return null
-      const items = list(x.items, phoneItem)
+      const items = list(x.items, readPhoneItem)
       const c = counts(x.counts)
       return items && c && { k: 'list', day: x.day, items, counts: c }
     }

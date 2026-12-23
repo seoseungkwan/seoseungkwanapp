@@ -18,12 +18,14 @@ export function chunk<T>(items: readonly T[], size = CHUNK): T[][] {
 export type ChunkEnd<L> = { status: 'finished' | 'cancelled' | 'stopped'; code: string | null; reason: string | null; fields: string[]; results: L[]; unconfirmed?: { visitKey: string; date: string }[]; noAsk: boolean }
 
 /**
- * 묶음 답을 차례대로 합친다. 상태 · 번호 · 까닭은 처음으로 다 끝나지 않은 답의 것, 없고 폰에서 멈췄으면(보내지 않은 사람이 남음) stopped · E-PHONE-STOPPED.
+ * 묶음 답을 차례대로 합친다. 상태 · 번호 · 까닭은 처음으로 다 끝나지 않았거나 번호가 있는 답의 것, 없고 폰에서 멈췄으면(보내지 않은 사람이 남음) stopped · E-PHONE-STOPPED.
+ * 다 끝났지만 번호가 있는 답(입력 기록 저장 실패 finished + E-STORE-FAILED)은 번호를 지키고, 그 뒤에 보내지 않은 사람이 남았으면(unsent) stopped다(AC-19109.4).
  * 결과 · 확인 못 한 줄은 잇고, 칸은 합집합, 묻지 않기는 마지막 답.
  */
-export function mergeEnds<L>(ends: readonly ChunkEnd<L>[], phoneStopped: boolean): ChunkEnd<L> {
-  const cut = ends.find((end) => end.status !== 'finished')
-  const head = cut ? { status: cut.status, code: cut.code, reason: cut.reason } : phoneStopped ? { status: 'stopped' as const, code: STOPPED_CODE, reason: STOPPED_REASON } : { status: 'finished' as const, code: null, reason: null }
+export function mergeEnds<L>(ends: readonly ChunkEnd<L>[], phoneStopped: boolean, unsent = false): ChunkEnd<L> {
+  const cut = ends.find((end) => end.status !== 'finished' || end.code !== null)
+  const short = cut?.status === 'finished' && (unsent || cut !== ends.at(-1))
+  const head = cut ? { status: short ? ('stopped' as const) : cut.status, code: cut.code, reason: cut.reason } : phoneStopped ? { status: 'stopped' as const, code: STOPPED_CODE, reason: STOPPED_REASON } : { status: 'finished' as const, code: null, reason: null }
   const unconfirmed = ends.flatMap((end) => end.unconfirmed ?? [])
   return {
     ...head,

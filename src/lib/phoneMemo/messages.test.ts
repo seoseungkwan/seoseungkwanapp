@@ -72,3 +72,27 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
     expect(readPcSay(value)).toBeNull()
   })
 })
+
+// 특정내역 코드는 PC 목록 코드 모양(lib/precheck/extras isNoteCode), 상병은 그 파일의 상병 모양(cleanDxCode)과 같다: 한 사람 코드 하나로 그날 목록 전체가 E-PHONE-BAD가 되지 않게(fix-round1 K1)
+describe('AC-19108.2 · AC-19107.4 특정내역 · 상병 코드 모양은 PC와 같다', () => {
+  const DAY = '2026-12-22'
+  const listWith = (notes: unknown[], picks: unknown[]) => ({ k: 'list', day: DAY, items: [{ ...ITEM, extra: { medicaid: false, notes, picks } }], counts: { go: 1, check: 0, done: 0 } })
+
+  it.each([['도수'], ['a_b'], ['a-b'], ['eb422'], ['MM421']])('AC-19107.4 · AC-19108.2 특정내역 코드 %s도 목록과 고치기에서 읽는다', (code) => {
+    expect(readPcSay(listWith([{ code, name: '체외충격파', text: 'Rt' }], []))).not.toBeNull()
+    expect(readPhoneAsk({ k: 'edit', day: DAY, id: ID, notes: [{ code, text: 'Rt' }] })).not.toBeNull()
+  })
+
+  it.each([['MM 421'], ['x'.repeat(11)], ['a/b']])('AC-19108.2 특정내역 코드 모양이 아닌 %j는 받지 않는다', (code) => {
+    expect(readPhoneAsk({ k: 'edit', day: DAY, id: ID, notes: [{ code, text: 'Rt' }] })).toBeNull()
+  })
+
+  it('AC-19107.4 더 긴 세부 코드가 있는 추천(more)은 짧은 모양 그대로 읽는다', () => {
+    expect(readPcSay(listWith([], [{ code: 'M5', name: '상병', n: 2, more: true, on: false }, { code: 'M5456', name: '요통', n: 3, on: true }]))).not.toBeNull()
+  })
+
+  it.each([['M54.56'], ['m5456'], ['M5']])('AC-19108.2 고를 상병 %j는 상병 모양(점 · 작은 글자 없음)이 아니면 받지 않는다', (code) => {
+    expect(readPhoneAsk({ k: 'edit', day: DAY, id: ID, picks: [{ code, on: true }] })).toBeNull()
+    expect(readPcSay(listWith([], [{ code, name: '상병', n: 1, on: true }]))).toBeNull()
+  })
+})

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { maskName as kakaoMask } from '@/lib/kakao/view'
 import { pairOf } from './crypto'
+import { readPcSay } from './messages'
 import { maskName, phoneItems, type PhoneSource } from './list'
 
 const ROW: PhoneSource = {
@@ -49,5 +50,30 @@ describe('AC-19107.6 폰 목록 한 사람', () => {
 
   it('AC-19107.2 이름 가리기는 카톡 미리 보기와 같은 꼴이다', () => {
     for (const name of ['김민수', '이영', '남궁민수', '', '박']) expect(maskName(name)).toBe(kakaoMask(name))
+  })
+})
+
+// 한 사람 글이 길어도 그날 목록 전체가 E-PHONE-BAD가 되지 않게, 보이기만 하는 칸은 폰 글 모양 한도 안으로 자른다(fix-round1 K2)
+describe('AC-19107.2 긴 글 자르기', () => {
+  it('AC-19107.2 차트 200줄 · 처방 2000자 · 경고 50개 · 이름 칸을 넘는 사람도 한도 안으로 잘라 폰이 읽는다. 넣을 내용(c · 메모)은 그대로다', async () => {
+    const long: PhoneSource = {
+      ...ROW,
+      name: '가'.repeat(60),
+      rxNames: Array.from({ length: 400 }, (_, i) => `처방${i}`),
+      warns: Array.from({ length: 60 }, (_, i) => `경고${i} ${'x'.repeat(600)}`),
+      chart: Array.from({ length: 250 }, (_, i) => ({ kind: 'subj' as const, text: `줄${i} ${'y'.repeat(5000)}` })),
+      extra: { medicaid: false, notes: [{ code: 'MM421', name: 'n'.repeat(300), text: 'Rt shoulder', inBit: 'z'.repeat(5000), made: 'w'.repeat(5000) }], picks: [{ code: 'M7531', name: 'p'.repeat(300), n: 41, on: true }] },
+    }
+    const [item] = await phoneItems([long])
+    expect(readPcSay({ k: 'list', day: '2026-12-22', items: [item], counts: { go: 1, check: 0, done: 0 } })).not.toBeNull()
+    expect(item.chart).toHaveLength(200)
+    expect(item.chart[0].text.length).toBeLessThanOrEqual(4000)
+    expect(item.rx.length).toBeLessThanOrEqual(2000)
+    expect(item.warns).toHaveLength(50)
+    expect(item.warns.every((warn) => warn.length <= 500)).toBe(true)
+    expect(item.name.length).toBeLessThanOrEqual(40)
+    expect(item.name[0]).toBe('가')
+    expect(item.memo).toBe(ROW.send.memo)
+    expect(`${item.id}:${item.c}`).toBe(await pairOf({ visitKey: ROW.visitKey, ...ROW.send }))
   })
 })

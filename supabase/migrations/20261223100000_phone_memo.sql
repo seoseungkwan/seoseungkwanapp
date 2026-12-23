@@ -226,7 +226,8 @@ begin
   if v_hospital is null or public.admin_view_hospital_id() is not null then
     raise exception 'phone link not allowed' using errcode = '42501';
   end if;
-  select * into v_link from public.phone_links l where l.id = p_link and l.hospital_id = v_hospital;
+  -- 짝 줄을 잠근 채 상태를 본다: 같은 때 phone_link_off가 끝내도 끝난 짝의 글을 주지 않는다(phone_link_off · phone_msg_send도 같은 줄을 for update로 잠근다)
+  select * into v_link from public.phone_links l where l.id = p_link and l.hospital_id = v_hospital for update;
   if not found then
     raise exception 'phone link not allowed' using errcode = '42501';
   end if;
@@ -239,8 +240,11 @@ begin
   update public.phone_links l
      set pc_seen = case when p_side = 'pc' then now() else l.pc_seen end,
          phone_seen = case when p_side = 'phone' then now() else l.phone_seen end
-   where l.id = p_link
+   where l.id = p_link and l.state = 'on'
   returning * into v_link;
+  if not found then
+    return jsonb_build_object('state', 'off', 'other_seen', null, 'msgs', '[]'::jsonb);
+  end if;
   select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'iv', m.iv, 'body', m.body) order by m.id), '[]'::jsonb) into v_msgs
     from (select g.id, g.iv, g.body from public.phone_msgs g
            where g.link_id = p_link and g.side <> p_side and g.id > coalesce(p_after, 0)
