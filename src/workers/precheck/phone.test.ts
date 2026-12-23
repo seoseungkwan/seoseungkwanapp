@@ -269,7 +269,7 @@ describe('AC-19109 폰에서 넣기', { timeout: 60_000 }, () => {
     const [first] = inputs(made)
     await answer(made, first.ticket, [{ visitKey: first.payload.items[0].visitKey, result: '완료', reason: '' }, { visitKey: first.payload.items[1].visitKey, result: '건너뜀', reason: '이미 있음: 비트에 다른 메모가 있어요' }])
     const done = await pcSays(made, { k: 'done' })
-    expect(done).toEqual({ k: 'done', entered: 1, stopped: false, lines: [{ id: await itemId(first.payload.items[1].visitKey), name: list.items.find((i) => i.id === createHash('sha256').update(first.payload.items[1].visitKey).digest('hex'))!.name, date: DAY, reason: '이미 있음: 비트에 다른 메모가 있어요' }] })
+    expect(done).toEqual({ k: 'done', entered: 1, stopped: false, code: null, left: 0, lines: [{ id: await itemId(first.payload.items[1].visitKey), name: list.items.find((i) => i.id === createHash('sha256').update(first.payload.items[1].visitKey).digest('hex'))!.name, date: DAY, reason: '이미 있음: 비트에 다른 메모가 있어요' }] })
     expect(JSON.stringify(done)).not.toContain(first.payload.items[1].chart)
   })
 

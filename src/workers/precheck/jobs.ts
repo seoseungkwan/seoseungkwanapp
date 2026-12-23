@@ -1563,7 +1563,8 @@ export function createPrecheckJobs(deps: {
     const mine = new Set([...run.items.map((item) => item.visitKey), ...phone.changed])
     const shown = [...result.check, ...result.skipped].filter((line) => mine.has(line.key))
     const lines = await Promise.all(shown.map(async (line) => ({ id: await itemId(line.key), name: maskName(line.name ?? ''), date: line.date ?? `${line.month}-01`, reason: line.reason })))
-    return { k: 'done', entered: result.entered, lines, stopped: result.status !== 'finished' }
+    // code · left는 멈춘 끝을 폰에 알리는 칸(AC-19109.7). 채우는 것은 이 묶음 고침(fix-round1 K4)에서
+    return { k: 'done', entered: result.entered, lines, stopped: result.status !== 'finished', code: null, left: 0 }
   }
 
   /** 폰 입력 묶음 하나를 보낸다(AC-19109.4): 앞 묶음이 다 끝난 뒤에만 부른다 */

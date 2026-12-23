@@ -135,9 +135,10 @@ export function readPcSay(x: unknown): PcSay | null {
       return order && { k: 'run', order, done: x.done, total: x.total }
     }
     case 'done': {
-      if (!onlyKeys(x, ['k', 'entered', 'lines', 'stopped']) || !isCount(x.entered) || typeof x.stopped !== 'boolean') return null
+      if (!onlyKeys(x, ['k', 'entered', 'lines', 'stopped', 'code', 'left']) || !isCount(x.entered) || typeof x.stopped !== 'boolean' || !isCount(x.left)) return null
+      if (x.code !== null && !(typeof x.code === 'string' && ERROR_CODE.test(x.code))) return null
       const lines = list(x.lines, doneLine)
-      return lines && { k: 'done', entered: x.entered, lines, stopped: x.stopped }
+      return lines && { k: 'done', entered: x.entered, lines, stopped: x.stopped, code: x.code, left: x.left }
     }
     case 'error':
       return onlyKeys(x, ['k', 'code', 'about']) && typeof x.code === 'string' && ERROR_CODE.test(x.code) && ABOUT.includes(x.about as PhoneAbout)

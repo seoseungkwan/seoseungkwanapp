@@ -55,5 +55,6 @@ export type PcSay =
   | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean }
   | { k: 'list'; day: string; items: PhoneItem[]; counts: PhoneCounts }
   | { k: 'run'; order: string[]; done: number; total: number }
-  | { k: 'done'; entered: number; lines: PhoneDoneLine[]; stopped: boolean }
+  /** code = 멈춘 까닭 번호(E-PHONE-NEED-PC · E-STORE-FAILED 등, 없으면 null), left = 넣지 못하고 남은 사람 수(AC-19109.7) */
+  | { k: 'done'; entered: number; lines: PhoneDoneLine[]; stopped: boolean; code: string | null; left: number }
   | { k: 'error'; code: string; about: PhoneAbout }

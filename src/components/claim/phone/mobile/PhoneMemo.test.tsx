@@ -516,7 +516,7 @@ describe('⑥ 넣는 중 · ⑦ 끝', () => {
     expect(button('멈추는 중…').disabled).toBe(true)
     click('멈추는 중…')
     expect(p.server.send).toHaveBeenCalledTimes(1)
-    await p.reply({ k: 'done', entered: 1, stopped: true, lines: [] })
+    await p.reply({ k: 'done', entered: 1, stopped: true, lines: [], code: 'E-PHONE-STOPPED', left: 0 })
     expect(exact('1명 넣었어요')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '멈추는 중…' })).toBeNull()
   })
@@ -524,7 +524,7 @@ describe('⑥ 넣는 중 · ⑦ 끝', () => {
   it('AC-19109.6 끝 글의 넣은 수와 확인할 사람마다 이름 · 날짜 · 까닭을 보이고 다른 날 넣기는 ③으로 간다', async () => {
     const p = await running()
     await p.reply({
-      k: 'done', entered: 0, stopped: false,
+      k: 'done', entered: 0, stopped: false, code: null, left: 0,
       lines: [
         { id: kim.id, name: kim.name, date: DAY, reason: '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요' },
         { id: park.id, name: park.name, date: DAY, reason: '차트를 열지 못함 · PC에서 확인' },

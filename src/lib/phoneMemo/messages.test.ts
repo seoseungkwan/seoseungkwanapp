@@ -46,7 +46,9 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
     [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: 1, check: 0, done: 2 } }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, only: true, memo: '', extra: { medicaid: false, notes: [{ code: 'MM421', name: '체외충격파', text: 'Rt' }], picks: [{ code: 'M7531', name: '석회성 건염', n: 41, on: true }] } }], counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'run', order: [ID], done: 0, total: 1 }],
-    [{ k: 'done', entered: 1, lines: [{ id: ID, name: '이○영', date: '2026-12-22', reason: '이미 있음' }], stopped: false }],
+    [{ k: 'done', entered: 1, lines: [{ id: ID, name: '이○영', date: '2026-12-22', reason: '이미 있음' }], stopped: false, code: null, left: 0 }],
+    // AC-19109.7 멈춘 끝은 오류 번호와 못 넣고 남은 수를 함께 싣는다
+    [{ k: 'done', entered: 2, lines: [], stopped: true, code: 'E-PHONE-NEED-PC', left: 5 }],
     [{ k: 'error', code: 'E-PHONE-BUSY', about: 'list' }],
   ])('AC-19112.5 맞는 모양 %j을 그대로 읽는다', (value) => {
     expect(readPcSay(value)).toEqual(value)
@@ -54,6 +56,9 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
 
   it.each([
     [{ k: 'state', period: { from: '2026-12-01' }, institution: '1', ready: true }],
+    [{ k: 'done', entered: 1, lines: [], stopped: false }],
+    [{ k: 'done', entered: 1, lines: [], stopped: true, code: 'not-a-code', left: 0 }],
+    [{ k: 'done', entered: 1, lines: [], stopped: true, code: 'E-PHONE-NEED-PC', left: -1 }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, id: 'x' }], counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, chart: [{ kind: 'subj' }] }], counts: { go: 1, check: 0, done: 0 } }],
     [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: -1, check: 0, done: 0 } }],
