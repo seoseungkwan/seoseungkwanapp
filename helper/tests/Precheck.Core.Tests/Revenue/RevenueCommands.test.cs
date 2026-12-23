@@ -295,10 +295,10 @@ public class RevenueCommandsTests
         Assert.Equal(("revenue.days", (string?)"E-BIT-READ-FAILED"), Assert.Single(outcome.Log));
     }
 
-    [Fact(DisplayName = "AC-4101.5 AC-4405.3 AC-6912.6 AC-10042.2 도우미 판은 0.31.5이고 명령 표의 revenue.days는 from·to 날짜 + 빠져도 되는 참거짓 qty(inv-bit-out 0.28.0)다(수납 명령 sheet.* 여덟·리비짓 명령 revisit.* 넷 · ERP 마감 명령 closing.* 셋 · erp.open을 더해 명령 29개, 31일, 환자 아님)")]
+    [Fact(DisplayName = "AC-4101.5 AC-4405.3 AC-6912.6 AC-10042.2 도우미 판은 0.31.6이고 명령 표의 revenue.days는 from·to 날짜 + 빠져도 되는 참거짓 qty(inv-bit-out 0.28.0)다(수납 명령 sheet.* 여덟·리비짓 명령 revisit.* 넷 · ERP 마감 명령 closing.* 셋 · erp.open을 더해 명령 29개, 31일, 환자 아님)")]
     public void VersionAndCommandTableStay()
     {
-        Assert.Equal("0.31.5", HelperVersion.Value);
+        Assert.Equal("0.31.6", HelperVersion.Value);
 
         using var table = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var commands = table.RootElement.GetProperty("commands");
@@ -309,10 +309,10 @@ public class RevenueCommandsTests
         Assert.Equal(1, table.RootElement.GetProperty("protocol").GetInt32());
     }
 
-    [Fact(DisplayName = "AC-6912.6 AC-10042.2 도우미 판은 0.31.5이고 revenue.days 답의 칸 이름은 그대로다: {days, codes, dayCodes}, 날 줄 15칸, 코드 줄 4칸(새 칸 없음), 명령 29개·protocol 1")]
+    [Fact(DisplayName = "AC-6912.6 AC-10042.2 도우미 판은 0.31.6이고 revenue.days 답의 칸 이름은 그대로다: {days, codes, dayCodes}, 날 줄 15칸, 코드 줄 4칸(새 칸 없음), 명령 29개·protocol 1")]
     public void VersionAndReplyKeysStay()
     {
-        Assert.Equal("0.31.5", HelperVersion.Value);
+        Assert.Equal("0.31.6", HelperVersion.Value);
 
         using var rig = Ready();
         RevenueFake.Codes(rig.Session, RevenueFake.Code("MM101", 1, 1m, name: "가상 처방"));
@@ -345,10 +345,10 @@ public class RevenueCommandsTests
         Assert.Equal(DayKeys, Json.Keys(days[1]));
     }
 
-    [Fact(DisplayName = "AC-4405.3 AC-6912.6 AC-10042.2 판은 0.31.5이고 명령 목록은 그대로다(명령 29개·protocol 1, 새 명령 이름 없음, revenue.days 인자는 0.28.0의 qty 하나만 더함)")]
+    [Fact(DisplayName = "AC-4405.3 AC-6912.6 AC-10042.2 판은 0.31.6이고 명령 목록은 그대로다(명령 29개·protocol 1, 새 명령 이름 없음, revenue.days 인자는 0.28.0의 qty 하나만 더함)")]
     public void VersionIsZeroSevenAndCommandsStay()
     {
-        Assert.Equal("0.31.5", HelperVersion.Value);
+        Assert.Equal("0.31.6", HelperVersion.Value);
 
         using var table = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var commands = table.RootElement.GetProperty("commands");
