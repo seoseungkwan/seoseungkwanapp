@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
-import { AdminRowsError, readAdminRows, type AdminRowKind } from '@/lib/storage/adminRows'
+import { readAdminRows, type AdminRowKind } from '@/lib/storage/adminRows'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
@@ -25,7 +25,7 @@ import { BOARD_TABS, itemById } from './board/registry'
 import { StatsScreen } from './StatsScreen'
 
 // 다른 의원 보는 중 통계 예약 숫자(spec stats-snapshot REQ-4206 AC-4206.5·AC-4206.6 → stats-board TASK-21 새 탭 틀, ADR-046).
-// 화면을 ViewingProvider viewing={가짜 의원} 안에서 그려 예약 숫자가 readAdminRows('calendar_counts'·'calendar_slots'·'calendar_allday')만 부르고,
+// 화면을 ViewingProvider viewing={가짜 의원} 안에서 그려 예약 숫자가 readAdminRows('calendar_counts')만 부르고(spec stats-appt-read REQ-19501),
 // 예약을 쓰는 카드(사람 탭 61~64 · 진료 운영 탭 93 · 94)가 그 병원 화면(viewing={null}, 차트번호 있는 줄)과 같은 글이며 차트번호 · 메모가 없는지 본다.
 // 저장 코드 · Worker · chrome.runtime은 모두 가짜다. 의원 · 시행자 · 차트번호는 모두 지어낸 값이다. 진짜 Supabase에 붙지 않는다
 
@@ -55,11 +55,9 @@ vi.mock('@/lib/storage/boardTables', () => ({ loadAdCosts: vi.fn(), loadDoctorGo
 vi.mock('@/lib/storage/staff', () => ({ createStaffStore: vi.fn() }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn() }))
 
-const TODAY = '2026-11-13' // 빈자리 기간 = 09-18 ~ 11-12
+const TODAY = '2026-11-13'
 const VIEWING: Viewing = { hospitalId: '00000000-0000-4000-8000-0000000000d2', name: '가짜다라정형외과의원' }
 const CAL_FROM = '2025-12-01' // 이번 달을 넣은 최근 12달 첫날
-const OCC_FROM = '2026-09-18'
-const OCC_TO = '2026-11-12'
 const SETTINGS: CalSettings = {
   ...DEFAULT_CAL_SETTINGS,
   staff: [
@@ -70,6 +68,8 @@ const SETTINGS: CalSettings = {
 // 예약을 쓰는 카드(사람 탭 61~64 · 진료 운영 탭 93 · 94)
 // 치료사 카드 61~64는 뺐다(stats-board AC-10032.1) — 예약을 쓰는 카드는 93 · 94
 const CAL_CARDS = ['c93', 'c94'] as const
+// 예약 수를 다 읽으면 카드에 나오는 글(읽는 중에는 제목뿐이라, 이것이 나와야 견준다)
+const COUNTED = { c93: '2건', c94: '도수2건' } as const
 
 // 예약 수: admin_rows('calendar_counts')가 주는 DB 칸 모양과 같은 줄의 CalCountRow
 const COUNT_DB = [
@@ -88,7 +88,7 @@ const COUNT_ROWS: CalCountRow[] = COUNT_DB.map((r) => ({
   origDay: r.orig_day,
   gMoved: false,
 }))
-// 그 병원 화면이 읽는 다시 예약 · 빈자리 줄(차트번호 있음)
+// 통계 화면이 읽지 않는 예약 줄(차트번호 있음). 읽으면 화면이나 시험에 드러난다
 const slot = (day: string, chart: string, staffId: 'ga' | 'na', status: CalSlotRow['status'], start = 600): CalSlotRow => ({
   day,
   staffId,
@@ -151,7 +151,7 @@ const showTab = (id: string) => {
   const tab = within(tabBar()).getAllByRole('tab').find((one) => (one.textContent ?? '').startsWith(`${name} `))!
   if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
 }
-/** 예약 카드 글: 카드가 든 탭을 고르고 그 카드 글(읽는 중이 끝날 때까지 기다린다) */
+/** 예약 카드 글: 카드가 든 탭을 고르고 그 카드 글(예약 수가 나올 때까지 기다린다) */
 async function cardTexts(): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   for (const id of CAL_CARDS) {
@@ -159,7 +159,7 @@ async function cardTexts(): Promise<Record<string, string>> {
     await waitFor(() => {
       const card = document.getElementById(`stats-${id}`)
       expect(card).not.toBeNull()
-      expect(card!.textContent).not.toContain('읽는 중')
+      expect(card!.textContent).toContain(COUNTED[id])
     })
     out[id] = document.getElementById(`stats-${id}`)!.textContent ?? ''
   }
@@ -213,17 +213,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('통계: 보는 중 예약 숫자 읽기 (AC-4206.5 · AC-10025.2)', () => {
-  it("AC-4206.5·AC-10025.2: 예약 숫자는 readAdminRows로 같은 12달 'calendar_counts'·'calendar_slots'와 빈자리 기간 'calendar_allday'를 보는 의원으로 읽고 calendar_appts 읽기(예약 줄 · board 예약 여섯 칸 포함)는 부르지 않는다", async () => {
+describe('통계: 예약 숫자 읽기 (AC-19501.1 · AC-19501.2 · AC-10025.2)', () => {
+  it("AC-19501.2·AC-10025.2: 예약 숫자는 readAdminRows로 12달 'calendar_counts'만 보는 의원으로 읽는다('calendar_slots'·'calendar_allday' · calendar_appts 읽기 · board 여섯 칸 없음)", async () => {
     stubChrome()
     draw(VIEWING)
-    await waitFor(() => expect(adminCalls()).toHaveLength(3))
-    expect(adminCalls()).toEqual([
-      ['calendar_allday', [VIEWING.hospitalId], OCC_FROM, OCC_TO],
-      ['calendar_counts', [VIEWING.hospitalId], CAL_FROM, TODAY],
-      ['calendar_slots', [VIEWING.hospitalId], CAL_FROM, TODAY],
-    ])
     await cardTexts()
+    expect(adminCalls()).toEqual([['calendar_counts', [VIEWING.hospitalId], CAL_FROM, TODAY]])
     expect(listCalendarCounts).not.toHaveBeenCalled()
     expect(listCalendarSlots).not.toHaveBeenCalled()
     expect(listAllDay).not.toHaveBeenCalled()
@@ -231,25 +226,22 @@ describe('통계: 보는 중 예약 숫자 읽기 (AC-4206.5 · AC-10025.2)', ()
     expect(createStatsWorker).not.toHaveBeenCalled()
   })
 
-  it("AC-4206.5: 'calendar_slots' 함수가 DB에 없어도(missing) 예약 수 카드(93 · 94)는 그대로 그린다", async () => {
+  it('AC-19501.1·AC-19501.3: 내 병원 화면도 예약 줄 · 휴무를 읽지 않고, 그 읽기가 답하지 않아도 예약 수 카드(93 · 94)가 나온다', async () => {
     stubChrome()
-    vi.mocked(readAdminRows).mockImplementation(async (kind) => {
-      if (kind === 'calendar_slots') throw new AdminRowsError('가짜 없음', { missing: true })
-      return answerOf(kind)
-    })
-    draw(VIEWING)
+    vi.mocked(listCalendarSlots).mockImplementation(() => new Promise<never>(() => {}))
+    vi.mocked(listAllDay).mockImplementation(() => new Promise<never>(() => {}))
+    draw(null)
     const texts = await cardTexts()
-    cleanup()
-    vi.mocked(readAdminRows).mockImplementation(async (kind) => answerOf(kind))
-    draw(VIEWING)
-    const whole = await cardTexts()
-    expect(texts.c93).toBe(whole.c93)
-    expect(texts.c94).toBe(whole.c94)
+    expect(texts.c94).toContain('충격파1건')
+    expect(listCalendarCounts).toHaveBeenCalledTimes(1)
+    expect(listCalendarCounts).toHaveBeenCalledWith(expect.anything(), CAL_FROM, TODAY)
+    expect(listCalendarSlots).not.toHaveBeenCalled()
+    expect(listAllDay).not.toHaveBeenCalled()
   })
 })
 
 describe('통계: 보는 중에도 예약 카드가 그 병원 화면과 같다 (AC-4206.6 · AC-10025.2)', () => {
-  it('AC-4206.6·AC-10025.2·AC-10032.1: 예약을 쓰는 카드(93 · 94)의 글이 그 병원 화면(차트번호 줄)과 같다', async () => {
+  it('AC-4206.6·AC-10025.2·AC-10032.1·AC-19501.3: 예약을 쓰는 카드(93 · 94)의 글이 그 병원 화면(차트번호 줄)과 같다', async () => {
     stubChrome()
     draw(null)
     const own = await cardTexts()
