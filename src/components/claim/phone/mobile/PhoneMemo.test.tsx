@@ -126,13 +126,14 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
       ring?.()
     })
   }
-  async function reply(say: PcSay) {
-    row.pcSeen = new Date(time).toISOString()
+  /** PC의 답. elapsed: 그만큼 잠들었다 깬 첫 묻기에 함께 온다 */
+  async function reply(say: PcSay, elapsed = 0) {
+    row.pcSeen = new Date(time + elapsed).toISOString()
     const id = ++serial
     const msg = sealed('pc-' + id)
     msgs.push({ id, ...msg })
     client.open.mockResolvedValueOnce(structuredClone(say))
-    await tick()
+    await tick(elapsed)
     expect(client.open).toHaveBeenLastCalledWith((await keys.load('phone'))?.key, LINK, expect.objectContaining(msg))
   }
   async function sent(ask: PhoneAsk) {
@@ -1429,6 +1430,111 @@ describe('REQ-19117 태블릿 두 칸', () => {
     await p.reply(list([{ ...kim, c: '7'.repeat(64), memo: '답 없는 저장' }, park]))
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
     expect(memoBox().value).toBe('답 없는 저장')
+  })
+
+  const saved = (memo: string): PcSay => list([{ ...kim, c: '7'.repeat(64), memo }, park])
+  /** 첫 사람 메모를 고쳐 저장을 보낸 상태 */
+  async function saveMemo(p: Phone, memo: string) {
+    fireEvent.change(memoBox(), { target: { value: memo } })
+    click('저장')
+    await p.sent({ k: 'edit', day: DAY, id: kim.id, memo })
+  }
+
+  it.each([
+    ['잠들었다 깬 첫 묻기에 답이 함께 오면', async (p: Phone) => p.reply(saved('저장된 글'), AWAY_MS + 1)],
+    ['답이 2분을 넘겨 따로 오면', async (p: Phone) => {
+      await later(p, AWAY_MS + 1)
+      expect(AWAY()).toBeTruthy()
+      await p.reply(saved('저장된 글'))
+    }],
+  ])('AC-19117.6 [저장] 뒤 %s 그 글이 저장된 목록을 받고 오류 카드를 지운다', async (_, answer) => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, '저장된 글')
+    await answer(p)
+    expect(AWAY()).toBeNull()
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    expect(memoBox().value).toBe('저장된 글')
+  })
+
+  it('AC-19117.6 답이 없던 저장 뒤에 더 고쳐 저장하면, 늦게 온 앞 저장의 답을 새 저장의 답으로 받지 않는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, 'A')
+    await later(p, AWAY_MS + 1)
+    await saveMemo(p, 'AB')
+    await p.reply(saved('A'))
+    expect(memoBox().value).toBe('AB')
+    expect(memoBox().readOnly).toBe(true)
+    await p.reply(saved('AB'))
+    expect(memoBox().value).toBe('AB')
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+  })
+
+  it('AC-19117.6 답이 없던 저장 뒤 더 고친 글이 있으면 늦게 온 앞 저장의 목록이 그 글을 지우지 않는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, 'A')
+    await later(p, AWAY_MS + 1)
+    fireEvent.change(memoBox(), { target: { value: 'AB' } })
+    await p.reply(saved('A'))
+    expect(memoBox().value).toBe('AB')
+    expect(button('저장').disabled).toBe(false)
+  })
+
+  it('AC-19117.6 앞 저장의 답이 끝내 오지 않아도 다시 저장하면 받는다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    await saveMemo(p, 'A')
+    await later(p, AWAY_MS + 1)
+    await saveMemo(p, 'AB')
+    await p.reply(saved('AB')) // 앞 저장(A)의 답으로 보고 건너뛴다
+    await later(p, AWAY_MS + 1)
+    expect(button('저장').disabled).toBe(false)
+    await saveMemo(p, 'ABC')
+    await p.reply(saved('ABC'))
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
+    expect(memoBox().value).toBe('ABC')
+  })
+
+  it('AC-19117.6 저장됐는지 모르거나 PC가 그 사람을 못 찾으면, 되돌리기 · 취소가 날짜 고르기로 보내 다시 불러오게 한다', async () => {
+    device(1280, 800)
+    const silent = await showList()
+    await saveMemo(silent, 'A')
+    await later(silent, AWAY_MS + 1)
+    click('되돌리기')
+    await silent.sent(ASK)
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    expect(AWAY()).toBeNull()
+    cleanup()
+
+    const gone = await showList()
+    await saveMemo(gone, 'A')
+    await gone.reply({ k: 'error', code: 'E-PHONE-GONE', about: 'edit' })
+    expect(memoBox().value).toBe('A')
+    click('되돌리기')
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+    cleanup()
+
+    device(412, 915)
+    const small = await showList()
+    fireEvent.click(exact(kim.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: 'A' } })
+    click('저장')
+    await small.reply({ k: 'error', code: 'E-PHONE-GONE', about: 'edit' })
+    expect(textbox('청구메모').value).toBe('A')
+    click('취소')
+    expect(exact('어느 날 메모를 넣을까요?')).toBeTruthy()
+  })
+
+  it('AC-19117.6 저장을 누르지 않고 끊겼을 때 되돌리면 오류 카드도 바로 없어진다', async () => {
+    device(1280, 800)
+    const p = await showList()
+    fireEvent.change(memoBox(), { target: { value: '고치는 중' } })
+    await p.tick(AWAY_MS + 1)
+    expect(AWAY()).toBeTruthy()
+    click('되돌리기')
+    expect(AWAY()).toBeNull()
   })
 
   it('AC-19117.6 폰 고치기도 연락이 끊겨도 글이 남고, 취소하면 ⑧로 간다', async () => {

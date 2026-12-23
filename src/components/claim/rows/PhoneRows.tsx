@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { cleanNote, noteSize, pendingExtra } from '@/lib/precheck/extras'
 import type { PhoneAsk, PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
@@ -167,6 +167,15 @@ export function useDraft(item: PhoneItem) {
   }
 }
 
+/** 고친 글을 위에 알린다(없으면 null). 받는 쪽은 같은 글인지만 보고 풀어 쓰지 않는다(AC-19117.3 · .6) */
+export function useTellDraft(changes: PhoneChanges, typing: boolean, onDraft?: (text: string | null) => void) {
+  const text = typing || Object.keys(changes).length > 0 ? JSON.stringify([changes, typing]) : null
+  useEffect(() => {
+    onDraft?.(text)
+    return () => onDraft?.(null)
+  }, [text, onDraft])
+}
+
 export function PhoneWarns({ warns }: { warns: readonly string[] }) {
   return warns.length > 0 && (
     <div className="flex flex-col gap-1 rounded-card border border-warning-edge bg-warning-soft px-3 py-2.5 text-body text-warning">
@@ -184,14 +193,16 @@ export function MemoArea({ memo, onChange, readOnly, rows = 2 }: { memo: string;
   )
 }
 
-export function PhoneEdit({ item, onSave, onCancel, saving = false }: {
+export function PhoneEdit({ item, onSave, onCancel, onDraft, saving = false }: {
   item: PhoneItem
   onSave(changes: PhoneChanges): void
   onCancel(): void
+  onDraft?(text: string | null): void
   saving?: boolean
 }) {
   const draft = useDraft(item)
   const { extra } = draft
+  useTellDraft(draft.changes, false, onDraft)
 
   return (
     <>

@@ -3,7 +3,7 @@ import { ds } from '@/components/ui/classes'
 import type { PhoneItem } from '@/types/phoneMemo'
 import { phoneUi, shortDay } from '../phone/mobile/phoneUi'
 import { ExtraBoxes } from './ExtraBoxes'
-import { ChartLines, DxLines, MemoArea, ONLY_EXTRA, PhoneWarns, RxLines, swapsMemo, SwitchKnob, useDraft, type PhoneChanges } from './PhoneRows'
+import { ChartLines, DxLines, MemoArea, ONLY_EXTRA, PhoneWarns, RxLines, swapsMemo, SwitchKnob, useDraft, useTellDraft, type PhoneChanges } from './PhoneRows'
 
 // 태블릿 두 칸(REQ-19117, 시안 tablet.html): 왼쪽 사람 줄 · 오른쪽 자세히. 폰 카드와 같이 props로 받은 이름과 글만 그린다
 
@@ -44,8 +44,8 @@ const pair = 'grid shrink-0 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-3
 const card = `${ds.panel} flex flex-col gap-3 px-3.5 py-3`
 const small = 'w-auto! min-h-11! shrink-0'
 
-/** 오른쪽 자세히: 그 자리에서 고친다. 고친 것이 남아 있으면 onDirty로 알려 다른 곳을 잠그게 한다(AC-19117.3) */
-export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onSave }: {
+/** 오른쪽 자세히: 그 자리에서 고친다. 고친 것이 남아 있으면 onDraft로 알려 다른 곳을 잠그게 한다(AC-19117.3) */
+export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDraft, onReset, onSave }: {
   item: PhoneItem
   /** PC의 답을 기다리는 중: 읽기만 */
   locked: boolean
@@ -53,7 +53,8 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onS
   /** 없으면 끝이다 */
   onPrev?(): void
   onNext?(): void
-  onDirty(dirty: boolean): void
+  onDraft(text: string | null): void
+  onReset(): void
   onSave(changes: PhoneChanges): void
 }) {
   const draft = useDraft(item)
@@ -63,13 +64,12 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onS
   const [round, setRound] = useState(0)
   const pane = useRef<HTMLElement>(null)
   const dirty = draft.dirty || typing
+  useTellDraft(draft.changes, typing, onDraft)
   useEffect(() => {
-    onDirty(dirty)
     // [저장] 줄이 생기며 쓰던 칸을 가리면 그 칸이 보이게 민다(낮은 태블릿)
     const now = document.activeElement
     if (dirty && now && pane.current?.contains(now)) now.scrollIntoView?.({ block: 'nearest' })
-    return () => onDirty(false)
-  }, [dirty, onDirty])
+  }, [dirty])
   const step = (label: ReactNode, go?: () => void) => (
     <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={!go || dirty || locked} onClick={go}>{label}</button>
   )
@@ -110,7 +110,7 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDirty, onS
         <div className="sticky bottom-0 mt-auto flex shrink-0 items-center justify-end gap-2 border-t border-line bg-canvas py-3">
           <p className={`${phoneUi.note} mr-auto`}>{typing ? '적던 상병 코드는 [코드 넣기]를 누르거나 지워 주세요.' : '고친 글은 그 PC에 저장돼요. 저장하거나 되돌리면 다른 분을 볼 수 있어요.'}</p>
           <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={saving}
-            onClick={() => { draft.reset(); setRound(round + 1) }}>되돌리기</button>
+            onClick={() => { draft.reset(); setRound(round + 1); onReset() }}>되돌리기</button>
           <button type="button" className={`${phoneUi.primary} ${small}`} disabled={locked || typing || draft.over} onClick={() => onSave(draft.changes)}>저장</button>
         </div>
       ) : <div className="h-1 shrink-0" />}

@@ -242,19 +242,22 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   const [edit, setEdit] = useState<{ listId: number; id: string } | null>(null)
   /** 태블릿 오른쪽에 보이는 사람. 새 목록에서도 이어지고, 없으면 첫 사람이다 */
   const [picked, setPicked] = useState<string | null>(null)
-  const [dirty, setDirty] = useState(false)
+  /** 저장하지 않은 고친 글. 같은 글인지만 본다 */
+  const [draft, setDraft] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
   const institution = view.info?.institution
   const editing = edit?.listId === page.id ? items.find((item) => item.id === edit.id) : null
   const selected = items.filter((item) => isOn(view.choices, item))
   const all = selected.length === items.length
-  const drafting = !!editing || dirty
-  const held = drafting || confirm
+  const dirty = draft !== null
+  // 폰 고치기는 열려만 있어도 고치는 중이다
+  const text = draft ?? (editing ? '' : null)
+  const held = text !== null || confirm
   const split = useSplit(held)
   useEffect(() => {
-    session.hold(held, drafting)
+    session.hold(held, text)
     return () => session.hold(false)
-  }, [session, held, drafting])
+  }, [session, held, text])
   // 두 칸은 위에 붙는 묶음 바로 아래를 꽉 채운다: 목록이 오면 그 자리로 한 번 민다(design.md 3차)
   const panes = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -263,7 +266,8 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   const insert = () => void session.send({ k: 'input', day, items: selected.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
-    return <PhoneEdit item={editing} saving={view.waiting === 'edit'} onCancel={() => setEdit(null)}
+    return <PhoneEdit item={editing} saving={view.waiting === 'edit'} onDraft={setDraft}
+      onCancel={() => { setEdit(null); session.giveUp() }}
       onSave={(changes) => session.send({ k: 'edit', day, id: editing.id, ...changes })} />
   }
 
@@ -312,7 +316,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
           </div>
           {/* 새 목록이 오면(저장 뒤 포함) 받은 글로 새로 그린다 */}
           <PhoneDetail key={`${page.id}:${shown.id}`} item={shown} locked={!!view.waiting || confirm} saving={view.waiting === 'edit'}
-            onPrev={go(at - 1)} onNext={go(at + 1)} onDirty={setDirty}
+            onPrev={go(at - 1)} onNext={go(at + 1)} onDraft={setDraft} onReset={session.giveUp}
             onSave={(changes) => session.send({ k: 'edit', day, id: shown.id, ...changes })} />
         </div>
         {/* 고치는 중에는 붙이지 않는다: 잠긴 줄이 [저장] 줄을 가리지 않게 */}

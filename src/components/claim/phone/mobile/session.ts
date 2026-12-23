@@ -101,10 +101,25 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let batch: string[] = []
   /** 고치는 중 · 확인 창(AC-19116.3) */
   let held = false
-  /** 고치는 중(AC-19117.6): 연락이 끊겨도 목록과 쓰던 글을 두고 ⑧로 가지 않는다 */
-  let drafting = false
+  /** 고치는 중인 글(화면이 알린다, 고치지 않으면 null). 고치는 중에는 연락이 끊겨도 목록과 쓰던 글을 두고 ⑧로 가지 않는다(AC-19117.6) */
+  let draft: string | null = null
   /** 고치는 중에 끊겨 E-PHONE-AWAY를 보이고 있다: 연락이 돌아오면 지운다 */
   let lost = false
+  /** 마지막으로 [저장]을 보낸 글 */
+  let saved: string | null = null
+  /** 답을 못 받고 기다리기를 그만둔 [저장] 수. PC는 차례로 답하므로 늦은 답이 오면 하나씩 센다 */
+  let missed = 0
+  /** 지금 [저장]을 기다리는 동안 앞 저장의 답으로 보고 건너뛴 것이 있다 */
+  let skipped = false
+  /** 저장됐는지 모르거나 PC가 그 사람을 못 찾았다: 이 목록은 믿을 수 없어 고치기를 그만두면 다시 불러오게 한다 */
+  let unsure = false
+
+  function settle() {
+    missed = 0
+    skipped = false
+    unsure = false
+    saved = null
+  }
 
   function update(change: Partial<PhoneView>) {
     if (closed) return
@@ -130,8 +145,9 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     autoSent.clear()
     batch = []
     held = false
-    drafting = false
+    draft = null
     lost = false
+    settle()
     view = initial()
   }
 
@@ -155,6 +171,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     if (request.k === 'ask') statedAt = now()
     asked = now()
     lost = false
+    if (request.k === 'edit') {
+      // 같은 글을 다시 저장하면 앞 저장의 답도 이 저장의 답이다
+      if (draft === saved) missed = 0
+      saved = draft
+      skipped = false
+    }
     update({ waiting, error: null })
     try {
       const sealed = request.k === 'input'
@@ -286,6 +308,16 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       }
       if (say.k !== 'run' && say.k !== 'done' && !late) return home()
     }
+    /** 기다리기를 그만둔 [저장]의 답: 화면의 글이 저장한 그대로면 받고, 더 고쳤거나 다시 저장했으면 앞 저장의 답이라 건너뛴다(AC-19117.6) */
+    let lateSave = false
+    if (missed > 0 && view.page.kind === 'list' && (view.waiting === null || view.waiting === 'edit') && (say.k === 'list' || (say.k === 'error' && say.about === 'edit'))) {
+      lateSave = say.k === 'list' && view.waiting === null && missed === 1 && draft === saved
+      if (!lateSave) {
+        missed--
+        skipped = true
+        return
+      }
+    }
     switch (say.k) {
       case 'state':
         update({ info: say, ...(view.waiting === 'state' ? { waiting: null, error: notice } : {}) })
@@ -298,8 +330,9 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         autoCheck()
         break
       case 'list': {
-        if (say.day !== requestedDay || (!late && view.waiting !== 'list' && view.waiting !== 'edit')) return
+        if (say.day !== requestedDay || (!late && !lateSave && view.waiting !== 'list' && view.waiting !== 'edit')) return
         requestedDay = null
+        settle()
         names = new Map(say.items.map((item) => [item.id, item.name]))
         // 빈 목록에서도 다른 날을 고를 수 있도록 날짜 칸에 안내를 남긴다.
         const page: Page = say.items.length ? { kind: 'list', list: say, id } : { kind: 'home', emptyDay: say.day }
@@ -330,6 +363,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         const inputEnd = say.about === 'input' && (view.page.kind === 'run' || view.waiting === 'stop')
         if (say.about !== view.waiting && !inputEnd) break
         const code = codeOf(say)
+        if (code === 'E-PHONE-GONE') unsure = true
         if (say.about === 'input') {
           checkedAt = now()
           if (RETRY.has(code)) forgetBatch()
@@ -364,6 +398,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
 
   function home() {
     names.clear()
+    settle()
     update({ page: { kind: 'home' }, info: null, time: now(), seen: lastSeen, waiting: null, error: null })
     void send(ask)
   }
@@ -378,9 +413,14 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       lost = false
       update({ error: null })
     }
-    if (drafting && view.page.kind === 'list' && (away || silent)) {
+    if (draft !== null && view.page.kind === 'list' && (away || silent)) {
       // ⑧로 넘기면 쓰던 글이 사라지고, 돌아왔을 때 자동 승인이 고치기 전 글을 보낸다(AC-19117.6)
       lost = away
+      if (silent) {
+        // 건너뛴 것이 있으면 이 저장의 답이었을 수도 있어 셈을 새로 한다
+        missed = skipped ? 0 : missed + 1
+        unsure = true
+      }
       update({ time, seen: lastSeen, waiting: silent ? null : view.waiting, error: 'E-PHONE-AWAY' })
     } else if (away) {
       stalled = false
@@ -540,10 +580,17 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     toggleAll(items: readonly PhoneItem[], on: boolean) {
       update({ choices: new Map([...view.choices, ...items.map((item) => [item.id, on ? seenOf(item) : null] as const)]) })
     },
-    /** 고치는 중(draft) · 확인 창이 열린 동안은 저절로 부르지 않는다 */
-    hold(on: boolean, draft = false) {
+    /** 고치는 중(고친 글을 알린다) · 확인 창이 열린 동안은 저절로 부르지 않는다 */
+    hold(on: boolean, text: string | null = null) {
       held = on
-      drafting = draft
+      draft = text
+    },
+    /** 고치기를 그만뒀다([취소] · [되돌리기]) */
+    giveUp() {
+      if (view.page.kind !== 'list') return
+      if (unsure) return home()
+      lost = false
+      if (view.error === 'E-PHONE-AWAY') update({ error: null })
     },
     close() {
       closed = true
