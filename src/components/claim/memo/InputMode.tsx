@@ -10,8 +10,8 @@ import { dayLabel } from '../dateList'
 // 안내 글과 코드 단추는 Worker의 inputTargets가 정한다. 고른 방식(처방코드별·날짜별)만 ClaimScreen이 병원 설정 줄에 기억한다(clinic-profile REQ-6610):
 // 처음 값은 defaultSelection(visible, savedMode)이 정하고, 이 칸은 저장소를 부르지 않는다. 날짜·코드 같은 다른 칸은 어디에도 저장하지 않는다
 
-/** 날짜는 도우미가 첫 사람 앞에서 맞춘다(input-period AC-19102.2). 한글 코드는 도우미가 몰라서 비트 칸에 적혀 있으면 멈춘다(precheck AC-036.1) */
-const PREP = '입력 전에 비트 내원내역 창을 띄워 두세요. 날짜는 저절로 맞춰요. 처방코드·상병 검색칸은 비워 두세요.'
+/** 비트를 켜고 [외래환자] · [기간] · [검색]까지 도우미가 한다(bit-open AC-19604.2). 한글 코드는 도우미가 몰라서 비트 칸에 적혀 있으면 멈춘다(precheck AC-036.1) */
+const PREP = '비트가 꺼져 있어도 저절로 열고 날짜까지 맞춰요. 처방코드·상병 검색칸은 비워 두세요.'
 /** 방식 설명(예전 고르기 칸 아래 글) */
 const MODE_HELP = { code: '처방코드별: 기간 안에서 코드 하나가 있는 사람', date: '날짜별: 고른 날의 아직 안 된 사람 모두' } as const
 const CHIP_HELP = '많은 차례예요. 건수는 불러온 기간에서 완료와 메모 없는 사람을 뺀 수예요.'

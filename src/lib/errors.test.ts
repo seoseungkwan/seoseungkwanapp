@@ -376,6 +376,7 @@ const ALL_CODES = [
   'E-PHONE-ERP-LOST',
   'E-ERP-WINDOW',
   'E-BIT-LIST-WINDOW',
+  'E-BIT-OPEN',
   'E-KAKAO-NOKEY',
   'E-KAKAO-KEY',
   'E-KAKAO-MONEY',
@@ -2929,6 +2930,16 @@ describe('폰으로 청구메모 넣기 오류 번호(specs/phone-memo design.md
     expect(isErrorCode(code)).toBe(true)
     expect(errorInfo(code as ErrorCode)).toEqual(text)
     expect(readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')).toContain(`'${code}'`)
+  })
+})
+
+describe('비트 저절로 열기(specs/bit-open)', () => {
+  it('AC-19604.3: 저절로 열지 못하면 명세 글 그대로이고 번호 타입에도 있다', () => {
+    expect(isErrorCode('E-BIT-OPEN')).toBe(true)
+    expect(errorInfo('E-BIT-OPEN' as ErrorCode)).toEqual({
+      what: '비트 내원내역을 저절로 열지 못했어요',
+      fix: '비트 PC에서 외래진료실을 켜고 [외래환자]를 누른 뒤 다시 넣어 주세요.',
+    })
   })
 })
 

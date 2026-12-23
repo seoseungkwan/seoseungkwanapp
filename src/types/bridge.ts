@@ -135,7 +135,7 @@ export type ResultMap = {
   'phone.pair': { paired: boolean }
   'phone.off': { ok: true }
   'phone.links': { links: PhoneLinkRow[] }
-  // 비트 내원내역 창의 조회 기간(YYYY-MM-DD). 못 읽으면 둘 다 null(창이 없으면 E-BIT-LIST-WINDOW)
+  // 비트 내원내역 창의 조회 기간(YYYY-MM-DD). 못 읽으면 둘 다 null(창이 없으면 옛 도우미는 E-BIT-LIST-WINDOW, 0.34.0부터 둘 다 null)
   /** idle = 그 PC의 마우스 · 키보드를 쓰지 않은 초(못 재면 null, 도우미 0.32.1부터) */
   'bit.listPeriod': { from: string | null; to: string | null; idle: number | null }
 } & Record<SheetCommand, SheetResult>

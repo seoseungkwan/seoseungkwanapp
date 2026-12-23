@@ -1163,6 +1163,10 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '비트 내원내역 창을 찾지 못했어요',
     fix: '비트에서 외래진료실 내원내역 창을 띄워 주세요.',
   },
+  'E-BIT-OPEN': {
+    what: '비트 내원내역을 저절로 열지 못했어요',
+    fix: '비트 PC에서 외래진료실을 켜고 [외래환자]를 누른 뒤 다시 넣어 주세요.',
+  },
   'E-KAKAO-NOKEY': {
     what: '이 PC에 솔라피 열쇠가 없어요',
     fix: '카톡알림 › 설정에서 [열쇠 넣기]를 눌러 주세요',

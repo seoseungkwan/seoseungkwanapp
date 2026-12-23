@@ -47,7 +47,8 @@ export type ErrorCode =
   // 날짜별 완료 표시를 저장·되돌리지 못함(lib/storage/claimDayCloses.ts, spec claim-day-done)
   | 'E-DAYCLOSE-FAILED'
   // 비트 입력이 멈춘 번호(도우미 끝 JSON의 code, AC-018.21): 입력 멈춤 · 저장 안 한 처방 창 · 비트 화면 칸이 달라짐
-  | 'E-INPUT-STOPPED' | 'E-BIT-UNSAVED-RX' | 'E-BIT-UI-CHANGED'
+  // E-BIT-OPEN: 도우미가 비트를 켜거나 내원내역을 열지 못함(specs/bit-open AC-19601.4)
+  | 'E-INPUT-STOPPED' | 'E-BIT-UNSAVED-RX' | 'E-BIT-UI-CHANGED' | 'E-BIT-OPEN'
   // AI 리포트(spec ai-report design.md '오류 문구')
   | 'E-AI-BUSY' | 'E-AI-LIMIT' | 'E-AI-FAILED' | 'E-AI-NO-DATA'
   // 저장한 AI 리포트 읽기(spec ai-report-screen REQ-701). POST가 쓰지 않아 AiErrorCode에는 없다

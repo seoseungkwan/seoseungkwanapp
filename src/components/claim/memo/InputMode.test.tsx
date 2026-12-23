@@ -50,12 +50,12 @@ describe('AC-3106.3·AC-018.8 처음 화면', () => {
     expect(defaultSelection(VISIBLE)).toEqual({ mode: 'date', from: VISIBLE.from, to: VISIBLE.to, typed: '', chip: '', kind: 'range', day: VISIBLE.from, rangeFrom: VISIBLE.from, rangeTo: VISIBLE.to })
   })
 
-  it('AC-3106.3 AC-19102.2: 처방코드별로 바꾸면 그 기간 전체에서 코드를 고르고, 칸 아래 글이 방식마다 다르며, 하루는 그 기간 첫날이다', async () => {
+  it('AC-3106.3 AC-19604.2: 처방코드별로 바꾸면 그 기간 전체에서 코드를 고르고, 칸 아래 글이 방식마다 다르며, 하루는 그 기간 첫날이다', async () => {
     const user = userEvent.setup()
     render(<Harness />)
-    expect(screen.getByText('입력 전에 비트 내원내역 창을 띄워 두세요. 날짜는 저절로 맞춰요. 처방코드·상병 검색칸은 비워 두세요.')).toBeTruthy()
+    expect(screen.getByText('비트가 꺼져 있어도 저절로 열고 날짜까지 맞춰요. 처방코드·상병 검색칸은 비워 두세요.')).toBeTruthy()
     await user.click(screen.getByRole('radio', { name: /처방코드별/ }))
-    expect(screen.getByText('입력 전에 비트 내원내역 창을 띄워 두세요. 날짜는 저절로 맞춰요. 처방코드·상병 검색칸은 비워 두세요.')).toBeTruthy()
+    expect(screen.getByText('비트가 꺼져 있어도 저절로 열고 날짜까지 맞춰요. 처방코드·상병 검색칸은 비워 두세요.')).toBeTruthy()
     expect((screen.getByLabelText('시작') as HTMLInputElement).value).toBe(VISIBLE.from)
     expect((screen.getByLabelText('끝') as HTMLInputElement).value).toBe(VISIBLE.to)
     await user.click(screen.getByRole('radio', { name: /날짜별/ }))
