@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 // 주소록의 고른 업체 (specs/phone-app AC-19311.2, design.md 8절).
 // 폰에서는 업체 화면이 목록을 갈음하므로 고른 업체와 주소(?c=업체 id)를 늘 같게 둔다 — 뒤로 가기가 앱을 나가지 않고 목록으로 돌아온다.
-// 고르는 쪽은 id만 바꾸고, 주소는 아래 효과 하나가 맞춘다. 주소가 바뀌면(뒤로 · 앞으로 가기, 메뉴의 '주소록' 다시 누르기) id가 따라간다.
+// 주소는 matchUrl 하나가 맞춘다: 업체를 누르면 바로, 나머지(지우기 · [목록] · 폭 바뀜)는 그린 뒤에. 주소가 바뀌면(뒤로 · 앞으로 가기, 메뉴의 '주소록' 다시 누르기) id가 따라간다.
 // Next 15가 받는 방법이라(history.pushState) 페이지를 다시 읽지 않고 useSearchParams도 따라 바뀐다. PC에서는 주소를 건드리지 않는다
 
 /** 이 화면이 쌓은 기록 표시. ref로 세면 새로 고침 · 앞으로 가기 뒤에 틀린다 */
@@ -16,6 +16,16 @@ function urlWith(id: string | null): string {
   if (id === null) url.searchParams.delete('c')
   else url.searchParams.set('c', id)
   return `${url.pathname}${url.search}${url.hash}`
+}
+
+/** 주소의 ?c=를 고른 업체와 같게: 생기면 쌓고, 바뀌면 갈아 끼우고, 비면 이 화면이 쌓은 것은 뒤로 · 아니면 ?c=만 뗀다 */
+function matchUrl(id: string | null): void {
+  const now = companyInUrl()
+  if (id === now) return
+  if (id !== null && now === null) window.history.pushState({ [OPENED]: true }, '', urlWith(id))
+  else if (id !== null) window.history.replaceState({ [OPENED]: opened() }, '', urlWith(id))
+  else if (opened()) window.history.back()
+  else window.history.replaceState(null, '', urlWith(null))
 }
 
 export type PickedCompany = {
@@ -35,17 +45,28 @@ export function usePickedCompany(initial: string | null, phone: boolean): Picked
     if (phone) setId(inUrl)
   }
 
+  // inUrl도 본다: 지운 업체 주소로 앞으로 가면 id는 그대로 null이고 주소만 바뀐다
   useEffect(() => {
-    if (!phone) return
-    const now = companyInUrl()
-    if (id === now) return
-    if (id !== null && now === null) window.history.pushState({ [OPENED]: true }, '', urlWith(id))
-    else if (id !== null) window.history.replaceState({ [OPENED]: opened() }, '', urlWith(id))
-    else if (opened()) window.history.back()
-    else window.history.replaceState(null, '', urlWith(null))
-  }, [phone, id, inUrl]) // inUrl: 지운 업체 주소로 앞으로 가면 id는 그대로 null이고 주소만 바뀐다
+    if (phone) matchUrl(id)
+  }, [phone, id, inUrl])
 
-  const pick = useCallback((next: string) => setId(next), [])
+  // 저장 답이 늦게 와 다른 탭에 가 있으면 그 탭 주소를 건드리지 않는다
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+
+  const pick = useCallback(
+    (next: string) => {
+      // 목록이 아직 보일 때 쌓는다: 크롬이 그때 스크롤 자리를 기억했다가 뒤로 가기 때 되돌린다(그린 뒤에 쌓으면 맨 위로 기억한다)
+      if (phone && here.current) matchUrl(next)
+      setId(next)
+    },
+    [phone],
+  )
   const clear = useCallback((only?: string) => setId((now) => (only === undefined || now === only ? null : now)), [])
   return { id, pick, clear }
 }

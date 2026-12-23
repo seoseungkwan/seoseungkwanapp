@@ -206,6 +206,20 @@ describe('REQ-19311 폰 주소록', () => {
     expect(scrolled).toBe(120)
   })
 
+  it('AC-19311.2: 주소는 목록이 보이는 동안(맨 위로 올리기 전에) 쌓는다 — 크롬이 그때 자리를 기억했다가 뒤로 가기 때 되돌린다', async () => {
+    await open()
+    scrollList(640)
+    const spots: number[] = []
+    const push = vi.mocked(window.history.pushState)
+    const real = push.getMockImplementation()!
+    push.mockImplementation((...args) => {
+      spots.push(search() ? scrolled : -1)
+      real(...args)
+    })
+    fireEvent.click(row(PHARM.name)!)
+    expect([spots, title(), scrolled]).toEqual([[640], PHARM.name, 0])
+  })
+
   it('AC-19311.3: 업체 화면의 차례와 전화 걸기', async () => {
     await open({ id: MEDICAL.id })
     expect(screen.getByRole('link', { name: '대표 전화 걸기' }).getAttribute('href')).toBe('tel:020000001')
@@ -312,6 +326,20 @@ describe('REQ-19311 폰 주소록', () => {
     await waitFor(() => expect(title()).toBe(added.name))
     await goBack()
     expect(row(added.name)).not.toBeNull()
+  })
+
+  it('AC-19311.4: 저장 답이 오기 전에 다른 탭으로 갔으면 그 탭 주소를 건드리지 않는다', async () => {
+    let answer!: (value: unknown) => void
+    vi.mocked(addCompany).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as never)
+    await open()
+    fireEvent.click(button('업체 더하기'))
+    const panel = screen.getByRole('dialog')
+    fireEvent.change(within(panel).getByLabelText(/^업체 이름/), { target: { value: '예시새업체' } })
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    cleanup()
+    window.history.pushState(null, '', '/dashboard')
+    await act(async () => answer({ ...PHARM, id: 'c-new', name: '예시새업체' }))
+    expect(window.location.pathname + window.location.search).toBe('/dashboard')
   })
 
   it('AC-19311.4: 다른 의원을 보는 중이면 쓰기 단추가 없다', async () => {
