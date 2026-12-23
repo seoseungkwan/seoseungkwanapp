@@ -6,13 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import type { AiErrorCode, ReportCard, ReportView, ShownReport } from '@/types/aiReport'
-import { AiBrief } from './AiBrief'
+import { AiBrief as Brief } from './AiBrief'
+import { useAiBrief } from './useAiBrief'
 
 // 대시보드 AI 경영 리포트 요약의 그림(dashboard-ux REQ-2704·AC-2707.3, 시안 docs/mockups/dashboard-ux/index.html ai()).
 // 상태 바꾸기의 자세한 시험은 useAiBrief.test.tsx가 맡고, 여기서는 상태마다 무엇을 그리는지와 누름 → 요청을 본다.
 // 유료 AI는 부르지 않는다: fetch만 가짜로 바꿔 지어낸 답을 준다. 글자는 requirements.md(사용자 반영 ③)가 기준이다
 
 const TODAY = '2026-11-07'
+// 상태는 놓는 쪽(DataBoard)이 쥔다(specs/phone-app AC-19306.4)
+const AiBrief = (props: Omit<Parameters<typeof Brief>[0], 'brief'>) => <Brief {...props} brief={useAiBrief(props.today)} />
 const NOW = new Date('2026-11-07T01:00:00.000Z')
 const OCT = '2026-10'
 

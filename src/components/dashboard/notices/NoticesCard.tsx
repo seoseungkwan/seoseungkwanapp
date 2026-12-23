@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useId, useState } from 'react'
+import { Icon } from '@/components/common/Icon'
+import { TodoRow } from '@/components/dashboard/phone/Todo'
 import { REST, RISE, riseAt } from '@/components/dashboard/summary/rise'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
@@ -88,8 +90,9 @@ function Row({ n }: { n: NoticeView }) {
 /**
  * side: 숫자가 있는 대시보드 오른쪽 칸 카드(ui-mockb AC-17204.1, design.md §5 6): 구역이 곧 패널이고(안 상자 없음) 제목 줄 → 목록 줄 · 빈 글 · 실패 글 그대로.
  * 790ms(나머지 첫째)에 떠오른다. 주지 않으면 지금 모양(일별 현황 아래 구역)
+ * look 'todo': 폰 대시보드 '챙길 것'의 한 줄(specs/phone-app AC-19307.1). 새 관련 글이 있을 때만이다
  */
-export function NoticesCard({ side = false }: { side?: boolean }) {
+export function NoticesCard({ side = false, look }: { side?: boolean; look?: 'todo' }) {
   const desk = useDesk()
   const titleId = useId()
   // null = 읽는 중(칸을 그리지 않는다)
@@ -116,6 +119,10 @@ export function NoticesCard({ side = false }: { side?: boolean }) {
   }, [desk])
 
   if (desk || card === null) return null
+  if (look === 'todo') {
+    if (card === 'failed' || card.count === 0) return null
+    return <TodoRow href={LIST_HREF} prefetch={false} icon={<Icon name="doc" size={16} />} title={`새 관련 고시·공지 ${card.count}건`} desc={card.rows[0]?.title ?? '고시·공지 탭에서 볼 수 있어요'} />
+  }
   const rest = card === 'failed' ? 0 : card.count - card.rows.length
   return (
     // 큰 칸 등장 차례(ui-glow AC-17112.5): 숫자 화면에서 일별 현황(1) 바로 다음 칸이다(이 칸은 그 자리에만 놓인다)

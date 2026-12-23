@@ -55,7 +55,7 @@ export const DAILY = 'mt-6 max-md:mt-5'
 export const DAILY_HEAD = 'mb-4.25 flex min-h-7.5 flex-wrap items-center justify-between gap-x-4 gap-y-2'
 
 // 지난주 칸 앞의 숫자 칸 하나: 값("명") + [칸 아래 글]. emptyText 없음 = 기본 '자료 없음'
-type CountCell = { label: string; value: number | null; emptyText?: string; note?: string }
+export type CountCell = { label: string; value: number | null; emptyText?: string; note?: string }
 
 
 /** 큰 칸 등장 차례(ui-glow AC-17112.5): 머리말(data-rise="0") 다음 큰 칸들이 "1"~"5". 시안 B 대시보드는 ms 늦춤(rise.ts)으로 바꿨다 */
@@ -166,6 +166,11 @@ function ptCell(day: string, days: readonly DayPayload[], ptKey: string | null |
 function countCells(first: string, view: TodayView | null, emptyText: string, pt: PtCell | null, uis: boolean): CountCell[] {
   const cells = baseCells(first, view, emptyText, pt)
   return uis ? cells.map((cell) => (cell.label === F90_LABEL || cell.label === PT_LABEL ? { label: cell.label, ...UIS_CELL } : cell)) : cells
+}
+
+/** 숫자가 있는 날의 칸 다섯(환자 수 · 신환 · 90일초진 · 재진 · 물리치료). 폰 대시보드 묶음(phone/PhoneBoard, specs/phone-app AC-19306.3)이 PC 카드와 같은 셈을 쓴다 */
+export function dayCells(today: string, day: string, days: readonly DayPayload[], ptKey: string | null | undefined, uis: boolean): CountCell[] {
+  return countCells(day === today ? '오늘 환자 수' : '환자 수', todayView(day, days), NO_DATA, ptCell(day, days, ptKey), uis)
 }
 
 function baseCells(first: string, view: TodayView | null, emptyText: string, pt: PtCell | null): CountCell[] {

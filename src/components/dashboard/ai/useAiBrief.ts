@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { analyzeMonth, loadMonth } from '@/components/ai-report/reportClient'
+import { useViewing } from '@/components/shell/viewing'
 import { firstMonth } from '@/lib/ai/reportScreen'
+import { readViewedHospital } from '@/lib/auth/adminView'
 import type { AiErrorCode, ShownReport } from '@/types/aiReport'
 
 // 대시보드 AI 경영 리포트 요약의 상태와 부르기(dashboard-ux REQ-2704, design.md §5). 그리기는 AiBrief가 맡는다.
@@ -26,7 +28,14 @@ export type AiBrief = { month: string; state: AiBriefState; create(): void; retr
 const TICK_MS = 1000
 const LOADING: AiBriefState = { kind: 'loading' }
 
-export function useAiBrief(today: string): AiBrief {
+/**
+ * on: 거짓이면 아직 읽지 않는다('읽는 중' 그대로) — 폰은 접힌 줄을 처음 펼 때 켠다(specs/phone-app AC-19309.2).
+ * 그렇게 늦게 읽는데 다른 의원을 보는 중이면 읽은 뒤 보는 의원을 다시 묻는다: 그사이 보기가 끝났으면 서버가 내 의원 리포트를 주므로 보이지 않고 화면을 새로 연다(useViewRefresh와 같다)
+ */
+export function useAiBrief(today: string, on = true): AiBrief {
+  const viewing = useViewing()?.hospitalId ?? null
+  const [late] = useState(!on) // 처음부터 켜져 있으면(컴퓨터 화면) 화면을 열 때 바로 읽어 물을 것이 없다
+  const viewed = late ? viewing : null
   const month = firstMonth(today)
   const [state, setState] = useState<AiBriefState>(LOADING)
   const [readMonth, setReadMonth] = useState(month)
@@ -45,29 +54,34 @@ export function useAiBrief(today: string): AiBrief {
   // 달이 바뀌거나 [다시 읽기]·떠날 때 정리한다: 번호를 올려 그 전 읽기·만들기의 늦은 답을 버리고 타이머를 끈다.
   // StrictMode는 effect를 두 번 돌리므로 ref는 여기서 다시 세운다
   useEffect(() => {
+    if (!on) return
     requestNo.current += 1
     const id = requestNo.current
     waiting.current = false
     shown.current = null
-    void loadMonth(month).then((result) => {
+    const read = async () => {
+      const result = await loadMonth(month)
+      // undefined = 묻지 못함: 새로 열지 않는다(계속 실패하면 새로 열기를 되풀이한다). 리포트도 보이지 않고 [다시 읽기]에 맡긴다
+      const now = viewed !== null && result.kind === 'ok' ? await readViewedHospital().catch(() => undefined) : viewed
       if (id !== requestNo.current) return
-      if (result.kind === 'reauth') {
+      if (result.kind === 'reauth' || (now !== undefined && now !== viewed)) {
         location.reload()
         return
       }
-      if (result.kind === 'error') {
+      if (result.kind === 'error' || now === undefined) {
         setState({ kind: 'readError' })
         return
       }
       const { report, stale } = result.view
       shown.current = report
       setState(report === null ? { kind: 'none' } : { kind: 'report', report, stale })
-    })
+    }
+    void read()
     return () => {
       requestNo.current += 1
       clearInterval(timer.current)
     }
-  }, [month, readRound])
+  }, [month, readRound, on, viewed])
 
   const create = useCallback(() => {
     if (waiting.current) return

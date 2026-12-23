@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
 import { Icon } from '@/components/common/Icon'
+import { TodoRow } from '@/components/dashboard/phone/Todo'
 import { RISE, riseAt } from '@/components/dashboard/summary/rise'
 import { ds } from '@/components/ui/classes'
 import { expiryText, inventoryAlerts, type AlertRow } from '@/lib/inventory/alerts'
@@ -21,8 +22,10 @@ import type { InvItem } from '@/types/inventory'
  * side: 숫자가 있는 대시보드 오른쪽 칸 카드(ui-mockb AC-17204.1, design.md §5 6, 시안 .panel.attention): 주의 테두리 패널 하나 —
  * 제목 줄(상자 아이콘 · "재고" · "재고 탭에서 보기") → 두 칸 수(주문하세요 · 기한 가까움, 바탕 칸) → 목록 줄(이름 · 남은 수/기한) → [외 N개]. 690ms에 떠오른다.
  * 글 · 링크 · 줄 수는 지금 그대로다. 알림이 없으면(읽는 중 · 실패 · 0개) 아무것도 그리지 않는다
+ * look 'todo': 폰 대시보드 '챙길 것'의 한 줄(specs/phone-app AC-19307.1)
+ * phoneHidden: 768px 미만에서 숨긴다. 뼈대 위의 칸은 숫자가 오면 '챙길 것'으로 옮겨 가 화면이 튀므로 폰에서는 두지 않는다
  */
-type Props = { today: string; children?: ReactNode; side?: boolean }
+type Props = { today: string; children?: ReactNode; side?: boolean; look?: 'todo'; phoneHidden?: boolean }
 type Loaded = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; items: InvItem[] }
 
 const MAX_LINES = 4
@@ -97,12 +100,12 @@ function SideCard({ low, soon, rows }: { low: number; soon: number; rows: AlertR
   )
 }
 
-function Card({ low, soon, rows }: { low: number; soon: number; rows: AlertRow<InvItem>[] }) {
+function Card({ low, soon, rows, phoneHidden }: { low: number; soon: number; rows: AlertRow<InvItem>[]; phoneHidden: boolean }) {
   const titleId = useId()
   const shown = rows.slice(0, MAX_LINES)
   const more = rows.length - shown.length
   return (
-    <section aria-labelledby={titleId} className="border-t border-line-strong pt-4">
+    <section aria-labelledby={titleId} className={`border-t border-line-strong pt-4${phoneHidden ? ' max-md:hidden' : ''}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 id={titleId} className="text-subtitle font-semibold text-ink">
           재고
@@ -129,7 +132,16 @@ function Card({ low, soon, rows }: { low: number; soon: number; rows: AlertRow<I
   )
 }
 
-export function InventoryAlertCard({ today, children, side = false }: Props) {
+// 한 줄: "재고 주문 2개 · 기한 가까움 1개" + 앞 물품 둘(더 있으면 '외'). 0개인 쪽은 적지 않는다
+function InventoryTodo({ low, soon, rows }: { low: number; soon: number; rows: AlertRow<InvItem>[] }) {
+  const counts = [low > 0 && `주문 ${formatCount(low)}개`, soon > 0 && `기한 가까움 ${formatCount(soon)}개`].filter(Boolean).join(' · ')
+  const names = [...new Set(rows.map((row) => row.item.name))]
+  return (
+    <TodoRow href="/inventory" icon={<Icon name="box" size={16} />} tone="warning" title={`재고 ${counts}`} desc={`${names.slice(0, 2).join(' · ')}${names.length > 2 ? ' 외' : ''}`} />
+  )
+}
+
+export function InventoryAlertCard({ today, children, side = false, look, phoneHidden = false }: Props) {
   const [state, setState] = useState<Loaded>({ kind: 'loading' })
 
   useEffect(() => {
@@ -147,8 +159,9 @@ export function InventoryAlertCard({ today, children, side = false }: Props) {
   if (alerts === null || alerts.low + alerts.soon === 0) return <>{children}</>
 
   const rows = alerts.rows.filter((row) => !row.ordered)
+  if (look === 'todo') return <InventoryTodo low={alerts.low} soon={alerts.soon} rows={rows} />
   if (side) return <SideCard low={alerts.low} soon={alerts.soon} rows={rows} />
-  const card = <Card low={alerts.low} soon={alerts.soon} rows={rows} />
+  const card = <Card low={alerts.low} soon={alerts.soon} rows={rows} phoneHidden={phoneHidden} />
   if (children == null) {
     return (
       <div className="mb-12 max-md:mb-8 lg:grid lg:grid-cols-12 lg:gap-x-6">

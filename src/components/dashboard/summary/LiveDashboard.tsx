@@ -199,7 +199,7 @@ export function LiveDashboard({ today, isAdmin = false }: { today: string; isAdm
   if (drawn === null) {
     return (
       <>
-        <InventoryAlertCard today={today} />
+        <InventoryAlertCard today={today} phoneHidden />
         <DashboardSkeleton />
       </>
     )

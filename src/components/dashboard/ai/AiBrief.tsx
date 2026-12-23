@@ -11,10 +11,10 @@ import { briefGroups, compareMonths, longMonth, madeAtText, modelBasis, partialN
 import { errorInfo } from '@/lib/errors'
 import type { CardTag, ReportCard, ShownReport } from '@/types/aiReport'
 import { DEFAULT_HONORIFIC, type Honorific } from '@/types/clinicProfile'
-import { useAiBrief, type AiBriefState, type BriefFailCode } from './useAiBrief'
+import type { AiBrief as Brief, AiBriefState, BriefFailCode } from './useAiBrief'
 
 // 대시보드 AI 경영 리포트 요약(dashboard-ux REQ-2704·AC-2707.3, design.md §5, 시안 docs/mockups/dashboard-ux/index.html ai()). 글자는 명세가 이긴다(사용자 반영 ③).
-// 상태와 부르기는 useAiBrief가 맡고 여기서는 그리기만 한다. AI 글(summary·text·basis)은 JSX 글자로만 그린다(HTML로 넣지 않는다).
+// 상태와 부르기는 useAiBrief가 맡고(부르는 곳은 DataBoard) 여기서는 그리기만 한다. AI 글(summary·text·basis)은 JSX 글자로만 그린다(HTML로 넣지 않는다).
 // 오류 글·번호는 lib/errors.ts에서만 가져온다. 대시보드에서는 리포트가 없을 때만 만든다 — 다시 만들기는 AI 리포트 화면에서만(범위 밖).
 // 상자는 토큰만 쓴다: canvas 바탕 · 8px 모서리 · 안쪽 24px(폰 16px), 그라데이션·그림자·장식 없음(AC-2707.3)
 // 만들기 안내의 받는 사람은 병원 호칭이다(clinic-profile AC-6606.3). BitDashboard가 병원 정보에서 읽어 넘기고, 주지 않으면 '원장님'
@@ -264,9 +264,10 @@ function Body({
 /**
  * 대시보드 AI 경영 리포트 요약. today: 오늘 한국 날짜(YYYY-MM-DD) — 위 기준일(고른 날)과 상관없이 지난달(firstMonth(today))을 보인다.
  * honorific: 만들기 안내의 받는 사람(병원 호칭, AC-6606.3). 주지 않으면 '원장님'
+ * brief: 상태(useAiBrief). 놓는 쪽(DataBoard)이 쥔다 — 폭이 바뀌어 짜임이 달라져도 만들던 리포트가 끊기지 않게(specs/phone-app AC-19306.4)
  */
-export function AiBrief({ today, honorific = DEFAULT_HONORIFIC }: { today: string; honorific?: Honorific }) {
-  const { month, state, create, retryRead } = useAiBrief(today)
+export function AiBrief({ brief, today, honorific = DEFAULT_HONORIFIC }: { brief: Brief; today: string; honorific?: Honorific }) {
+  const { month, state, create, retryRead } = brief
   const titleId = useId()
   const report = state.kind === 'report' || state.kind === 'failed' ? state.report : null
   return (

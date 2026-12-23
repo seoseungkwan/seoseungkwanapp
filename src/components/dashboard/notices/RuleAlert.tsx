@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
+import { TodoRow } from '@/components/dashboard/phone/Todo'
 import { RISE, riseAt } from '@/components/dashboard/summary/rise'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
@@ -59,8 +60,15 @@ function Band({ tone, icon, title, body, link, href }: BandProps) {
   )
 }
 
-/** 띠 묶음 자리: 'top' = 대시보드 맨 위(아래 12px, 지금 그대로), 'below' = 숫자 카드 아래(위 21px, 시안 .q-band 540ms) */
-export type RulePlace = 'top' | 'below'
+/**
+ * 띠 묶음 자리: 'top' = 대시보드 맨 위(아래 12px, 지금 그대로), 'below' = 숫자 카드 아래(위 21px, 시안 .q-band 540ms),
+ * 'todo' = 폰 대시보드 '챙길 것'의 줄(specs/phone-app AC-19307.1, 띠 대신 한 줄씩 · 같은 주소)
+ */
+export type RulePlace = 'top' | 'below' | 'todo'
+
+const total = (counts: readonly number[]) => counts.reduce((sum, n) => sum + n, 0)
+// 고시 번호가 없는 글 하나는 '새 글'이다(띠 글 ruleView와 같다)
+const nounOf = (alerts: readonly { noticeNo: string | null }[]) => (alerts.length > 1 ? `새 고시 ${alerts.length}개` : alerts[0]?.noticeNo ? '새 고시' : '새 글')
 
 export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
   const desk = useDesk()
@@ -94,6 +102,32 @@ export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
   const showHuman = human !== null && human.length > 0
   const showChange = changes !== null && changes.length > 0
   if (!showHuman && !showChange) return null
+  const humanHref = showHuman && human.length === 1 ? noticeHref(human[0].id) : LIST_HREF
+  if (place === 'todo') {
+    return (
+      <>
+        {showHuman && (
+          <TodoRow
+            href={humanHref}
+            prefetch={false}
+            icon={<WarnIcon className="size-4 shrink-0" />}
+            tone="warning"
+            title="점검 규칙 직접 확인"
+            desc={`${nounOf(human)}${nounOf(human).endsWith('글') ? '이' : '가'} 규칙 ${total(human.map((row) => row.ruleCount))}개를 바꿨어요`}
+          />
+        )}
+        {showChange && (
+          <TodoRow
+            href={noticeHref(changes[0].id)}
+            prefetch={false}
+            icon={<SparkIcon className="shrink-0" />}
+            title="점검 규칙이 바뀌었어요"
+            desc={`${nounOf(changes)}로 규칙 ${total(changes.map((row) => row.changeCount))}개가 저절로 바뀌었어요`}
+          />
+        )}
+      </>
+    )
+  }
   return (
     <div className={place === 'below' ? 'mt-5.25 grid gap-2' : 'mb-3 grid gap-2'} {...riseAt(place === 'below' ? RISE.qBand : undefined)}>
       {showHuman && (
@@ -108,7 +142,7 @@ export function RuleAlert({ place = 'top' }: { place?: RulePlace }) {
           }
           action={
             // 하나면 그 글, 둘 이상이면 목록(기본값 10). 글자 단추 모양 + Q 띠 링크 색(text-q-link) + no-underline
-            <Link href={human.length === 1 ? noticeHref(human[0].id) : LIST_HREF} prefetch={false} className={`${ds.textButton.replace('text-accent', 'text-q-link')} no-underline`}>
+            <Link href={humanHref} prefetch={false} className={`${ds.textButton.replace('text-accent', 'text-q-link')} no-underline`}>
               글 보기
               <ArrowIcon />
             </Link>

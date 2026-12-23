@@ -41,29 +41,44 @@ export type RxGroupSectionProps = {
   uis: boolean
 }
 
-export function RxGroupSection({ today, day, days, groups, ptKey, uis }: RxGroupSectionProps) {
-  const titleId = useId()
-  const lines = Array.isArray(groups) ? groups.filter(({ key }) => key !== ptKey) : []
-  const noGroups = groups === 'pending' ? GROUPS_PENDING : groups === null ? GROUPS_UNREAD : (groups ?? []).length === 0 ? NO_GROUPS : null
-  if (uis || (noGroups === null && lines.length === 0)) return null
+/** 처방 묶음 줄의 값. why = 모르는 까닭. PC 카드와 폰 목록(phone/PhoneBoard)이 같이 쓴다 */
+export type RxLine = { key: string; name: string; patients: number | undefined; why: string }
 
+/** 그날 처방 묶음. null = 그릴 것 없음(의사랑 · 물리치료 묶음뿐), 글 = 묶음이 없는 까닭 */
+export function rxView({ day, days, groups, ptKey, uis }: Omit<RxGroupSectionProps, 'today'>): RxLine[] | string | null {
+  if (uis) return null
+  if (groups === 'pending') return GROUPS_PENDING
+  if (groups === null) return GROUPS_UNREAD
+  if ((groups ?? []).length === 0) return NO_GROUPS
   const row = days.findLast((d) => d.day === day)
+  const lines = (groups ?? [])
+    .filter(({ key }) => key !== ptKey)
+    .map(({ name, key }) => ({ key, name, patients: row?.groups.find((group) => group.id === key)?.patients, why: row === undefined ? NO_DATA : RELOAD }))
+  return lines.length === 0 ? null : lines
+}
+
+export const rxTitle = (today: string, day: string) => `${day === today ? '오늘' : longDate(day)} 처방 묶음`
+
+export function RxGroupSection({ today, ...props }: RxGroupSectionProps) {
+  const titleId = useId()
+  const view = rxView(props)
+  if (view === null) return null
+  const { day, days } = props
   return (
     <section aria-labelledby={titleId} className={DAILY} {...riseAt(RISE.daily)}>
       <div className={DAILY_HEAD}>
         <h2 id={titleId} className={ds.panelTitle}>
-          {`${day === today ? '오늘' : longDate(day)} 처방 묶음`}
+          {rxTitle(today, day)}
         </h2>
         <span className="text-small text-muted">{FROM_STATS}</span>
       </div>
       <div className={`${METRIC_ROW} auto-rows-fr`}>
-        {noGroups !== null && <EmptyMetric label="처방 묶음" text={noGroups} index={0} featured={false} className="col-span-6 max-md:col-span-2" />}
-        {lines.map(({ name, key }, i) => {
+        {typeof view === 'string' && <EmptyMetric label="처방 묶음" text={view} index={0} featured={false} className="col-span-6 max-md:col-span-2" />}
+        {(typeof view === 'string' ? [] : view).map(({ name, key, patients, why }, i) => {
           const at = i % COLUMNS
-          const patients = row?.groups.find((group) => group.id === key)?.patients
           // 이름은 묶음마다 다르지 않을 수 있어 열쇠와 차례로 가른다
           return patients === undefined ? (
-            <EmptyMetric key={`${key}-${i}`} label={name} text={row === undefined ? NO_DATA : RELOAD} index={at} featured={false} className={TALL} />
+            <EmptyMetric key={`${key}-${i}`} label={name} text={why} index={at} featured={false} className={TALL} />
           ) : (
             <MetricCard
               key={`${key}-${i}`}
@@ -102,23 +117,34 @@ function whyNoSales(isToday: boolean, sales: SalesCardProps['sales'], waiting: b
 
 const man = (won: number) => fmtMan(won / WON_PER_MAN)
 
-export function SalesCard({ today, day, sales, bitSales, waiting }: SalesCardProps) {
+/** 매출 칸의 값(만원, 원 미만처럼 버림)과 나눔 글. PC 카드와 폰 칸(phone/PhoneBoard)이 같이 쓴다. amount null = 모름(까닭 why) */
+export type SalesView = { label: string } & ({ amount: null; why: string } | { amount: number; pay: string | null; non: string | null })
+
+export function salesView({ today, day, sales, bitSales, waiting }: SalesCardProps): SalesView {
   const isToday = day === today
   const label = isToday ? '오늘 매출' : '매출'
   const value = (isToday ? bitSales : null) ?? sales?.get(day) ?? null
-  if (value === null) return <EmptyMetric label={label} text={whyNoSales(isToday, sales, waiting)} index={SALES_BEAT} featured />
+  if (value === null) return { label, amount: null, why: whyNoSales(isToday, sales, waiting) }
   const { total, pay, non } = value
+  const split = pay !== null && non !== null
+  // 버린 값을 넘긴다: 729.8을 넘기면 올라가는 숫자가 730을 지나 729로 내려온다
+  return { label, amount: Math.trunc(total / WON_PER_MAN), pay: split ? `급여 ${man(pay)}` : null, non: split ? `비급여 ${man(non)}` : null }
+}
+
+export function SalesCard(props: SalesCardProps) {
+  const view = salesView(props)
+  if (view.amount === null) return <EmptyMetric label={view.label} text={view.why} index={SALES_BEAT} featured />
   return (
     <MetricCard
-      label={label}
-      value={Math.trunc(total / WON_PER_MAN)} // 버린 값을 넘긴다: 729.8을 넘기면 올라가는 숫자가 730을 지나 729로 내려온다
+      label={view.label}
+      value={view.amount}
       format={fmtMan}
       unit="만원"
       compact
       sub={
-        pay === null || non === null ? undefined : (
+        view.pay === null ? undefined : (
           <>
-            <span className="whitespace-nowrap">{`급여 ${man(pay)} ·`}</span> <span className="whitespace-nowrap">{`비급여 ${man(non)}`}</span>
+            <span className="whitespace-nowrap">{`${view.pay} ·`}</span> <span className="whitespace-nowrap">{view.non}</span>
           </>
         )
       }

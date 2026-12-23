@@ -5,6 +5,7 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { DashboardHome } from '@/components/dashboard/briefing/DashboardHome'
 import { InventoryAlertCard } from '@/components/dashboard/inventory/InventoryAlertCard'
 import type { RulePlace } from '@/components/dashboard/notices/RuleAlert'
+import { PhoneHead } from '@/components/dashboard/phone/PhoneHead'
 import { sentenceNote } from '@/components/dashboard/summary/DailySection'
 import { DashboardAnalysis, type DashboardAnalysisProps } from '@/components/dashboard/summary/DashboardAnalysis'
 import { isConnected, type OlderDays, type SummarySource } from '@/components/dashboard/summary/source'
@@ -12,6 +13,7 @@ import { longDate, todayView } from '@/components/dashboard/summary/view'
 import type { WarrantyLook } from '@/components/dashboard/warranty/WarrantyNotice'
 import { useDemo } from '@/components/demo/useDemo'
 import { useHiddenTabs } from '@/components/shell/role'
+import { usePhone } from '@/components/shell/usePhone'
 import { useReadOnly } from '@/components/shell/viewing'
 import { Toast } from '@/components/ui/Toast'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
@@ -200,6 +202,8 @@ export function BitDashboard({
 }) {
   // 체험판에서 주 관리자가 끈 탭은 기능 목차에서도 뺀다(specs/demo AC-14009.5). 로그인한 사람의 목차는 관리자만 보는 탭이 있어도 그대로다
   const hiddenTabs = useHiddenTabs()
+  // 폰(768px 미만)은 숫자가 있을 때 머리와 몸(DataBoard 안)을 새 짜임으로 놓는다(specs/phone-app REQ-19306). 읽기 · 고른 날은 여기 그대로라 폭을 오가도 다시 읽지 않는다
+  const phone = usePhone()
   const hiddenFeatures = useDemo() ? hiddenTabs : undefined
   const [readStatus, setStatus] = useState(() => firstStatus(initial))
   // 새 처음 자료가 오면(저장 숫자 새로고침 성공) 그리는 중에 상태를 맞춘다 — 다시 놓지 않는다(AC-2701.8)
@@ -391,6 +395,7 @@ export function BitDashboard({
   // 머리말 숫자(ui-glow AC-17112.1): 고른 날 첫 숫자 칸('오늘 환자 수' · '환자 수')과 같은 값(todayView). 그날 줄이 없으면 null → 머리말 "대시보드"(AC-17112.3)
   const selectedPatients = status.kind === 'data' ? (todayView(selected, status.days).counts?.patients ?? null) : null
   const headline = selectedPatients === null ? null : { when: selected === today ? '오늘' : longDate(selected), count: selectedPatients }
+  const dates = { today, selected, onChange: changeDay, span: oldSpan }
   const analysis =
     status.kind === 'data' ? (
       <DataBoard
@@ -404,15 +409,32 @@ export function BitDashboard({
         emptyChip={emptyChip}
         emptyText={emptyText}
         emptyNote={emptyNote}
-        dateLine={<DateControl today={today} selected={selected} onChange={changeDay} span={oldSpan} />}
+        dateLine={<DateControl {...dates} />}
         rules={rules?.('below')}
         notice={noticeOf('card')}
+        todo={{ rules: rules?.('todo'), notice: noticeOf('todo') }}
         money={money}
         statsLink={showSales}
       />
     ) : (
       <DashboardAnalysis today={today} day={selected} source={source} {...look} />
     )
+
+  const head =
+    status.kind === 'data'
+      ? {
+          readAt: status.readAt,
+          savedAt,
+          reading: status.reading,
+          failed: status.code !== null,
+          onReread: readAgain,
+          bitReadable,
+          savedRefresh: refresh,
+          variant: isUis ? ('uisarang' as const) : ('bit' as const),
+          patients: headline,
+          action: isUis ? uisPull?.button : undefined,
+        }
+      : null
 
   // 올리기 칸(AC-8811.1·AC-8811.2·AC-8811.6): 의사랑 · 보는 중 아님에만 부른다. 시작 칸은 펼침, 숫자가 있으면 머리 줄 아래 접음
   const uploadLook: UisUploadLook | null = !isUis || readOnly ? null : status.kind === 'data' ? 'folded' : 'open'
@@ -435,19 +457,12 @@ export function BitDashboard({
         ) : (
           <>
             {/* 머리 줄(AC-2701.3·AC-2701.7): h1(ui-glow 숫자 머리말, eyebrow "대시보드") · 상태 · 시각 · 읽기 단추. 다시 읽기 실패·새로고침 실패·읽을 수 없음 안내는 바로 아래 */}
-            <StatusHeader
-              readAt={status.readAt}
-              savedAt={savedAt}
-              reading={status.reading}
-              failed={status.code !== null}
-              onReread={readAgain}
-              bitReadable={bitReadable}
-              savedRefresh={refresh}
-              variant={isUis ? 'uisarang' : 'bit'}
-              lastDay={isUis && initial.kind === 'data' ? latestDay(initial.days, today) : null}
-              patients={headline}
-              action={isUis ? uisPull?.button : undefined}
-            />
+            {head !== null &&
+              (phone ? (
+                <PhoneHead {...head} dates={dates} days={status.days} unreadable={status.unreadable} />
+              ) : (
+                <StatusHeader {...head} lastDay={isUis && initial.kind === 'data' ? latestDay(initial.days, today) : null} />
+              ))}
             {status.code !== null && (
               <RereadAlert
                 code={status.code}

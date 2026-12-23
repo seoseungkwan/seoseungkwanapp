@@ -1,14 +1,17 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { AiBrief } from '@/components/dashboard/ai/AiBrief'
+import { useAiBrief } from '@/components/dashboard/ai/useAiBrief'
 import { InventoryAlertCard } from '@/components/dashboard/inventory/InventoryAlertCard'
 import { NoticesCard } from '@/components/dashboard/notices/NoticesCard'
+import { AI_FOLD, PhoneBoard, type FoldState } from '@/components/dashboard/phone/PhoneBoard'
 import { DailySection } from '@/components/dashboard/summary/DailySection'
 import { FlowMoreCards, FlowTrendCard, useFlow } from '@/components/dashboard/summary/FlowSection'
 import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import { REST, RISE, riseAt } from '@/components/dashboard/summary/rise'
 import type { SummarySource } from '@/components/dashboard/summary/source'
+import { usePhone } from '@/components/shell/usePhone'
 import type { Honorific } from '@/types/clinicProfile'
 import type { DayPayload } from '@/types/payload'
 import { RxGroupSection, SalesCard, type SalesCardProps } from './MoneySection'
@@ -39,14 +42,33 @@ export type DataBoardProps = {
   rules?: ReactNode
   /** 오른쪽 칸 무상 수리 카드(WarrantyNotice look="card") */
   notice?: ReactNode
+  /** 폰의 '챙길 것' 줄(RuleAlert place="todo" · WarrantyNotice look="todo", specs/phone-app AC-19307.1) */
+  todo?: { rules?: ReactNode; notice?: ReactNode }
   /** 하루 분석 줄 끝 매출 카드의 값(spec dash-money REQ-18703) */
   money: Pick<SalesCardProps, 'sales' | 'bitSales' | 'waiting'>
   /** 환자 수 추이 카드의 "통계에서 보기"를 그리나(통계 탭이 숨겨진 계정이면 거짓, ui-mockb AC-17204.1). 없으면 그린다. 매출 카드도 같다(dash-money AC-18704.5) */
   statsLink?: boolean
 }
 
-export function DataBoard({ today, selected, days, source, honorific, uis, ptKey, emptyChip, emptyText, emptyNote, dateLine, rules, notice, money, statsLink = true }: DataBoardProps) {
+/**
+ * 768px 미만이면 폰 짜임(PhoneBoard), 아니면 지금 짜임이다. 고른 기간 · AI 리포트 · 폰에서 펼친 줄은 여기서 쥔다:
+ * 폰을 돌리거나 창 폭을 바꿔 짜임이 달라져도 사라지지 않게(specs/phone-app AC-19306.4, design.md 6절)
+ */
+export function DataBoard(props: DataBoardProps) {
+  const { today, selected, days, source, honorific, uis, ptKey, emptyChip, emptyText, emptyNote, dateLine, rules, notice, todo, money, statsLink = true } = props
+  const phone = usePhone()
   const flow = useFlow(today, source)
+  const [folds, setFolds] = useState<FoldState>({})
+  // AI 리포트는 넓은 화면이면 바로, 폰이면 그 줄을 처음 펼 때 읽는다. 한 번 읽기 시작했으면 폭이 바뀌어도 끄지 않는다(끄면 만들던 것이 끊긴다)
+  const [wideSeen, setWideSeen] = useState(!phone)
+  if (!phone && !wideSeen) setWideSeen(true)
+  const brief = useAiBrief(today, days.length > 0 && (wideSeen || AI_FOLD in folds))
+  const ai = days.length > 0 ? <AiBrief brief={brief} today={today} honorific={honorific} /> : null
+  if (phone) {
+    return (
+      <PhoneBoard today={today} selected={selected} days={days} source={source} uis={uis} ptKey={ptKey} rules={todo?.rules} notice={todo?.notice} money={money} statsLink={statsLink} flow={flow} ai={ai} folds={folds} onFolds={setFolds} />
+    )
+  }
   return (
     <>
       <DailySection
@@ -80,9 +102,9 @@ export function DataBoard({ today, selected, days, source, honorific, uis, ptKey
           <NoticesCard side />
         </div>
       </div>
-      {days.length > 0 && (
+      {ai !== null && (
         <div className="mt-4.25" {...riseAt(RISE.rest(REST.ai))}>
-          <AiBrief today={today} honorific={honorific} />
+          {ai}
         </div>
       )}
       <FlowMoreCards state={flow} uis={uis} />

@@ -3,6 +3,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useMemo, useState } from 'react'
 import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
+import { usePhone } from '@/components/shell/usePhone'
 import { addDays } from '@/lib/analytics/dates'
 import { addDay, addStart, blankDraft, draftOf, koreaNow, type RunPlan } from '@/lib/schedule/draft'
 import { occurrences } from '@/lib/schedule/expand'
@@ -12,6 +13,7 @@ import type { Draft, Occurrence, ScheduleView } from '@/types/schedule'
 import { EventDrawer, type EventDrawerState, type RunResult } from './EventDrawer'
 import { look } from './items'
 import { MonthView } from './MonthView'
+import { PhoneMonth, PhoneMonthHead } from './phone/PhoneMonth'
 import { ScheduleToolbar } from './ScheduleToolbar'
 import { TimeView, type DraftBox } from './TimeView'
 import { useSchedule } from './useSchedule'
@@ -23,7 +25,8 @@ import { useSchedule } from './useSchedule'
 // 새 일정 기본(기본값 12): 월 칸 빈 곳·[일정 추가]는 오늘이면 지금 다음 정각(23:00까지), 아니면 09:00 · 주·일 빈 시간은 누른 30분 칸 · `+ 하루 종일`은 하루 종일.
 // 저장은 이 화면이 한다: 칸이 넘긴 계획(onRun(plan))에 화면이 쥔 칸 값(state.draft)을 붙여 lib/storage/schedule을 부른다 — 보기 칸에서 시작한 반복 지우기는 새 값 null.
 // 되면 'ok'(칸이 스스로 닫고 확인 창도 닫는다) → 다시 읽기 · 짧은 알림(plan.notice). 실패는 종류만 돌려주고 칸이 그 글을 보인다.
-// 화면 글자는 requirements.md '화면 글자' 그대로다. 폰 전용 모양은 없다(사용자 규칙 2026-11-21) — 판은 최소 폭 900px로 옆으로 밀린다
+// 화면 글자는 requirements.md '화면 글자' 그대로다. 768px 미만이면 도구 줄 · 판 대신 폰 달력(phone/PhoneMonth)이다(specs/phone-app REQ-19310, 2026-12-23 승인):
+// 보기는 늘 월로 셈하고 고른 날은 anchor다. PC에서 고른 보기(chosen)는 건드리지 않는다
 
 const LOAD_FAILED = '일정을 불러오지 못했어요. 인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요.'
 const MINUTE_MS = 60_000
@@ -58,7 +61,9 @@ function send(client: SupabaseClient, plan: RunPlan, draft: Draft | null): Promi
 
 export function ScheduleScreen() {
   const { today, nowMin } = useClock()
-  const [view, setView] = useState<ScheduleView>('month')
+  const phone = usePhone()
+  const [chosen, setView] = useState<ScheduleView>('month')
+  const view = phone ? 'month' : chosen
   const [anchor, setAnchor] = useState(today)
   const [drawer, setDrawer] = useState<EventDrawerState | null>(null)
   const { notice, say } = useShortNotice()
@@ -127,6 +132,8 @@ export function ScheduleScreen() {
   } else if (events === null) {
     // 처음 읽는 동안: 빈 달 카드를 띄우지 않고 판 자리만 둔다(글 없음 — 시안에 읽는 중 글이 없다)
     body = <div data-loading="" aria-busy="true" className="h-150 rounded-control border border-line bg-surface" />
+  } else if (phone) {
+    body = <PhoneMonth picked={anchor} today={today} occs={occs} loading={loading} onPick={setAnchor} onOpen={openDetail} />
   } else if (view === 'month') {
     body = (
       <MonthView anchor={anchor} today={today} occs={occs} loading={loading} onOpen={openDetail} onAdd={addOn} onGoDay={goDay} onAddButton={addFromButton} />
@@ -152,14 +159,18 @@ export function ScheduleScreen() {
 
   return (
     <div data-wide-page="" className="grid gap-3">
-      <ScheduleToolbar
-        view={view}
-        anchor={anchor}
-        onToday={() => setAnchor(today)}
-        onStep={(dir) => setAnchor(step(view, anchor, dir))}
-        onView={setView}
-        onAdd={addFromButton}
-      />
+      {phone ? (
+        <PhoneMonthHead picked={anchor} today={today} onPick={setAnchor} onAdd={addOn} />
+      ) : (
+        <ScheduleToolbar
+          view={view}
+          anchor={anchor}
+          onToday={() => setAnchor(today)}
+          onStep={(dir) => setAnchor(step(view, anchor, dir))}
+          onView={setView}
+          onAdd={addFromButton}
+        />
+      )}
       {body}
       {drawer === null ? null : (
         <EventDrawer

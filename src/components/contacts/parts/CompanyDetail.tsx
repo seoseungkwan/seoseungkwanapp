@@ -6,6 +6,7 @@ import { categoryLabel } from '@/lib/contacts/categories'
 import { FIELD_LABELS, homepageHref, wonText } from '@/lib/contacts/fields'
 import { warrantyState } from '@/lib/contacts/warranty'
 import type { Company, CompanyFields, ContactBook, Equipment, EquipmentFields, Person, PersonFields, Repair, RepairFields } from '@/types/contacts'
+import { CallCompany, PHONE_CARD, PhonePerson, PhoneTop } from '../phone/PhoneCompany'
 import { CopyButton } from './CopyButton'
 import { DeleteDialog, deleteNotice } from './DeleteDialog'
 import { ExternalIcon, PlusIcon } from './icons'
@@ -20,6 +21,7 @@ import { WarrantyChip } from './WarrantyChip'
 // 적힌 칸만 줄로 보이고, 계좌·사이트 비밀번호는 [보기]를 누른 칸만 값이 보인다(업체를 바꾸면 다시 가림 = 업체 id로 새로 그림).
 // 담당자·장비·수리 기록은 그 자리 칸에서 고치고(한 번에 하나), 업체·장비 지우기만 확인 창으로 한 번 더 묻는다. 저장·지우기는 콜백이 하고 답(SaveResult)만 받는다.
 // 보는 중(admin-view AC-8011.1)에는 [고치기]·[지우기]·더하기 단추를 그리지 않는다(WriteOnly) — 적힌 칸·[보기]·[복사]는 그대로라 사이트 비밀번호도 보인다(사용자 "비밀번호도 보이기")
+// phone(specs/phone-app REQ-19311, 768px 미만): 같은 칸 · 확인 창 · 저장을 쓰고 모양만 바꾼다 — 위 줄 [‹] 이름 [고치기], [대표 전화 걸기], 묶음마다 카드, 업체 지우기는 맨 아래
 
 export type CompanyDetailProps = {
   book: ContactBook
@@ -37,6 +39,8 @@ export type CompanyDetailProps = {
   onDeleteRepair(repairId: string): Promise<SaveResult>
   /** 짧은 알림 글(저장했어요. · 담당자를 지웠어요. · 수리 기록을 지웠어요. · {이름}을(를) 지웠어요.) */
   onNotice(text: string): void
+  /** 폰 업체 화면이면 [‹] 목록으로 가는 길 */
+  phone?: { onBack(): void }
 }
 
 /** 열린 그 자리 칸(하나만). id null = 더하기 */
@@ -58,9 +62,9 @@ function repairsOf(repairs: readonly Repair[], equipmentId: string): Repair[] {
     .map(({ repair }) => repair)
 }
 
-function SectionHead({ title, count, action }: { title: string; count?: number; action: ReactNode }) {
+function SectionHead({ title, count, action, phone }: { title: string; count?: number; action: ReactNode; phone: boolean }) {
   return (
-    <div className="flex items-center justify-between gap-2 border-b border-line-strong pb-1.5">
+    <div className={`flex items-center justify-between gap-2 ${phone ? '' : 'border-b border-line-strong pb-1.5'}`}>
       <h3 className="text-subtitle font-semibold text-ink">
         {title}
         {count !== undefined && (
@@ -99,7 +103,10 @@ function Detail({
   onSaveRepair,
   onDeleteRepair,
   onNotice,
+  phone,
 }: CompanyDetailProps) {
+  const onPhone = phone !== undefined
+  const card = onPhone ? PHONE_CARD : 'contents' // PC는 틀 없이. 같은 div라 폰을 돌려도 적던 칸이 남는다
   const [open, setOpen] = useState<OpenForm | null>(null)
   const [asking, setAsking] = useState<Asking | null>(null)
   const people = book.people.filter((p) => p.companyId === company.id)
@@ -132,38 +139,43 @@ function Detail({
       <SectionHead
         title="담당자"
         count={people.length}
+        phone={onPhone}
         action={
           <WriteOnly>
             <AddButton label="담당자 더하기" text="담당자" onClick={() => setOpen({ kind: 'person', id: null })} />
           </WriteOnly>
         }
       />
-      {people.length > 0 && (
-        <ul className="list-none">
-          {people.map((person) => (
-            <li key={person.id}>
-              {isOpen('person', person.id) ? (
-                personForm(person)
-              ) : (
-                <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 border-b border-line py-2">
-                  <div className="min-w-0">
-                    <b className="font-semibold text-ink">{person.name}</b>
-                    {person.role !== '' && <span className="ml-2 text-small text-muted">{person.role}</span>}
+      <div className={card}>
+        {people.length > 0 && (
+          <ul className="list-none">
+            {people.map((person) => (
+              <li key={person.id}>
+                {isOpen('person', person.id) ? (
+                  personForm(person)
+                ) : onPhone ? (
+                  <PhonePerson person={person} onEdit={() => setOpen({ kind: 'person', id: person.id })} />
+                ) : (
+                  <div className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 border-b border-line py-2">
+                    <div className="min-w-0">
+                      <b className="font-semibold text-ink">{person.name}</b>
+                      {person.role !== '' && <span className="ml-2 text-small text-muted">{person.role}</span>}
+                    </div>
+                    {person.mobile !== '' ? <PhoneNumber value={person.mobile} /> : <span />}
+                    <WriteOnly>
+                      <button type="button" aria-label={`${person.name} 고치기`} onClick={() => setOpen({ kind: 'person', id: person.id })} className={look.textButtonMuted}>
+                        고치기
+                      </button>
+                    </WriteOnly>
                   </div>
-                  {person.mobile !== '' ? <PhoneNumber value={person.mobile} /> : <span />}
-                  <WriteOnly>
-                    <button type="button" aria-label={`${person.name} 고치기`} onClick={() => setOpen({ kind: 'person', id: person.id })} className={look.textButtonMuted}>
-                      고치기
-                    </button>
-                  </WriteOnly>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {people.length === 0 && !addingPerson && <p className={noneText}>담당자가 없어요.</p>}
-      {addingPerson && personForm(null)}
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {people.length === 0 && !addingPerson && <p className={noneText}>담당자가 없어요.</p>}
+        {addingPerson && personForm(null)}
+      </div>
     </section>
   )
 
@@ -172,6 +184,7 @@ function Detail({
     <section aria-label="업체 정보" className="min-w-0">
       <SectionHead
         title="업체 정보"
+        phone={onPhone}
         action={
           <WriteOnly>
             <button type="button" aria-label="업체 정보 고치기" onClick={onEdit} className={look.textButtonMuted}>
@@ -180,7 +193,9 @@ function Detail({
           </WriteOnly>
         }
       />
-      <CompanyInfo company={company} />
+      <div className={card}>
+        <CompanyInfo company={company} withPhone={onPhone} />
+      </div>
     </section>
   )
 
@@ -210,36 +225,40 @@ function Detail({
       <SectionHead
         title="장비"
         count={equipment.length}
+        phone={onPhone}
         action={
           <WriteOnly>
             <AddButton label="장비 더하기" text="장비" onClick={() => setOpen({ kind: 'equipment', id: null })} />
           </WriteOnly>
         }
       />
-      {equipment.map((item) => (
-        <article key={item.id} aria-label={item.name} className="border-b border-line pt-3 pb-3.5">
-          {isOpen('equipment', item.id) ? (
-            equipmentForm(item)
-          ) : (
-            <EquipmentBlock
-              item={item}
-              today={today}
-              repairs={repairsOf(book.repairs, item.id)}
-              onEdit={() => setOpen({ kind: 'equipment', id: item.id })}
-              onAddRepair={() => setOpen({ kind: 'repair', equipmentId: item.id, id: null })}
-              onEditRepair={(repair) => setOpen({ kind: 'repair', equipmentId: item.id, id: repair.id })}
-              repairForm={(repair) => (isOpen('repair', repair?.id ?? null, item.id) ? repairForm(item, repair) : null)}
-            />
-          )}
-        </article>
-      ))}
-      {equipment.length === 0 && !addingEquipment && <p className={noneText}>장비가 없어요. 수리·관리하는 기계가 있으면 더해요.</p>}
-      {addingEquipment && <div className="border-b border-line pt-1 pb-3.5">{equipmentForm(null)}</div>}
+      <div className={card}>
+        {equipment.map((item) => (
+          <article key={item.id} aria-label={item.name} className="border-b border-line pt-3 pb-3.5">
+            {isOpen('equipment', item.id) ? (
+              equipmentForm(item)
+            ) : (
+              <EquipmentBlock
+                item={item}
+                today={today}
+                repairs={repairsOf(book.repairs, item.id)}
+                onEdit={() => setOpen({ kind: 'equipment', id: item.id })}
+                onAddRepair={() => setOpen({ kind: 'repair', equipmentId: item.id, id: null })}
+                onEditRepair={(repair) => setOpen({ kind: 'repair', equipmentId: item.id, id: repair.id })}
+                repairForm={(repair) => (isOpen('repair', repair?.id ?? null, item.id) ? repairForm(item, repair) : null)}
+              />
+            )}
+          </article>
+        ))}
+        {equipment.length === 0 && !addingEquipment && <p className={noneText}>장비가 없어요. 수리·관리하는 기계가 있으면 더해요.</p>}
+        {addingEquipment && <div className="border-b border-line pt-1 pb-3.5">{equipmentForm(null)}</div>}
+      </div>
     </section>
   )
 
   return (
     <div className="min-w-0">
+      {phone && <PhoneTop name={company.name} onBack={phone.onBack} onEdit={onEdit} />}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <span className={look.chipNeutral}>{categoryLabel(company.category)}</span>
@@ -250,18 +269,21 @@ function Detail({
             </p>
           )}
         </div>
-        <WriteOnly>
-          <div className="flex gap-2">
-            <button type="button" aria-label={`${company.name} 고치기`} onClick={onEdit} className={look.buttonSmall}>
-              고치기
-            </button>
-            <button type="button" aria-label={`${company.name} 지우기`} onClick={() => setAsking({ kind: 'company' })} className={look.dangerSmall}>
-              지우기
-            </button>
-          </div>
-        </WriteOnly>
+        {!onPhone && (
+          <WriteOnly>
+            <div className="flex gap-2">
+              <button type="button" aria-label={`${company.name} 고치기`} onClick={onEdit} className={look.buttonSmall}>
+                고치기
+              </button>
+              <button type="button" aria-label={`${company.name} 지우기`} onClick={() => setAsking({ kind: 'company' })} className={look.dangerSmall}>
+                지우기
+              </button>
+            </div>
+          </WriteOnly>
+        )}
       </div>
-      {company.phone !== '' && (
+      {onPhone && <CallCompany phone={company.phone} />}
+      {!onPhone && company.phone !== '' && (
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-line py-3">
           <span className="w-26 text-small text-muted">대표 전화</span>
           <PhoneNumber value={company.phone} big />
@@ -274,6 +296,13 @@ function Detail({
         </div>
         <div className="grid min-w-0 content-start gap-8">{equipmentSection}</div>
       </div>
+      {onPhone && (
+        <WriteOnly>
+          <button type="button" aria-label={`${company.name} 지우기`} onClick={() => setAsking({ kind: 'company' })} className={`mt-8 w-full h-11! ${look.dangerSmall}`}>
+            업체 지우기
+          </button>
+        </WriteOnly>
+      )}
       {asking?.kind === 'company' && (
         <DeleteDialog
           target={{ kind: 'company', name: company.name, people: people.length, equipment: equipment.length, repairs: repairCount }}
@@ -315,10 +344,12 @@ const INFO_ROWS: readonly (readonly [InfoKey, InfoKind])[] = [
   ['memo', 'memo'],
 ]
 
-function CompanyInfo({ company }: { company: Company }) {
+/** withPhone: 폰은 대표 전화 줄이 따로 없어(걸기 단추뿐) 번호를 첫 줄에 적는다 */
+function CompanyInfo({ company, withPhone }: { company: Company; withPhone: boolean }) {
   const [shown, setShown] = useState<ReadonlySet<InfoKey>>(new Set())
   const rows = INFO_ROWS.filter(([key]) => company[key] !== '')
-  if (rows.length === 0) return <p className={noneText}>적힌 정보가 없어요. [고치기]로 채워요.</p>
+  const phoneRow = withPhone && company.phone !== ''
+  if (rows.length === 0 && !phoneRow) return <p className={noneText}>적힌 정보가 없어요. [고치기]로 채워요.</p>
   const toggle = (key: InfoKey) =>
     setShown((prev) => {
       const next = new Set(prev)
@@ -329,6 +360,14 @@ function CompanyInfo({ company }: { company: Company }) {
 
   return (
     <dl>
+      {phoneRow && (
+        <div className="grid grid-cols-[104px_minmax(0,1fr)] items-baseline gap-x-3 border-b border-line py-2.25">
+          <dt className="text-small text-muted">{FIELD_LABELS.company.phone}</dt>
+          <dd className="min-w-0">
+            <PhoneNumber value={company.phone} />
+          </dd>
+        </div>
+      )}
       {rows.map(([key, kind]) => {
         const label = FIELD_LABELS.company[key]
         const value = company[key]
