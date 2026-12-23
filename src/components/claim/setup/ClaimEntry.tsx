@@ -9,11 +9,16 @@ import { Icon } from '@/components/common/Icon'
 import { useReadOnly, ViewWritable } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
+import { compareVersions } from '@/lib/bridge/handshake'
+import { PHONE_HELPER } from '@/lib/bridge/versions'
 import { canReachHelper, helperLinkKind } from '@/lib/helperLink/connect'
+import { createPhoneKeys } from '@/lib/phoneLink/keys'
+import { createPhoneServer } from '@/lib/phoneLink/server'
+import { createTicker } from '@/workers/tickClient'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
 import { claimHead, ClaimNav } from '../ClaimNav'
-import { ClaimScreen, type DatePick } from '../ClaimScreen'
+import { ClaimScreen, type DatePick, type PhoneParts } from '../ClaimScreen'
 import { STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
@@ -53,10 +58,18 @@ function titleOf(headline: ClaimHeadline | null) {
       )
     case 'plain':
       return STEP_LABELS.memo
+    case 'phone':
+      return <>폰에서 넣는 중 · <Accent>{headline.done} / {headline.total}명</Accent></>
     default:
       return STEP_LABELS[headline.kind]
   }
 }
+
+/** PC 청구 탭의 폰 카드 부품(specs/phone-memo design.md 4-4): 짝 열쇠는 이 브라우저 IndexedDB, 서버는 RPC, 시계는 Worker */
+const phoneParts: PhoneParts = () => ({ keys: createPhoneKeys(), server: createPhoneServer(), makeTicks: () => createTicker() })
+/** 폰 카드는 도우미가 PHONE_HELPER 이상이고 관리자가 다른 의원을 보는 중이 아닐 때만(AC-19115.2 · AC-19113.3) */
+const phonePartsFor = (helperVersion: string | undefined, readOnly: boolean): PhoneParts | undefined =>
+  !readOnly && helperVersion !== undefined && compareVersions(helperVersion, PHONE_HELPER) >= 0 ? phoneParts : undefined
 
 const frameClass = claimHead
 /** 연결을 확인하는 동안의 한 줄(AC-9313.2) */
@@ -161,6 +174,9 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   const [headline, setHeadline] = useState<ClaimHeadline | null>(null)
   /** 청구 화면이 알린 날짜 고르기 단추(ui-mockb AC-17207.1). 날짜 고르기 · 입력 중이면 없다 */
   const [datePick, setDatePick] = useState<DatePick | null>(null)
+  /** 청구 화면이 준 결과 · 메모 칸의 작은 단추 "폰"(phone-memo design.md 4-4) */
+  const [phoneButton, setPhoneButton] = useState<ReactNode | null>(null)
+  const readOnly = useReadOnly()
   /** 메모 설정 파일을 저장할 때마다 오른다: 청구 화면이 불러온 청구를 새 설정으로 다시 점검한다(AC-16203.5) */
   const [settingsTick, setSettingsTick] = useState(0)
   // hello가 오류 번호로 끝나 연결 중에 멈췄어도 비트 PC 연결로(거기서 번호와 [다시 확인]을 보인다)
@@ -231,7 +247,16 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
     </button>
   )
 
-  const navOf = (steps: ReactNode) => <ClaimNav current="/claim" steps={steps} aside={pickButton || undefined} />
+  const shownPhone = state === 'ready' || keep ? phoneButton : null
+  // 둘 다 있을 때만 묶는다: 날짜 단추 하나일 때는 지금 모양 그대로
+  const aside =
+    pickButton && shownPhone ? (
+      <span className="flex flex-wrap items-center gap-2">
+        {shownPhone}
+        {pickButton}
+      </span>
+    ) : (pickButton || shownPhone || undefined)
+  const navOf = (steps: ReactNode) => <ClaimNav current="/claim" steps={steps} aside={aside} />
   // 청구 화면이 서 있으면 그 화면이 단계 줄과 함께 나눔 단추를 그린다(AC-18510.3)
   const screenOn = (state === 'ready' || keep) && channel !== null
 
@@ -258,6 +283,8 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             nav={navOf}
             reconnect={reconnect}
             settingsTick={settingsTick}
+            phone={phonePartsFor(hello?.helperVersion, readOnly)}
+            onPhoneButton={setPhoneButton}
           />
         ) : (
           <ErrorCard code="E-RULES-LOAD-FAILED" />

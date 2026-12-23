@@ -3293,6 +3293,38 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     expect(screen.queryByRole('heading', { name: '폰으로 넣기' })).toBeNull()
   })
 
+  it('AC-19109.5 폰이 시킨 입력 중에는 제목을 phone 종류(넣은 수 · 모두 수)로 알린다', async () => {
+    const link = bridge()
+    const { make } = await phoneParts(true)
+    const worker = fakeWorker({
+      phoneOpen: (m) => ({ type: 'phoneOpen', ask: m.ask, ok: true, cmd: { k: 'input', day: '2026-10-28', count: 7 } }),
+      phoneSeal: (m) => ({ type: 'phoneSeal', ask: m.ask, ok: true, sealed: SEALED }),
+      buildInputBatch: (m) => ({ type: 'inputStart', run: m.run, ok: true, count: 7, askPc: false }),
+    })
+    const onHeadline = vi.fn()
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={make} onHeadline={onHeadline} />)
+    await waitFor(() => expect(onHeadline).toHaveBeenLastCalledWith({ kind: 'phone', done: 0, total: 7 }), { timeout: 4000 })
+    expect(worker.of('buildInputBatch').at(-1)).toMatchObject({ phone: true })
+  })
+
+  it('AC-19112.1 결과 칸에서는 onPhoneButton으로 "폰" 단추를 주고, 누르면 떠 있는 카드가 열린다. 날짜 칸이면 null', async () => {
+    const link = bridge()
+    const { make } = await phoneParts(false)
+    const onPhoneButton = vi.fn()
+    const channel = claimChannel(fakeWorker())
+    render(<ClaimScreen channel={channel} call={phoneCall(link, []) as never} stream={link.stream as never} phone={make} onPhoneButton={onPhoneButton} />)
+    await screen.findByRole('heading', { name: '폰으로 넣기' })
+    expect(onPhoneButton).toHaveBeenLastCalledWith(null)
+    await userEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    await waitFor(() => expect(onPhoneButton.mock.calls.at(-1)?.[0]).not.toBeNull())
+    expect(screen.queryByRole('dialog', { name: '폰으로 넣기' })).toBeNull()
+    const holder = render(<>{onPhoneButton.mock.calls.at(-1)?.[0]}</>)
+    await userEvent.click(within(holder.container).getByRole('button', { name: '폰' }))
+    const dialog = await screen.findByRole('dialog', { name: '폰으로 넣기' })
+    expect(within(dialog).getByRole('button', { name: '폰 연결하기' })).toBeTruthy()
+  })
+
   it('AC-19107.1 폰이 불러오지 않은 날의 목록을 부르면 그날만 불러온 뒤 목록을 잠가 보내고 날짜 칸에 머문다', async () => {
     const link = bridge()
     const { make, server } = await phoneParts(true)

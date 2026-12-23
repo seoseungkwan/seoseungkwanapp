@@ -798,9 +798,15 @@ export function ClaimScreen({
   const hasFindings = (view?.groups.length ?? 0) > 0
   const onDates = !showResult && !showMemo
   const current = flowStep(showMemo ? 'memo' : showResult ? 'result' : 'dates', memoStage)
+  // 폰이 시킨 입력 중에는 제목이 넣은 수다(AC-19109.5)
+  const phoneRun = phoneView.k === 'on' ? phoneView.run : null
+  const phoneDone = phoneRun?.done ?? null
+  const phoneTotal = phoneRun?.total ?? null
   useEffect(() => {
-    onHeadline?.(verifying ? null : current === 'memo' ? memoTitle : { kind: current })
-  }, [onHeadline, verifying, current, memoTitle])
+    if (verifying) return void onHeadline?.(null)
+    if (phoneDone !== null && phoneTotal !== null) return void onHeadline?.({ kind: 'phone', done: phoneDone, total: phoneTotal })
+    onHeadline?.(current === 'memo' ? memoTitle : { kind: current })
+  }, [onHeadline, verifying, current, memoTitle, phoneDone, phoneTotal])
   useEffect(() => () => onHeadline?.(null), [onHeadline])
   // 날짜 고르기 단추는 단계 줄의 [날짜 고르기]와 같은 길이다(입력 중에는 단계 줄처럼 막는다)
   const pickLabel = !verifying && view && !onDates && current !== 'input' ? periodText(view.period) : null

@@ -9,4 +9,5 @@ export const STEP_LABELS = {
 } as const
 
 export type FlowStep = keyof typeof STEP_LABELS
-export type ClaimHeadline = { kind: Exclude<FlowStep, 'memo'> } | MemoHeadline
+/** phone = 폰이 시킨 입력 중(specs/phone-memo AC-19109.5): "폰에서 넣는 중 · {done} / {total}명" */
+export type ClaimHeadline = { kind: Exclude<FlowStep, 'memo'> } | MemoHeadline | { kind: 'phone'; done: number; total: number }
