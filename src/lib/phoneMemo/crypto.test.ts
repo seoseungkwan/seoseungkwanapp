@@ -3,6 +3,7 @@ import {
   approvalText,
   contentHash,
   deriveKey,
+  erpApprovalText,
   formatCode,
   fromB64,
   isPublicKey,
@@ -16,8 +17,10 @@ import {
   publicOf,
   seal,
   signApproval,
+  signErpApproval,
   toB64,
   verifyApproval,
+  verifyErpApproval,
   type HashItem,
 } from './crypto'
 
@@ -193,6 +196,40 @@ describe('AC-19102.4 승인 서명', () => {
     expect(sig).toMatch(/^[A-Za-z0-9+/]{86}==$/)
     expect(fromB64(sig)!.length).toBe(64)
     expect(await verifyApproval(await publicOf(signer.publicKey), APPROVAL, sig)).toBe(true)
+  })
+})
+
+// specs/phone-erp design.md 3절 시험 값(지어낸 값). 도우미 C# 시험도 같은 값을 본다
+const ERP_JOB = '{"v":1,"id":"perp-vec-1","hospital":"샘플정형외과의원","source":"bit","madeAt":1766399990000,"cells":[{"j":1,"box":"환자현황","row":"신환"},{"j":2,"field":"예약 부도"}],"days":[{"date":"2025-12-22","zero":false,"values":["12",null]}]}'
+const ERP = { link: LINK, institution: '12345678', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', job: ERP_JOB }
+const ERP_PUB = 'BPvN42Q1N1Oq9TpfDFfiFqbPTud9rZ9YjvOwNNl7aKyezF+eyp6vkByCZk8xuBNOHzmslYejSsJt+uAxtJcyA1E='
+const ERP_SIG = 'SBc9PQxlvwOnEs1Yqy7sssQLPHvdAVhGrJ8p4j3eguFFJIEK13OvrNSdzumzsIWoigLNDGLADgc4kS0ylvrAgQ=='
+
+describe('AC-19403.2 ERP 채우기 승인 서명', () => {
+  it('AC-19403.2 서명 글은 머리 · 짝 id · 기관기호 · 때 · 한 번 값 · 쪽지 글 SHA-256이다', async () => {
+    expect((await erpApprovalText(ERP)).split('\n')).toEqual(['ssk-phone-erp/1', LINK, '12345678', '1766400000000', 'AAECAwQFBgcICQoLDA0ODw==', 'dc641ff0d8957a346f87824dd3ecea28da09962da4caa8764c0057840dcd3505'])
+  })
+
+  it('AC-19403.2 시험 서명이 맞고 쪽지 글이 한 자라도 다르거나 짝 · 기관기호 · 때가 다르면 틀리다', async () => {
+    expect(await verifyErpApproval(ERP_PUB, ERP, ERP_SIG)).toBe(true)
+    expect(await verifyErpApproval(ERP_PUB, { ...ERP, job: ERP_JOB.replace('"12"', '"13"') }, ERP_SIG)).toBe(false)
+    expect(await verifyErpApproval(ERP_PUB, { ...ERP, job: `${ERP_JOB} ` }, ERP_SIG)).toBe(false)
+    expect(await verifyErpApproval(ERP_PUB, { ...ERP, link: LINK.replace('6f1c', '6f1d') }, ERP_SIG)).toBe(false)
+    expect(await verifyErpApproval(ERP_PUB, { ...ERP, institution: '12345679' }, ERP_SIG)).toBe(false)
+    expect(await verifyErpApproval(ERP_PUB, { ...ERP, at: '1766400000001' }, ERP_SIG)).toBe(false)
+    expect(await verifyErpApproval(SIGN_KEY, ERP, ERP_SIG)).toBe(false)
+  })
+
+  it('AC-19403.2 청구메모 승인 서명과 서로 바꿔 쓸 수 없다', async () => {
+    const signer = await makeSigner()
+    const pub = await publicOf(signer.publicKey)
+    const erp = await signErpApproval(signer.privateKey, ERP)
+    expect(erp).toMatch(/^[A-Za-z0-9+/]{86}==$/)
+    expect(await verifyErpApproval(pub, ERP, erp)).toBe(true)
+    // 같은 글을 목록으로 서명해도 머리가 달라 틀리다
+    const memo = await signApproval(signer.privateKey, { link: LINK, institution: ERP.institution, at: ERP.at, nonce: ERP.nonce, all: [ERP_JOB] })
+    expect(await verifyErpApproval(pub, ERP, memo)).toBe(false)
+    expect(await verifyApproval(pub, { link: LINK, institution: ERP.institution, at: ERP.at, nonce: ERP.nonce, all: [ERP_JOB] }, erp)).toBe(false)
   })
 })
 

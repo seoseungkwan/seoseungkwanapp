@@ -1118,6 +1118,43 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '고칠 사람을 PC 청구 탭에서 찾지 못했어요',
     fix: '고친 글을 복사해 두고 [취소]나 [되돌리기]를 누른 뒤, 그날 메모를 다시 불러와 고쳐 주세요.',
   },
+  // 폰으로 ERP 마감일지 채우기(specs/phone-erp design.md 8절)
+  'E-PHONE-ERP-SETUP': {
+    what: 'ERP 마감 코드 설정이 아직 없어요',
+    fix: '컴퓨터에서 ERP 마감 › 코드 설정을 먼저 저장해 주세요. 그 뒤 폰에서 다시 불러올 수 있어요.',
+  },
+  'E-PHONE-ERP-HELPER': {
+    what: '비트 PC 도우미가 아직 옛 판이에요',
+    fix: '비트 PC를 켜 두면 도우미가 저절로 새 판으로 바뀌어요. 10분쯤 뒤 PC 청구 탭을 새로 고친(F5) 다음 다시 해 주세요.',
+  },
+  'E-PHONE-ERP-OLD': {
+    what: '비트 PC가 이 일에 답하지 않아요',
+    fix: '비트 PC 청구 탭을 새로 고친(F5) 뒤 다시 해 주세요. 웹앱이 새 판으로 바뀌기 전에 열어 둔 화면은 답하지 못해요.',
+  },
+  'E-PHONE-ERP-BUSY': {
+    what: '비트 PC가 이미 ERP를 채우고 있어요',
+    fix: 'PC의 ERP 창에서 끝나거나 멈춘 뒤 다시 해 주세요.',
+  },
+  'E-PHONE-ERP-OPEN': {
+    what: '비트 PC에서 ERP 창을 열지 못했어요',
+    fix: '그 PC에 열려 있는 ERP 창을 닫고 다시 해 주세요. 계속되면 그 PC에 크롬이나 엣지가 깔려 있는지 확인해 주세요.',
+  },
+  'E-PHONE-ERP-CHANGED': {
+    what: '숫자를 본 지 오래됐거나 PC가 새로 열려 채우지 않았어요',
+    fix: '숫자를 다시 불러와 확인한 뒤 [채우고 저장]을 눌러 주세요.',
+  },
+  'E-PHONE-ERP-SIGN': {
+    what: '폰에서 누른 것을 도우미가 확인하지 못해 채우지 않았어요',
+    fix: '폰과 PC의 시계가 맞는지 보고 숫자를 다시 불러와 눌러 주세요. 계속되면 폰 연결을 끊고 다시 지어 주세요.',
+  },
+  'E-PHONE-ERP-LOST': {
+    what: '끝까지 채웠는지 확인하지 못했어요',
+    fix: '비트 PC의 ERP 창이 닫혔거나 답이 없어요. ERP에서 그날 마감일지를 열어 저장됐는지 확인해 주세요.',
+  },
+  'E-ERP-WINDOW': {
+    what: '도우미가 새 판으로 바뀌기 전에 연 ERP 창이 있어요',
+    fix: '그 ERP 창을 닫고 다시 해 주세요.',
+  },
   'E-BIT-LIST-WINDOW': {
     what: '비트 내원내역 창을 찾지 못했어요',
     fix: '비트에서 외래진료실 내원내역 창을 띄워 주세요.',

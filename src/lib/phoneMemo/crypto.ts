@@ -14,6 +14,7 @@ const MEMO_INFO = 'ssk-phone-memo/1'
 const PAIR_HEAD = 'ssk-phone-pair/2'
 const COMMIT_HEAD = 'ssk-phone-commit/1'
 const INPUT_HEAD = 'ssk-phone-input/1'
+const ERP_HEAD = 'ssk-phone-erp/1'
 
 /** P-256 공개 열쇠 raw 65바이트(04 ‖ X ‖ Y)의 base64 모양(DB 검사와 같다) */
 export const PUBLIC_KEY = /^B[A-Za-z0-9+/]{86}=$/
@@ -155,18 +156,31 @@ export async function approvalText(approval: Approval): Promise<string> {
 }
 
 /** ECDSA P-256 · SHA-256, IEEE P1363(r ‖ s 64바이트) base64 */
-export async function signApproval(privateKey: CryptoKey, approval: Approval): Promise<string> {
-  const sig = await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, enc.encode(await approvalText(approval)))
+async function signText(privateKey: CryptoKey, text: string): Promise<string> {
+  const sig = await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, enc.encode(text))
   return toB64(new Uint8Array(sig))
 }
-
-export async function verifyApproval(signPublic: string, approval: Approval, sig: string): Promise<boolean> {
+async function verifyText(signPublic: string, text: string, sig: string): Promise<boolean> {
   const bytes = fromB64(sig)
   if (!bytes || bytes.length !== 64) return false
   try {
     const key = await subtle().importKey('raw', rawPublic(signPublic), SIGN, false, ['verify'])
-    return await subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, bufferOf(bytes), enc.encode(await approvalText(approval)))
+    return await subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, bufferOf(bytes), enc.encode(text))
   } catch {
     return false
   }
 }
+
+export const signApproval = async (privateKey: CryptoKey, approval: Approval) => signText(privateKey, await approvalText(approval))
+export const verifyApproval = async (signPublic: string, approval: Approval, sig: string) => verifyText(signPublic, await approvalText(approval), sig)
+
+// ── ERP 채우기 승인(specs/phone-erp design.md 3절) ──
+
+/** job = 폰이 본 쪽지(FillJob) JSON 글 그대로. 머리가 달라 청구메모 승인과 서로 바꿔 쓸 수 없다 */
+export type ErpApproval = { link: string; institution: string; at: string; nonce: string; job: string }
+
+export async function erpApprovalText(approval: ErpApproval): Promise<string> {
+  return [ERP_HEAD, approval.link, approval.institution, approval.at, approval.nonce, await sha256Hex(approval.job)].join('\n')
+}
+export const signErpApproval = async (privateKey: CryptoKey, approval: ErpApproval) => signText(privateKey, await erpApprovalText(approval))
+export const verifyErpApproval = async (signPublic: string, approval: ErpApproval, sig: string) => verifyText(signPublic, await erpApprovalText(approval), sig)

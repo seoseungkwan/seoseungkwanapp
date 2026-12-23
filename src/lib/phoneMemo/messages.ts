@@ -2,13 +2,19 @@
  * 잠긴 글 안 JSON의 모양 검사(specs/phone-memo design.md 3절). 푼 값이 모양과 다르면 null: 지어내지 않는다.
  * 모양이 맞는 값만 그대로(남는 칸 없이) 돌려준다.
  */
-import { isYmd } from '@/lib/analytics/dates'
+import { diffDays, isYmd } from '@/lib/analytics/dates'
+import { readFillJob, type FillJob } from '@/lib/erp/fillJob'
 import { cleanDxCode, isNoteCode } from '@/lib/precheck/extras'
 import type { ChartLine, ExtraNote, ExtraPick, VisitDxLine, VisitExtra } from '@/types/precheck'
-import type { PcSay, PhoneAbout, PhoneAsk, PhoneCounts, PhoneDoneLine, PhoneItem, PhoneNoteEdit, PhoneOld, PhonePeriod, PhonePickEdit, PhoneRx } from '@/types/phoneMemo'
+import type { ErpWhy } from '@/types/erp'
+import { ERP_REPORT_STATUS, ERP_REPORT_WHY, ERP_STEPS, type ErpEnd, type ErpReport, type ErpRun, type ErpWarn, type PcSay, type PhoneAbout, type PhoneAsk, type PhoneCounts, type PhoneDoneLine, type PhoneItem, type PhoneNoteEdit, type PhoneOld, type PhonePeriod, type PhonePickEdit, type PhoneRx } from '@/types/phoneMemo'
 
 /** 한 목록 사람 수 · 승인 목록 수 한도(도우미 명령 표 remote.all과 같다) */
 export const MAX_ITEMS = 500
+/** ERP 마감: 한 번에 고를 수 있는 날 수(도우미 erp.fill과 같다) */
+export const MAX_ERP_DAYS = 31
+/** ERP 쪽지 글 길이 한도(도우미 명령 표 erp.fill job과 같다) */
+const MAX_ERP_JOB = 2_000_000
 /** 메모 · 특정내역 글 한도 */
 const MAX_TEXT = 4000
 /** 목록 한 사람의 칸 한도. 보이기만 하는 칸은 목록을 만드는 쪽(list.ts)이 이 안으로 자른다 */
@@ -35,7 +41,7 @@ export const isPhoneCode = (x: unknown): x is string => typeof x === 'string' &&
 const NONCE = /^[A-Za-z0-9+/]{22}==$/
 const SIG = /^[A-Za-z0-9+/]{86}==$/
 const AT = /^[1-9][0-9]{0,15}$/
-const ABOUT: readonly PhoneAbout[] = ['list', 'edit', 'input', 'state']
+const ABOUT: readonly PhoneAbout[] = ['list', 'edit', 'input', 'state', 'erp', 'erpNums', 'erpFill', 'erpStop']
 const CHART_KINDS = ['subj', 'exam', 'dx', 'img', 'proc', 'rx', 'plan'] as const
 
 function list<T>(x: unknown, read: (row: unknown) => T | null, max = MAX_ITEMS, min = 0): T[] | null {
@@ -78,6 +84,15 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
     }
     case 'stop':
       return onlyKeys(x, ['k']) ? { k: 'stop' } : null
+    case 'erp':
+    case 'erpStop':
+      return onlyKeys(x, ['k']) ? { k: x.k } : null
+    case 'erpNums':
+      return onlyKeys(x, ['k', 'from', 'to']) && isErpSpan(x.from, x.to) ? { k: 'erpNums', from: x.from as string, to: x.to as string } : null
+    case 'erpFill':
+      return onlyKeys(x, ['k', 'h', 'at', 'nonce', 'sig']) && isId(x.h) && typeof x.at === 'string' && AT.test(x.at) && typeof x.nonce === 'string' && NONCE.test(x.nonce) && typeof x.sig === 'string' && SIG.test(x.sig)
+        ? { k: 'erpFill', h: x.h, at: x.at, nonce: x.nonce, sig: x.sig }
+        : null
     default:
       return null
   }
@@ -134,6 +149,67 @@ const counts = (x: unknown): PhoneCounts | null => (isObj(x) && onlyKeys(x, ['go
 const doneLine = (x: unknown): PhoneDoneLine | null =>
   isObj(x) && onlyKeys(x, ['id', 'name', 'date', 'reason']) && isId(x.id) && isText(x.name, 40) && isDay(x.date) && isText(x.reason, 500) ? { id: x.id, name: x.name, date: x.date, reason: x.reason } : null
 
+// ── ERP 마감(specs/phone-erp design.md 2절) ──
+
+/** 고를 수 있는 기간인가: 있는 날짜 · 시작 ≤ 끝 · 31일까지 */
+export const isErpSpan = (from: unknown, to: unknown): boolean => isDay(from) && isDay(to) && from <= to && diffDays(from, to) < MAX_ERP_DAYS
+
+const oneOf = <T extends string>(all: readonly T[], x: unknown): x is T => (all as readonly unknown[]).includes(x)
+const isMs = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
+
+/** 채우는 중 하나. 도우미 답(erp.fillState)을 볼 때도 쓴다 */
+export function readErpRun(x: unknown): ErpRun | null {
+  if (!isObj(x) || !onlyKeys(x, ['from', 'to', 'days', 'i', 'of', 'day', 'step']) || !isErpSpan(x.from, x.to)) return null
+  if (!isCount(x.days) || !isCount(x.i) || !isCount(x.of) || x.i > x.of || x.of > MAX_ERP_DAYS || x.days > MAX_ERP_DAYS) return null
+  if (!(x.day === null || isDay(x.day)) || !oneOf(ERP_STEPS, x.step)) return null
+  return { from: x.from as string, to: x.to as string, days: x.days, i: x.i, of: x.of, day: x.day, step: x.step }
+}
+
+const erpReport = (x: unknown): ErpReport | null =>
+  isObj(x) && onlyKeys(x, ['s', 'days', 'cells', 'skipped', 'failed', 'missed', 'why']) && oneOf(ERP_REPORT_STATUS, x.s) && oneOf(ERP_REPORT_WHY, x.why) && isCount(x.days) && isCount(x.cells) && isCount(x.skipped) && isCount(x.failed) && isCount(x.missed)
+    ? { s: x.s, days: x.days, cells: x.cells, skipped: x.skipped, failed: x.failed, missed: x.missed, why: x.why }
+    : null
+
+/** 끝 하나. report가 null이면 결과 모름 */
+export function readErpEnd(x: unknown): ErpEnd | null {
+  if (!isObj(x) || !onlyKeys(x, ['at', 'from', 'to', 'days', 'blank', 'report']) || !isMs(x.at) || !isErpSpan(x.from, x.to) || !isCount(x.days) || !isCount(x.blank)) return null
+  const report = x.report === null ? null : erpReport(x.report)
+  if (x.report !== null && report === null) return null
+  return { at: x.at, from: x.from as string, to: x.to as string, days: x.days, blank: x.blank, report }
+}
+
+/** 폰이 그리고 서명할 쪽지 글: 비트 쪽지 · 31일까지. 아니면 null */
+export function readErpJob(text: unknown): FillJob | null {
+  if (!isText(text, MAX_ERP_JOB)) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const job = readFillJob(raw)
+  return job && job.source === 'bit' && isErpSpan(job.days[0].date, job.days[job.days.length - 1].date) ? job : null
+}
+
+const ERP_WHYS: readonly ErpWhy[] = ['unpicked', 'unknown', 'missing', 'none', 'direct']
+
+function erpNums(x: Obj): PcSay | null {
+  if (!onlyKeys(x, ['k', 'job', 'whys', 'warns', 'notes'])) return null
+  const job = readErpJob(x.job)
+  if (!job || !Array.isArray(x.whys) || x.whys.length !== job.days.length) return null
+  // 까닭은 빈칸에만 붙는다
+  const whys: (ErpWhy | null)[][] = []
+  for (const [d, row] of (x.whys as unknown[]).entries()) {
+    if (!Array.isArray(row) || row.length !== job.cells.length) return null
+    if (!row.every((why, i) => why === null || (oneOf(ERP_WHYS, why) && job.days[d].values[i] === null))) return null
+    whys.push([...(row as (ErpWhy | null)[])])
+  }
+  const dates = new Set(job.days.map((day) => day.date))
+  const warns = list(x.warns, (w): ErpWarn | null => (isObj(w) && onlyKeys(w, ['date', 'text']) && typeof w.date === 'string' && dates.has(w.date) && isText(w.text, 500) ? { date: w.date, text: w.text } : null))
+  const notes = list(x.notes, (note) => (isText(note, 500) ? note : null), 50)
+  return warns && notes && { k: 'erpNums', job: x.job as string, whys, warns, notes }
+}
+
 export function readPcSay(x: unknown): PcSay | null {
   if (!isObj(x)) return null
   switch (x.k) {
@@ -164,6 +240,23 @@ export function readPcSay(x: unknown): PcSay | null {
       return onlyKeys(x, ['k', 'code', 'about']) && typeof x.code === 'string' && ERROR_CODE.test(x.code) && ABOUT.includes(x.about as PhoneAbout)
         ? { k: 'error', code: x.code, about: x.about as PhoneAbout }
         : null
+    case 'erpState': {
+      if (!onlyKeys(x, ['k', 'institution', 'hospital', 'code', 'run', 'end']) || !isText(x.institution, 20) || !isText(x.hospital, 60) || !(x.code === null || isPhoneCode(x.code))) return null
+      const run = x.run === null ? null : readErpRun(x.run)
+      const end = x.end === null ? null : readErpEnd(x.end)
+      if ((x.run !== null && run === null) || (x.end !== null && end === null)) return null
+      return { k: 'erpState', institution: x.institution, hospital: x.hospital, code: x.code, run, end }
+    }
+    case 'erpNums':
+      return erpNums(x)
+    case 'erpRun': {
+      const run = onlyKeys(x, ['k', 'run']) ? readErpRun(x.run) : null
+      return run && { k: 'erpRun', run }
+    }
+    case 'erpEnd': {
+      const end = onlyKeys(x, ['k', 'end']) ? readErpEnd(x.end) : null
+      return end && { k: 'erpEnd', end }
+    }
     default:
       return null
   }

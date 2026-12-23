@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { approvalText, deriveKey, makeEcdh, makeSigner, openSealed, publicOf, seal, sha256Hex, verifyApproval } from '@/lib/phoneMemo/crypto'
+import { approvalText, deriveKey, makeEcdh, makeSigner, openSealed, publicOf, seal, sha256Hex, verifyApproval, verifyErpApproval } from '@/lib/phoneMemo/crypto'
 import { readPhoneAsk } from '@/lib/phoneMemo/messages'
 import type { PcSay, PhoneSealed } from '@/types/phoneMemo'
 import { createPhoneJobs, type PhoneJobReply } from './jobs'
@@ -160,5 +160,39 @@ describe('AC-19109.2 폰 Worker: 승인 서명', () => {
   it('AC-19114.4: 모르는 일 · 모양이 아닌 부탁도 번호만 준다', async () => {
     expectCodeOnly(await jobs({ type: 'nope', ask: 4 } as never), 4, 'E-PHONE-BAD')
     expectCodeOnly(await jobs(null as never), 0, 'E-PHONE-BAD')
+  })
+})
+
+// 폰으로 ERP 마감일지 채우기(specs/phone-erp design.md 3절)
+const ERP_JOB = '{"v":1,"id":"perp-vec-1","hospital":"샘플정형외과의원","source":"bit","madeAt":1766399990000,"cells":[{"j":1,"box":"환자현황","row":"신환"},{"j":2,"field":"예약 부도"}],"days":[{"date":"2025-12-22","zero":false,"values":["12",null]}]}'
+
+describe('AC-19403.2 폰 Worker: ERP 채우기 승인', () => {
+  const base = { type: 'erpApprove' as const, ask: 6, link: LINK, institution: '12345678', job: ERP_JOB }
+
+  it('AC-19403.2 본 쪽지 글의 해시에 서명해 erpFill 글로 잠근다. 쪽지 글은 다시 보내지 않는다', async () => {
+    const reply = await jobs({ ...base, key: phoneKey, sign: sign.privateKey })
+    expect(reply.ask).toBe(6)
+    const fill = readPhoneAsk(await openSealed(pcKey, LINK, 'phone', sealedOf(reply)))
+    if (fill?.k !== 'erpFill') throw new Error('erpFill 글이 아니다')
+    expect(fill).toEqual({ k: 'erpFill', h: await sha256Hex(ERP_JOB), at: String(AT), nonce: NONCE, sig: fill.sig })
+    expect(await verifyErpApproval(signKey, { link: LINK, institution: '12345678', at: fill.at, nonce: fill.nonce, job: ERP_JOB }, fill.sig)).toBe(true)
+    expect(JSON.stringify(fill)).not.toContain('샘플정형외과의원')
+  })
+
+  it('AC-19403.2 쪽지가 아니거나 · 의사랑 쪽지거나 · 기관기호 · 열쇠가 틀리면 E-PHONE-BAD만 준다', async () => {
+    const good = { ...base, key: phoneKey, sign: sign.privateKey }
+    const bads = [
+      { ...good, job: '{' },
+      { ...good, job: ERP_JOB.replace('"bit"', '"uisarang"') },
+      { ...good, job: ERP_JOB.replace('"12"', '"12명"') },
+      { ...good, institution: '1234\n5678' },
+      { ...good, link: 'LINK' },
+      { ...good, sign: phoneKey },
+    ]
+    for (const bad of bads) {
+      const reply = await jobs(bad)
+      expectCodeOnly(reply, 6, 'E-PHONE-BAD')
+      expect(JSON.stringify(reply)).not.toContain('샘플정형외과의원')
+    }
   })
 })

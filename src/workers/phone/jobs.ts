@@ -1,6 +1,6 @@
 import { isYmd } from '@/lib/analytics/dates'
-import { openSealed, seal, signApproval, toB64 } from '@/lib/phoneMemo/crypto'
-import { MAX_ITEMS, readPcSay, readPhoneAsk } from '@/lib/phoneMemo/messages'
+import { openSealed, seal, sha256Hex, signApproval, signErpApproval, toB64 } from '@/lib/phoneMemo/crypto'
+import { MAX_ITEMS, readErpJob, readPcSay, readPhoneAsk } from '@/lib/phoneMemo/messages'
 import type { PcSay, PhoneSealed } from '@/types/phoneMemo'
 
 // 폰 Worker가 하는 일(specs/phone-memo design.md 5-3) [환자 자료 구역]. 네트워크 · console · 저장소 없음.
@@ -16,6 +16,8 @@ export type PhoneJob =
   | { type: 'open'; ask: number; key: CryptoKey; link: string; iv: string; body: string }
   | { type: 'seal'; ask: number; key: CryptoKey; link: string; msg: unknown }
   | { type: 'approve'; ask: number; key: CryptoKey; sign: CryptoKey; link: string; institution: string; day: string; items: ApproveItem[] }
+  /** ERP 채우고 저장(specs/phone-erp 3절): job = 폰이 본 쪽지 글 그대로 */
+  | { type: 'erpApprove'; ask: number; key: CryptoKey; sign: CryptoKey; link: string; institution: string; job: string }
 
 export type PhoneJobReply = { ask: number; ok: true; say: PcSay } | { ask: number; ok: true; sealed: PhoneSealed } | { ask: number; ok: false; code: PhoneWorkerCode }
 
@@ -84,6 +86,16 @@ export function createPhoneJobs(deps: PhoneJobDeps = {}) {
         const input = readPhoneAsk({ k: 'input', day: job.day, at, nonce, sig, all })
         need(input !== null)
         return { ask: job.ask, ok: true, sealed: await seal(job.key, job.link, 'phone', input) }
+      }
+      case 'erpApprove': {
+        need(isKey(job.sign) && typeof job.institution === 'string' && INSTITUTION.test(job.institution) && readErpJob(job.job) !== null)
+        const at = String(now())
+        const nonce = toB64(random(16))
+        const sig = await signErpApproval(job.sign, { link: job.link, institution: job.institution, at, nonce, job: job.job })
+        // 쪽지 글은 다시 보내지 않는다: PC가 제가 보낸 글에서 같은 해시를 찾는다(AC-19403.3)
+        const fill = readPhoneAsk({ k: 'erpFill', h: await sha256Hex(job.job), at, nonce, sig })
+        need(fill !== null)
+        return { ask: job.ask, ok: true, sealed: await seal(job.key, job.link, 'phone', fill) }
       }
       default:
         throw new JobFail()

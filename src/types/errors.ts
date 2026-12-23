@@ -129,6 +129,8 @@ export type ErrorCode =
   | 'E-AUDIT-FILE' | 'E-AUDIT-FAILED' | 'E-AUDIT-PREP' | 'E-AUDIT-OWN'
   // 폰으로 청구메모 넣기(specs/phone-memo design.md 9절): 연결 자료 · 기다리는 PC 없음 · PC 쓰는 중 · PC 확인 필요 · 서명 · 도우미 짝 없음 · 폰 멈춤 · 너무 큼 · 못 풂 · 그새 바뀜 + 도우미 내원내역 창 없음
   | 'E-PHONE-LINK' | 'E-PHONE-NO-PC' | 'E-PHONE-BUSY' | 'E-PHONE-NEED-PC' | 'E-PHONE-SIGN' | 'E-PHONE-NOT-PAIRED' | 'E-PHONE-STOPPED' | 'E-PHONE-TOO-BIG' | 'E-PHONE-BAD' | 'E-PHONE-CHANGED' | 'E-PHONE-AWAY' | 'E-PHONE-RECHECK' | 'E-PHONE-GONE' | 'E-BIT-LIST-WINDOW'
+  // 폰으로 ERP 마감일지 채우기(specs/phone-erp design.md 8절): 코드 설정 없음 · 옛 도우미 · 답 없는 옛 화면 · 이미 채우는 중 · ERP 창 못 엶 · 옛 숫자 · 서명 · 결과 모름 + 도우미 앞 판이 연 창
+  | 'E-PHONE-ERP-SETUP' | 'E-PHONE-ERP-HELPER' | 'E-PHONE-ERP-OLD' | 'E-PHONE-ERP-BUSY' | 'E-PHONE-ERP-OPEN' | 'E-PHONE-ERP-CHANGED' | 'E-PHONE-ERP-SIGN' | 'E-PHONE-ERP-LOST' | 'E-ERP-WINDOW'
   // 카톡알림(specs/kakao-alimtalk design.md 7절): 도우미 · 솔라피 거절 열(열쇠 없음 · 열쇠 · 돈 · 발신번호 · 인터넷 · 그 밖 · 하루 10건 · 같은 줄 · 카톡 못 보냄 · 쓸 수 없는 문구) + 화면 읽기 · 저장
   | 'E-KAKAO-NOKEY' | 'E-KAKAO-KEY' | 'E-KAKAO-MONEY' | 'E-KAKAO-SENDER' | 'E-KAKAO-NET' | 'E-KAKAO-FAILED' | 'E-KAKAO-LIMIT' | 'E-KAKAO-AGAIN'
   | 'E-KAKAO-READ' | 'E-KAKAO-SAVE' | 'E-KAKAO-TALK' | 'E-KAKAO-TEMPLATE'

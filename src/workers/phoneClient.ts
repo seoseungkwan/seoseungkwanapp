@@ -15,6 +15,7 @@ export class PhoneWorkerError extends Error {
 }
 
 export type ApproveInput = { key: CryptoKey; sign: CryptoKey; link: string; institution: string; day: string; items: ApproveItem[] }
+export type ApproveErpInput = { key: CryptoKey; sign: CryptoKey; link: string; institution: string; job: string }
 
 const createPhoneWorker = () => new Worker(new URL('./phone.worker.ts', import.meta.url), { type: 'module' })
 type Waiting = { done(reply: PhoneJobReply): void; fail(code: PhoneWorkerCode): void }
@@ -94,6 +95,8 @@ export function createPhoneClient(create: () => Worker = createPhoneWorker) {
     seal: (key: CryptoKey, link: string, msg: PhoneAsk) => sealed(ask({ type: 'seal', key, link, msg })),
     /** 확인 창 [넣기](AC-19109.2): 켠 사람 목록을 서명해 input 글로 잠근다 */
     approve: (input: ApproveInput) => sealed(ask({ type: 'approve', ...input })),
+    /** ERP [채우고 저장](specs/phone-erp AC-19403.2): 폰이 본 쪽지 글에 서명해 erpFill 글로 잠근다 */
+    approveErp: (input: ApproveErpInput) => sealed(ask({ type: 'erpApprove', ...input })),
     close() {
       closed = true
       stop()

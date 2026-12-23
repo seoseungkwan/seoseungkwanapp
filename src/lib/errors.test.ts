@@ -365,6 +365,15 @@ const ALL_CODES = [
   'E-PHONE-AWAY',
   'E-PHONE-RECHECK',
   'E-PHONE-GONE',
+  'E-PHONE-ERP-SETUP',
+  'E-PHONE-ERP-HELPER',
+  'E-PHONE-ERP-OLD',
+  'E-PHONE-ERP-BUSY',
+  'E-PHONE-ERP-OPEN',
+  'E-PHONE-ERP-CHANGED',
+  'E-PHONE-ERP-SIGN',
+  'E-PHONE-ERP-LOST',
+  'E-ERP-WINDOW',
   'E-BIT-LIST-WINDOW',
   'E-KAKAO-NOKEY',
   'E-KAKAO-KEY',
@@ -2753,7 +2762,7 @@ describe('AC-11403.5 ERP 마감 탭 오류 번호 일곱', () => {
   })
 
   it('AC-11403.5: 이 명세가 더하는 번호는 이 일곱뿐이고(E-ERP- 여섯 · E-CLOSING- 하나), 그 밖 번호 수는 그대로다', () => {
-    expect(Object.keys(ERRORS).filter((code) => /^E-(ERP|CLOSING)-/.test(code)).sort()).toEqual(Object.keys(ERP).sort())
+    expect(Object.keys(ERRORS).filter((code) => /^E-(ERP|CLOSING)-/.test(code) && code !== 'E-ERP-WINDOW' /* specs/phone-erp */).sort()).toEqual(Object.keys(ERP).sort())
     expect(Object.keys(ERP)).toHaveLength(7)
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
@@ -2916,6 +2925,25 @@ describe('폰으로 청구메모 넣기 오류 번호(specs/phone-memo design.md
     'E-BIT-LIST-WINDOW': { what: '비트 내원내역 창을 찾지 못했어요', fix: '비트에서 외래진료실 내원내역 창을 띄워 주세요.' },
   }
   it.each(Object.entries(TEXTS))('AC-19109.7 · AC-19110.1 · AC-19111.1: %s는 명세 9절 글 그대로이고 번호 타입에도 있다', (code, text) => {
+    expect(isErrorCode(code)).toBe(true)
+    expect(errorInfo(code as ErrorCode)).toEqual(text)
+    expect(readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')).toContain(`'${code}'`)
+  })
+})
+
+describe('폰으로 ERP 마감일지 채우기 오류 번호(specs/phone-erp design.md 8절)', () => {
+  const TEXTS: Record<string, { what: string; fix: string }> = {
+    'E-PHONE-ERP-SETUP': { what: 'ERP 마감 코드 설정이 아직 없어요', fix: '컴퓨터에서 ERP 마감 › 코드 설정을 먼저 저장해 주세요. 그 뒤 폰에서 다시 불러올 수 있어요.' },
+    'E-PHONE-ERP-HELPER': { what: '비트 PC 도우미가 아직 옛 판이에요', fix: '비트 PC를 켜 두면 도우미가 저절로 새 판으로 바뀌어요. 10분쯤 뒤 PC 청구 탭을 새로 고친(F5) 다음 다시 해 주세요.' },
+    'E-PHONE-ERP-OLD': { what: '비트 PC가 이 일에 답하지 않아요', fix: '비트 PC 청구 탭을 새로 고친(F5) 뒤 다시 해 주세요. 웹앱이 새 판으로 바뀌기 전에 열어 둔 화면은 답하지 못해요.' },
+    'E-PHONE-ERP-BUSY': { what: '비트 PC가 이미 ERP를 채우고 있어요', fix: 'PC의 ERP 창에서 끝나거나 멈춘 뒤 다시 해 주세요.' },
+    'E-PHONE-ERP-OPEN': { what: '비트 PC에서 ERP 창을 열지 못했어요', fix: '그 PC에 열려 있는 ERP 창을 닫고 다시 해 주세요. 계속되면 그 PC에 크롬이나 엣지가 깔려 있는지 확인해 주세요.' },
+    'E-PHONE-ERP-CHANGED': { what: '숫자를 본 지 오래됐거나 PC가 새로 열려 채우지 않았어요', fix: '숫자를 다시 불러와 확인한 뒤 [채우고 저장]을 눌러 주세요.' },
+    'E-PHONE-ERP-SIGN': { what: '폰에서 누른 것을 도우미가 확인하지 못해 채우지 않았어요', fix: '폰과 PC의 시계가 맞는지 보고 숫자를 다시 불러와 눌러 주세요. 계속되면 폰 연결을 끊고 다시 지어 주세요.' },
+    'E-PHONE-ERP-LOST': { what: '끝까지 채웠는지 확인하지 못했어요', fix: '비트 PC의 ERP 창이 닫혔거나 답이 없어요. ERP에서 그날 마감일지를 열어 저장됐는지 확인해 주세요.' },
+    'E-ERP-WINDOW': { what: '도우미가 새 판으로 바뀌기 전에 연 ERP 창이 있어요', fix: '그 ERP 창을 닫고 다시 해 주세요.' },
+  }
+  it.each(Object.entries(TEXTS))('AC-19401.6 · AC-19402.5 · AC-19403.3 · AC-19404.7 · AC-19405.5 · AC-19406.1: %s는 번호 타입에 있고 글이 정한 그대로다', (code, text) => {
     expect(isErrorCode(code)).toBe(true)
     expect(errorInfo(code as ErrorCode)).toEqual(text)
     expect(readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')).toContain(`'${code}'`)
