@@ -71,8 +71,8 @@ describe('AC-4002.6: 목차 자리(SectionAnchor)', () => {
     expect(tokens[2]).toMatch(/^group-has-\[\[data-view-band\]\]\/app:scroll-mt-/)
   })
 
-  it('AC-4002.6·AC-4411.2·AC-17202.1: 카드는 바로가기 띠 아래 9px에 선다 — 머리 묶음 117 + 띠 53(위아래 8 + 링크 36 + 선 1) + 9 = 179px, 휴대폰 101 + 57(6 + 44 + 6 + 1) + 9 = 167px(시안 .s-card scroll-margin 164는 옛 머리 102 기준)', () => {
-    expect(tocTokens().slice(0, 2)).toEqual(['scroll-mt-44.75', 'max-md:scroll-mt-41.75'])
+  it('AC-4002.6·AC-4411.2·AC-17202.1: 카드는 바로가기 띠 아래 9px에 선다 — 머리 묶음 117 + 띠 53(위아래 8 + 링크 36 + 선 1) + 9 = 179px, 휴대폰 0(위쪽 띠가 붙지 않음, phone-app AC-19305.2) + 57(6 + 44 + 6 + 1) + 9 = 66px(시안 .s-card scroll-margin 164는 옛 머리 102 기준)', () => {
+    expect(tocTokens().slice(0, 2)).toEqual(['scroll-mt-44.75', 'max-md:scroll-mt-16.5'])
   })
 
   it('AC-8008.1·AC-17202.1: 보는 중 띠(45px)가 있으면 바로가기 띠가 162px에 붙는 만큼(UNDER_HEADER top-40.5) 카드도 45px 더 내려 179 + 45 = 224px에 선다', () => {
@@ -295,7 +295,7 @@ describe('AC-4411.3: 큰 카드 StatsCard', () => {
     )
     const section = document.getElementById('stats-doctors')!
     expect(classesOf(section)).toEqual(expect.arrayContaining(tocTokens()))
-    expect(tocTokens()).toEqual(['scroll-mt-44.75', 'max-md:scroll-mt-41.75', 'group-has-[[data-view-band]]/app:scroll-mt-56'])
+    expect(tocTokens()).toEqual(['scroll-mt-44.75', 'max-md:scroll-mt-16.5', 'group-has-[[data-view-band]]/app:scroll-mt-56'])
     expect(44.75 * 4).toBe(117 + (8 + 36 + 8 + 1) + 9)
   })
 

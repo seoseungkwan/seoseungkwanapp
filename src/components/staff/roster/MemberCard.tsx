@@ -215,7 +215,7 @@ export function MemberCard({
         </WriteOnly>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-3">
+      <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-3 not-print:max-md:grid-cols-1">
         <Panel title="직원 정보">
           <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-body">
             {info.map(([label, value]) => (

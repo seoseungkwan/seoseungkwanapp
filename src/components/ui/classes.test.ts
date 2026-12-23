@@ -770,7 +770,8 @@ const TEXT_OTHER = ['left', 'center', 'right', 'justify', 'start', 'end', 'wrap'
 const TEXT_OK = new Set([...FONT_SIZES, ...TOKEN_COLORS, ...TEXT_OTHER])
 // ui-glow AC-17103.3: 카드 모서리 rounded-card(--r-card 11px)를 더한다
 // ui-mockb(ADR-094): 시안 B 모서리 다섯(꼬리표 5 · 입력 6 · 나눔 단추 홈 8 · 숫자 카드 10 · 알림 띠 13px)을 더한다
-const RADIUS_OK = new Set(['rounded-control', 'rounded-float', 'rounded-card', 'rounded-none', 'rounded-tag', 'rounded-input', 'rounded-seg', 'rounded-tile', 'rounded-toast'])
+// rounded-b-none은 새 값이 아니라 아래 모서리를 0으로 되돌리는 것이다(폰에서 아래에 붙는 창, phone-app AC-19303.1)
+const RADIUS_OK = new Set(['rounded-control', 'rounded-float', 'rounded-card', 'rounded-none', 'rounded-tag', 'rounded-input', 'rounded-seg', 'rounded-tile', 'rounded-toast', 'rounded-b-none'])
 const SCREEN_OK = new Set(['md', 'lg', 'max-md', 'max-lg'])
 const DECORATION = /^(?:bg-(?:linear|radial|conic|gradient)(?:-|$)|(?:from|via|to)-|backdrop-|blur(?:-|$)|animate-)/
 // 굵기는 400·500·600뿐이다(AC-203.3, first90 AC-4416.3 — 통계 화면 예외 파일에서도 그대로)

@@ -1,6 +1,6 @@
 # 설계: 폰으로 청구메모 넣기 (phone-memo)
 
-> requirements.md의 REQ-19101~19115를 어떻게 만드는지. 시안 `docs/mockups/phone-memo/`. 결정 기록은 ADR-105.
+> requirements.md의 REQ-19101~19115를 어떻게 만드는지. 시안 `docs/mockups/phone-memo/`. 결정 기록은 ADR-106(ADR-105는 같은 날 phone-app이 먼저 씀).
 
 ## 1. 큰 그림
 

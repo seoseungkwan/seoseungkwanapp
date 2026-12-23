@@ -35,7 +35,9 @@ import {
 } from './menu'
 import { MoreMenu, ShellLink, opensNewDocument } from './MoreMenu'
 import { NoticeSumBadge } from './NoticeSumBadge'
+import { PhoneBar } from './PhoneBar'
 import { VIEW_SHIFT, barSlots, moreGroups, stripGroups } from './tabSlots'
+import { usePhone } from './usePhone'
 
 // 탭 줄 (tab-frame REQ-303, AC-008.7, b2b-redesign AC-218.2, ui-90 REQ-405, dashboard-ux REQ-2702, UI_GUIDE '앱 화면' 탭 줄·누른 탭 먼저).
 // 44px·아래 1px 선. 위쪽 띠와 함께 AppShell의 붙는 묶음 안에 있다(이 nav 자신은 붙지 않는다). 바탕은 그 묶음의 흐림 칸이다(ui-glow AC-17107.1).
@@ -109,7 +111,7 @@ function SheetStopDot() {
 }
 
 /** 탭 이름 뒤에 붙는 것: 원장·데스크 수납일지의 넣기 멈춤 점. 원장 '공지' 자리의 합 숫자는 그 자리가 붙인다(NoticeSumBadge) */
-function badgeOf(path: string): ReactNode {
+function badgeOf(path: MenuPath): ReactNode {
   if (path === '/sunap') return <SheetStopDot />
   return null
 }
@@ -221,7 +223,7 @@ function runnerSpot(nav: HTMLElement, strip: HTMLElement | null): RunnerSpot | n
 /** 탭 밑줄을 놓는다. place(false)는 새 자리로 미끄러지게, place(true)는 그 자리에 바로 세운다. watch가 바뀌면(탭 띠 칸이 바뀜) 지켜볼 탭을 다시 고른다 */
 function useTabRunner(navRef: RefObject<HTMLElement | null>, stripRef: RefObject<HTMLElement | null>, watch: string) {
   const runnerRef = useRef<HTMLSpanElement>(null)
-  const last = useRef<RunnerSpot | null>(null)
+  const last = useRef<(RunnerSpot & { on: HTMLElement }) | null>(null)
   const frame = useRef(0)
 
   // 밑줄의 hidden · data-still · 인라인 자리는 React가 그리지 않는 값이라 여기서만 바꾼다(다시 그려도 지워지지 않는다)
@@ -236,9 +238,10 @@ function useTabRunner(navRef: RefObject<HTMLElement | null>, stripRef: RefObject
         last.current = null
         return
       }
-      const prev = last.current
+      // 폰 폭에 갔다 오면 밑줄이 새로 생긴다 → 옛 밑줄의 자리는 '앞 자리'가 아니다(phone-app AC-19301.5)
+      const prev = last.current?.on === runner ? last.current : null
       if (prev !== null && prev.left === spot.left && prev.width === spot.width) return
-      last.current = spot
+      last.current = { ...spot, on: runner }
       const stand = still || prev === null
       if (stand) runner.setAttribute('data-still', '')
       runner.hidden = false
@@ -305,7 +308,9 @@ export function TabBar({
   const stripRef = useRef<HTMLDivElement>(null)
   // 탭 띠 칸(묶음 · 주소). 바뀌면 탭 밑줄이 지켜볼 탭을 다시 고른다
   const slots = groups.map((group) => group.map((slot) => (slot.kind === 'tab' ? slot.item.path : slot.members.map((m) => m.path).join('+'))).join(',')).join('|')
-  const { runnerRef, place } = useTabRunner(navRef, stripRef, slots)
+  // 폰(768px 미만)이면 탭 줄 대신 아래 메뉴를 그린다(specs/phone-app REQ-19301). 폭이 바뀌어 탭 줄이 다시 생기면 밑줄도 다시 지켜본다
+  const phone = usePhone()
+  const { runnerRef, place } = useTabRunner(navRef, stripRef, phone ? '' : slots)
   // 지금 탭: 탭의 path·owns 중 가장 길게 맞는 자리(menu.ts, /claim/setup은 청구가 아니라 설정 자리). /admin에는 지금 탭이 없다
   const current = currentMenuLabel(pathname)
 
@@ -360,7 +365,7 @@ export function TabBar({
     const strip = stripRef.current
     revealInStrip(strip, strip?.querySelector('[data-pending="true"]') ?? strip?.querySelector('[aria-current="page"]'))
     place(false)
-  }, [pathname, pendingHref, slots, place])
+  }, [pathname, pendingHref, slots, phone, place])
 
   // 본문 나감 표시(data-depart · --shift)는 React가 그리지 않는 값이라 여기서 단다. 나가는 동안 지난 들어옴(data-arrive)은 뗀다(CSS가 들어옴을 이기게 두지 않는다).
   // 그리기 전에 한다: 누른 그 프레임부터 나가기 시작한다. 경로가 바뀐 뒤 들여보내기는 ViewStage가 한다
@@ -378,9 +383,18 @@ export function TabBar({
 
   // 탭의 등장 차례(--i): 앞 묶음들의 탭 수 + 묶음 안 차례(칸막이는 세지 않는다)
   const startOf = (at: number) => groups.slice(0, at).reduce((sum, group) => sum + group.length, 0)
+  if (phone) {
+    return (
+      <>
+        <PhoneBar pathname={pathname} options={options} current={current} shown={shownLabel} pendingHref={pendingHref} onPress={press} badgeOf={badgeOf} />
+        <LoadBar fill={fill} loading={pending !== null} />
+      </>
+    )
+  }
   return (
     <>
-      <nav ref={navRef} aria-label="메뉴" data-tabbar="" className="relative flex border-b border-line">
+      {/* max-md:hidden: 폰인지 알기 전 첫 그림에서도 폰에는 위쪽 탭 줄이 비치지 않는다(phone-app AC-19301.6) */}
+      <nav ref={navRef} aria-label="메뉴" data-tabbar="" className="relative flex border-b border-line max-md:hidden">
         {/* 탭 줄 감싸개: 위쪽 띠 · 본문과 같은 min(89%, 1540px) 가운데(넓게 쓰는 화면에서도 그대로, tab-steady AC-17001.1 · ui-mockb AC-17202.1). 글자 15px은 여기 한 곳 */}
         <div className="mx-auto flex w-[min(89%,1540px)] min-w-0" style={TAB_FONT}>
           {/* 탭 띠: 묶음 다섯과 사이 칸막이(AC-16901.1), 관리자는 + 칸막이 · 컨설팅(AC-16901.2). 넘치면 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}

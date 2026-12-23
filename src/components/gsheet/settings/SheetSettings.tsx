@@ -473,7 +473,7 @@ export function SheetSettings({ client, call, saved, onChanged, onClose, now = (
           />
           <AutoSection form={form} set={set} recent={runs === null ? null : recentItems(runs, now())} />
 
-          <div className="sticky bottom-0 z-5 grid gap-2 border-t border-line bg-surface py-3">
+          <div className="sticky bottom-0 max-md:bottom-(--phone-bar) z-5 grid gap-2 border-t border-line bg-surface py-3">
             {problems.length > 0 ? (
               <ul role="alert" className="grid gap-0.5 rounded-control bg-warning-soft px-4 py-2.5 text-small font-medium text-ink">
                 {problems.map((p) => (

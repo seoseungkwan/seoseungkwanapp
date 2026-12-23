@@ -30,6 +30,17 @@ function keepTabInside(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
+// 폰(768px 미만, specs/phone-app REQ-19303): 아래 메뉴 바로 위에 꽉 찬 폭으로 붙는 판이다. 위 모서리만 둥글고, 길면 판 안에서 밀린다(끝까지 밀어도 뒤 화면은 밀리지 않는다)
+const PHONE_SHEET =
+  'overscroll-contain max-md:top-auto max-md:bottom-(--phone-bar) max-md:left-0 max-md:max-h-[calc(100dvh-var(--phone-bar)-32px)] max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:px-4 max-md:pt-4 max-md:pb-4'
+
+// 앱 틀 창은 한 번에 하나다: 새 창이 열리면 앞 창을 닫는다. 폰은 계정 창이 열려 있어도 아래 메뉴가 눌려(가림막이 메뉴를 덮지 않음) 두 창이 겹칠 수 있고,
+// 겹치면 Esc · 뒤로 가기 한 번에 둘 다 닫힌다(specs/phone-app AC-19304.2)
+let closeOpen: (() => void) | null = null
+
+/** 열린 앱 틀 창을 닫는다(없으면 아무것도 안 함) — 폰 아래 메뉴의 칸을 누를 때 */
+export const closeShellDialog = () => closeOpen?.()
+
 export function ShellDialog({
   id,
   title,
@@ -50,6 +61,14 @@ export function ShellDialog({
     latest.current = onClose
   })
   useEffect(() => {
+    closeOpen?.()
+    const close = () => latest.current()
+    closeOpen = close
+    return () => {
+      if (closeOpen === close) closeOpen = null
+    }
+  }, [])
+  useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -69,7 +88,7 @@ export function ShellDialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={keepTabInside}
-        className={`${ds.layer} fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-6 pt-5.75 pb-6 text-left whitespace-normal focus:outline-none`}
+        className={`${ds.layer} fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-6 pt-5.75 pb-6 text-left whitespace-normal focus:outline-none ${PHONE_SHEET}`}
       >
         <div className="mb-4.25 flex min-h-7.5 items-center justify-between gap-3">
           <h2 id={titleId} className="min-w-0 truncate text-card-title font-semibold text-ink">

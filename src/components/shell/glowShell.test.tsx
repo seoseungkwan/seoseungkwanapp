@@ -371,14 +371,14 @@ describe('REQ-17107 불러오기 줄 (AC-17107.4 · AC-17202.6)', () => {
 })
 
 describe('REQ-17107 [더보기] 판 (AC-17107.5)', () => {
-  it('AC-17107.5·AC-17202.7: 판은 ds.layer 모양이고, 시안 B는 모든 폭에서 화면 가운데 창(폭 min(490px, 88%))이다 — 폰 전용 판 모양이 없다', async () => {
+  it('AC-17107.5·AC-17202.7·AC-19303.1: 판은 ds.layer 모양이고, 768px 이상은 화면 가운데 창(폭 min(490px, 88%))이다 — 폰은 아래 메뉴 위에 붙는 판(phoneSheet.test)', async () => {
     const user = userEvent.setup()
     tabBar()
     await user.click(moreButton())
     const p = panel()!
     hasAll(p, ds.layer)
     hasAll(p, 'fixed top-1/2 left-1/2 w-[min(490px,88%)] -translate-x-1/2 -translate-y-1/2')
-    expect(classesOf(p).filter((c) => c.startsWith('max-md:') || c.startsWith('md:'))).toEqual([])
+    expect(classesOf(p).filter((c) => c.startsWith('md:'))).toEqual([])
   })
 
   it('AC-17107.5·AC-17202.7: 지금 화면 항목은 border-accent-rim bg-accent-soft text-accent이고 다른 항목은 기본 모양이다. 항목 · 차례는 그대로다', async () => {

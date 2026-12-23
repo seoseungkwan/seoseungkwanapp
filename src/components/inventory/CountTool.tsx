@@ -376,7 +376,7 @@ export function CountTool({
       </div>
 
       <WriteOnly>
-        <div className="sticky bottom-0 z-4 mt-4 border-t border-line bg-surface">
+        <div className="sticky bottom-0 max-md:bottom-(--phone-bar) z-4 mt-4 border-t border-line bg-surface">
           {problem !== null && (
             <div className="pt-3">
               <ErrorCard code={problem} />

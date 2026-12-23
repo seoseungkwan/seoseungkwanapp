@@ -45,7 +45,10 @@ export function AccountMenu({
   // 데스크는 관리자 메뉴를 보이지 않는다(데스크의 관리자 값은 늘 거짓이지만, 받은 값과 상관없이)
   const admin = isAdmin && !desk
   const pathname = usePathname()
-  const [open, setOpen] = useState(false)
+  // 창을 연 경로. 경로가 바뀌면(폰 아래 메뉴는 창이 열려 있어도 눌린다) 닫힌다 — [더보기]와 같다(phone-app AC-19302.2)
+  const [openAt, setOpenAt] = useState<string | null>(null)
+  if (openAt !== null && openAt !== pathname) setOpenAt(null)
+  const open = openAt === pathname
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const dialogId = useId()
@@ -76,7 +79,7 @@ export function AccountMenu({
   }, [open])
 
   const close = () => {
-    setOpen(false)
+    setOpenAt(null)
     buttonRef.current?.focus()
   }
 
@@ -89,7 +92,7 @@ export function AccountMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpenAt(open ? null : pathname)}
         className={buttonClass}
       >
         <span data-avatar="" aria-hidden="true" className={AVATAR} style={ROUND}>
@@ -114,14 +117,14 @@ export function AccountMenu({
           <div ref={menuRef} role="menu" aria-label="계정" aria-describedby={headId} className={DIALOG_GRID}>
             {admin && (
               // 관리자만: 가입 승인 화면(/admin). 누르면 창을 닫고 링크로 간다
-              <ShellLink from={pathname} href={ADMIN_LINK.href} role="menuitem" className={DIALOG_ITEM} onClick={() => setOpen(false)}>
+              <ShellLink from={pathname} href={ADMIN_LINK.href} role="menuitem" className={DIALOG_ITEM} onClick={() => setOpenAt(null)}>
                 <Icon name="userCheck" className="shrink-0 text-ink-2" />
                 {ADMIN_LINK.label}
               </ShellLink>
             )}
             {desk && (
               // 데스크만: 비트 PC 연결 화면(/claim/setup, desk-setup AC-7003.1 — 탭에는 없다). 누르면 창을 닫고 링크로 간다
-              <ShellLink from={pathname} href="/claim/setup" role="menuitem" className={DIALOG_ITEM} onClick={() => setOpen(false)}>
+              <ShellLink from={pathname} href="/claim/setup" role="menuitem" className={DIALOG_ITEM} onClick={() => setOpenAt(null)}>
                 <Icon name="monitor" className="shrink-0 text-ink-2" />
                 비트 PC 연결
               </ShellLink>

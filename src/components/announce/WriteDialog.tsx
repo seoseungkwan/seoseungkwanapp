@@ -25,6 +25,7 @@ import { ClipIcon } from './parts/icons'
 // 새 공지 · 고치기 창 (spec announce REQ-2756 AC-2756.2~AC-2756.7, design.md 6절 WriteDialog, 승인 시안 ?s=write·uploading·too-big·edit의 writeHtml: 폭 640·안쪽 24·칸 사이 20).
 // 제목(80자) · 내용(5,000자) · 파일 붙이기(어떤 형식이든 한 번에 하나, 5개까지, 한 파일 50MB까지) · 맨 위에 고정 · [취소] [올리기]|[저장].
 // 고치기(item)는 칸이 채워져 열리고 붙은 파일을 빼거나 더할 수 있다(남긴 것 keep · 뺀 것 drop · 새로 고른 것 add로 저장 함수에 넘긴다).
+// 폰의 뒤로 가기는 [취소]와 같다(phone-app AC-19304.6) — 올리는 중에는 멈추지도 닫지도 않는다
 // 바깥 누름·Esc로는 닫히지 않는다(적은 글이 사라지지 않게) — [취소]로만 닫는다. 너무 큰 파일은 고르자마자 붙이지 않고 그 파일 이름·크기를 단 카드.
 // [올리기]|[저장] → 빈칸 검사(칸 아래 오류·aria-invalid·첫 빈 칸에 초점) → saveAnnouncement(진행률 onProgress · 멈춤 AbortController).
 // 올리는 중에는 칸이 잠기고 [취소]가 멈춤이다(멈추면 칸 그대로 + onStopped). 실패면 단추 줄 위 그 번호 카드(적은 값 그대로). 창이 빠지면 저장을 멈춘다
@@ -296,7 +297,7 @@ export function WriteDialog({ item, onSaved, onClose, onStopped }: WriteDialogPr
         {failure && <ErrorCard code={failure.code} fill={failure.fill} />}
 
         <div className="mt-1 flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={cancel} className={look.button}>
+          <button type="button" data-back-close={uploading ? undefined : ''} onClick={cancel} className={look.button}>
             취소
           </button>
           <button type="button" aria-busy={uploading || undefined} onClick={() => void send()} className={look.primary}>

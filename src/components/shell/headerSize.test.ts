@@ -10,8 +10,11 @@ import { APP_HEADER_PX, UNDER_HEADER, VIEW_BAND_PX } from './headerSize'
 const ROOT = process.cwd()
 const H = APP_HEADER_PX
 const B = VIEW_BAND_PX
-/** 768px 미만 머리 묶음: 띠 48 + 탭 줄 53 */
-const PHONE = 48 + 53
+/** 768px 미만: 위쪽 띠 48이 붙지 않고 함께 올라가 0이다. 보는 중 띠가 있을 때만 띠 45 + 위쪽 띠 48이 붙어 있다(specs/phone-app AC-19305.2) */
+const PHONE = 0
+const PHONE_VIEW = VIEW_BAND_PX + 48
+/** 본문 건너뛰기 자리의 폰 값: 붙던 때(띠 48 + 탭 줄 53) 그대로 둔다 — 본문은 화면 맨 위 48px 아래라 어느 값이든 맨 위로 간다 */
+const PHONE_SKIP = 48 + 53
 /** Tailwind 간격 단계(4px) */
 const sp = (px: number) => String(px / 4)
 /** 주석을 뺀 소스(주석 속 옛 셈 글은 보지 않는다) */
@@ -28,13 +31,13 @@ describe('AC-17202.1 머리 묶음 높이 한 곳', () => {
     expect(B).toBe(44 + 1)
   })
 
-  it('AC-17202.1: 머리 아래 붙는 자리(UNDER_HEADER)는 117px, 보는 중 띠가 있으면 162px이다', () => {
-    expect(UNDER_HEADER).toBe(`top-${sp(H)} group-has-[[data-view-band]]/app:top-${sp(H + B)}`)
+  it('AC-17202.1·AC-19305.2: 머리 아래 붙는 자리(UNDER_HEADER)는 117px, 보는 중 띠가 있으면 162px이다(폰은 0 · 93px)', () => {
+    expect(UNDER_HEADER).toBe(`top-${sp(H)} group-has-[[data-view-band]]/app:top-${sp(H + B)} max-md:top-${sp(PHONE)} max-md:group-has-[[data-view-band]]/app:top-${sp(PHONE_VIEW)}`)
   })
 
   it('AC-17202.1: 본문 건너뛰기 자리(AppShell main scroll-margin)도 같은 높이다(폰 101px · 띠 있으면 162px)', () => {
     const source = code('src/components/shell/AppShell.tsx')
-    for (const cls of [`scroll-mt-${sp(H)}`, `max-md:scroll-mt-${sp(PHONE)}`, `group-has-[[data-view-band]]/app:scroll-mt-${sp(H + B)}`]) {
+    for (const cls of [`scroll-mt-${sp(H)}`, `max-md:scroll-mt-${sp(PHONE_SKIP)}`, `group-has-[[data-view-band]]/app:scroll-mt-${sp(H + B)}`]) {
       expect(source, cls).toMatch(token(cls))
     }
   })
@@ -50,9 +53,9 @@ const CASES: readonly { file: string; why: string; has: readonly string[]; gone:
   },
   {
     file: 'src/components/stats/tabs/StatsTabBar.tsx',
-    why: '옛 통계 탭 줄도 머리 바로 아래(폰 101px)',
-    has: ['UNDER_HEADER', `max-md:top-${sp(PHONE)}`],
-    gone: ['top-25.5', 'max-md:top-23.5'],
+    why: '옛 통계 탭 줄도 머리 바로 아래(폰 값도 UNDER_HEADER)',
+    has: ['UNDER_HEADER'],
+    gone: ['top-25.5', 'max-md:top-23.5', 'max-md:top-25.25'],
   },
   {
     file: 'src/components/admin/compare/stats/Picks.tsx',
@@ -68,7 +71,7 @@ const CASES: readonly { file: string; why: string; has: readonly string[]; gone:
   },
   {
     file: 'src/components/stats/sections/parts.tsx',
-    why: '바로가기 자리 = 머리 + 띠 53px + 9px(폰 101 + 57 + 9, 보는 중 + 45)',
+    why: '바로가기 자리 = 머리 + 띠 53px + 9px(폰 0 + 57 + 9, 보는 중 + 45)',
     has: [`scroll-mt-${sp(H + 53 + 9)}`, `max-md:scroll-mt-${sp(PHONE + 57 + 9)}`, `group-has-[[data-view-band]]/app:scroll-mt-${sp(H + 53 + 9 + B)}`],
     gone: ['scroll-mt-41', 'max-md:scroll-mt-40', 'group-has-[[data-view-band]]/app:scroll-mt-52.25'],
   },

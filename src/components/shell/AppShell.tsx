@@ -9,6 +9,7 @@ import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'
 import { PointerGlow } from '@/components/ui/PointerGlow'
 import { UisPullProvider } from '@/components/uispull/UisPullProvider'
 import { AccountMenu } from './AccountMenu'
+import { BackCloses } from './BackCloses'
 import { DeskGate } from './DeskGate'
 import { HospitalBrand } from './HospitalBrand'
 import { KstClock } from './KstClock'
@@ -58,6 +59,8 @@ const INNER = 'mx-auto w-[min(89%,1540px)]'
 // ③ 탭 띠·[더보기]에서 예약·환자·청구를 뺀다(VIEW_HIDDEN_TABS, [더보기] 안 다른 탭은 그대로) ④ 본문은 ViewGate(그 세 주소는 /dashboard로,
 // 그 밖은 ViewingProvider — 관리자 화면은 viewing={null}). 띠가 보이는 동안 본문 건너뛰기 자리는 띠 45px만큼 더 내린다(117 → 162px, 높이 한 곳은 headerSize.ts).
 // 없으면(undefined·null) 지금 그대로이고, 보기 쿠키가 남아 있으면 ViewCookieSync가 지우고 한 번 새로 연다(아무것도 그리지 않는다).
+// 폰(768px 미만, specs/phone-app): 위쪽 탭 줄 대신 화면 아래 고정 메뉴(TabBar → PhoneBar)이고, 위쪽 띠는 붙지 않고 함께 올라간다(globals.css). 본문은 아래 메뉴 높이(--phone-bar)만큼 더 비운다.
+// 폰의 뒤로 가기는 열린 창부터 닫는다(BackCloses — 아무것도 그리지 않는다)
 // 관리자(데스크 아님)는 머리 시계 왼쪽에 '보는 의원' 단추(ViewPicker)가 있다
 // 저절로 올리기(admin-view REQ-8021): AutoUpload를 늘 그린다(아무것도 그리지 않고, 보는 중·보기 쿠키면 아무 일도 하지 않는다)
 // 구글 잇기(spec google-link AC-8540.1): 그 옆에 수납 저절로 넣기(GoogleSheetAuto)·예약 맞춤(GcalSync)도 늘 그린다 — 둘 다 아무것도 그리지 않고 보는 중이면 쉰다
@@ -119,6 +122,7 @@ export function AppShell({
       <OpenTabsAnswer />
       {!desk && <AnnounceLive viewing={viewing !== null} />}
       <PointerGlow />
+      <BackCloses />
       <div data-app-header="" className="sticky top-0 z-10 print:hidden">
         {viewing && <ViewBand viewing={viewing} />}
         <header>

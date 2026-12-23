@@ -22,7 +22,7 @@ const KEY_CARDS = 3
 const ROW_COLS: Readonly<Record<PackKind, string>> = { s3: 'grid-cols-3', s4: 'grid-cols-4', m2: 'grid-cols-2', full: 'grid-cols-1' }
 // 앱 머리 묶음(117px, shell/headerSize) + 작은 탭 줄 54px + 여백 24px = 195px 아래로 멈춘다(시안 scroll-margin-top 180px은 옛 머리 102 기준 — 그 차 78px 그대로).
 // 다른 의원 보는 중 띠(45px)가 있으면 그만큼 더(240px)
-const SCROLL_MARGIN = 'scroll-mt-48.75 group-has-[[data-view-band]]/app:scroll-mt-60'
+const SCROLL_MARGIN = 'scroll-mt-48.75 max-md:scroll-mt-19.5 group-has-[[data-view-band]]/app:scroll-mt-60'
 // 묶음 [접기] · [펼치기]: 시안 B 글 링크(ds.link, ui-mockb design.md §5 · gap 3-3)
 const FOLD_BUTTON = `ml-auto ${ds.link}`
 

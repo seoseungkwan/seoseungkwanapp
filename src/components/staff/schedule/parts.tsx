@@ -9,6 +9,9 @@ import { clock, type Shift } from './format'
 // 단추 묶음 틀: ds 단추 묶음 틀에서 폰 칸 나눔만 뺀 것 — 폰에서도 PC 모양 그대로다(명단·휴가 화면도 이것을 쓴다)
 const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
 
+// 단추: ds.seg.item(폰 칸 나눔용 좌우 4px이 없는 모양) — 이 묶음은 폰에서 칸을 나누지 않아 4px이면 글자가 눌려 보인다(phone-app AC-19305.3)
+const SEG_BUTTON = ds.seg.item
+
 // 공휴일·휴진일 칸·머리 회색(주 보기·달 보기·칸 뜻 견본): 시안 --closed 회색쯤 — 보통 칸·머리 바탕(canvas)보다 진해 한눈에 갈린다(AC-7613.1)
 export const REST_SHADE = 'bg-line/60'
 export const REST_HOVER = 'hover:bg-line/80'
@@ -32,7 +35,7 @@ export function Segment<T extends string>({ label, labelledBy, options, value, o
           key={key}
           type="button"
           aria-pressed={value === key}
-          className={`${ds.segment.button} ${value === key ? ds.segment.on : ds.segment.off}`}
+          className={`${SEG_BUTTON} ${value === key ? ds.segment.on : ds.segment.off}`}
           onClick={() => onChange(key)}
         >
           {text}

@@ -119,7 +119,7 @@ export function ItemsEditor({
     <section role="dialog" aria-label="지급 항목 고치기" aria-busy={busy || undefined} className={`${ds.layer} w-full max-w-160 self-end`}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-2">
         <b className="text-body font-semibold text-ink">지급 항목 고치기</b>
-        <button type="button" disabled={busy} className={`${ds.button.ghostSmall} ml-auto`} onClick={onClose}>
+        <button type="button" disabled={busy} data-back-close="" className={`${ds.button.ghostSmall} ml-auto`} onClick={onClose}>
           닫기
         </button>
       </div>

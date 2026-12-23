@@ -13,7 +13,7 @@ import { BookView } from './BookView'
 const POWER_EVERY = 20_000
 
 // 앱 틀 본문의 안쪽 여백을 지워 화면 끝까지 쓴다(폭은 1,280px까지). 물어보기는 앱 틀 머리 묶음 117px(위쪽 띠 64 + 탭 줄 53, shell/headerSize)을 뺀 화면 높이를 채운다(MediAi는 다른 의원 보는 중에 없어 띠는 셈하지 않는다)
-const frame = '-mt-6 -mb-12 mx-[max(-24px,calc(50%-50vw))] flex flex-col'
+const frame = '-mt-6 not-print:max-md:-mt-4 -mb-12 mx-[max(-24px,calc(50%-50vw))] flex flex-col'
 // 머리 줄 아래 선은 본문 폭을 넘어 화면 양 끝까지 잇는다(옆으로 밀리지 않게 그림자로 긋고 위아래만 자른다)
 const fullLine = 'h-px flex-none bg-line shadow-[0_0_0_100vmax_var(--line)] [clip-path:inset(0_-100vmax)]'
 
@@ -55,7 +55,7 @@ export function MediaiScreen({ isAdmin, hospitalName }: { isAdmin: boolean; hosp
   }, [])
 
   return (
-    <div className={view === 'ask' ? `${frame} h-[calc(100dvh-117px)] min-h-120` : frame}>
+    <div className={view === 'ask' ? `${frame} h-[calc(100dvh-117px)] min-h-120 not-print:max-md:h-[calc(100dvh-48px-var(--phone-bar))]` : frame}>
       <div className="flex h-14 flex-none items-center gap-8 px-6">
         {/* 대화 창 높이가 머리말 높이에 맞춰져 있어 작은 크기 그대로(ui-mockb TASK-8) */}
         <PageHeadline size="page">MediAi</PageHeadline>

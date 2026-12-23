@@ -24,7 +24,7 @@ const HOSPITAL_WIDTH = 139
 
 const TABLE = 'w-full table-fixed border-separate border-spacing-0 text-small'
 // 붙는 자리 170px = 바로가기 자리(앱 머리 묶음 117, shell/headerSize) + 바로가기 높이 53. 옆으로 미는 코드가 있어 clip이 아니라 hidden이다(clip은 scrollLeft가 먹지 않음)
-const HEAD = 'sticky top-42.5 z-8 mt-2 border-b border-st-line-2 bg-surface'
+const HEAD = 'sticky top-42.5 max-md:top-13.25 z-8 mt-2 border-b border-st-line-2 bg-surface'
 const HEAD_SCROLL = 'overflow-x-hidden overflow-y-hidden'
 // relative: 칸 안 화면 읽기 글(sr-only = absolute)이 이 칸에 갇혀야 페이지가 옆으로 늘어나지 않는다
 const BODY_SCROLL = 'relative overflow-x-auto'

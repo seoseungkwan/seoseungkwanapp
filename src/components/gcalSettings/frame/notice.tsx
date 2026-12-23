@@ -29,7 +29,7 @@ export function GcalNotice({ notice }: { notice: GcalNoticeState | null }) {
       key={notice.n}
       role="status"
       aria-live="polite"
-      className={`fixed bottom-6 left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2 rounded-float px-4 py-2.5 text-small ${ds.tone.toast}`}
+      className={`fixed bottom-6 max-md:bottom-[calc(var(--phone-bar)+16px)] left-1/2 z-60 w-max max-w-[calc(100%-32px)] -translate-x-1/2 rounded-float px-4 py-2.5 text-small ${ds.tone.toast}`}
     >
       {notice.text}
     </div>

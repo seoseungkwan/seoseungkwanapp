@@ -34,7 +34,7 @@ const CARD = 'rounded-st bg-surface px-5 py-4 shadow-st-card'
 // 제목 줄(시안 .ch · .gx .ch): 28px 높이, 줄바꿈 없이 제목 | 빈칸 | 단추
 const HEAD = 'flex min-h-7 items-center gap-1.5'
 // GroupBlock의 SCROLL_MARGIN과 같은 값(그 파일 안 상수라 옮겨 적음): 앱 머리 묶음 117 + 작은 탭 줄 54 + 여백 24 = 195px 아래로 멈춘다. 다른 의원 보는 중 띠가 있으면 그만큼 더(240px)
-const SCROLL_MARGIN = 'scroll-mt-48.75 group-has-[[data-view-band]]/app:scroll-mt-60'
+const SCROLL_MARGIN = 'scroll-mt-48.75 max-md:scroll-mt-19.5 group-has-[[data-view-band]]/app:scroll-mt-60'
 // 제목(BoardCard h3와 같은 글자): 코드로 옮긴 초점이라 고리는 그리지 않는다
 const HEADING = `mr-0.5 text-st-15 leading-5.5 font-semibold break-keep text-st-ink ${SCROLL_MARGIN} focus:outline-none`
 // 저장 글(시안 .gx-ok) · 묶음 이름 줄(.gx-names / .none) · 작은 안내 줄(.gx-sub)

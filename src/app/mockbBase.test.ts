@@ -72,7 +72,7 @@ const MOCKB_MOTIONS: Array<[string, string]> = [
   ['ui-caret', '[data-type]::after'],
   ['ui-depart', '[data-depart]'],
   ['ui-arrive', '[data-arrive]'],
-  ['ui-drop', '[data-enter] [data-app-header]'],
+  ['ui-drop', '[data-enter] [data-app-header]:not(:has([data-phone-bar]))'],
   ['ui-nav-in', '[data-enter] [data-tabbar]'],
   ['ui-tab-in', '[data-enter] [data-tab]'],
   ['ui-run-in', '[data-enter] [data-runner]'],
