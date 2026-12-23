@@ -65,6 +65,22 @@
   .tog::after { content: ''; position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 999px; background: #fff; }
   .tog.off { background: var(--line-strong); }
   .tog.off::after { right: auto; left: 3px; background: var(--muted); }
+  .extra { font-size: 13px; color: var(--accent-strong); }
+  .box { background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .box b.t { font-size: 14px; font-weight: 600; }
+  .box label { font-size: 13px; color: var(--muted); }
+  .box label b { color: var(--ink); font-weight: 600; }
+  .area { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; min-height: 64px; }
+  .area.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .must { font-size: 13px; font-weight: 600; }
+  .pick { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+  .cb { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); margin-top: 1px; display: grid; place-items: center; font-size: 13px; color: #06101F; }
+  .cb.on { background: var(--accent); border-color: var(--accent); }
+  .pick .m { color: var(--muted); }
+  .addrow { display: flex; gap: 8px; }
+  .addrow .area { flex: 1; min-height: 0; height: 40px; padding: 8px 12px; color: var(--muted); }
+  .addrow .btn { width: auto; height: 40px; padding: 0 14px; font-size: 14px; }
+  .warnbox { border: 1px solid var(--warning-edge); background: var(--warning-soft); color: var(--warning); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 4px; }
   .warnline { font-size: 13px; color: var(--warning); display: flex; gap: 6px; line-height: 1.45; }
   .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 22px; background: linear-gradient(to top, var(--canvas) 70%, transparent); display: flex; flex-direction: column; gap: 6px; }
   .sheetveil { position: absolute; inset: 0; background: rgba(0,0,0,0.55); }
@@ -177,6 +193,7 @@
         <div class="top"><div><div class="who">김○수<small>12/22</small></div><div class="rx">MBB · 물리치료</div></div><span class="tog"></span></div>
         <div class="text">Lt L4,5 MBB 시행함
 요통 및 하지방사통 지속</div>
+        <div class="extra">특정내역 1 · 상병 1</div>
       </div>
       <div class="memo">
         <div class="top"><div><div class="who">박○진<small>12/22</small></div><div class="rx">IA 주사 · 초음파</div></div><span class="tog"></span></div>
@@ -184,7 +201,7 @@
       </div>
       <div class="memo offc">
         <div class="top"><div><div class="who">이○영<small>12/22</small></div><div class="rx">충격파 · 물리치료</div></div><span class="tog off"></span></div>
-        <div class="warnline">⚠ 규칙 경고가 있어 꺼 두었어요. PC에서 보고 넣는 것이 좋아요.</div>
+        <div class="warnline">⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.</div>
         <div class="text">Rt shoulder ESWT 시행
 석회성건염 F/U</div>
       </div>
@@ -192,9 +209,42 @@
         <div class="top"><div><div class="who">최○호<small>12/22</small></div><div class="rx">신경차단술</div></div><span class="tog"></span></div>
         <div class="text">Lt C arm guide하 L5 SNRB 시행</div>
       </div>
-      <p class="note">고칠 메모는 꺼 두고 PC에서 고쳐 넣어 주세요.</p>
+      <p class="note">메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
     </div>
     <div class="dock"><span class="btn primary">14명 비트에 넣기</span></div>
+  </div>
+</section>
+
+<!-- ④-2 폰: 고치기 -->
+<section data-s="p-edit">
+  <p class="cap"><b>폰 ④-2</b> 메모 고치기 — 청구메모 · 특정내역 · 상병</p>
+  <div class="phone" style="min-height:960px">
+    <div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>
+    <div class="body">
+      <h1>이○영 · 12월 22일</h1>
+      <div class="rx" style="margin-top:-8px">충격파 · 물리치료</div>
+      <div class="warnbox"><b>⚠ 규칙 경고</b><span>충격파는 같은 부위 한 달에 3번째예요. 메모에 까닭을 적어 주세요.</span></div>
+      <div class="box">
+        <b class="t">청구메모</b>
+        <div class="area focus">Rt shoulder ESWT 시행
+석회성건염 F/U, 통증 지속(VAS 6)</div>
+      </div>
+      <div class="box">
+        <b class="t">특정내역 메모</b>
+        <label><b>MM421</b> 체외충격파</label>
+        <div class="area">Rt shoulder calcific tendinitis</div>
+      </div>
+      <div class="box">
+        <b class="t">넣을 상병</b>
+        <span class="must">환자에게 실제로 있는 상병일 때만 고르세요.</span>
+        <div class="pick"><span class="cb on">✓</span><span><b>M7531</b> 어깨의 석회성 건염 <span class="m">· 우리 의원 41번</span></span></div>
+        <div class="pick"><span class="cb"></span><span><b>M7510</b> 회전근개 증후군 <span class="m">· 우리 의원 17번</span></span></div>
+        <div class="addrow"><span class="area">예: M5456</span><span class="btn">코드 넣기</span></div>
+      </div>
+      <span class="chip" style="align-self:flex-start">차트 보기 ▾</span>
+      <p class="note">고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.</p>
+    </div>
+    <div class="dock"><span class="btn primary">저장</span><span class="btn ghost">취소</span></div>
   </div>
 </section>
 
@@ -217,6 +267,7 @@
         <div class="row"><span>기관기호</span><span>1234****</span></div>
       </div>
       <ul>
+        <li>고른 특정내역 · 상병도 함께 넣어요.</li>
         <li>비트에 다른 메모가 있는 사람은 바꾸지 않고 건너뛰어요.</li>
         <li>넣는 동안 그 PC 화면이 저절로 움직여요. PC 옆에 사람이 있으면 마우스를 놓아 달라고 해 주세요.</li>
       </ul>
