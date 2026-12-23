@@ -1,7 +1,7 @@
 import { addDays, compareYmd, diffDays, isMonth, isYmd, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { dayCounts } from '@/lib/precheck/counts'
 import { dxContext, visitDxView } from '@/lib/precheck/dx/recommend'
-import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, reasonKind } from '@/lib/precheck/inputTargets'
+import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, reasonKind, sentCode } from '@/lib/precheck/inputTargets'
 import { createMemoEngine, neutralPhrases, unfinished, validatePhrases, type MemoEngine, type PhraseCheck, type Phrases } from '@/lib/precheck/memo'
 import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
 import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
@@ -1454,7 +1454,7 @@ export function createPrecheckJobs(deps: {
     const lines: InputResultLine[] = built.preLeft.map(({ reason, row }) => ({ key: row.key, date: row.date, month: row.month, name: row.name, chart: row.chart, result: '건너뜀', reason: PRE_LEFT_REASON[reason] ?? '', memo: row.text, retry: reason === 'held' }))
     inputRun = { run: runNumber, ticket, items: built.items, code: built.code, lines, uncounted: built.uncounted, placeholders: built.placeholders }
     const handChecked = built.items.some((item) => item.checkedByHand)
-    deps.toPort!({ type: 'send', ticket, cmd: 'bit.input', payload: JSON.stringify(built.code ? { code: built.code, items: built.items } : { items: built.items }) })
+    deps.toPort!({ type: 'send', ticket, cmd: 'bit.input', payload: JSON.stringify({ ...sentCode(built.code), items: built.items }) })
     deps.post({ type: 'inputStart', run: runNumber, ok: true, count: built.items.length, askPc: !noAsk || handChecked })
   }
 

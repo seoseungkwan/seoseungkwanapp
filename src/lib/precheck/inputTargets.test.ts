@@ -240,6 +240,13 @@ describe('AC-018.10·AC-018.11 처방코드별', () => {
     expect(result.typedOverChip).toBe(true)
   })
 
+  it.each([['도수'], ['EB422-도수'], ['NEO6*7'], ['!가상'], ['.'], ['A_1'], ['_도수'], ['*도수']])('AC-018.10·AC-018.11: 의원이 만든 코드(%s)도 비트 글자 그대로 찾는다', (code) => {
+    const result = inputTargets([visit('a', { rx: [code] }), visit('b', { rx: ['LA358'] })], byCode({ typed: ` ${code} ` }), context())
+    expect(result.problem).toBeNull()
+    expect(keys(result.batch)).toEqual(['a'])
+    expect(result.code).toBe(code)
+  })
+
   it('AC-018.10: 코드 단추는 시술 코드만 많은 차례이고 건수에 다른 메모·조회 못함이 들며 완료·메모 없음은 빠진다', () => {
     const chips = inputTargets(
       [
@@ -275,6 +282,8 @@ describe('AC-018.10·AC-018.11 처방코드별', () => {
     ['둘로 보이는 코드(공백)', byCode({ typed: 'LA358 LB120' }), '처방코드 하나만 넣어 주세요. (예: LA358)'],
     ['둘로 보이는 코드(빗금)', byCode({ typed: 'LA358/LB120' }), '처방코드 하나만 넣어 주세요. (예: LA358)'],
     ['둘로 보이는 코드(세미콜론)', byCode({ typed: 'LA358;LB120' }), '처방코드 하나만 넣어 주세요. (예: LA358)'],
+    ['둘로 보이는 한글 코드', byCode({ typed: '도수 충격파' }), '처방코드 하나만 넣어 주세요. (예: LA358)'],
+    ['너무 긴 코드', byCode({ typed: '가'.repeat(21) }), '처방코드 하나만 넣어 주세요. (예: LA358)'],
     ['모양이 틀린 코드', byCode({ typed: '-LA358' }), '처방코드 하나만 넣어 주세요. (예: LA358)'],
     ['맞는 진료 없음', byCode({ typed: 'ZZ999' }), '03/02 ~ 03/07에 처방코드 ZZ999로 입력할 환자가 없습니다. (완료한 환자와 메모가 없는 환자는 뺍니다)'],
   ])('AC-018.10·AC-018.11: %s', (_, selection, problem) => {
