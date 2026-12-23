@@ -12,8 +12,12 @@ export type { TargetVisit } from '@/types/precheck'
 /** AC-017.1이 받는 묶음 크기. 넘으면 묶음 전체가 거절되므로 보내지 않는다 */
 export const MAX_BATCH = 500
 
-/** AC-036.1의 코드 모양(commands.json과 같다) */
-const CODE_SHAPE = /^[0-9A-Z][0-9A-Z.-]{0,19}$/
+/** 칸에 넣을 수 있는 코드 하나(AC-018.11). 의원이 만든 코드는 `도수`처럼 한글이거나 `!`로 시작하기도 한다 */
+const CODE_SHAPE = /^[\p{Lu}\p{Lo}\p{N}!.][\p{Lu}\p{Lo}\p{N}!._+*()-]{0,19}$/u
+
+/** 도우미가 받는 bit.input의 code 모양(AC-036.1, commands.json과 같다). 다른 모양을 실으면 묶음 전체를 거절하므로 그때는 싣지 않는다 */
+const SENT_CODE = /^[0-9A-Z][0-9A-Z.-]{0,19}$/
+export const sentCode = (code: string | null): { code?: string } => (code !== null && SENT_CODE.test(code) ? { code } : {})
 
 export type TargetContext = {
   /** 마지막 [자료 불러오기]의 고른 기간. claim.memos가 이 기간만 읽어 그 밖은 비교할 수 없다(AC-018.9) */

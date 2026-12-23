@@ -503,3 +503,12 @@
 - 시험: 먼저 AC-005.19 이름의 C# 시험(`HospitalPickTests`·`RegisterFlowTests`, 가짜 고르기 창)과 감싸개 `bit-connect.dotnet.test.ts`의 AC-005.19 줄을 써서 RED를 본다. 옛 시험 'TASK-46 범위 둘·못 정하면 REG-MANY'는 고르기 창이 없을 때(Pick null)의 뜻으로 남긴다(지우지 않음). 윈도우 창 시험(`HospitalPickWindow.test.cs`)은 폼을 띄우지 않고 만든 컨트롤(줄 수·미리 고름·[확인] 꺼짐·기본 단추)만 본다.
 - 판 번호: 0.14.0 → 0.14.1(`helper/Directory.Build.props` `<Version>`과 `LATEST_HELPER`를 같은 커밋에서). `MIN_HELPER`·`SHEET_HELPER`·`CAL_PAST_HELPER`·다른 최소 판은 그대로다. 판 번호가 박힌 시험(0.14.0)을 0.14.1로 고친다(지우지 않음). `protocol.test.ts`는 `LATEST_HELPER`만 0.14.1이고 `SHEET_HELPER`·`CAL_PAST_HELPER`는 0.14.0 그대로라 시험 이름 글자도 나눈다. `client.test.ts`는 판을 `LATEST_HELPER`로 따라가 고치지 않고 돌려만 본다.
 - 태그 `helper-v0.14.1`·릴리스는 ssk-clinic-pc-files 나), 웹 배포(새 도우미 알림)는 사용자가 말할 때만. 실제 범위가 둘인 비트에서 창이 맞게 뜨는지는 그 의원 PC에서 확인한다.
+
+## TASK-49: 처방코드별 칸에 한글 코드(도수)도 되게 (웹만)
+- Step: 어느 Phase에도 속하지 않는 고침 (2026-12-23 사용자가 처방코드별 칸에 '도수'를 넣고 "이거 왜 도수는 안돼". 비트의 도수치료 처방코드는 글자 그대로 `도수`다)
+- AC: AC-018.10, AC-018.11, AC-036.1
+- REQ: REQ-018, REQ-036
+- Files: src/lib/precheck/inputTargets.ts, src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts
+- Tests: src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.test.ts
+- TDD: required
+- 도우미는 그대로다: 받는 code 모양 밖이면 웹이 칸을 빼고 보낸다. 화면 글자도 그대로다.
