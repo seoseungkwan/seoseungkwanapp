@@ -43,16 +43,16 @@
   - `dx` = 코드 순(서수 비교)으로 `"\u001f"`로 이음. 특정내역만 넣는 줄(extraOnly)은 `only` 참 · `memo` 빈 글
 - `c = hex(SHA-256(UTF-8 canon))`, 짝 글 `pair = h + ":" + c`.
 - 시험 값: visitKey `12345|2026-12-22|1`, memo `Lt L4,5 MBB 시행함\n요통 지속`, notes `[{MM421, "Rt shoulder", false}]`, dx `[M7531, M5456]` →
-  `0b4cc7599ae42eaeff0458052ec658c1a6dbb0efa2444aecea189a38f7b4c0b6:5d89a0d884a68db6f6af60319aa0b68983296c13eebc74721bc5d884f7de49d2`.
-  visitKey `67890|2026-12-22|2`, extraOnly, dx `[M5456]` →
   `c94cf6648825448323b8aa7cd59c91837143f8b3e90a3612c65ab6f9634b4eda:0f529cc1c78dccfc2b756f7fb1e562603686589b2dbe18e59fd0b3c26e8ec945`.
+  visitKey `67890|2026-12-22|2`, extraOnly, dx `[M5456]` →
+  `0b4cc7599ae42eaeff0458052ec658c1a6dbb0efa2444aecea189a38f7b4c0b6:5d89a0d884a68db6f6af60319aa0b68983296c13eebc74721bc5d884f7de49d2`.
 
 ### 2-5. 승인 서명 (AC-19102.4 · REQ-19110)
 - `all` = 켠 사람의 `pair`를 서수 순으로 줄 세움(500개까지).
 - 서명 글 `"ssk-phone-input/1\n" + link + "\n" + institution + "\n" + at + "\n" + nonce + "\n" + hex(SHA-256(UTF-8(all.join("\n"))))`
   - `institution` = 도우미 등록 기관기호(`bit.check`의 institutionCode), `at` = 밀리초 정수 글자, `nonce` = 무작위 16바이트 base64(24자)
 - ECDSA P-256 · SHA-256, 서명은 IEEE P1363(r ‖ s, 64바이트) base64(88자). WebCrypto와 .NET `ECDsa.VerifyData`의 기본 꼴이 같다.
-- 시험 값: 위 두 줄 · institution `12345678` · at `1766400000000` · nonce `AAECAwQFBgcICQoLDA0ODw==` →
+- 시험 값: 위 두 줄(`all`은 서수 순이라 `0b4c…`가 앞) · institution `12345678` · at `1766400000000` · nonce `AAECAwQFBgcICQoLDA0ODw==` →
   서명 글의 해시 `49d1b987b4f11503855c01be78fc0fb859e9e0afe505c15f5bb66127f9a9951a`, 위 signKey로 확인되는 서명
   `kmnpqoCP903W9juZWVNrypasCUw5b7Z5x1nEsvW5YSSemT4lH615eMHEQm/Z2g66Lfy0Vl8c3Xkn9kt3cY0cHg==`.
 
