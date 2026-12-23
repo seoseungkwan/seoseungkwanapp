@@ -98,3 +98,11 @@
 - Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/rows/ExtraBoxes.tsx, src/lib/phoneLink/**, src/workers/phone/**, src/workers/phoneClient.ts, src/components/claim/setup/ClaimEntry.test.tsx
 - Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/lib/phoneLink/keys.test.ts
 - TDD: required
+
+# Phase 6 (3차: 태블릿 두 칸)
+
+## TASK-15: 태블릿 두 칸 목록
+- REQ: REQ-19117
+- Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/rows/ExtraBoxes.tsx, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx
+- Tests: src/components/claim/phone/mobile/PhoneTablet.test.tsx, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx
+- TDD: required
