@@ -27,7 +27,8 @@ public sealed class InputServices
         NoAskSwitch? noAsk = null,
         Action<string, IReadOnlyDictionary<string, long>>? logCounts = null,
         RemoteApprovals? phone = null,
-        Func<int, IProgressWindow>? openPhoneProgress = null)
+        Func<int, IProgressWindow>? openPhoneProgress = null,
+        Func<int?>? idleSeconds = null)
     {
         Bit = bit ?? throw new ArgumentNullException(nameof(bit));
         Signal = signal ?? throw new ArgumentNullException(nameof(signal));
@@ -42,6 +43,7 @@ public sealed class InputServices
         LogCounts = logCounts;
         Phone = phone;
         OpenPhoneProgress = openPhoneProgress ?? openProgress;
+        IdleSeconds = idleSeconds ?? (() => null);
     }
 
     public BitServices Bit { get; }
@@ -74,6 +76,9 @@ public sealed class InputServices
 
     /// <summary>폰 묶음 진행 창(인자: 폰 묶음 전체 수 of, AC-19110.6). 숫자는 from + 이 묶음에서 한 수로 간다. 없으면 보통 진행 창.</summary>
     public Func<int, IProgressWindow> OpenPhoneProgress { get; }
+
+    /// <summary>그 PC의 마우스 · 키보드를 쓰지 않은 초(bit.listPeriod idle, spec phone-memo AC-19105.3). 모르면 null.</summary>
+    public Func<int?> IdleSeconds { get; }
 }
 
 /// <summary>
@@ -102,7 +107,7 @@ public static class InputCommands
 
     /// <summary>
     /// 잠금 → 등록 확인 → 비트 화면 → 내원내역 기간. 창이 하나도 없으면 E-BIT-LIST-WINDOW, 창이 여럿이거나 날짜를 못 읽으면 from · to가 null이다.
-    /// 아무도 열지 않고 칸에 쓰지 않는다(읽기만).
+    /// idle은 그 PC를 쓰지 않은 초다(폰 자동 승인이 비트를 쓰는 사람을 막지 않게, AC-19116.6). 아무도 열지 않고 칸에 쓰지 않는다(읽기만).
     /// </summary>
     private static object ListPeriod(InputServices services)
     {
@@ -117,7 +122,7 @@ public static class InputCommands
         if (filter.WindowMissing) throw new HelperException(InputErrors.ListWindow);
         var ok = filter.Error == null && FieldSpec.TryParseDate(filter.From, out _) && FieldSpec.TryParseDate(filter.To, out _)
             && string.CompareOrdinal(filter.From, filter.To) <= 0;
-        return new { from = ok ? filter.From : null, to = ok ? filter.To : null };
+        return new { from = ok ? filter.From : null, to = ok ? filter.To : null, idle = services.IdleSeconds() };
     }
 
     private static void Handle(Request request, IReplySink sink, InputServices services)

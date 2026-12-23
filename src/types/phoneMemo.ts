@@ -49,8 +49,8 @@ export type PhonePickEdit = { code: string; on: boolean }
 /** 폰 → PC */
 export type PhoneAsk =
   | { k: 'ask'; q: 'state' }
-  /** fresh = 이미 불러온 날이어도 비트에서 다시 읽는다(AC-19116.3) */
-  | { k: 'list'; day: string; fresh?: true }
+  /** auto = 폰이 저절로 부름: PC를 사람이 쓰는 중이면 E-PHONE-BUSY(AC-19116.6) */
+  | { k: 'list'; day: string; auto?: true }
   | { k: 'edit'; day: string; id: string; memo?: string; notes?: PhoneNoteEdit[]; picks?: PhonePickEdit[] }
   | { k: 'input'; day: string; at: string; nonce: string; sig: string; all: string[] }
   | { k: 'stop' }

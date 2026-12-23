@@ -125,7 +125,8 @@ export type ResultMap = {
   'phone.off': { ok: true }
   'phone.links': { links: PhoneLinkRow[] }
   // 비트 내원내역 창의 조회 기간(YYYY-MM-DD). 못 읽으면 둘 다 null(창이 없으면 E-BIT-LIST-WINDOW)
-  'bit.listPeriod': { from: string | null; to: string | null }
+  /** idle = 그 PC의 마우스 · 키보드를 쓰지 않은 초(못 재면 null, 도우미 0.32.1부터) */
+  'bit.listPeriod': { from: string | null; to: string | null; idle: number | null }
 } & Record<SheetCommand, SheetResult>
 /** 도우미에 저장된 폰 짝 한 줄(서명 열쇠 · 마지막 승인 때는 도우미 밖으로 나오지 않는다). pairedAt은 ISO 글자(UTC) */
 export type PhoneLinkRow = { link: string; label: string; pairedAt: string }

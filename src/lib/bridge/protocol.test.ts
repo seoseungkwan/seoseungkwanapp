@@ -764,14 +764,14 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     expect((JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }).version).toBe('0.6.0')
   })
 
-  it('AC-19115.1 답 모양: phone.pair {paired} · phone.off {ok:true} · phone.links {links} · bit.listPeriod {from,to}는 받는다', () => {
+  it('AC-19115.1 답 모양: phone.pair {paired} · phone.off {ok:true} · phone.links {links} · bit.listPeriod {from,to,idle}은 받는다', () => {
     expect(checkResult('phone.pair', { paired: true })).toBe(true)
     expect(checkResult('phone.pair', { paired: false })).toBe(true)
     expect(checkResult('phone.off', { ok: true })).toBe(true)
     expect(checkResult('phone.links', { links: [] })).toBe(true)
     expect(checkResult('phone.links', { links: [{ link: ID, label: 'Android 폰', pairedAt: '2026-12-23T01:02:03.456Z' }] })).toBe(true)
-    expect(checkResult('bit.listPeriod', { from: '2026-12-01', to: '2026-12-22' })).toBe(true)
-    expect(checkResult('bit.listPeriod', { from: null, to: null })).toBe(true)
+    expect(checkResult('bit.listPeriod', { from: '2026-12-01', to: '2026-12-22', idle: 240 })).toBe(true)
+    expect(checkResult('bit.listPeriod', { from: null, to: null, idle: null })).toBe(true)
   })
 
   const LINK_ROW = { link: ID, label: 'Android 폰', pairedAt: '2026-12-23T01:02:03.456Z' }
@@ -790,11 +790,14 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     ['phone.links', { links: [{ ...LINK_ROW, pairedAt: '2026-12-23' }] }],
     ['phone.links', { links: [{ ...LINK_ROW, pairedAt: 1766400000000 }] }],
     ['phone.links', { links: Array.from({ length: 21 }, () => LINK_ROW) }],
-    ['bit.listPeriod', { from: '2026-12-01' }],
-    ['bit.listPeriod', { from: '2026-12-01', to: null }],
-    ['bit.listPeriod', { from: '2026-13-01', to: '2026-12-22' }],
-    ['bit.listPeriod', { from: '20261201', to: '20261222' }],
-    ['bit.listPeriod', { from: '2026-12-01', to: '2026-12-22', code: 'LA358' }],
+    ['bit.listPeriod', { from: '2026-12-01', idle: 1 }],
+    ['bit.listPeriod', { from: '2026-12-01', to: null, idle: 1 }],
+    ['bit.listPeriod', { from: '2026-13-01', to: '2026-12-22', idle: 1 }],
+    ['bit.listPeriod', { from: '20261201', to: '20261222', idle: 1 }],
+    ['bit.listPeriod', { from: '2026-12-01', to: '2026-12-22' }],
+    ['bit.listPeriod', { from: '2026-12-01', to: '2026-12-22', idle: -1 }],
+    ['bit.listPeriod', { from: '2026-12-01', to: '2026-12-22', idle: '1' }],
+    ['bit.listPeriod', { from: '2026-12-01', to: '2026-12-22', idle: 1, code: 'LA358' }],
   ] as const)('AC-19115.1 %s 답 %j는 거절한다', (cmd, data) => {
     expect(checkResult(cmd, data)).toBe(false)
   })
@@ -807,7 +810,7 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     expectTypeOf<ResultOf<'phone.pair'>>().toEqualTypeOf<{ paired: boolean }>()
     expectTypeOf<ResultOf<'phone.off'>>().toEqualTypeOf<{ ok: true }>()
     expectTypeOf<ResultOf<'phone.links'>>().toEqualTypeOf<{ links: { link: string; label: string; pairedAt: string }[] }>()
-    expectTypeOf<ResultOf<'bit.listPeriod'>>().toEqualTypeOf<{ from: string | null; to: string | null }>()
+    expectTypeOf<ResultOf<'bit.listPeriod'>>().toEqualTypeOf<{ from: string | null; to: string | null; idle: number | null }>()
     const empty: ArgsOf<'phone.links'> = {}
     const none: ArgsOf<'bit.listPeriod'> = {}
     expect([empty, none]).toEqual([{}, {}])

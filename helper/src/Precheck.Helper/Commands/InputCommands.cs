@@ -31,6 +31,7 @@ internal static class ServeInputCommands
             log,
             phone: PhoneHelperServices.Approvals,
             openPhoneProgress: browser.LowerBefore(_ => ProgressWindow.ForPhone()),
+            idleSeconds: UserIdle.Seconds,
             logCounts: new DiagnosticLog().WriteCounts);
         InputCommands.Register(dispatcher, services);
     }

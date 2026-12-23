@@ -10,7 +10,7 @@ describe('AC-19109.2 폰 → PC 글 모양', () => {
   it.each([
     [{ k: 'ask', q: 'state' }],
     [{ k: 'list', day: '2026-12-22' }],
-    [{ k: 'list', day: '2026-12-22', fresh: true }],
+    [{ k: 'list', day: '2026-12-22', auto: true }],
     [{ k: 'edit', day: '2026-12-22', id: ID, memo: '고친 글' }],
     [{ k: 'edit', day: '2026-12-22', id: ID, notes: [{ code: 'MM421', text: 'Rt' }], picks: [{ code: 'M7531', on: false }] }],
     [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: [PAIR] }],
@@ -25,7 +25,7 @@ describe('AC-19109.2 폰 → PC 글 모양', () => {
     [{ k: 'ask', q: 'other' }],
     [{ k: 'list', day: '2026-13-01' }],
     [{ k: 'list', day: '2026-12-22', extra: 1 }],
-    [{ k: 'list', day: '2026-12-22', fresh: false }],
+    [{ k: 'list', day: '2026-12-22', auto: false }],
     [{ k: 'edit', day: '2026-12-22', id: 'x' }],
     [{ k: 'edit', day: '2026-12-22', id: ID, memo: 'x'.repeat(4001) }],
     [{ k: 'edit', day: '2026-12-22', id: ID, notes: [{ code: 'MM 421', text: 'Rt' }] }],

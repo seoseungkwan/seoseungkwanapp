@@ -115,6 +115,7 @@ internal sealed class WiringRig : IDisposable
             (cmd, code) => Log.Add((cmd, code)),
             NoAsk,
             phone: Phone,
+            idleSeconds: IdleSeconds,
             openPhoneProgress: PhoneProgress == null ? null : of => { ProgressOpened++; return PhoneProgress(of); }));
 
     /// <summary>폰 묶음 승인 검사(spec phone-memo REQ-19110). 없으면 remote가 온 묶음은 E-PHONE-NOT-PAIRED다.</summary>
@@ -122,6 +123,9 @@ internal sealed class WiringRig : IDisposable
 
     /// <summary>폰 묶음 진행 창(인자: 폰 묶음 전체 수 of). 없으면 보통 진행 창을 쓴다.</summary>
     public Func<int, IProgressWindow>? PhoneProgress { get; set; }
+
+    /// <summary>그 PC의 마우스 · 키보드를 쓰지 않은 초(bit.listPeriod idle, phone-memo AC-19105.3). 없으면 모름(null).</summary>
+    public Func<int?>? IdleSeconds { get; set; }
 
     /// <summary>묶음 칸을 더하거나 바꾼다(AC-036.1의 code 등).</summary>
     public Action<Dictionary<string, object?>>? EditPayload { get; set; }

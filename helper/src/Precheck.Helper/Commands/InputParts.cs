@@ -34,5 +34,6 @@ internal static class InputParts
             log: log,
             phone: PhoneHelperServices.Approvals,
             openPhoneProgress: _ => ProgressWindow.ForPhone(),
+            idleSeconds: UserIdle.Seconds,
             logCounts: new DiagnosticLog().WriteCounts);
 }

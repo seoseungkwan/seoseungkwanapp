@@ -69,7 +69,7 @@
 |---|---|---|---|
 | phone | `ask` | `{ q: 'state' }` | PC 상태를 묻는다(③을 열 때 · [다시 확인]) |
 | pc | `state` | `{ period: {from,to}|null, institution, ready: bool }` | 내원내역 기간(`bit.listPeriod`) · 기관기호(`bit.check`) · 청구 화면이 받을 수 있나 |
-| phone | `list` | `{ day, fresh?: true }` | 그날 목록을 달라. fresh면 이미 불러온 날도 다시 읽는다(AC-19116.3) |
+| phone | `list` | `{ day, auto?: true }` | 그날 목록을 달라. PC는 늘 비트에서 다시 읽는다. auto = 폰이 저절로 부름(AC-19116.6) |
 | pc | `list` | `{ day, items: PhoneItem[], counts: {go, check, done} }` | 4절 |
 | phone | `edit` | `{ day, id, memo?, notes?: {code,text}[], picks?: {code,on}[] }` | 고친 것만 |
 | phone | `input` | `{ day, at, nonce, sig, all: string[] }` | 승인(2-5) |
@@ -105,7 +105,7 @@
 - 짝 열쇠(`lib/phoneLink/keys.ts`) · 서버 짝 줄 · 도우미 `phone.links`가 다 있을 때만 돈다. 시계는 `workers/tick.worker.ts`(4초, 가려진 탭에서도 Worker 시계는 덜 늦어짐) → `phone_poll(link,'pc',after)`.
 - 받은 글마다 `phoneOpen` → cmd에 따라:
   - `ask` → `bit.listPeriod` · `bit.check` → `phoneSeal state` → `phone_msg_send`
-  - `list` → 사람이 쓰는 중(입력 · 불러오기 · 비트 읽기 중, 또는 2분 안 이 탭의 누름 · 키)이면 `error E-PHONE-BUSY`. 불러온 기간에 그날이 없으면 `load({from:day,to:day}, 'dates')` 뒤 `phoneSeal list`
+  - `list` → 사람이 쓰는 중(입력 · 불러오기 · 비트 읽기 중, 또는 2분 안 이 탭의 누름 · 키)이면 `error E-PHONE-BUSY`. auto면 `bit.listPeriod`의 `idle`이 120초보다 작거나 null일 때도 `E-PHONE-BUSY`. 그 밖에는 늘 `load`(그날이 불러온 기간 안이면 그 기간 · 지금 칸 그대로, 아니면 그날만 · 날짜 칸) 뒤 `phoneSeal list`
   - `edit` → (Worker가 이미 적용) `phoneSeal list`
   - `input` → `channel.startInput(run, 'selection', 그날 selection, { phone: true })`, 진행 · 끝을 `phoneSeal run/done`으로 보낸다. 끝난 결과는 `channel.keepMemo`에 남겨 메모 칸을 열면 보인다
   - `stop` → `phoneStop`
@@ -140,7 +140,7 @@
 - `phone.pair` (patient false, confirm true): `link`(uuid 모양) · `pcKey` · `phoneKey` · `signKey`(2-1 모양) · `pcNonce`(16바이트 base64, 24자, 2-2) · `label`(1~20자) → `{ paired: bool }`
 - `phone.off` (patient false): `link` → `{ ok: true }`
 - `phone.links` (patient false): 없음 → `{ links: { link, label, pairedAt }[] }`
-- `bit.listPeriod` (patient false): 없음 → `{ from: string|null, to: string|null }`
+- `bit.listPeriod` (patient false): 없음 → `{ from: string|null, to: string|null, idle: number|null }`(idle = 그 PC의 마지막 마우스 · 키보드에서 지난 초, GetLastInputInfo, 0.32.1부터)
 - `bit.input` payload에 `remote`(optional object): `link` · `at`(정수 글자 1~16자) · `nonce`(24자) · `sig`(88자) · `all`(1~500개, `^[0-9a-f]{64}:[0-9a-f]{64}$`) · `from`(0~499) · `of`(1~500)
 
 ### 6-2. 코어 (`helper/src/Precheck.Core/Phone/`)

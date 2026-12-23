@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-memo",
-  "approved_at": "2026-12-23T06:44:58Z",
+  "approved_at": "2026-12-23T06:49:50Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "f495f378ef7207f0c561a2bd3861f96e22d09fc67a02ff819ca4876e7f1b65f5",
+  "spec_sha256": "66dea89ab75252e716193cca62670ce462940c774fb4362c6e569793d46f69a0",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -18,6 +18,7 @@
     "helper/src/Precheck.Core/Phone/**",
     "helper/src/Precheck.Core/Protocol/**",
     "helper/src/Precheck.Helper/**",
+    "helper/src/Precheck.Windows/**",
     "helper/src/Precheck.Windows/PhonePairWindow.cs",
     "helper/src/Precheck.Windows/ProgressWindow.cs",
     "helper/src/Precheck.Windows/UChartAutomation.cs",

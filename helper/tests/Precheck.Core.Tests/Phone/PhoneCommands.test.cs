@@ -436,27 +436,28 @@ public class PhoneCommandsTests
 
     // ---- AC-19105.3 bit.listPeriod -----------------------------------------------------------------------
 
-    [Fact(DisplayName = "AC-19105.3 bit.listPeriod {}는 등록 확인 뒤 비트 내원내역 창의 기간 {from, to}(YYYY-MM-DD)만 준다(처방코드 칸 등은 없음)")]
+    [Fact(DisplayName = "AC-19105.3 bit.listPeriod {}는 등록 확인 뒤 비트 내원내역 창의 기간 {from, to}(YYYY-MM-DD)와 PC를 쓰지 않은 초 idle만 준다(처방코드 칸 등은 없음)")]
     public void ListPeriodReads()
     {
         using var rig = new WiringRig();
         rig.Ui.Filter = new ListFilter("2026-12-01", "2026-12-22", "LA358", true, null);
+        rig.IdleSeconds = () => 240;
         var data = ListPeriod(rig);
-        Assert.Equal("{\"from\":\"2026-12-01\",\"to\":\"2026-12-22\"}", data.GetRawText());
+        Assert.Equal("{\"from\":\"2026-12-01\",\"to\":\"2026-12-22\",\"idle\":240}", data.GetRawText());
         Assert.Equal(new[] { "lock", "ui" }, rig.Steps);
         Assert.Equal(1, rig.UiOpened);
         Assert.Equal(0, rig.Ui.Opens);
         Assert.Empty(rig.Confirm.Shown);
     }
 
-    [Fact(DisplayName = "AC-19105.3 기간을 못 읽으면(창 여러 개 · 날짜 못 읽음 · 시작이 늦음) from · to가 null이다")]
+    [Fact(DisplayName = "AC-19105.3 기간을 못 읽으면(창 여러 개 · 날짜 못 읽음 · 시작이 늦음) from · to가 null이다. 쓰지 않은 초를 못 재면 idle도 null이다")]
     public void ListPeriodUnreadable()
     {
         using var rig = new WiringRig();
         rig.Ui.Filter = new ListFilter(null, null, null, null, "U차트 내원내역 창이 여러 개 열려 있습니다");
-        Assert.Equal("{\"from\":null,\"to\":null}", ListPeriod(rig).GetRawText());
+        Assert.Equal("{\"from\":null,\"to\":null,\"idle\":null}", ListPeriod(rig).GetRawText());
         rig.Ui.Filter = new ListFilter("2026-12-22", "2026-12-01", null, null, "내원내역 기간의 시작일이 종료일보다 늦습니다");
-        Assert.Equal("{\"from\":null,\"to\":null}", ListPeriod(rig).GetRawText());
+        Assert.Equal("{\"from\":null,\"to\":null,\"idle\":null}", ListPeriod(rig).GetRawText());
     }
 
     [Fact(DisplayName = "AC-19105.3 비트 내원내역 창이 없으면 E-BIT-LIST-WINDOW다")]

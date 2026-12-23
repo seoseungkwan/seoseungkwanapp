@@ -61,7 +61,7 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
     case 'ask':
       return onlyKeys(x, ['k', 'q']) && x.q === 'state' ? { k: 'ask', q: 'state' } : null
     case 'list':
-      return onlyKeys(x, ['k', 'day', 'fresh']) && isDay(x.day) && (x.fresh === undefined || x.fresh === true) ? { k: 'list', day: x.day, ...(x.fresh ? { fresh: true as const } : {}) } : null
+      return onlyKeys(x, ['k', 'day', 'auto']) && isDay(x.day) && (x.auto === undefined || x.auto === true) ? { k: 'list', day: x.day, ...(x.auto ? { auto: true as const } : {}) } : null
     case 'edit': {
       if (!onlyKeys(x, ['k', 'day', 'id', 'memo', 'notes', 'picks']) || !isDay(x.day) || !isId(x.id)) return null
       if (x.memo !== undefined && !isText(x.memo)) return null

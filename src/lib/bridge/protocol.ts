@@ -257,7 +257,8 @@ function isPhoneLinks(data: Rec): boolean {
 
 /** 비트 내원내역 기간: 둘 다 YYYY-MM-DD이거나 둘 다 null(못 읽음) */
 function isListPeriod(data: Rec): boolean {
-  if (!exactKeys(data, ['from', 'to'])) return false
+  if (!exactKeys(data, ['from', 'to', 'idle'])) return false
+  if (data.idle !== null && !(Number.isSafeInteger(data.idle) && (data.idle as number) >= 0)) return false
   if (data.from === null && data.to === null) return true
   return typeof data.from === 'string' && isYmd(data.from) && typeof data.to === 'string' && isYmd(data.to)
 }

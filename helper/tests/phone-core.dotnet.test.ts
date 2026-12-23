@@ -41,7 +41,7 @@ describe('REQ-19102 짝 숫자 · 내용 해시 · 승인 서명이 웹과 같�
 describe('REQ-19105 도우미 짝 명령 · 비트 기간 읽기 (C# Precheck.Core.Tests.Phone)', () => {
   it('AC-19105.1 phone.pair는 숫자를 스스로 셈해 창을 띄우고 [연결]이면 DPAPI 파일에 짝을 둔다, 모양이 틀리면 창 없이 E-HELPER-BAD-MESSAGE', () => expectAc('AC-19105.1'))
   it('AC-19105.2 phone.off는 지우고 {ok:true}, phone.links는 짝 id · 이름 · 짝지은 때만', () => expectAc('AC-19105.2'))
-  it('AC-19105.3 bit.listPeriod는 내원내역 기간만, 창이 없으면 E-BIT-LIST-WINDOW', () => expectAc('AC-19105.3'))
+  it('AC-19105.3 bit.listPeriod는 내원내역 기간과 PC를 쓰지 않은 초만, 창이 없으면 E-BIT-LIST-WINDOW', () => expectAc('AC-19105.3'))
   it('AC-19105.4 20개까지(오래된 것을 뺌), 깨진 파일은 빈 목록', () => expectAc('AC-19105.4'))
   it('AC-19105.5 등록이 없으면 phone.pair는 창 없이 E-PHONE-NOT-PAIRED, 다른 병원 · 기관기호 없는 짝은 phone.links에 없고 원격 승인은 E-PHONE-NOT-PAIRED로 거절하며 지운다', () => expectAc('AC-19105.5'))
 })
@@ -67,6 +67,13 @@ describe('REQ-19105 · REQ-19110 도우미 창과 이음 (윈도우 코드 글�
     expect(window).toContain('closeRequested()')
     expect(window).toContain('Sta.Run(')
     expect(window).not.toMatch(/Console\.|File\.(Write|Append)/)
+  })
+
+  it('AC-19105.3 도우미는 GetLastInputInfo로 PC를 쓰지 않은 초를 재어 창구 · 네이티브 두 길 모두에 준다(못 재면 null)', () => {
+    const idle = code('Precheck.Windows', 'UserIdle.cs')
+    expect(idle).toContain('GetLastInputInfo')
+    expect(idle).toContain('return null;')
+    for (const file of ['InputCommands.cs', 'InputParts.cs']) expect(code('Precheck.Helper', 'Commands', file)).toContain('idleSeconds: UserIdle.Seconds')
   })
 
   it('AC-19110.6 진행 창(ProgressWindow)은 폰 글 모드가 따로 있고 보통 모드 글은 그대로다', () => {
