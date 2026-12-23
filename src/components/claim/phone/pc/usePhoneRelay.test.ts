@@ -442,7 +442,7 @@ describe('AC-19112 연결된 PC', () => {
     const h = await setup({ paired: true, helperLinks: [LINK, OLD], row: { state: 'off' } })
     const ALIVE = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e'
     h.helper.links.push({ link: ALIVE, label: 'iPhone', pairedAt: '2026-12-23T00:30:00.000Z' })
-    h.others.set(ALIVE, { state: 'on', phoneKey: null, signKey: null, label: null, pairedAt: null, pcSeen: null, phoneSeen: null })
+    h.others.set(ALIVE, { state: 'on', pcKey: null, pcNonce: null, phoneKey: null, signKey: null, label: null, pairedAt: null, pcSeen: null, phoneSeen: null })
     await h.relay.start()
     expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
     expect(h.call).toHaveBeenCalledWith('phone.off', { link: OLD })
@@ -552,12 +552,12 @@ describe('AC-19112.5 · AC-19107.1 폰 글 이어 주기', () => {
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
   })
 
-  it('AC-19108.2 Worker가 고치기를 하지 못했다고(ok:false) 답하면 새 목록 대신 그 번호의 오류(about edit)를 보낸다. 번호가 없으면 E-PHONE-CHANGED', async () => {
+  it('AC-19108.2 Worker가 고치기를 하지 못했다고(ok:false) 답하면 새 목록 대신 그 번호의 오류(about edit)를 보낸다. 모르는 번호면 E-PHONE-CHANGED', async () => {
     const h = await setup({ paired: true })
     await h.relay.start()
     await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: false, code: 'E-PHONE-BUSY' } as PhoneCmd)
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'edit' })
-    await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: false })
+    await h.phoneSays({ k: 'edit', day: '2026-12-22', ok: false, code: 'E-NOT-A-CODE' })
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-CHANGED', about: 'edit' })
     expect(h.sealedWhat).not.toContainEqual({ k: 'list', day: '2026-12-22' })
   })
