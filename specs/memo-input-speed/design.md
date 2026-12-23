@@ -45,6 +45,12 @@
 - `InputRunner.ReadShownMemo`: 칸 글과 `Stored`가 다르면 `IChartUi.WaitMemo`(`MemoSettle.Until`, 3초)로 기다린다(AC-18306.5)
 - 화면이 그대로인 줄의 기다림(`PatientRows`의 세 값): 빨라지며 줄어든 여유를 숫자로 되돌린다(AC-18301.4). 묶음 재료가 없는 꼴은 원본 값 그대로다
 
+## 8-2. 번호가 짧은 환자의 줄 `RowGuess` (Core)
+- `BitInputReads.Days`의 날짜 글이 그날 첫 접수 시각까지 담는다(`yyyyMMddHHmm`, 모르면 날짜만). `InputVisitCountSql`에 `MIN(c.OcmAcpDtm)` 한 칸을 더한다. `InputPace`가 날짜 8자리와 시각으로 나눠 둔다: `DaysOf` · `VisitsOn`의 뜻은 그대로다
+- `InputPace.RowsOf(chart)`: 그 숫자가 든 번호의 접수 수(검색 기다림의 expected). `Crowd(chart)`: 다른 환자가 섞일 때만 그 접수 줄들
+- 차례 후보 여덟: 시각 최근 · 시각 옛날 · (날짜 최근, 시각 옛날) · (날짜 옛날, 시각 최근) · 날짜 최근 묶음 · 날짜 옛날 묶음 · 차트번호 작은 묶음 · 큰 묶음. 앞에서부터 남은 것 하나를 쓴다. 후보마다 '앞에 오는 줄 수'와 '같은 자리 줄 수'로 자리의 범위를 셈하고, 줄 수 차이만큼 넓힌다. 연 줄(환자 · 날)이 범위 밖이면 그 후보를 묶음 끝까지 지운다. `Order`를 이미 배웠으면 반대쪽 날짜 후보는 쓰지 않는다
+- `VisitOpener`가 다른 환자가 열린 줄도 화면이 바뀌었을 때만 `PatientRows.Saw(row, chart, day)`로 알린다. 맞는지 보는 일(환자 · 이름 · 진료일)은 그대로다
+
 ## 9. 바뀌지 않는 것
 - 열린 뒤 0.7초 그대로인지 보기(OpenWaiter. 화면이 그대로인 줄의 기다림만 늘림, AC-18301.4), 환자 · 이름 · 진료일 두 번 확인, 저장 안 한 처방 창, 확인 창, 결과 문구, 내원내역 기간을 고치지 않음
 

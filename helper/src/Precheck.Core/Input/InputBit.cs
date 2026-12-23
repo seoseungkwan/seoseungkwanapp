@@ -11,7 +11,7 @@ namespace Precheck.Core.Input;
 /// <summary>입력하는 동안 비트 DB에서 읽는 빠른 길 재료(memo-input-speed). 읽지 못해도 묶음을 멈추지 않는다: 모르는 것으로 두고 지금 방식으로 한다.</summary>
 public interface IInputBit
 {
-    /// <summary>기간(yyyy-MM-dd, 끝날 포함)의 차트번호(숫자만) → 진료일(yyyyMMdd, 옛날 → 최근, 같은 날 둘이면 두 번). 모르면 null.</summary>
+    /// <summary>기간(yyyy-MM-dd, 끝날 포함)의 차트번호(숫자만) → 진료일과 그날 첫 접수 시각(yyyyMMddHHmm, 시각을 모르면 yyyyMMdd. 옛날 → 최근, 같은 날 둘이면 두 번). 모르면 null.</summary>
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Days(string from, string to);
 
     /// <summary>그 내원의 청구메모가 비트 DB에서 넣은 글과 같아졌는가(차트번호 · 내원일도 같을 때만). 모르면 false.</summary>
@@ -71,19 +71,22 @@ public sealed class BitInputReads : IInputBit
         try
         {
             IReadOnlyDictionary<string, long> visits;
+            var firstAt = new Dictionary<string, string>(StringComparer.Ordinal);
             using (var hospital = HospitalGate.Open(services))
             {
                 // 여는 데 쓴 시간을 뺀 나머지만 기다린다. SQL 시간 제한은 1초가 가장 짧다
                 var left = DaysTimeout - TimeSpan.FromMilliseconds(clock.NowMs - started);
                 if (left < TimeSpan.FromSeconds(1)) return null;
-                visits = InputBatch.ReadVisits(hospital.Db, first, last, left);
+                visits = InputBatch.ReadVisits(hospital.Db, first, last, left, firstAt);
             }
             var days = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            // 접수 시각은 목록 자리를 셈하는 데만 쓴다(AC-18307.1). 그날 것이 아니거나 모르면 날짜만 담는다
+            string At(string key, string day) => firstAt.TryGetValue(key, out var at) && at.Length == 12 && at.StartsWith(day, StringComparison.Ordinal) ? at : day;
             foreach (var patient in visits.Select(visit => (Key: visit.Key.Split('|'), Count: visit.Value)).GroupBy(visit => visit.Key[0], StringComparer.Ordinal))
             {
                 days[patient.Key] = patient
                     .OrderBy(visit => visit.Key[1], StringComparer.Ordinal)
-                    .SelectMany(visit => Enumerable.Repeat(visit.Key[1], (int)Math.Max(0, Math.Min(visit.Count, 1000))))
+                    .SelectMany(visit => Enumerable.Repeat(At(visit.Key[0] + "|" + visit.Key[1], visit.Key[1]), (int)Math.Max(0, Math.Min(visit.Count, 1000))))
                     .ToList();
             }
             return days;

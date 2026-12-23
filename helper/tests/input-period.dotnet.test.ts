@@ -52,8 +52,8 @@ describe('REQ-19101 첫 사람 앞에서 날짜 칸을 맞춘다 (C# InputPeriod
 describe('REQ-19102 안내 글과 판', () => {
   it('AC-19102.1 PC 확인 창은 창만 띄워 두라고 한다', () => expectAc('AC-19102.1'))
 
-  it('AC-19102.3 도우미 판은 0.31.6이고 웹의 LATEST_HELPER와 같다', () => {
-    expect(read('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.6')
-    expect(LATEST_HELPER).toBe('0.31.6')
+  it('AC-19102.3 도우미 판은 0.31.7이고 웹의 LATEST_HELPER와 같다', () => {
+    expect(read('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.31.7')
+    expect(LATEST_HELPER).toBe('0.31.7')
   })
 })

@@ -35,3 +35,11 @@
 - Files: helper/src/Precheck.Core/Input/*.cs, helper/tests/Precheck.Core.Tests/Input/*.cs, helper/src/Precheck.Core/Bit/Sql.cs, helper/src/Precheck.Core/Input/ControlNames.cs, helper/src/Precheck.Core/Input/MemoSettle.cs, helper/src/Precheck.Windows/UChartAutomation.cs, helper/tests/Precheck.Core.Tests/Input/InputSpeedNames.test.cs, helper/tests/Precheck.Windows.Tests/Input/*.cs, helper/tests/input-speed-names.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts
 - Tests: helper/tests/input-speed-names.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts
 - TDD: required
+
+## TASK-5: 번호가 짧은 환자의 줄 셈하기
+- Step: Phase 5
+- REQ: REQ-18307
+- AC: AC-18307.1, AC-18307.2, AC-18307.3, AC-18307.4, AC-18307.5
+- Files: helper/src/Precheck.Core/Input/RowGuess.cs, helper/src/Precheck.Core/Input/PatientRows.cs, helper/src/Precheck.Core/Input/InputPace.cs, helper/src/Precheck.Core/Input/InputBit.cs, helper/src/Precheck.Core/Input/InputBatch.cs, helper/src/Precheck.Core/Input/VisitOpener.cs, helper/src/Precheck.Core/Bit/Sql.cs, helper/src/Precheck.Windows/UChartAutomation.cs, helper/tests/Precheck.Core.Tests/Input/*.cs, helper/tests/Precheck.Core.Tests/Bit/*.cs, helper/tests/Precheck.Core.Tests/Calendar/*.cs, helper/tests/Precheck.Core.Tests/Revenue/*.cs, helper/tests/Precheck.Core.Tests/Sheet/*.cs, helper/tests/Precheck.Core.Tests/Stats/*.cs, helper/tests/Precheck.Core.Tests/Sunap/*.cs, helper/tests/input-speed-rows.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/*.test.ts, helper/tests/*.test.ts, public/helper-update/latest.json
+- Tests: helper/tests/input-speed-rows.dotnet.test.ts, helper/tests/input-speed-wiring.test.ts
+- TDD: required

@@ -319,6 +319,12 @@ public static class VisitOpener
                     }
                     tried.Add(wait.WorkDate ?? "?");
                     break;
+                case OpenWaitResult.Wrong:
+                    // 화면이 그대로면 앞 환자가 아직 떠 있는 것이라 그 줄의 환자로 보지 않는다
+                    var shown = screen.ReadIdentity();
+                    var shownDay = screen.ReadWorkDate();
+                    if (shown.Error == null && !string.Equals(ChartRules.Digits(shown.Chart), beforeChart, StringComparison.Ordinal)) rows.Saw(row, shown.Chart, shownDay);
+                    break;
                 case OpenWaitResult.UnsavedRx:
                     return ChartOpenResult.UnsavedRx(Blocked);
                 case OpenWaitResult.Timeout:

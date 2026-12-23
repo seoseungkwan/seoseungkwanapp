@@ -103,7 +103,8 @@ internal sealed class InputBatch
     }
 
     /// <summary>첫날부터 끝날까지의 차트번호·내원일별 내원 수. 내원내역 기간의 줄 수를 아는 데도 쓴다(memo-input-speed AC-18301.1).</summary>
-    public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, DateTime first, DateTime last, TimeSpan timeout)
+    /// <param name="firstAt">주면 같은 열쇠로 그날 첫 접수 시각(yyyyMMddHHmm)을 채운다(AC-18307.5).</param>
+    public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, DateTime first, DateTime last, TimeSpan timeout, IDictionary<string, string>? firstAt = null)
     {
         var args = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -116,6 +117,9 @@ internal sealed class InputBatch
             var key = ChartRules.Digits(ClaimText.Cell(row, 0)) + "|" + ChartRules.Digits(ClaimText.Cell(row, 1));
             var count = ClaimText.Long(row, 2);
             counts[key] = counts.TryGetValue(key, out var known) ? known + count : count;
+            if (firstAt == null) continue;
+            var at = ChartRules.Digits(ClaimText.Cell(row, 3));
+            if (at.Length > 0 && (!firstAt.TryGetValue(key, out var earlier) || string.CompareOrdinal(at, earlier) < 0)) firstAt[key] = at;
         }
         return counts;
     }

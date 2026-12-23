@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Precheck.Core.Input;
 
 /// <summary>
-/// 차트번호 검색 한 번의 줄들. 연 줄의 진료일을 기억하고 다음에 열 줄을 고른다(AC-18302 · AC-18303.2).
+/// 차트번호 검색 한 번의 줄들. 연 줄의 진료일을 기억하고 다음에 열 줄을 고른다(AC-18302 · AC-18303.2). 다른 환자가 섞인 목록은 RowGuess가 자리를 셈한다(REQ-18307).
 /// 고르기만 한다: 열린 환자와 진료일이 맞는지는 VisitOpener가 지금처럼 본다.
 /// </summary>
 public sealed class PatientRows
@@ -12,6 +12,11 @@ public sealed class PatientRows
     private readonly InputPace? pace;
     private readonly IReadOnlyList<string>? days;
     private readonly string?[] known;
+    private readonly string chart;
+    private readonly RowGuess? guess;
+
+    /// <summary>다른 환자가 열린 줄의 표시. 날짜가 아니라 어느 날과도 같지 않다.</summary>
+    private const string Other = "-";
 
     private const int BatchUnchangedMs = 6000;
     private const int BatchAfterDialogMs = 4000;
@@ -20,10 +25,12 @@ public sealed class PatientRows
     {
         Count = count;
         this.pace = pace;
+        this.chart = ChartRules.Digits(chart);
         known = new string?[Math.Max(count, 0)];
         var all = pace?.DaysOf(chart);
         // 줄 수가 DB의 내원 수와 다르면(처방코드로 거른 목록 등) 짐작하지 않는다(AC-18302.3)
         days = all != null && all.Count == count ? all : null;
+        guess = days == null ? RowGuess.For(pace, chart, count) : null;
     }
 
     public int Count { get; }
@@ -58,6 +65,11 @@ public sealed class PatientRows
             pace?.UsedFast();
             return row;
         }
+        if (guess?.Next(wanted, row => !tried.Contains(row) && known[row] == null) is int likely)
+        {
+            pace?.UsedFast();
+            return likely;
+        }
         for (var row = 0; row < Count; row++)
         {
             if (!tried.Contains(row) && known[row] == null) return row;
@@ -79,6 +91,7 @@ public sealed class PatientRows
         var digits = ChartRules.Digits(day);
         if (digits.Length == 0) return;
         known[row] = digits;
+        guess?.Saw(row, chart, digits);
         if (days == null || pace == null || pace.Order == VisitOrder.Off) return;
 
         var oldest = ChartRules.Digits(days[row]) == digits;
@@ -86,6 +99,15 @@ public sealed class PatientRows
         var fits = pace.Order == VisitOrder.OldestFirst ? oldest : pace.Order == VisitOrder.NewestFirst ? newest : oldest || newest;
         if (!fits) pace.StopGuessing();
         else if (oldest != newest) pace.Learn(oldest ? VisitOrder.OldestFirst : VisitOrder.NewestFirst);
+    }
+
+    /// <summary>그 줄에서 다른 환자가 열렸다(화면이 바뀐 것을 본 뒤에만 부른다). 같은 목록에서 다시 열지 않는다(AC-18307.3).</summary>
+    public void Saw(int row, string? seenChart, string? seenDay)
+    {
+        var seen = ChartRules.Digits(seenChart);
+        if (seen.Length == 0 || seen == chart) return;
+        known[row] = Other;
+        guess?.Saw(row, seen, ChartRules.Digits(seenDay));
     }
 
     private string? Guess(int row)
