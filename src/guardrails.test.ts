@@ -719,6 +719,29 @@ describe('AC-004.2 src/lib/precheck/**도 환자 자료 구역 규칙 아래 있
 })
 
 // 고시로 바꾼 규칙 검사와 판 합치기(specs/rule-auto). 서버(모으기)도 import하지만 파일은 환자 자료 구역 안에 있다
+describe('AC-19114.1 src/lib/phoneMemo/**(폰 청구메모 잠금 · 목록)도 환자 자료 구역 규칙 아래 있다', SLOW, () => {
+  const PHONE = 'src/lib/phoneMemo/probe.ts'
+
+  it.each([
+    ["fetch('x')", 'no-restricted-globals'],
+    ["new WebSocket('x')", 'no-restricted-globals'],
+    ['console.log(1)', 'no-console'],
+    ["localStorage.setItem('k', 'v')", 'no-restricted-globals'],
+    ["indexedDB.open('x')", 'no-restricted-globals'],
+    ["import React from 'react'", 'no-restricted-imports'],
+    ["import { createClient } from '@supabase/supabase-js'", 'no-restricted-imports'],
+    ["import { gate } from '@/lib/auth/gate'", 'no-restricted-imports'],
+  ])('AC-19114.1 %s → %s', async (code, rule) => {
+    expect(await errorRules(code, PHONE)).toContain(rule)
+  })
+
+  it('AC-19114.1 하위 폴더 · 시험 파일도 같은 규칙 아래 있고 JSX가 막힌다', async () => {
+    expect(await errorRules("fetch('x')", 'src/lib/phoneMemo/deep/probe.ts')).toContain('no-restricted-globals')
+    expect(await errorRules('console.log(1)', 'src/lib/phoneMemo/probe.test.ts')).toContain('no-console')
+    expect(await errorRules('export const A = () => <div />', 'src/lib/phoneMemo/probe.tsx')).toContain('no-restricted-syntax')
+  })
+})
+
 describe('AC-7802.6 src/lib/precheck/ruleUpdates.ts(바꾼 규칙 검사)도 환자 자료 구역 울타리 아래 있다', SLOW, () => {
   const RULE_UPDATES = 'src/lib/precheck/ruleUpdates.ts'
 

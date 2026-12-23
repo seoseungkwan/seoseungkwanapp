@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import { readPcSay, readPhoneAsk, MAX_ITEMS } from './messages'
+
+const ID = 'a'.repeat(64)
+const PAIR = `${'a'.repeat(64)}:${'b'.repeat(64)}`
+const SIG = 'A'.repeat(86) + '=='
+const ITEM = { id: ID, c: 'b'.repeat(64), name: '김○수', date: '2026-12-22', rx: '충격파 · 물리치료', memo: '요통 지속', only: false, on: true, warns: [], today: false, manual: false, chart: [{ kind: 'subj', text: '허리 아픔' }] }
+
+describe('AC-19109.2 폰 → PC 글 모양', () => {
+  it.each([
+    [{ k: 'ask', q: 'state' }],
+    [{ k: 'list', day: '2026-12-22' }],
+    [{ k: 'edit', day: '2026-12-22', id: ID, memo: '고친 글' }],
+    [{ k: 'edit', day: '2026-12-22', id: ID, notes: [{ code: 'MM421', text: 'Rt' }], picks: [{ code: 'M7531', on: false }] }],
+    [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: [PAIR] }],
+    [{ k: 'stop' }],
+  ])('AC-19109.2 맞는 모양 %j을 그대로 읽는다', (value) => {
+    expect(readPhoneAsk(value)).toEqual(value)
+  })
+
+  it.each([
+    [null],
+    ['stop'],
+    [{ k: 'ask', q: 'other' }],
+    [{ k: 'list', day: '2026-13-01' }],
+    [{ k: 'list', day: '2026-12-22', extra: 1 }],
+    [{ k: 'edit', day: '2026-12-22', id: 'x' }],
+    [{ k: 'edit', day: '2026-12-22', id: ID, memo: 'x'.repeat(4001) }],
+    [{ k: 'edit', day: '2026-12-22', id: ID, notes: [{ code: 'MM 421', text: 'Rt' }] }],
+    [{ k: 'edit', day: '2026-12-22', id: ID, picks: [{ code: 'M7531', on: 'yes' }] }],
+    [{ k: 'input', day: '2026-12-22', at: '17664000000001234', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: [PAIR] }],
+    [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'short', sig: SIG, all: [PAIR] }],
+    [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: [] }],
+    [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: ['nope'] }],
+    [{ k: 'input', day: '2026-12-22', at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: Array(501).fill(PAIR) }],
+    [{ k: 'run', order: [], done: 0, total: 0 }],
+  ])('AC-19109.2 틀린 모양 %j는 null이다', (value) => {
+    expect(readPhoneAsk(value)).toBeNull()
+  })
+})
+
+describe('AC-19112.5 PC → 폰 글 모양', () => {
+  it.each([
+    [{ k: 'state', period: { from: '2026-12-01', to: '2026-12-23' }, institution: '12345678', ready: true }],
+    [{ k: 'state', period: null, institution: '', ready: false }],
+    [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: 1, check: 0, done: 2 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, only: true, memo: '', extra: { medicaid: false, notes: [{ code: 'MM421', name: '체외충격파', text: 'Rt' }], picks: [{ code: 'M7531', name: '석회성 건염', n: 41, on: true }] } }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'run', order: [ID], done: 0, total: 1 }],
+    [{ k: 'done', entered: 1, lines: [{ id: ID, name: '이○영', date: '2026-12-22', reason: '이미 있음' }], stopped: false }],
+    [{ k: 'error', code: 'E-PHONE-BUSY', about: 'list' }],
+  ])('AC-19112.5 맞는 모양 %j을 그대로 읽는다', (value) => {
+    expect(readPcSay(value)).toEqual(value)
+  })
+
+  it.each([
+    [{ k: 'state', period: { from: '2026-12-01' }, institution: '1', ready: true }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, id: 'x' }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, chart: [{ kind: 'subj' }] }], counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: -1, check: 0, done: 0 } }],
+    [{ k: 'list', day: '2026-12-22', items: Array(MAX_ITEMS + 1).fill(ITEM), counts: { go: 1, check: 0, done: 0 } }],
+    [{ k: 'run', order: ['x'], done: 0, total: 1 }],
+    [{ k: 'run', order: [ID], done: 2, total: 1 }],
+    [{ k: 'error', code: 'bad code', about: 'list' }],
+    [{ k: 'error', code: 'E-PHONE-BUSY', about: 'other' }],
+    [{ k: 'stop' }],
+  ])('AC-19112.5 틀린 모양 %j는 null이다', (value) => {
+    expect(readPcSay(value)).toBeNull()
+  })
+})

@@ -517,6 +517,8 @@ const eslintConfig = [
       'src/lib/sunap/**',
       // 예약 셈(spec clinic-calendar AC-5902.8): 환자 이름·차트번호 예약 줄을 센다
       'src/lib/calendar/**',
+      // 폰 청구메모 잠금 · 목록(spec phone-memo AC-19114.1): 푼 메모 · 이름을 다룬다
+      'src/lib/phoneMemo/**',
       'src/workers/**',
     ],
     rules: patientZoneRules(),
