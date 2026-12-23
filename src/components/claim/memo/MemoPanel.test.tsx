@@ -900,6 +900,40 @@ describe('REQ-3105 오른쪽 상세', () => {
     await waitFor(() => expect(ourMemo()).toBe('다시 쓴 메모 e'))
   })
 
+  it('AC-19201.2: 메모 없는 사람(hasMemo 거짓)의 칸을 열어 쓰고 칸 밖을 누르면 editMemo가 가고 바로 복사할 수 있다. 아무것도 쓰지 않으면 보내지 않는다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    await user.click(rowOf('가상환자n'))
+    expect(copyButton().disabled).toBe(true)
+    await openMemo(user)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }))
+    await user.tab()
+    await settle()
+    expect(worker.of('editMemo')).toEqual([])
+    expect(copyButton().disabled).toBe(true)
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    // Worker가 새 보기를 주기 전에도 복사할 수 있다: 칸을 닫은 그 그림에서 본다
+    fireEvent.blur(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }))
+    expect(copyButton().disabled).toBe(false)
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'n', text: '직접 쓴 메모 n' }]))
+  })
+
+  it('AC-19201.2: 메모 없는 사람의 글을 고치는 중에 [C 복사(완료)]를 누르면 쓴 글이 저장되고 복사되어 완료로 간다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    await user.click(rowOf('가상환자n'))
+    await openMemo(user)
+    await user.type(screen.getByRole('textbox', { name: '가상환자n 우리 메모 고치기' }), '직접 쓴 메모 n')
+    await user.click(copyButton())
+    await waitFor(() => expect(worker.of('memoCopied')).toEqual([{ type: 'memoCopied', visitKey: 'n', text: '직접 쓴 메모 n' }]))
+    expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'n', text: '직접 쓴 메모 n' }])
+    expect(clip.writes).toEqual(['직접 쓴 메모 n'])
+  })
+
   it('AC-3105.2: 지운 글을 고치는 칸에서 빈 채로 나가면 보내지 않고 복사도 막힌 채다', async () => {
     const view = memoView()
     view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('e', { hasMemo: true, text: '', chip: null })] }] }

@@ -810,6 +810,9 @@ function Panel(props: MemoPanelProps) {
   /** 우리 메모(고친 글이 있으면 그 글) */
   const textOf = (row: TargetRow) => drafts.valueOf(row.key, row.text)
 
+  /** 우리 메모가 있나: Worker 답보다 먼저 쓴 글이 있으면 메모 없는 사람도 있는 것이다(memo-write-own AC-19201.2). 빈 글은 canCopy · copyStatus가 따로 본다 */
+  const written = (row: TargetRow, text: string) => row.hasMemo || text !== row.text
+
   /** 그 글의 확인 표시: Worker가 준 글 그대로면 Worker 값, 고친 글이면 그 글로 다시 본다(claim-memo-tune AC-9417.5, design.md 12-4) */
   const marked = (row: TargetRow, text: string) => (text === row.text ? row.unfinished : unfinished(text))
 
@@ -843,7 +846,7 @@ function Panel(props: MemoPanelProps) {
       text = edited
     } else if (editing === key) return
     if (copyingRef.current || locked || storeStuck || settingsStale) return
-    if (!canCopy({ ...row, text, unfinished: marked(row, text) })) return
+    if (!canCopy({ ...row, text, hasMemo: written(row, text), unfinished: marked(row, text) })) return
     const next = neighbor(groups, key, 1)
     const at = moves.current
     copyingRef.current = true
@@ -936,11 +939,11 @@ function Panel(props: MemoPanelProps) {
     const key = shownRow.key
     const text = textOf(shownRow)
     // 고친 글이 Worker 답보다 먼저면 확인 표시도 그 글로 본다(claim-memo-tune AC-9417.5)
-    const row: TargetRow = { ...shownRow, text, unfinished: marked(shownRow, text) }
+    const row: TargetRow = { ...shownRow, text, hasMemo: written(shownRow, text), unfinished: marked(shownRow, text) }
     const place = positionOf(targets, key)
     const tableRow = view.table.find((item) => item.key === key)
-    // 우리 메모가 있는 사람이면 글이 비어도 고치는 칸을 연다(AC-3105.2). 복사는 canCopy가 빈 글이면 막는다
-    const isEditing = editing === key && row.hasMemo
+    // 글이 비었거나 우리 메모가 없는 사람도 고치는 칸을 연다(AC-3105.2, memo-write-own AC-19201.1). 복사는 canCopy가 빈 글이면 막는다
+    const isEditing = editing === key
     const before = row.text
     return (
       <MemoDetail

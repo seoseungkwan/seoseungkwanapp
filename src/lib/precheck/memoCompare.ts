@@ -127,6 +127,7 @@ export function visitMemos(visits: readonly Visit[], views: readonly VisitMemoVi
     const row: VisitMemo = { key: visit.key, date: visit.date, text: kept ?? view.text, hasMemo: view.hasMemo, unfinished: view.unfinished, compare }
     if (inBit !== undefined && (compare === '같음' || compare === '다름')) row.inBit = inBit
     if (kept !== null) row.gapOnly = true
+    if (view.typed) row.typed = true
     const approved = source.approved?.get(visit.key)
     if (compare === '다름' && approved !== undefined && compareMemo(approved, inBit) === '같음') row.approved = approved
     if (compare === '다름' && source.declined?.has(visit.key)) row.declined = true
@@ -149,7 +150,7 @@ export function replacesOf(row: VisitMemo): string | undefined {
 
 /**
  * 비교로 나눈 입력 묶음(AC-016.3, 표는 design.md 19-6). 묻지 않기와 상관없다(AC-018.22). 받은 차례 그대로이고, 둘에 걸리면 AC-018.26 차례로 앞선 하나에만 든다.
- * 메모 없는 진료는 글자가 아니라 hasMemo로 가른다: 메모 없는 날에 사람이 친 글은 글자가 있어도 넣지 않는다. 공백뿐인 글은 AC-017.1이 묶음 전체를 거절하므로 함께 뺀다.
+ * 메모 없는 진료는 글자가 아니라 hasMemo로 가른다: 직접 썼다는 표시가 없는 옛 글은 글자가 있어도 넣지 않는다(직접 쓴 글은 hasMemo가 참이다, memo-write-own). 공백뿐인 글은 AC-017.1이 묶음 전체를 거절하므로 함께 뺀다.
  * 같은 날 진료 여럿(직접 입력, AC-018.13)과 지난번 건너뜀(AC-018.20)은 여기서 모른다. inputTargets(TASK-18)가 더 거른다
  */
 export function inputPlan(visits: readonly VisitMemo[]): InputPlan {

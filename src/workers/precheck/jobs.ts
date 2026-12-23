@@ -86,6 +86,12 @@ type MonthWork = { drafts: Map<string, string>; done: Map<string, string | boole
  */
 const APPEND_RECORD = ' appendedFrom:'
 const recordKey = (visitKey: string) => APPEND_RECORD + visitKey
+/**
+ * 부위 메모가 없는 진료에 사람이 직접 썼다는 표시(memo-write-own AC-19202.2)의 drafts 칸 키 머리: 키는 머리 + 내원번호, 값은 '1'. 붙임 기록과 같은 까닭으로 겹치지 않고 옛 판 웹도 거절하지 않는다.
+ * 표시가 없는 글(메모가 있던 때 고쳐 둔 글)은 메모가 필요 없어진 뒤 모르는 사이에 비트에 들어가지 않게 지금처럼 '메모 없음'으로 둔다
+ */
+const HAND_RECORD = ' hand:'
+const handKey = (visitKey: string) => HAND_RECORD + visitKey
 /** 붙이기가 끝난 줄의 이유(helper InputRunner.Appended) */
 const APPENDED_REASON = '붙임(기존 메모 뒤에)'
 /**
@@ -94,8 +100,8 @@ const APPENDED_REASON = '붙임(기존 메모 뒤에)'
  * released는 done 값이 false인 사람, 곧 완료한 뒤 고쳐 완료를 푼 사람이다(AC-2202.1·AC-2202.5). 웹은 journal을 지울 수 없으므로 이것이 journal의 done보다 앞선다
  * extras는 특정내역 · 상병의 적은 것 · 넣은 것(specs/dx-input): 고친 메모 · 완료 표시가 아니라 따로 둔다
  */
-type StoredWork = { extras: ExtraStores; saved: Map<string, string>; journal: Map<string, string>; done: Set<string>; released: Set<string>; months: Map<string, MonthWork>; journalMonths: Map<string, string>; appendedFrom: Map<string, string> }
-const noWork = (): StoredWork => ({ extras: new Map(), saved: new Map(), journal: new Map(), done: new Set(), released: new Set(), months: new Map(), journalMonths: new Map(), appendedFrom: new Map() })
+type StoredWork = { extras: ExtraStores; saved: Map<string, string>; byHand: Set<string>; journal: Map<string, string>; done: Set<string>; released: Set<string>; months: Map<string, MonthWork>; journalMonths: Map<string, string>; appendedFrom: Map<string, string> }
+const noWork = (): StoredWork => ({ extras: new Map(), saved: new Map(), byHand: new Set(), journal: new Map(), done: new Set(), released: new Set(), months: new Map(), journalMonths: new Map(), appendedFrom: new Map() })
 
 const isStrings = (x: unknown) => Array.isArray(x) && x.every((value) => typeof value === 'string')
 
@@ -151,7 +157,11 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
       else work.done.add(key)
       if (typeof value === 'string') work.saved.set(key, value)
     }
-    for (const [key, value] of Object.entries(drafts)) if (!takeExtra(extraStore.drafts, key, value)) work.saved.set(key, value as string)
+    for (const [key, value] of Object.entries(drafts)) {
+      if (takeExtra(extraStore.drafts, key, value)) continue
+      if (key.startsWith(HAND_RECORD)) work.byHand.add(key.slice(HAND_RECORD.length))
+      else work.saved.set(key, value as string)
+    }
     for (const [key, value] of Object.entries(journal)) {
       work.journal.set(key, value as string)
       work.journalMonths.set(key, month)
@@ -181,7 +191,7 @@ export function ruleList(tables: Tables): RuleSummary[] {
  */
 export function memoViews(month: ClaimMonth, tables: Tables, input: MemoInput, kinds?: Map<string, readonly string[]>): MemoViews {
   const { checked, fallback } = phraseCheckOf(input.phrases)
-  return memoViewsOf(month, tables, checked, input.saved, kinds, undefined, { finished: input.finished, fallback })
+  return memoViewsOf(month, tables, checked, input.saved, kinds, undefined, { finished: input.finished, byHand: input.byHand, fallback })
 }
 
 /** 병원 문구 검사. 설정 줄이 없으면(null) 기본 문구로 본다(claim-learn AC-9310.1). 줄이 있는데 검사를 지나지 못하면 지금처럼 ok 거짓이다 */
@@ -193,6 +203,8 @@ function phraseCheckOf(phrases: unknown): { checked: PhraseCheck; fallback: bool
 type MemoExtra = {
   finished?: ReadonlySet<string>
   fallback?: boolean
+  /** 부위 메모가 없는 진료에 직접 썼다는 표시(memo-write-own) */
+  byHand?: ReadonlySet<string>
   learnOut?: Map<string, VisitLearn>
   setupOut?: (setup: LearnSetup) => void
   engineOut?: (engine: MemoEngine) => void
@@ -230,7 +242,8 @@ function memoViewsOf(month: ClaimMonth, tables: Tables, checked: PhraseCheck, sa
         if (fills.length) extra.fillOut.set(visit.key, fills)
       }
       const text = saved ?? (learn.eligible ? learn.text : learn.engine)
-      return { visitKey: visit.key, text, edited: saved !== undefined, missing: engine.savedMemoMissing(saved, visit), hasMemo: visit.memos.length > 0, unfinished: unfinished(text) }
+      const typed = visit.memos.length === 0 && saved !== undefined && !isBlankMemo(saved) && extra.byHand?.has(visit.key) === true
+      return { visitKey: visit.key, text, edited: saved !== undefined, missing: engine.savedMemoMissing(saved, visit), hasMemo: typed || visit.memos.length > 0, unfinished: unfinished(text), ...(typed ? { typed: true as const } : {}) }
     }),
     ...(extra.fallback ? { defaultPhrases: true as const } : {}),
   }
@@ -238,10 +251,10 @@ function memoViewsOf(month: ClaimMonth, tables: Tables, checked: PhraseCheck, sa
 
 /**
  * 진료마다 추천 상병과 상병 확인 경고(TASK-11). 점검 결과 보기 모양에 규칙 결과와 함께 넣는다(jobs.check, TASK-10). 진료 자료를 바꾸지 않는다.
- * 메모 결과를 넘기면 상병 확인이 부위 메모를 본다(AC-014.13). 메모를 만들지 않는 병원은 메모가 없다. 화면까지 잇는 것은 claimView다(AC-013.14)
+ * 메모 결과를 넘기면 상병 확인이 부위 메모를 본다(AC-014.13). 사람이 직접 쓴 글(typed)은 부위 메모가 아니다(memo-write-own AC-19203.2). 메모를 만들지 않는 병원은 메모가 없다. 화면까지 잇는 것은 claimView다(AC-013.14)
  */
 export function dxViews(month: ClaimMonth, links: readonly DxLink[], memos?: MemoViews): VisitDxView[] {
-  const withMemo = new Set(memos?.memos.filter((memo) => memo.hasMemo).map((memo) => memo.visitKey))
+  const withMemo = new Set(memos?.memos.filter((memo) => memo.hasMemo && !memo.typed).map((memo) => memo.visitKey))
   const ctx = dxContext({ trend: month.dxTrend, links, visits: month.visits, hasDx: month.hasDx, hasMemo: (visit) => withMemo.has(visit.key) })
   return month.visits.map((visit) => visitDxView(visit, ctx))
 }
@@ -267,7 +280,7 @@ function checkParts(month: ClaimMonth, tables: Tables, settings: RuleSettings, m
     return next === undefined ? [finding] : next ? [next] : []
   }
   const byGrade = (a: Finding, b: Finding) => GRADE_ORDER.indexOf(a.grade) - GRADE_ORDER.indexOf(b.grade)
-  const memos = memoViewsOf(month, tables, checked, memo.saved, undefined, drugs, { finished: memo.finished, fallback })
+  const memos = memoViewsOf(month, tables, checked, memo.saved, undefined, drugs, { finished: memo.finished, byHand: memo.byHand, fallback })
   const memoOf = new Map(memos.memos.map((view) => [view.visitKey, view]))
   const visits = month.visits.map(({ key, chart, date, name }) => {
     const { hits, skippedNoHistory, skippedNoDx, checked } = perVisit.get(key)!
@@ -334,8 +347,8 @@ function mergedTables(tables: Tables, updates: CheckSettings['ruleUpdates']): Ta
  * dxViews에는 메모 결과를 넘긴다(AC-014.13). 틀린 연결표로 던지면 상병 경고만 빠진 결과가 '문제 없음'처럼 보이지 않게 결과 없이 E-SETTINGS-FAILED다.
  * 규칙은 고시로 바뀐 판을 합친 표로 돌리고(진료일에 맞는 판이 걸린다), 켜진 규칙 수는 원래 표로 센다 — 판 줄 때문에 늘지 않게(AC-7804.2)
  */
-export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSettings, saved: ReadonlyMap<string, string>, visible: DateRange, finished?: ReadonlySet<string>): Outcome<ClaimView> {
-  const { view: checked, need } = checkParts(month, mergedTables(tables, settings.ruleUpdates), settings.rules, { phrases: settings.phrases, saved, finished }, settings.dxLinks, readPairs(settings.pairs))
+export function claimView(month: ClaimMonth, tables: Tables, settings: CheckSettings, saved: ReadonlyMap<string, string>, visible: DateRange, finished?: ReadonlySet<string>, byHand?: ReadonlySet<string>): Outcome<ClaimView> {
+  const { view: checked, need } = checkParts(month, mergedTables(tables, settings.ruleUpdates), settings.rules, { phrases: settings.phrases, saved, finished, byHand }, settings.dxLinks, readPairs(settings.pairs))
   const memos: MemoViews = { memoBlocked: checked.memoBlocked, memos: checked.visits.flatMap((visit) => (visit.memo ? [visit.memo] : [])) }
   let dx: VisitDxView[]
   try {
@@ -552,7 +565,7 @@ export function createPrecheckJobs(deps: {
   /** 달 칸 저장이 막혔다(AC-018.17). 달 칸 store.load가 성공해야 풀린다 */
   let storeBlocked = false
   /** 아직 PC에 저장되었다는 답을 못 받은 고친 글: 내원번호 → 글과 달. release는 그 고치기가 완료를 풀었다는 뜻이다(AC-2202.7) */
-  let unsaved = new Map<string, { text: string; month: string; release?: true }>()
+  let unsaved = new Map<string, { text: string; month: string; release?: true; hand?: true }>()
   /** 저장해야 할 달과 그 달의 바뀐 차례. 답이 오면 그 차례까지 저장된 것이다 */
   const dirtyMonths = new Set<string>()
   const monthVersions = new Map<string, number>()
@@ -606,7 +619,7 @@ export function createPrecheckJobs(deps: {
     if (!settings) return fail('E-SETTINGS-FAILED')
     let view: Outcome<ClaimView>
     try {
-      view = claimView(current, tables.value, settings, work.saved, visible, finishedKeys())
+      view = claimView(current, tables.value, settings, work.saved, visible, finishedKeys(), work.byHand)
     } catch {
       return fail('E-RULES-LOAD-FAILED') // 엔진의 뜻밖의 오류. 원래 글은 환자 글자를 담을 수 있어 싣지 않는다
     }
@@ -673,14 +686,35 @@ export function createPrecheckJobs(deps: {
 
   /** 받아 둔 칸에 남은 고친 글과 완료 풀림을 다시 얹는다(막힌 채 새 [자료 불러오기]를 해도 고친 메모가 남는다, AC-018.17·AC-2202.7) */
   function applyUnsaved() {
-    for (const [key, { text, month, release }] of unsaved) {
-      work.saved.set(key, text)
-      work.months.get(month)?.drafts.set(key, text)
+    for (const [key, { text, month, release, hand }] of unsaved) {
+      putDraft(key, month, text, hand === true)
       if (release) releaseDone(key, month)
       dirtyMonths.add(month)
     }
     for (const month of extras.apply()) dirtyMonths.add(month)
     viewsCache = null
+  }
+
+  /**
+   * 고친 글을 메모리와 달 칸 drafts에 둔다. hand = 부위 메모가 없는 진료에 직접 쓴 글(memo-write-own): 표시를 함께 두고, 모두 지웠으면 글과 표시를 함께 지워 '메모 없음'으로 되돌린다(AC-19202.4)
+   */
+  function putDraft(key: string, month: string, text: string, hand: boolean) {
+    const drafts = work.months.get(month)?.drafts
+    const erased = hand && isBlankMemo(text)
+    if (erased) {
+      work.saved.delete(key)
+      drafts?.delete(key)
+    } else {
+      work.saved.set(key, text)
+      drafts?.set(key, text)
+    }
+    if (hand && !erased) {
+      work.byHand.add(key)
+      drafts?.set(handKey(key), '1')
+    } else {
+      work.byHand.delete(key)
+      drafts?.delete(handKey(key))
+    }
   }
 
   /** 완료를 푼다(AC-2202.1): 완료 표시를 지우고 달 칸 done에 false를 둔다. journal의 done은 도우미 것이라 그대로이고 released가 앞선다 */
@@ -704,6 +738,7 @@ export function createPrecheckJobs(deps: {
       const { checked, fallback } = phraseCheckOf(memoContext.settings.phrases)
       viewsCache = memoViewsOf(current, memoContext.tables, checked, work.saved, kindsCache, undefined, {
         finished: finishedKeys(),
+        byHand: work.byHand,
         fallback,
         learnOut: learnCache,
         setupOut: (setup) => (learnNow = setup),
@@ -719,7 +754,7 @@ export function createPrecheckJobs(deps: {
   /** 사람이 고친 글이 있는 진료(달 칸 drafts·저장 답을 못 받은 고친 글, claim-learn AC-9318.1) */
   function draftedKeys(): ReadonlySet<string> {
     const keys = new Set(unsaved.keys())
-    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key)) keys.add(key)
+    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key) && !key.startsWith(HAND_RECORD)) keys.add(key)
     return keys
   }
 
@@ -1292,7 +1327,7 @@ export function createPrecheckJobs(deps: {
         work.released.delete(key) // 다시 넣었으니 다시 완료다(AC-2202.6)
         // 저장 답을 못 받은 고친 글의 완료 풀림도 지운다: 남기면 고친 메모를 남겨 다시 불러올 때 다시 풀린다(AC-2202.6)
         const kept = unsaved.get(key)
-        if (kept?.release) unsaved.set(key, { text: kept.text, month: kept.month })
+        if (kept?.release) unsaved.set(key, { text: kept.text, month: kept.month, ...(kept.hand ? { hand: true as const } : {}) })
         if (item && visit) {
           work.saved.set(key, work.saved.get(key) ?? item.memo)
           work.months.get(visit.month)?.done.set(key, item.memo)
@@ -1489,10 +1524,12 @@ export function createPrecheckJobs(deps: {
     approved.delete(visit.key) // 우리 메모를 고치면 승인이 풀린다(AC-018.14)
     // 완료한 사람을 고치면 완료가 풀리고 다음 입력에서 '메모 바꿈'으로 든다. 같은 store.save에 drafts와 함께 간다(AC-2202.1)
     const release = finishedKeys().has(visit.key) || unsaved.get(visit.key)?.release === true
+    // 고치기 전에 부위 메모가 없던 진료면 직접 쓴 글이다(memo-write-own AC-19202.1)
+    const before = currentViews().memos.find((memo) => memo.visitKey === visit.key)
+    const hand = before !== undefined && (!before.hasMemo || before.typed === true)
     if (release) releaseDone(visit.key, visit.month)
-    work.saved.set(visit.key, text)
-    work.months.get(visit.month)?.drafts.set(visit.key, text)
-    unsaved.set(visit.key, release ? { text, month: visit.month, release: true } : { text, month: visit.month })
+    putDraft(visit.key, visit.month, text, hand)
+    unsaved.set(visit.key, { text, month: visit.month, ...(release ? { release: true as const } : {}), ...(hand ? { hand: true as const } : {}) })
     viewsCache = null
     markMonth(visit.month)
     saveMonth(visit.month)
@@ -1868,8 +1905,8 @@ export function createPrecheckJobs(deps: {
         const setup = learnNow
         const engine = engineNow
         saveEdit(visit, m.text)
-        // 빈칸 단추로 채운 고침은 학습 셈이 없다(claim-memo-tune AC-9404.6). 처음 학습 [고치기]는 바로 학습(now, AC-9403.7)
-        if (m.via !== 'hole' && learn && setup && shownMemo?.hasMemo) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, m.text, m.via === 'first')
+        // 직접 쓴 글(typed)은 견줄 자동 메모가 없어 배우지 않는다(memo-write-own AC-19203.1). 빈칸 단추로 채운 고침은 학습 셈이 없다(claim-memo-tune AC-9404.6). 처음 학습 [고치기]는 바로 학습(now, AC-9403.7)
+        if (m.via !== 'hole' && learn && setup && shownMemo?.hasMemo && !shownMemo.typed) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, m.text, m.via === 'first')
       } else if (m.type === 'memoCopied' && typeof m.visitKey === 'string' && typeof m.text === 'string') {
         // 화면이 우리 메모를 클립보드에 복사했다(AC-3104.1). 그 글이 지금 우리 메모일 때만 완료로 둔다: 다르면 엉뚱한 글이 완료로 언다.
         // 이미 완료면(다시 복사, 비교 '같음' 포함) 바꾸지 않고 보내지 않는다. 완료가 바뀌면 저장 뒤 날짜별 건수를 다시 보낸다(claim-learn AC-9312.1)
@@ -1885,7 +1922,7 @@ export function createPrecheckJobs(deps: {
         work.done.add(key)
         work.released.delete(key)
         const kept = unsaved.get(key)
-        if (kept?.release) unsaved.set(key, { text: kept.text, month: kept.month })
+        if (kept?.release) unsaved.set(key, { text: kept.text, month: kept.month, ...(kept.hand ? { hand: true as const } : {}) })
         work.saved.set(key, work.saved.get(key) ?? m.text)
         work.months.get(visit.month)?.done.set(key, m.text)
         copiedNow.add(key)
@@ -1981,17 +2018,17 @@ export function createPrecheckJobs(deps: {
 
     /** 규칙 결과와 메모(TASK-10·14). 고친 메모를 넘기지 않으면 store.load에서 받아 둔 것을 쓴다(AC-014.4) */
     check(month: ClaimMonth, tables: Tables, settings: RuleSettings, memo: MemoInput = { phrases: null }): CheckView {
-      return checkMonth(month, tables, settings, { phrases: memo.phrases, saved: memo.saved ?? work.saved })
+      return checkMonth(month, tables, settings, { phrases: memo.phrases, saved: memo.saved ?? work.saved, byHand: memo.byHand ?? work.byHand })
     },
 
     /** memoViews·dxViews에 넘길 메모 재료: store.load에서 받아 둔 고친 메모를 잇는다(TASK-13이 쓴다) */
     memoInput(phrases: unknown): MemoInput {
-      return { phrases, saved: work.saved }
+      return { phrases, saved: work.saved, byHand: work.byHand }
     },
 
     /** 고른 기간의 비교·입력 묶음·날짜별 수(AC-016.2~AC-016.4). 받아 둔 자료로 그때 만들므로 다시 불러오기가 성공하면 새 값이다. Worker 밖으로는 환자 줄 화면에만 간다 */
     memoState(tables: Tables, phrases: unknown, options: MemoStateOptions): MemoState {
-      const views: MemoViews = current ? memoViews(current, tables, { phrases, saved: work.saved }) : { memoBlocked: null, memos: [] }
+      const views: MemoViews = current ? memoViews(current, tables, { phrases, saved: work.saved, byHand: work.byHand }) : { memoBlocked: null, memos: [] }
       const { from, to } = options.visible
       const inside = (current?.visits ?? []).filter((visit) => compareYmd(visit.date, from) >= 0 && compareYmd(visit.date, to) <= 0)
       const rows = visitMemos(inside, views.memos, { atLoad: memosAtLoad, latest: bitMemos, journal: work.journal, approved: options.approved, declined: options.declined, appendedFrom: work.appendedFrom })

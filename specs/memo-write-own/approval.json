@@ -1,0 +1,21 @@
+{
+  "status": "approved",
+  "feature": "memo-write-own",
+  "approved_at": "2026-12-22T23:51:24Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "3e28cd89c226a0d983821d40cf9542df626a9946f83b1910356d28e801bafce8",
+  "scope": [
+    "src/components/claim/memo/MemoPanel.test.tsx",
+    "src/components/claim/memo/MemoPanel.tsx",
+    "src/components/claim/memo/ProgressRing.test.tsx",
+    "src/components/claim/memo/ProgressRing.tsx",
+    "src/components/claim/rows/MemoDetail.test.tsx",
+    "src/components/claim/rows/MemoDetail.tsx",
+    "src/lib/precheck/memoCompare.ts",
+    "src/types/precheck.ts",
+    "src/workers/precheck/jobs.ts",
+    "src/workers/precheck/learnJobs.ts",
+    "src/workers/precheck/typedMemo.test.ts"
+  ]
+}
