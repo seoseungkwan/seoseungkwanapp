@@ -50,3 +50,19 @@
 - Files: src/components/dashboard/**
 - Tests: src/components/dashboard/phone/fold.test.tsx
 - TDD: required
+
+## TASK-7: 내 일정
+- Step: Phase 5
+- REQ: REQ-19310
+- AC: AC-19310.1, AC-19310.2, AC-19310.3, AC-19310.4, AC-19310.5
+- Files: src/components/schedule/**
+- Tests: src/components/schedule/phone/phoneMonth.test.tsx
+- TDD: required
+
+## TASK-8: 주소록
+- Step: Phase 5
+- REQ: REQ-19311
+- AC: AC-19311.1, AC-19311.2, AC-19311.3, AC-19311.4, AC-19311.5
+- Files: src/components/contacts/**
+- Tests: src/components/contacts/phone/phoneContacts.test.tsx
+- TDD: required
