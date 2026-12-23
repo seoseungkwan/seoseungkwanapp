@@ -53,8 +53,8 @@ describe('REQ-19102 안내 글과 판', () => {
   it('AC-19102.1 PC 확인 창은 창만 띄워 두라고 한다', () => expectAc('AC-19102.1'))
 
   // 날짜 맞추기는 0.31.6부터 들어 있다. 0.31.7 다음 판 0.32.0(phone-memo)도 그대로 싣는다
-  it('AC-19102.3 도우미 판은 0.31.6 다음 판 0.32.0이고 웹의 LATEST_HELPER와 같다', () => {
-    expect(read('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.32.0')
-    expect(LATEST_HELPER).toBe('0.32.0')
+  it('AC-19102.3 도우미 판은 0.31.6 다음 판 0.32.1이고 웹의 LATEST_HELPER와 같다', () => {
+    expect(read('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.32.1')
+    expect(LATEST_HELPER).toBe('0.32.1')
   })
 })

@@ -87,6 +87,16 @@ public class PhoneCryptoTests
         Assert.Equal(PairA.Substring(0, 64), ItemHash.Person("12345|2026-12-22|1"));
     }
 
+    [Fact(DisplayName = "AC-19110.3 바꾸기 · 붙이기 글이 있으면 그 글까지 내용 해시에 든다(design.md 2-4, 웹과 같은 시험 값)")]
+    public void ItemHashSeen()
+    {
+        var a = ItemA();
+        InputItem With(string? replaces, string? appends) => new InputItem(a.VisitKey, a.Chart, a.Name, a.Date, a.Memo, replaces: replaces, appends: appends, notes: a.Notes, dx: a.Dx);
+        Assert.Equal(PairA, ItemHash.Pair(With(null, null)));
+        Assert.Equal("ed4398e4dd8ec41cc2373a90c8c0a4803d77bb88b6401b11c78c9fab146ecc62", ItemHash.Content(With("어깨 충격파", null)));
+        Assert.Equal("d36afecd3c3a70b969b4f190f92acf14154669893800e0d47ff35f4fef8236ea", ItemHash.Content(With(null, "어깨 충격파")));
+    }
+
     [Fact(DisplayName = "AC-19102.3 특정내역 · 상병은 코드 순(서수)으로 이어 보낸 차례와 상관없고, 메모 · 글 · 비었을 때만 · 메모/특정내역만이 다르면 내용 해시가 다르다")]
     public void ItemHashOrderAndChanges()
     {

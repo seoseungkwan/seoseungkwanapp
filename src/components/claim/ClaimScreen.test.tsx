@@ -3433,7 +3433,7 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     const link = bridge()
     const live = await livePhone()
     const worker = fakeWorker(live.answers)
-    const view = render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} helperVersion="0.32.0" />)
+    const view = render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} helperVersion="0.32.1" />)
     await screen.findByText('연결됨')
     await live.say({ k: 'ask' })
     await waitFor(() => expect(worker.of('phoneSeal')).toHaveLength(1))

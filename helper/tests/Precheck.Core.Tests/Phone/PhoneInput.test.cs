@@ -381,9 +381,75 @@ public class PhoneInputTests
         Assert.Equal("finished", WiringRig.Result(rig.Send(approval, 0, 1, new[] { seen })).GetProperty("status").GetString());
     }
 
-    [Theory(DisplayName = "AC-19110.3 폰 묶음에 replaces · appends · checkedByHand가 있으면 아무도 열지 않고 E-HELPER-BAD-MESSAGE다")]
+    [Theory(DisplayName = "AC-19110.3 승인한 글과 다른 replaces · appends(승인 뒤 더한 것 포함)가 오면 아무도 열지 않고 E-PHONE-SIGN이다")]
     [InlineData("replaces")]
     [InlineData("appends")]
+    public void UnapprovedSeenRefused(string field)
+    {
+        using var rig = new RemoteRig();
+        var plain = RemoteRig.Person(1);
+        var seen = Seen(2, field, Box);
+        rig.Input.Ui.Bit[plain.Chart] = Box;
+        rig.Input.Ui.Bit[seen.Chart] = Box;
+        foreach (var (item, text) in new[] { (plain, Box), (seen, "다른 글") })
+        {
+            var replies = rig.Send(rig.Approve(new[] { item }), 0, 1, new[] { item }, SeenField(field, text));
+            Assert.Equal("E-PHONE-SIGN", RemoteRig.ErrorOf(replies));
+        }
+        NobodyOpened(rig);
+        Assert.Null(rig.Phone.Links.Find(RemoteRig.Link)!.LastAt);
+    }
+
+    private const string Box = "직원이 넣은 다른 메모";
+
+    private static InputItem Seen(int n, string field, string text)
+    {
+        var made = RemoteRig.Person(n);
+        return new InputItem(made.VisitKey, made.Chart, made.Name, made.Date, made.Memo, replaces: field == "replaces" ? text : null, appends: field == "appends" ? text : null);
+    }
+
+    /// <summary>모든 줄의 그 칸을 text로 둔다(WiringRig.Request는 replaces까지만 쓴다).</summary>
+    private static Action<Dictionary<string, object?>> SeenField(string field, string text) => fields =>
+    {
+        foreach (var row in (List<Dictionary<string, object>>)fields["items"]!) row[field] = text;
+    };
+
+    [Theory(DisplayName = "AC-19110.4 승인한 비트 글과 칸 글이 같으면 PC 확인 창 없이 바꾸거나(기존 메모 덮어씀) 뒤에 붙이고, 원래 메모를 달 파일에 남긴다")]
+    [InlineData("replaces")]
+    [InlineData("appends")]
+    public void ApprovedSeenIsWritten(string field)
+    {
+        using var rig = new RemoteRig();
+        var item = Seen(1, field, Box);
+        rig.Input.Ui.Bit[item.Chart] = Box;
+
+        var result = WiringRig.Result(rig.Send(rig.Approve(new[] { item }), 0, 1, new[] { item }, SeenField(field, Box)));
+
+        Assert.Equal("finished", result.GetProperty("status").GetString());
+        Assert.Equal("완료", WiringRig.Row(result, item.VisitKey).Item1);
+        Assert.Equal(field == "replaces" ? item.Memo : Box + "\r\n" + item.Memo, rig.Input.Ui.Bit[item.Chart]);
+        var kept = rig.Input.Files.Inside(Precheck.Core.Tests.Store.StoreRig.MonthFile).GetProperty("originals").GetProperty(item.VisitKey);
+        Assert.Equal(Box, Assert.Single(kept.EnumerateArray().ToList()).GetString());
+        Assert.Empty(rig.Input.Confirm.Shown);
+        Assert.False(rig.Input.NoAsk.IsOn);
+    }
+
+    [Theory(DisplayName = "AC-19110.4 승인한 뒤 비트 글이 또 바뀌었으면 바꾸지도 붙이지도 않고 건너뛴다")]
+    [InlineData("replaces")]
+    [InlineData("appends")]
+    public void ChangedSinceApprovalIsSkipped(string field)
+    {
+        using var rig = new RemoteRig();
+        var item = Seen(1, field, Box);
+        rig.Input.Ui.Bit[item.Chart] = "그새 또 고친 메모";
+
+        var result = WiringRig.Result(rig.Send(rig.Approve(new[] { item }), 0, 1, new[] { item }, SeenField(field, Box)));
+
+        Assert.Equal("건너뜀", WiringRig.Row(result, item.VisitKey).Item1);
+        Assert.Equal("그새 또 고친 메모", rig.Input.Ui.Bit[item.Chart]);
+    }
+
+    [Theory(DisplayName = "AC-19110.3 폰 묶음에 checkedByHand가 있으면 아무도 열지 않고 E-HELPER-BAD-MESSAGE다")]
     [InlineData("checkedByHand")]
     public void PcOnlyFieldsRefused(string field)
     {
@@ -393,7 +459,7 @@ public class PhoneInputTests
         var replies = rig.Send(approval, 0, 1, items, fields =>
         {
             var rows = (List<Dictionary<string, object>>)fields["items"]!;
-            rows[0][field] = field == "checkedByHand" ? (object)true : "직원 메모";
+            rows[0][field] = true;
         });
         Assert.Equal("E-HELPER-BAD-MESSAGE", RemoteRig.ErrorOf(replies));
         NobodyOpened(rig);

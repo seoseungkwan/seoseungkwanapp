@@ -1,4 +1,4 @@
-// 폰으로 청구메모 넣기의 도우미 쪽(spec phone-memo TASK-3, 판 0.32.0)의 C# 시험(helper/tests/Precheck.Core.Tests/Phone/*.test.cs)을 감싼다.
+// 폰으로 청구메모 넣기의 도우미 쪽(spec phone-memo TASK-3 · TASK-12, 판 0.32.1)의 C# 시험(helper/tests/Precheck.Core.Tests/Phone/*.test.cs)을 감싼다.
 // dotnet test를 한 번 돌리고, AC마다 그 AC ID가 붙은 C# 시험이 실제로 돌았고 하나도 실패하지 않았는지 본다.
 // 윈도우 창(PhonePairWindow · ProgressWindow 폰 글)과 도우미 이음(Program · InputParts · ServeInputCommands)은 이 서버에서 띄울 수 없어 글자로 본다.
 import { readFileSync } from 'node:fs'
@@ -49,12 +49,12 @@ describe('REQ-19105 도우미 짝 명령 · 비트 기간 읽기 (C# Precheck.Co
 describe('REQ-19110 폰 묶음 검사 (C# Precheck.Core.Tests.Phone)', () => {
   it('AC-19110.1 서명이 틀리면 아무도 열지 않고 E-PHONE-SIGN, 짝이 없으면 E-PHONE-NOT-PAIRED', () => expectAc('AC-19110.1'))
   it('AC-19110.2 10분 넘은 · 앞선 승인보다 이른 승인은 E-PHONE-SIGN, 같은 승인의 다음 묶음은 받되 다시 쓰기는 막는다', () => expectAc('AC-19110.2'))
-  it('AC-19110.3 승인 목록에 없는 사람은 E-PHONE-SIGN, replaces · appends · checkedByHand는 E-HELPER-BAD-MESSAGE', () => expectAc('AC-19110.3'))
-  it('AC-19110.4 PC 확인 창 없음, 묻지 않기를 쓰지도 켜지도 않는다', () => expectAc('AC-19110.4'))
+  it('AC-19110.3 승인 목록에 없는 사람 · 승인과 다른 replaces · appends는 E-PHONE-SIGN, checkedByHand는 E-HELPER-BAD-MESSAGE', () => expectAc('AC-19110.3'))
+  it('AC-19110.4 PC 확인 창 없음, 묻지 않기를 쓰지도 켜지도 않는다. 승인한 비트 글과 같을 때만 바꾸거나 붙인다', () => expectAc('AC-19110.4'))
   it('AC-19110.5 MustAsk면 아무도 열지 않고 stopped · E-PHONE-NEED-PC', () => expectAc('AC-19110.5'))
   it('AC-19110.6 진행 창 글 · 숫자는 폰 묶음 전체로', () => expectAc('AC-19110.6'))
   it('AC-19111.3 진행 창 [멈추기]는 지금 사람까지 하고 그 묶음을 멈춘다', () => expectAc('AC-19111.3'))
-  it('AC-19115.1 판 0.32.0, 명령 표에 phone.* 셋 · bit.listPeriod · bit.input remote', () => expectAc('AC-19115.1'))
+  it('AC-19115.1 판 0.32.1, 명령 표에 phone.* 셋 · bit.listPeriod · bit.input remote', () => expectAc('AC-19115.1'))
 })
 
 describe('REQ-19105 · REQ-19110 도우미 창과 이음 (윈도우 코드 글자)', () => {

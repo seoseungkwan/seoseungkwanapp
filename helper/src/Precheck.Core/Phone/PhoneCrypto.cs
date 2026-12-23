@@ -159,6 +159,9 @@ public static class ItemHash
             .Select(note => note.Code + "\u001f" + note.Text + "\u001f" + (note.IfEmpty ? "1" : "0")));
         var dx = string.Join("\u001f", item.Dx.OrderBy(code => code, StringComparer.Ordinal));
         var canon = string.Join("\u001e", item.ExtraOnly ? "x" : "m", item.ExtraOnly ? "" : item.Memo, notes, dx);
+        // 바꾸거나 붙이는 사람만 비트 글을 끝에 잇는다: 없는 사람의 값은 0.32.0과 같다(AC-19110.3, 웹 canonOf와 같다)
+        if (item.Replaces != null) canon += "\u001er\u001f" + item.Replaces;
+        else if (item.Appends != null) canon += "\u001ea\u001f" + item.Appends;
         return PhoneKeys.Hex(PhoneKeys.Sha256(canon));
     }
 

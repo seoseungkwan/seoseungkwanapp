@@ -506,8 +506,8 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
   type PcScreen = { phone?: unknown; onHeadline?(headline: unknown): void; onPhoneButton?(button: ReactNode | null): void }
   const pcScreen = () => mocks.screenProps.at(-1) as PcScreen
 
-  it('AC-19115.2 도우미가 0.32.0 이상이면 청구 화면에 폰 부품을 주고, 낮거나 판을 모르면 주지 않는다', () => {
-    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.0' }))
+  it('AC-19115.2 도우미가 0.32.1 이상이면 청구 화면에 폰 부품을 주고, 낮거나 판을 모르면 주지 않는다', () => {
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
     render(<ClaimEntry />)
     expect(typeof pcScreen().phone).toBe('function')
     cleanup()
@@ -520,8 +520,8 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
     expect(pcScreen().phone).toBeUndefined()
   })
 
-  it('AC-19113.4 체험판이면 도우미 판이 0.32.0이어도 PC 청구 화면에 폰 부품을 주지 않는다(체험 도우미 · 체험 자료에는 폰 짝이 없다)', () => {
-    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.0' }))
+  it('AC-19113.4 체험판이면 도우미 판이 0.32.1이어도 PC 청구 화면에 폰 부품을 주지 않는다(체험 도우미 · 체험 자료에는 폰 짝이 없다)', () => {
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
     render(
       <DemoContext.Provider value={true}>
         <ClaimEntry />
@@ -531,7 +531,7 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
   })
 
   it('AC-19113.3 관리자가 다른 의원을 보는 중이면 PC 청구 화면에도 폰 부품을 주지 않는다', () => {
-    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.0' }))
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
     render(
       <ViewingProvider viewing={{ hospitalId: 'test', name: '가상 의원' }}>
         <ClaimEntry />
@@ -541,14 +541,14 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
   })
 
   it('AC-19109.5 폰에서 넣는 중이면 제목이 "폰에서 넣는 중 · {done} / {total}명"이다', () => {
-    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.0' }))
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
     render(<ClaimEntry />)
     act(() => pcScreen().onHeadline?.({ kind: 'phone', done: 5, total: 14 }))
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('폰에서 넣는 중 · 5 / 14명')
   })
 
   it('AC-19112.1 청구 화면이 준 "폰" 단추는 청구 안 나눔 오른쪽에 놓인다', () => {
-    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.0' }))
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
     render(<ClaimEntry />)
     act(() => pcScreen().onPhoneButton?.(<button type="button">폰</button>))
     expect(screen.getByRole('button', { name: '폰' })).toBeTruthy()

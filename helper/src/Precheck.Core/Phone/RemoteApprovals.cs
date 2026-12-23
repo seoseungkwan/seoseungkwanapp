@@ -89,14 +89,15 @@ public sealed class RemoteApprovals
     }
 
     /// <summary>
-    /// 폰 묶음 줄 칸 검사(AC-19110.3): PC에서만 정하는 칸(replaces · appends · checkedByHand)이 있거나 묶음 자리가 맞지 않으면 E-HELPER-BAD-MESSAGE.
+    /// 폰 묶음 줄 칸 검사(AC-19110.3): PC에서만 정하는 칸(checkedByHand)이 있거나 묶음 자리가 맞지 않으면 E-HELPER-BAD-MESSAGE.
+    /// replaces · appends는 내용 해시(ItemHash)에 들어 승인 목록과 맞춰 본다: 폰에서 본 비트 글일 때만 받는다.
     /// 잠금 · 등록 확인보다 먼저 부른다.
     /// </summary>
     public static void CheckItems(RemoteRequest remote, IReadOnlyList<InputItem> items)
     {
         if (remote == null) throw new ArgumentNullException(nameof(remote));
         if (items == null) throw new ArgumentNullException(nameof(items));
-        if (items.Any(item => item.Replaces != null || item.Appends != null || item.CheckedByHand)) throw new HelperException(ErrorCodes.BadMessage);
+        if (items.Any(item => item.CheckedByHand)) throw new HelperException(ErrorCodes.BadMessage);
         if (remote.From < 0 || remote.Of < 1 || remote.Of > remote.All.Count || remote.From + items.Count > remote.Of) throw new HelperException(ErrorCodes.BadMessage);
     }
 
