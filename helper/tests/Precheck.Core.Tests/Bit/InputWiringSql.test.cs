@@ -19,7 +19,7 @@ public class InputWiringSqlTests
         Assert.True(Sql.IsAllowed(Sql.InputVisitCountSql));
         Assert.Contains(Sql.InputVisitCountSql, ReadOnlyGuardTests.Derived);
         Assert.Equal(
-            "SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,COUNT_BIG(*) Visits,MIN(c.OcmAcpDtm) FirstAt FROM dbo.OcmInf c " +
+            "SELECT RTRIM(c.OcmChtNum) PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,COUNT_BIG(*) Visits,MIN(c.OcmAcpDtm) FirstAt,MAX(c.OcmAcpDtm) LastAt FROM dbo.OcmInf c " +
             "WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to GROUP BY RTRIM(c.OcmChtNum),LEFT(c.OcmAcpDtm,8)",
             sql);
     }

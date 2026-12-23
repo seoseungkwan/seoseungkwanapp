@@ -76,8 +76,15 @@ public sealed class InputPace
     public IReadOnlyList<string>? DaysOf(string chart) =>
         Fast && days != null && days.TryGetValue(ChartRules.Digits(chart), out var list) ? list : null;
 
-    /// <summary>그 번호로 검색하면 나올 줄 수. 비트 검색은 그 숫자가 든 번호를 모두 보인다(AC-18307.4). 모르거나 빠른 길을 껐으면 null.</summary>
-    public int? RowsOf(string chart) => DaysOf(chart) == null ? null : Found(chart).Count;
+    /// <summary>
+    /// 검색 결과로 기다릴 줄 수. 비트 검색은 그 숫자가 든 번호를 모두 보이므로, 다른 환자가 섞이는 번호면 null이다: 그 환자 줄 수가 앞사람의 목록과 우연히 같으면
+    /// 옛 목록을 새 목록으로 본다(AC-18307.4). 모르거나 빠른 길을 껐어도 null.
+    /// </summary>
+    public int? RowsOf(string chart)
+    {
+        var own = DaysOf(chart);
+        return own != null && Found(chart).Count == own.Count ? own.Count : null;
+    }
 
     /// <summary>그 번호로 검색하면 나올 접수 줄들. 다른 환자가 섞이지 않거나, 모르거나, 목록이 날짜 차례가 아니라고 본 뒤면 null.</summary>
     public IReadOnlyList<PeriodRow>? CrowdOf(string chart)

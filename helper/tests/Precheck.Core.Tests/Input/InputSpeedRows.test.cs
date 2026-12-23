@@ -42,8 +42,7 @@ public class InputSpeedRowsTests
         private readonly Clock clock;
         private readonly IReadOnlyList<Visit> rows;
         private Visit shown = new Visit("900099", "202609010900");
-        private Visit? next;
-        private long changeAt;
+        private readonly Queue<(long At, Visit Visit)> coming = new Queue<(long At, Visit Visit)>();
 
         public Screen(Clock clock, IReadOnlyList<Visit> rows)
         {
@@ -52,6 +51,12 @@ public class InputSpeedRowsTests
         }
 
         public List<int> Opened { get; } = new List<int>();
+
+        /// <summary>처음부터 떠 있는 접수.</summary>
+        public void Show(Visit visit) => shown = visit;
+
+        /// <summary>줄을 누른 뒤 열리기까지(ms). 앞줄이 늦으면 다음 줄은 그 뒤에 열린다.</summary>
+        public Func<int, long> Takes { get; set; } = _ => 300;
 
         /// <summary>눌러도 화면이 바뀌지 않는 줄.</summary>
         public HashSet<int> Dead { get; } = new HashSet<int>();
@@ -82,16 +87,13 @@ public class InputSpeedRowsTests
         {
             Opened.Add(row);
             if (Dead.Contains(row)) return null;
-            next = rows[row];
-            changeAt = clock.NowMs + 300;
+            coming.Enqueue((clock.NowMs + Takes(row), rows[row]));
             return null;
         }
 
         private void Apply()
         {
-            if (next == null || clock.NowMs < changeAt) return;
-            shown = next;
-            next = null;
+            while (coming.Count > 0 && clock.NowMs >= coming.Peek().At) shown = coming.Dequeue().Visit;
         }
     }
 
@@ -171,7 +173,8 @@ public class InputSpeedRowsTests
         var again = new Screen(clock, other);
         Assert.Equal(ChartOpenKind.Opened, Open(again, clock, new PatientRows(other.Count, pace, "41"), "41", "2026-10-09").Kind);
         Assert.InRange(again.Opened.Count, 1, second);
-        Assert.True(pace.TakeUsed());
+        // 고르기만 했고 줄을 빼지 않았으므로 되돌아갈 까닭이 되지 않는다
+        Assert.False(pace.TakeUsed());
     }
 
     [Fact(DisplayName = "AC-18307.1 접수 시각을 모르면 그날 줄들 안에서 찾는다")]
@@ -292,18 +295,141 @@ public class InputSpeedRowsTests
         Assert.Equal(ChartOpenKind.Failed, result.Kind);
     }
 
-    [Fact(DisplayName = "AC-18307.4 검색에서 기다리는 줄 수는 그 숫자가 든 번호의 접수를 모두 센 것이고, 진료일 셈은 그 환자 것만이다")]
-    public void CountsEveryoneFound()
+    [Fact(DisplayName = "AC-18307.3 앞줄이 6초 넘게 늦게 열려 다음 줄에서 보이면, 그 줄을 다른 환자의 줄로 기억하지 않고 차례도 지우지 않는다")]
+    public void DoesNotBlameNextRowForLateOne()
+    {
+        var clock = new Clock();
+        var visits = Period();
+        var pace = Pace(visits);
+        var list = Listed(visits, "37", "날짜 최근 번호순");
+        var target = list.FindIndex(visit => visit.Chart == "37" && visit.Day == "20261003");
+        var rows = new PatientRows(list.Count, pace, "37");
+        var screen = new Screen(clock, list) { Takes = row => row == target ? 300 : 6300 };
+        var first = rows.Next("20261003", new HashSet<int>())!.Value;
+        Assert.NotEqual(target, first);
+        Open(screen, clock, rows, "37", "2026-10-03");
+        // 첫 줄은 6초 안에 안 열렸고, 둘째 줄에서 첫 줄의 환자가 보였다: 둘째 줄은 다시 열 수 있어야 한다
+        var second = screen.Opened[1];
+        Assert.Contains(second, Enumerable.Range(0, list.Count).Where(row => rows.Next(list[row].Day, new HashSet<int>(Enumerable.Range(0, list.Count).Where(other => other != row))) == row));
+        // 셈한 차례가 모두 지워지지 않았다
+        Assert.NotEmpty(pace.Sorts());
+    }
+
+    [Theory(DisplayName = "AC-18307.3 차례를 모르는 목록에서도 다른 환자로 확인된 줄은, 같은 환자의 다른 날로만 바뀐 줄까지 다시 열지 않는다")]
+    [InlineData("137@20 3712@08 2376@15 37@18 379@05 37@10", 6)]
+    [InlineData("137@20 137@08 37@18 379@05 37@10", 5)]
+    public void NeverReopensOthers(string text, int opened)
+    {
+        var clock = new Clock();
+        var list = text.Split(' ').Select(row => row.Split('@')).Select(row => new Visit(row[0], "202610" + row[1] + "1000")).ToList();
+        var pace = Pace(list);
+        pace.DropSorts(_ => true);
+        var rows = new PatientRows(list.Count, pace, "37");
+        var screen = new Screen(clock, list);
+        Assert.Equal(ChartOpenKind.Opened, Open(screen, clock, rows, "37", "2026-10-18").Kind);
+        Assert.Equal(ChartOpenKind.Opened, Open(screen, clock, rows, "37", "2026-10-10").Kind);
+        Assert.Equal(Enumerable.Range(0, opened), screen.Opened);
+    }
+
+    [Fact(DisplayName = "AC-18307.3 목록 안의 다른 환자가 떠 있을 때 줄이 안 열리면, 떠 있던 환자를 그 줄의 환자로 배우지 않는다")]
+    public void DoesNotLearnFromShownPatient()
+    {
+        var clock = new Clock();
+        var visits = Period();
+        var pace = Pace(visits);
+        var list = Listed(visits, "37", "시각 최근");
+        var screen = new Screen(clock, list);
+        screen.Show(list.Last(visit => visit.Chart == "379"));
+        screen.Dead.Add(list.FindIndex(visit => visit.Chart == "37" && visit.Day == "20261003"));
+        Open(screen, clock, new PatientRows(list.Count, pace, "37"), "37", "2026-10-03");
+        Assert.Equal(RowSort.TimeNewest, pace.Sorts()[0]);
+    }
+
+    [Theory(DisplayName = "AC-18307.2 긴 목록은 열에 하나까지 달라도 셈하고, 그보다 많이 다르면 맨 위부터 연다")]
+    [InlineData(4, true)]
+    [InlineData(6, false)]
+    public void AllowsTenth(int gone, bool guessed)
+    {
+        var clock = new Clock();
+        var visits = Period();
+        visits.AddRange(Enumerable.Range(0, 15).Select(n => new Visit("3790", $"202610{n % 10 + 1:00}08{n:00}")));
+        var pace = Pace(visits);
+        var full = Listed(visits, "37", "시각 최근");
+        Assert.InRange(full.Count, 40, 59);
+        var list = full.Except(full.Where(visit => visit.Chart == "3712").Take(gone)).ToList();
+        var screen = new Screen(clock, list);
+        Assert.Equal(ChartOpenKind.Opened, Open(screen, clock, new PatientRows(list.Count, pace, "37"), "37", "2026-10-03").Kind);
+        if (guessed) Assert.InRange(screen.Opened.Count, 1, 5);
+        else Assert.Equal(Enumerable.Range(0, screen.Opened.Count), screen.Opened);
+    }
+
+    [Fact(DisplayName = "AC-18307.2 섞인 목록을 모두 열어도 그 진료가 없으면 그 사람만 못 찾은 것으로 하고, 다시 찾거나 다음 사람의 셈을 끄지 않는다")]
+    public void MissingVisitKeepsGuessing()
+    {
+        var clock = new Clock();
+        var visits = Period();
+        var pace = Pace(visits);
+        var list = Listed(visits, "37", "시각 최근").Where(visit => visit.Chart != "37" || visit.Day != "20261003").ToList();
+        var screen = new Screen(clock, list);
+        var asked = 0;
+        var result = PatientFinder.Open(pace, screen, clock, (_, _) => { asked++; return Open(screen, clock, new PatientRows(list.Count, pace, "37"), "37", "2026-10-03"); });
+        Assert.True(ChartRules.IsNotInRows(result.Message));
+        Assert.Equal(1, asked);
+        Assert.True(pace.Fast);
+
+        var other = Listed(visits, "41", "시각 최근");
+        var again = new Screen(clock, other);
+        Assert.Equal(ChartOpenKind.Opened, Open(again, clock, new PatientRows(other.Count, pace, "41"), "41", "2026-10-09").Kind);
+        Assert.Single(again.Opened);
+    }
+
+    [Fact(DisplayName = "AC-18307.1 다른 환자가 하루에 두 번 왔어도 맞는 차례를 지우지 않고 셈한 줄을 바로 연다")]
+    public void KnowsSecondArrival()
+    {
+        var clock = new Clock();
+        var visits = Period();
+        visits.Add(new Visit("1371", "202610030901"));
+        visits.Add(new Visit("1371", "202610031745"));
+        var pace = Pace(visits);
+        var list = Listed(visits, "37", "시각 최근");
+        var rows = new PatientRows(list.Count, pace, "37");
+        rows.Saw(list.FindIndex(visit => visit.At == "202610031745"), "1371", "2026-10-03");
+        Assert.Contains(RowSort.TimeNewest, pace.Sorts());
+        var screen = new Screen(clock, list);
+        Assert.Equal(ChartOpenKind.Opened, Open(screen, clock, rows, "37", "2026-10-03").Kind);
+        Assert.Single(screen.Opened);
+    }
+
+    [Fact(DisplayName = "AC-18307.4 그 환자의 진료 수가 목록 줄 수와 우연히 같아도 다른 환자가 섞이는 번호면 날짜로 짐작하지 않는다")]
+    public void DoesNotTrustCoincidence()
+    {
+        var clock = new Clock();
+        var visits = Period();
+        var pace = Pace(visits);
+        pace.Learn(VisitOrder.NewestFirst);
+        // 처방코드 칸으로 걸러 두 줄만 남았는데 하나는 다른 환자다
+        var list = new[] { new Visit("37", "202610031415"), visits.First(visit => visit.Chart == "137") };
+        var screen = new Screen(clock, list);
+        Assert.Equal(ChartOpenKind.Opened, Open(screen, clock, new PatientRows(2, pace, "37"), "37", "2026-10-03").Kind);
+        Assert.Equal(new[] { 0 }, screen.Opened);
+        Assert.Equal(VisitOrder.NewestFirst, pace.Order);
+    }
+
+    [Fact(DisplayName = "AC-18307.4 다른 환자가 섞이는 번호면 기다릴 줄 수를 모르는 것으로 둔다(옛 목록을 새 목록으로 보지 않게)")]
+    public void WaitsFullyWhenCrowded()
     {
         var visits = Period();
         var pace = Pace(visits);
-        Assert.Equal(visits.Count(visit => visit.Chart.IndexOf("37", StringComparison.Ordinal) >= 0), pace.RowsOf("37"));
+        Assert.Null(pace.RowsOf("37"));
+        Assert.Equal(visits.Count(visit => visit.Chart.IndexOf("37", StringComparison.Ordinal) >= 0), pace.CrowdOf("37")!.Count);
+        Assert.Null(pace.CrowdOf("900001"));
         Assert.Equal(1, pace.RowsOf("900001"));
         Assert.Null(pace.RowsOf("555"));
         Assert.Equal(new[] { "20261003", "20261008" }, pace.DaysOf("37"));
         Assert.Equal(1, pace.VisitsOn("37", "2026-10-03"));
         pace.TurnOff();
-        Assert.Null(pace.RowsOf("37"));
+        Assert.Null(pace.RowsOf("900001"));
+        Assert.Null(pace.CrowdOf("37"));
     }
 
     [Fact(DisplayName = "AC-18307.4 같은 숫자가 든 다른 환자가 없으면 지금 방식(배운 날짜 차례)만 쓴다")]
@@ -317,23 +443,25 @@ public class InputSpeedRowsTests
         Assert.Equal(new[] { 0, 2 }, screen.Opened);
     }
 
-    [Fact(DisplayName = "AC-18307.5 접수 줄 문장은 그날 첫 접수 시각 한 칸만 더하고, 진료일 재료에 그 시각을 함께 담는다")]
+    [Fact(DisplayName = "AC-18307.5 접수 줄 문장은 그날 첫 · 마지막 접수 시각 두 칸만 더하고, 진료일 재료에 그 시각을 함께 담는다")]
     public void ReadsFirstArrival()
     {
-        Assert.Contains("MIN(c.OcmAcpDtm) FirstAt", Sql.InputVisitCountSql, StringComparison.Ordinal);
+        Assert.Contains("MIN(c.OcmAcpDtm) FirstAt,MAX(c.OcmAcpDtm) LastAt", Sql.InputVisitCountSql, StringComparison.Ordinal);
         Assert.True(Sql.IsAllowed(Sql.InputVisitCountSql));
 
         using var rig = new Rig().Registered();
         rig.Session.Answer(Sql.InputVisitCountSql, _ => new[]
         {
-            new object?[] { "37", "20261019", 1L, "202610191402" },
-            new object?[] { "37", "20261005", 2L, "202610050911" },
+            new object?[] { "37", "20261019", 1L, "202610191402", "202610191402" },
+            new object?[] { "37", "20261005", 2L, "202610050911", "202610051630" },
+            new object?[] { "379", "20261005", 3L, "202610050911", "202610051630" },
             // 시각이 없거나 그날 것이 아니면 날짜만
-            new object?[] { "137", "20261005", 1L, null },
-            new object?[] { "2376", "20261005", 1L, "202610060911" },
+            new object?[] { "137", "20261005", 1L, null, null },
+            new object?[] { "2376", "20261005", 1L, "202610060911", "202610060911" },
         });
         var days = new BitInputReads(rig.Services).Days("2026-10-01", "2026-10-31")!;
-        Assert.Equal(new[] { "202610050911", "202610050911", "202610191402" }, days["37"]);
+        Assert.Equal(new[] { "202610050911", "202610051630", "202610191402" }, days["37"]);
+        Assert.Equal(new[] { "202610050911", "202610050911", "202610051630" }, days["379"]);
         Assert.Equal(new[] { "20261005" }, days["137"]);
         Assert.Equal(new[] { "20261005" }, days["2376"]);
         Assert.Equal(new[] { "20261005", "20261005", "20261019" }, new InputPace(days).DaysOf("37"));

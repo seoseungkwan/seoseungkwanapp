@@ -103,8 +103,8 @@ internal sealed class InputBatch
     }
 
     /// <summary>첫날부터 끝날까지의 차트번호·내원일별 내원 수. 내원내역 기간의 줄 수를 아는 데도 쓴다(memo-input-speed AC-18301.1).</summary>
-    /// <param name="firstAt">주면 같은 열쇠로 그날 첫 접수 시각(yyyyMMddHHmm)을 채운다(AC-18307.5).</param>
-    public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, DateTime first, DateTime last, TimeSpan timeout, IDictionary<string, string>? firstAt = null)
+    /// <param name="times">주면 같은 열쇠로 그날 첫 · 마지막 접수 시각(yyyyMMddHHmm, 모르면 빈 글)을 채운다(AC-18307.5).</param>
+    public static IReadOnlyDictionary<string, long> ReadVisits(IBitDb db, DateTime first, DateTime last, TimeSpan timeout, IDictionary<string, (string First, string Last)>? times = null)
     {
         var args = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -117,9 +117,11 @@ internal sealed class InputBatch
             var key = ChartRules.Digits(ClaimText.Cell(row, 0)) + "|" + ChartRules.Digits(ClaimText.Cell(row, 1));
             var count = ClaimText.Long(row, 2);
             counts[key] = counts.TryGetValue(key, out var known) ? known + count : count;
-            if (firstAt == null) continue;
-            var at = ChartRules.Digits(ClaimText.Cell(row, 3));
-            if (at.Length > 0 && (!firstAt.TryGetValue(key, out var earlier) || string.CompareOrdinal(at, earlier) < 0)) firstAt[key] = at;
+            if (times == null) continue;
+            var early = ChartRules.Digits(ClaimText.Cell(row, 3));
+            var late = ChartRules.Digits(ClaimText.Cell(row, 4));
+            // 숫자가 같은 번호가 두 줄로 오면 어느 시각이 누구 것인지 모른다
+            times[key] = times.ContainsKey(key) ? ("", "") : (early, late);
         }
         return counts;
     }

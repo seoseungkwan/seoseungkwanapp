@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Precheck.Core.Input;
 
-/// <summary>내원내역 기간의 접수 한 줄. At은 그날 첫 접수 시각(yyyyMMddHHmm)이고 모르면 날짜다.</summary>
+/// <summary>내원내역 기간의 접수 한 줄. At은 접수 시각(yyyyMMddHHmm)이고 모르면 날짜다.</summary>
 public sealed class PeriodRow
 {
     public PeriodRow(string chart, string day, string at)
@@ -90,14 +90,15 @@ public sealed class RowGuess
     /// <summary>그 줄에서 이 환자의 이날이 열렸다: 그 자리가 될 수 없는 차례를 묶음 끝까지 지운다.</summary>
     public void Saw(int row, string seenChart, string seenDay)
     {
-        var seen = rows.FirstOrDefault(entry => entry.Chart == seenChart && entry.Day == seenDay);
+        // 하루에 두 번 온 환자면 어느 줄인지 모른다: 어느 것으로도 맞지 않을 때만 지운다
+        var seen = rows.Where(entry => entry.Chart == seenChart && entry.Day == seenDay).ToList();
         // 묶음을 시작한 뒤 온 환자다
-        if (seen == null) return;
-        pace.DropSorts(sort =>
+        if (seen.Count == 0) return;
+        pace.DropSorts(sort => seen.All(entry =>
         {
-            var (from, to) = RangeOf(sort, seen);
+            var (from, to) = RangeOf(sort, entry);
             return row < from || row > to;
-        });
+        }));
     }
 
     private (int From, int To) RangeOf(RowSort sort, PeriodRow target)

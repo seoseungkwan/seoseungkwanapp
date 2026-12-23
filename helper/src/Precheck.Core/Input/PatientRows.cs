@@ -29,8 +29,9 @@ public sealed class PatientRows
         known = new string?[Math.Max(count, 0)];
         var all = pace?.DaysOf(chart);
         // 줄 수가 DB의 내원 수와 다르면(처방코드로 거른 목록 등) 짐작하지 않는다(AC-18302.3)
-        days = all != null && all.Count == count ? all : null;
-        guess = days == null ? RowGuess.For(pace, chart, count) : null;
+        // 다른 환자가 섞이는 번호면 수가 우연히 같아도 그 환자만의 목록이 아니다(AC-18307.4)
+        days = all != null && all.Count == count && pace!.RowsOf(chart) == count ? all : null;
+        guess = RowGuess.For(pace, chart, count);
     }
 
     public int Count { get; }
@@ -65,11 +66,8 @@ public sealed class PatientRows
             pace?.UsedFast();
             return row;
         }
-        if (guess?.Next(wanted, row => !tried.Contains(row) && known[row] == null) is int likely)
-        {
-            pace?.UsedFast();
-            return likely;
-        }
+        // 여는 차례만 바꾸고 줄을 빼지 않으므로 빠른 길로 치지 않는다: 모두 열어도 없으면 정말 없다(AC-18307.2)
+        if (guess?.Next(wanted, row => !tried.Contains(row) && known[row] == null) is int likely) return likely;
         for (var row = 0; row < Count; row++)
         {
             if (!tried.Contains(row) && known[row] == null) return row;
@@ -91,7 +89,6 @@ public sealed class PatientRows
         var digits = ChartRules.Digits(day);
         if (digits.Length == 0) return;
         known[row] = digits;
-        guess?.Saw(row, chart, digits);
         if (days == null || pace == null || pace.Order == VisitOrder.Off) return;
 
         var oldest = ChartRules.Digits(days[row]) == digits;
@@ -101,13 +98,17 @@ public sealed class PatientRows
         else if (oldest != newest) pace.Learn(oldest ? VisitOrder.OldestFirst : VisitOrder.NewestFirst);
     }
 
-    /// <summary>그 줄에서 다른 환자가 열렸다(화면이 바뀐 것을 본 뒤에만 부른다). 같은 목록에서 다시 열지 않는다(AC-18307.3).</summary>
+    /// <summary>
+    /// 그 줄에서 이 환자의 이날이 열렸다. 목록 차례를 배우고, 다른 환자면 같은 목록에서 다시 열지 않는다(AC-18307.3).
+    /// 그 줄이 열린 것이 분명할 때만 부른다: 화면이 바뀌었고, 앞줄이 늦게 열린 것이 아닐 때.
+    /// </summary>
     public void Saw(int row, string? seenChart, string? seenDay)
     {
         var seen = ChartRules.Digits(seenChart);
-        if (seen.Length == 0 || seen == chart) return;
-        known[row] = Other;
-        guess?.Saw(row, seen, ChartRules.Digits(seenDay));
+        var day = ChartRules.Digits(seenDay);
+        if (seen.Length == 0 || day.Length == 0) return;
+        if (seen != chart) known[row] = Other;
+        guess?.Saw(row, seen, day);
     }
 
     private string? Guess(int row)
