@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 · 폰 날짜별 · 처방코드별</title>
+<style>
+  :root {
+    --canvas: #0A0B0E; --surface: #141417; --raised: #1C1C21; --line: #2C2C34; --line-strong: #3C3C46;
+    --muted: #ACACB9; --ink: #F8F8FB; --accent: #5B9BFF; --accent-strong: #93BDFF; --accent-soft: #1C2330; --accent-rim: #2F4467;
+    --positive: #90EDAC; --positive-soft: #143124; --positive-edge: #244439;
+    --negative: #FF9FB0; --negative-soft: #3B1E27; --negative-edge: #502D37;
+    --warning: #FFD477; --warning-soft: #382A17; --warning-edge: #524024;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #050608; color: var(--ink); font-family: Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 28px; padding: 24px; justify-content: center; }
+  .cap { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .cap b { color: var(--ink); }
+  /* 폰 */
+  .phone { width: 412px; min-height: 860px; background: var(--canvas); border: 1px solid var(--line); border-radius: 28px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .bar { height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--canvas); }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), #2F6BD8); }
+  .tabs { display: flex; gap: 6px; overflow: hidden; font-size: 14px; color: var(--muted); }
+  .tabs span { padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+  .tabs .on { background: var(--accent-soft); color: var(--accent-strong); border: 1px solid var(--accent-rim); }
+  .body { padding: 18px 16px 120px; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+  h1 { font-size: 22px; line-height: 1.35; margin: 2px 0 0; font-weight: 600; letter-spacing: -0.01em; }
+  h1 em { font-style: normal; color: var(--accent-strong); }
+  .lead { font-size: 14px; color: var(--muted); line-height: 1.55; margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  .steps li { display: flex; gap: 12px; font-size: 15px; line-height: 1.5; }
+  .num { flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-rim); color: var(--accent-strong); font-size: 13px; display: grid; place-items: center; font-weight: 600; }
+  .btn { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 14px; font-size: 16px; font-weight: 600; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); width: 100%; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #06101F; }
+  .btn.ghost { background: transparent; color: var(--muted); border-color: transparent; height: 44px; font-weight: 500; font-size: 14px; }
+  .btn.danger { background: var(--negative-soft); border-color: var(--negative-edge); color: var(--negative); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .kv { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .kv .row span:first-child { color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--positive); margin-right: 6px; vertical-align: 1px; }
+  .dot.off { background: var(--warning); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 15px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+  .chip small { color: var(--muted); font-size: 12px; }
+  .note { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0; }
+  .code { font-size: 44px; font-weight: 600; letter-spacing: 0.08em; text-align: center; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .wait { text-align: center; font-size: 14px; color: var(--muted); }
+  .sum { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
+  .pill.go { color: var(--accent-strong); border-color: var(--accent-rim); background: var(--accent-soft); }
+  .pill.warn { color: var(--warning); border-color: var(--warning-edge); background: var(--warning-soft); }
+  .pill.ok { color: var(--positive); border-color: var(--positive-edge); background: var(--positive-soft); }
+  .memo { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .memo.offc { opacity: 0.62; }
+  .memo .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .who { font-size: 16px; font-weight: 600; }
+  .who small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .rx { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .text { background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; }
+  .tog { flex: none; width: 52px; height: 30px; border-radius: 999px; background: var(--accent); position: relative; margin-top: 2px; }
+  .tog::after { content: ''; position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 999px; background: #fff; }
+  .tog.off { background: var(--line-strong); }
+  .tog.off::after { right: auto; left: 3px; background: var(--muted); }
+  .extra { font-size: 13px; color: var(--accent-strong); }
+  .sec { display: flex; flex-direction: column; gap: 4px; }
+  .sec .h { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; }
+  .sec .h small { font-weight: 400; margin-left: 4px; }
+  .sec p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+  .dxl { display: flex; gap: 8px; font-size: 14px; line-height: 1.45; }
+  .dxl b { font-weight: 600; flex: none; }
+  .dxl .r { flex: none; font-size: 12px; color: var(--accent-strong); border: 1px solid var(--accent-rim); border-radius: 6px; padding: 0 5px; height: 20px; line-height: 18px; margin-top: 1px; }
+  .dxl .r.sub { color: var(--muted); border-color: var(--line-strong); }
+  .rxl { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; line-height: 1.45; }
+  .rxl span:last-child { flex: none; color: var(--muted); font-size: 13px; }
+  .rxl .nb { color: var(--warning); }
+  .old { border: 1px dashed var(--warning-edge); background: var(--warning-soft); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .old .h { font-size: 12px; font-weight: 600; color: var(--warning); }
+  .old p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; text-decoration: line-through; }
+  .newh { font-size: 12px; font-weight: 600; color: var(--accent-strong); margin-bottom: -4px; }
+  .autorow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 4px; }
+  .autorow b { display: block; font-size: 15px; font-weight: 600; }
+  .autorow span.d { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 2px; }
+  .box { background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .box b.t { font-size: 14px; font-weight: 600; }
+  .box label { font-size: 13px; color: var(--muted); }
+  .box label b { color: var(--ink); font-weight: 600; }
+  .area { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; min-height: 64px; }
+  .area.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .must { font-size: 13px; font-weight: 600; }
+  .pick { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+  .cb { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); margin-top: 1px; display: grid; place-items: center; font-size: 13px; color: #06101F; }
+  .cb.on { background: var(--accent); border-color: var(--accent); }
+  .pick .m { color: var(--muted); }
+  .addrow { display: flex; gap: 8px; }
+  .addrow .area { flex: 1; min-height: 0; height: 40px; padding: 8px 12px; color: var(--muted); }
+  .addrow .btn { width: auto; height: 40px; padding: 0 14px; font-size: 14px; }
+  .warnbox { border: 1px solid var(--warning-edge); background: var(--warning-soft); color: var(--warning); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 4px; }
+  .warnline { font-size: 13px; color: var(--warning); display: flex; gap: 6px; line-height: 1.45; }
+  .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 22px; background: linear-gradient(to top, var(--canvas) 70%, transparent); display: flex; flex-direction: column; gap: 6px; }
+  .sheetveil { position: absolute; inset: 0; background: rgba(0,0,0,0.55); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--raised); border-top: 1px solid var(--line-strong); border-radius: 22px 22px 0 0; padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .grab { width: 40px; height: 4px; border-radius: 999px; background: var(--line-strong); margin: 0 auto 6px; }
+  .sheet h3 { font-size: 19px; margin: 0; font-weight: 600; }
+  .sheet ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+  .ring { width: 150px; height: 150px; border-radius: 999px; margin: 18px auto 6px; background: conic-gradient(var(--accent) 0 36%, var(--line) 36% 100%); display: grid; place-items: center; }
+  .ring div { width: 124px; height: 124px; border-radius: 999px; background: var(--canvas); display: grid; place-items: center; text-align: center; font-size: 30px; font-weight: 600; }
+  .ring small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .res { display: flex; flex-direction: column; gap: 8px; }
+  .resline { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .resline span:last-child { color: var(--warning); text-align: right; }
+  .alert { border: 1px solid var(--warning-edge); background: var(--warning-soft); color: var(--warning); border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.55; }
+  /* PC */
+  .pc { width: 1440px; background: var(--canvas); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
+  .pcbar { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid var(--line); }
+  .pcbar .tabs { font-size: 14px; }
+  .pcbody { padding: 28px 40px 40px; display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 28px; min-height: 520px; }
+  .ghostlist { display: flex; flex-direction: column; gap: 10px; }
+  .ghostlist div { height: 54px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+  .pcside .card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .pcside .btn { height: 44px; font-size: 15px; }
+  .win { position: absolute; left: 470px; top: 150px; width: 470px; background: #F3F3F3; color: #1B1B1B; border: 1px solid #9A9A9A; box-shadow: 0 18px 60px rgba(0,0,0,0.6); font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; }
+  .win .t { height: 32px; background: #FFFFFF; border-bottom: 1px solid #DADADA; display: flex; align-items: center; padding: 0 12px; font-size: 12px; }
+  .win .c { padding: 18px 20px; font-size: 13px; line-height: 1.6; }
+  .win .big { font-size: 34px; font-weight: 700; letter-spacing: 0.08em; text-align: center; margin: 10px 0; }
+  .win .b { display: flex; justify-content: flex-end; gap: 8px; padding: 0 20px 16px; }
+  .win .b span { min-width: 84px; height: 28px; border: 1px solid #ADADAD; background: #E1E1E1; display: grid; place-items: center; font-size: 12px; }
+  .win .b span.def { border-color: #0078D7; background: #E5F1FB; }
+  .notice { position: absolute; right: 24px; bottom: 24px; width: 360px; background: #F3F3F3; color: #1B1B1B; border: 1px solid #9A9A9A; box-shadow: 0 12px 40px rgba(0,0,0,0.5); font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; font-size: 13px; }
+  .notice .c { padding: 12px 14px; line-height: 1.55; }
+  .notice .b { display: flex; justify-content: flex-end; padding: 0 14px 12px; }
+  .notice .b span { min-width: 84px; height: 28px; border: 1px solid #ADADAD; background: #E1E1E1; display: grid; place-items: center; font-size: 12px; }
+  .hide { display: none !important; }
+  /* 날짜별 · 처방코드별(6차) */
+  .phone { min-height: 880px; } .phone .body { padding-bottom: 260px; } .phone.tall .body { padding-bottom: 150px; }
+  .fields { display: flex; align-items: flex-end; gap: 8px; } .fields i { font-style: normal; color: var(--muted); padding-bottom: 12px; }
+  .fields label { flex: 1; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+  .fields label span { height: 46px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 16px; display: flex; align-items: center; padding: 0 12px; }
+  .codes { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .codes .ch { display: flex; flex-direction: column; gap: 2px; font-size: 14px; } .codes .ch span { font-size: 12px; color: var(--muted); }
+  .codes .chip { background: var(--canvas); font-size: 14px; padding: 0 12px; } .codes .chip.on { background: var(--accent-soft); } .codes .chip b { font-weight: 600; } .codes .chip.more { color: var(--muted); border-style: dashed; }
+  .day { display: flex; align-items: baseline; gap: 8px; font-size: 14px; margin: 4px 2px -4px; } .day span { color: var(--muted); font-size: 13px; }
+  .two { display: grid; grid-template-columns: 118px 1fr; gap: 8px; } .note.c { text-align: center; }
+  .tablet { width: 1280px; height: 800px; background: var(--canvas); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; }
+  .tm { flex: 1; min-height: 0; display: grid; grid-template-columns: 420px 1fr; } .tl { border-right: 1px solid var(--line); padding: 16px 0 0; display: flex; flex-direction: column; gap: 12px; } .tl > :not(.rows) { margin-left: 16px; margin-right: 16px; } .tl h1, .trt h1 { font-size: 20px; } .trt h1 small { font-size: 14px; color: var(--muted); font-weight: 400; }
+  .rows { border-top: 1px solid var(--line); } .tr { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; } .tr.sel { background: var(--accent-soft); border-left-color: var(--accent); } .tr small { color: var(--muted); } .tr div > span { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .trt { padding: 16px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .tf { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 12px 20px; } .tf .note { flex: 1; } .tf .btn { width: auto; padding: 0 20px; }
+</style>
+</head>
+<body>
+<div class="gallery" id="g"></div>
+<script>
+const bar = '<div class="bar"><div class="logo"></div><div class="tabs"><span>대시보드</span><span>통계</span><span class="on">청구</span><span>환자</span></div></div>'
+const auto = '<div class="autorow"><div><b>자동 승인</b><span class="d">켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.</span></div><span class="tog off"></span></div>'
+const status = '<div class="card kv"><div class="row"><span>비트 PC</span><span><i class="dot"></i>켜짐 · 방금 답함</span></div><div class="row"><span>비트 내원내역</span><span>12월 1일 ~ 12월 23일</span></div></div>'
+const pickNote = '<p class="note">PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>'
+const chip = (t, on, small = '') => `<span class="chip${on ? ' on' : ''}">${t}${small ? ` <small>${small}</small>` : ''}</span>`
+const home = (body, btn) => `<div class="phone">${bar}<div class="body"><h1>어느 날 메모를 넣을까요?</h1>${status}${body}${pickNote}</div><div class="dock">${auto}<span class="btn primary">${btn}</span><span class="btn ghost">이 폰 연결 끊기</span></div></div>`
+const codes = [['모두', '', 46], ['MM015', '표층열', 21], ['LA358', '신경차단술', 12], ['EB422', '초음파', 9], ['LA357', '신경차단술', 6]]
+const codeRow = (on) => `<div class="codes"><div class="ch"><b>처방코드로 고르기</b><span>누르면 그 처방이 있는 사람만 보여요</span></div><div class="chips">${codes.map(([c, n, k]) => chip(n ? `<b>${c}</b> ${n}` : c, c === on, `${k}명`)).join('')}<span class="chip more">코드 더 보기</span></div></div>`
+const people = [
+  ['12월 14일(월)', [['김○수', '12/14', 'LA358 신경차단술 ×1', 'Lt L4,5 MBB 시행함\n요통 및 하지방사통 지속', '특정내역 1 · 상병 1'], ['박○진', '12/14', 'MM015 표층열 ×1', 'Rt knee pain, 물리치료 시행', '']]],
+  ['12월 15일(화)', [['최○호', '12/15', 'LA358 신경차단술 ×1 · EB422 초음파 ×1', 'Lt C arm guide하 L5 SNRB 시행', '']]],
+  ['12월 17일(목)', [['정○미', '12/17', 'LA358 신경차단술 ×1', 'Rt L5 MBB 시행함', '상병 1']]],
+]
+const list = (code, counts) => people.map(([d, rows], i) => { const show = rows.filter((r) => code === '모두' || r[2].includes(code)); return show.length ? `<div class="day"><b>${d}</b><span>${counts[i]}명</span></div>` + show.map(([w, s, rx, t, x]) => `<div class="memo"><div class="top"><div><div class="who">${w}<small>${s}</small></div><div class="rx">${rx}</div></div><span class="tog"></span></div><div class="text">${t}</div>${x ? `<div class="extra">${x}</div>` : ''}</div>`).join('') : '' }).join('')
+const pills = (n, w, d) => `<div class="sum"><span class="pill go">넣기 ${n}</span><span class="pill warn">확인 필요 ${w}</span><span class="pill ok">이미 넣음 ${d}</span></div>`
+const listPage = (code) => { const all = code === '모두'; return `<div class="phone tall">${bar}<div class="body"><h1>12월 14일 ~ 19일 · 넣을 메모 <em>46명</em></h1>${pills(46, 5, 188)}${codeRow(code)}${list(code, all ? [9, 8, 7] : [3, 2, 2])}</div><div class="dock">${all ? '' : `<p class="note c">다른 처방 34명은 넣지 않아요. 켜고 끈 것은 그대로 남아요.</p>`}<div class="two"><span class="btn">모두 끄기</span><span class="btn primary">${all ? '46명 비트에 넣기' : 'LA358 12명 비트에 넣기'}</span></div></div></div>` }
+const tabRows = [['김○수', '12/14', 'LA358 신경차단술', 1], ['오○준', '12/14', 'LA358 신경차단술', 0], ['최○호', '12/15', 'LA358 신경차단술 · EB422 초음파', 0], ['정○미', '12/17', 'LA358 신경차단술', 0]]
+const tablet = `<div class="tablet"><div class="bar">${bar.slice(17)}<div class="tm"><div class="tl"><h1>12월 14일 ~ 19일 · 넣을 메모 <em>46명</em></h1>${pills(46, 5, 188)}${codeRow('LA358')}<div class="rows">${tabRows.map(([w, d, rx, on]) => `<div class="tr${on ? ' sel' : ''}"><div><b>${w}</b> <small>${d}</small><span>${rx}</span></div><span class="tog"></span></div>`).join('')}</div></div><div class="trt"><div class="row"><h1>김○수 <small>12/14</small></h1><div class="chips">${chip('‹ 앞 분')}${chip('다음 분 ›')}</div></div><div class="card sec"><span class="h">상병</span><div class="dxl"><span class="r">주</span><b>M5456</b>요통, 요추부</div></div><div class="card sec"><span class="h">처방내역</span><div class="rxl"><span>LA358 신경차단술</span><span>×1</span></div></div><div class="sec"><span class="newh">넣을 메모</span></div><div class="area">Lt L4,5 MBB 시행함\n요통 및 하지방사통 지속</div></div></div><div class="tf"><span class="note">다른 처방 34명은 넣지 않아요. 켜고 끈 것은 그대로 남아요.</span><span class="btn">모두 끄기</span><span class="btn primary">LA358 12명 비트에 넣기</span></div></div>`
+const pages = {
+  day: ['<b>① 날짜별 — 하루</b>', home(`<div class="chips">${chip('오늘', 0, '12/23')}${chip('어제', 1, '12/22')}${chip('하루 고르기')}${chip('기간 고르기')}</div>`, '12월 22일 메모 불러오기')],
+  range: ['<b>② 날짜별 — 시작~끝</b>', home(`<div class="chips">${chip('오늘', 0, '12/23')}${chip('어제', 0, '12/22')}${chip('하루 고르기')}${chip('기간 고르기', 1)}</div><div class="fields"><label>시작<span>2026. 12. 14.</span></label><i>~</i><label>끝<span>2026. 12. 19.</span></label></div><p class="note">기간으로 부르면 자동 승인이 켜져 있어도 저절로 넣지 않아요. 보고 나서 직접 눌러 주세요.</p>`, '12월 14일 ~ 19일 메모 불러오기')],
+  list: ['<b>③ 목록</b> — 처방코드 단추가 새로 생김', listPage('모두')],
+  code: ['<b>④ 처방코드별</b> — LA358을 누름', listPage('LA358')],
+  confirm: ['<b>⑤ 넣기 전 확인</b>', listPage('LA358').replace(/<\/div>$/, `<div class="sheetveil"></div><div class="sheet"><div class="grab"></div><h3>비트에 청구메모를 넣을까요?</h3><div class="card kv"><div class="row"><span>날짜</span><span>12월 14일(월) ~ 12월 19일(토)</span></div><div class="row"><span>처방코드</span><span>LA358 신경차단술</span></div><div class="row"><span>사람</span><span>12명</span></div><div class="row"><span>비트 메모 바꿈</span><span>2명</span></div></div><ul><li>비트에 다른 메모가 있는 2명은 그 메모를 지우고 새 메모로 바꿔요.</li><li>고른 특정내역 · 상병도 함께 넣어요.</li></ul><span class="btn primary">12명 넣기</span><span class="btn ghost">취소</span></div></div>`)],
+  tablet: ['<b>⑥ 태블릿</b> — 같은 단추가 왼쪽 목록 위에', tablet],
+}
+const want = new URLSearchParams(location.search).get('s')
+document.getElementById('g').innerHTML = Object.entries(pages).filter(([k]) => !want || want.split(',').includes(k)).map(([k, [cap, html]]) => `<section data-s="${k}"><p class="cap">${cap}</p>${html}</section>`).join('')
+</script>
+</body></html>
