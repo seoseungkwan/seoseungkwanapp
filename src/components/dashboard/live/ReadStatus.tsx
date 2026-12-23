@@ -25,16 +25,16 @@ const UNREADABLE = '이 PC에서 비트를 읽을 수 없어요. 연결을 확�
 // 읽은 시각 "오후 3:42"·저장 시각 "11월 2일 오후 12:05": 그 PC 시간대·언어와 상관없다(위쪽 띠 시계 kstNow와 같은 방식). 언어 자료가 모자라면 ko-KR은 "PM"을 준다
 const KOREA_TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-function koreaParts(at: number): Record<string, string> {
+export function koreaParts(at: number): Record<string, string> {
   return Object.fromEntries(KOREA_TIME.formatToParts(at).map((p) => [p.type, p.value]))
 }
 
-function clockText(parts: Record<string, string>): string {
+export function clockText(parts: Record<string, string>): string {
   const hour = Number(parts.hour)
   return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${parts.minute}`
 }
 
-function timeText(at: number): string {
+export function timeText(at: number): string {
   return clockText(koreaParts(at))
 }
 

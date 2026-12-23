@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { TodoRow } from '@/components/dashboard/phone/Todo'
 import { RISE, riseAt } from '@/components/dashboard/summary/rise'
 import { ds } from '@/components/ui/classes'
 import { warrantyState } from '@/lib/contacts/warranty'
@@ -63,12 +64,27 @@ function Go() {
 /**
  * 알림 모양(look): 'line' = 머리 줄 밑 주의 테두리 카드(숫자가 없는 화면, 자리 그대로), 'card' = 숫자가 있는 대시보드 오른쪽 칸 카드(ui-mockb AC-17204.1, design.md §5 6,
  * 시안 .panel 무상 수리): 패널 · 제목 줄(공구 아이콘 · "무상 수리") 아래 같은 줄들(글 · 주소 그대로, 위아래 선으로 나눔). 740ms에 떠오른다(AC-17204.5)
+ * 'todo' = 폰 대시보드 '챙길 것'의 줄(specs/phone-app AC-19307.1) — 같은 줄 수 · 같은 주소
  */
-export type WarrantyLook = 'line' | 'card'
+export type WarrantyLook = 'line' | 'card' | 'todo'
+
+const hrefOf = (item: WarrantyItem) => `/contacts?c=${encodeURIComponent(item.companyId)}`
+const leftText = (days: number) => (days === 0 ? '오늘 끝나요' : `${days}일 남음`)
 
 export function WarrantyNotice({ items, today, look = 'line' }: { items: readonly WarrantyItem[]; today: string; look?: WarrantyLook }) {
   const lines = soonLines(items, today)
   if (lines.length === 0) return null
+  if (look === 'todo') {
+    const rest = lines.length - SHOWN
+    return (
+      <>
+        {lines.slice(0, SHOWN).map(({ item, days }) => (
+          <TodoRow key={item.equipmentId} href={hrefOf(item)} icon={<WrenchMark size={16} />} title={`${item.name} 무상 수리`} desc={`${leftText(days)} · ${item.companyName}`} />
+        ))}
+        {rest > 0 && <TodoRow href="/contacts" icon={<WrenchMark size={16} />} title="무상 수리" desc={`곧 끝나는 장비가 ${rest}개 더 있어요`} />}
+      </>
+    )
+  }
   if (look === 'card') {
     return (
       <section aria-label="무상 수리" {...riseAt(RISE.warranty)} className={`${ds.panel} px-6 pt-5.5 pb-2`}>
@@ -93,10 +109,10 @@ function Lines({ lines, row, className }: { lines: Line[]; row: string; classNam
   return (
     <div role="status" aria-label="무상 수리 알림" className={className}>
       {lines.slice(0, SHOWN).map(({ item, days }, i) => (
-        <Link key={item.equipmentId} href={`/contacts?c=${encodeURIComponent(item.companyId)}`} className={i === 0 ? `${row} no-underline` : `${row} ${DIVIDED} no-underline`}>
+        <Link key={item.equipmentId} href={hrefOf(item)} className={i === 0 ? `${row} no-underline` : `${row} ${DIVIDED} no-underline`}>
           <Wrench />
           <span className="min-w-0 text-ink underline-offset-3 group-hover:underline">
-            {item.name} 무상 수리 <b className="font-semibold text-warning">{days === 0 ? '오늘 끝나요' : `${days}일 남음`}</b> · {item.companyName}
+            {item.name} 무상 수리 <b className="font-semibold text-warning">{leftText(days)}</b> · {item.companyName}
           </span>
           <Go />
         </Link>
