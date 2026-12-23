@@ -17,10 +17,11 @@ import { ActButton } from './bits'
 
 const FIELDS = ['이름', '휴대폰 번호', '주민번호 앞 7자리 (900101-1******)', '성별', '생일', '차트번호', '마지막 내원일', '보험 종류', '꼬리표'] as const
 
-// 이름 200px + 남는 폭. 자리가 모자라면(폰) 내용이 저절로 이름 아래로 내려간다(specs/phone-app REQ-19313)
+// 이름 200px + 남는 폭. 자리가 모자라면(폰) 내용이 저절로 이름 아래로 내려간다(specs/phone-app REQ-19313).
+// 폭은 px로 적는다: rem이면 글자를 크게 해 둔 폰에서 이름 칸까지 커진다
 const ROW = 'flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-line py-3'
-const KEY = 'w-50 shrink-0 pt-1.5 text-small font-semibold text-ink'
-const VALUE = 'grid min-w-0 flex-1 basis-80 gap-1.5 text-small text-ink-2'
+const KEY = 'w-[200px] shrink-0 pt-1.5 text-small font-semibold text-ink'
+const VALUE = 'grid min-w-0 flex-1 basis-[320px] gap-1.5 text-small text-ink-2'
 const LINE = 'flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5'
 const HINT = 'text-caption text-muted'
 

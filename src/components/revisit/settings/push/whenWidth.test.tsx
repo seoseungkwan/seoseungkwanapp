@@ -29,6 +29,7 @@ const PLAN: RevisitPlan = {
   tags: [],
 }
 
+// px로 적는다: rem이면 글자를 크게 해 둔 폰에서 이름 칸까지 커져 다시 넘친다
 it('AC-19313.1 · AC-19313.2: 여섯 줄 모두 이름 200px + 남는 폭이고, 자리가 모자라면 내용이 이름 아래로 감긴다', () => {
   const { getByText } = render(<WhenCard plan={PLAN} open readOnly={false} onSave={vi.fn()} />)
   for (const name of ['저절로 넣기', '넣는 때', '같이 넣는 분', '보내는 칸', '보험 맞춤', '빼는 분']) {
@@ -37,7 +38,7 @@ it('AC-19313.1 · AC-19313.2: 여섯 줄 모두 이름 200px + 남는 폭이고,
     const value = key.nextElementSibling!
     expect(row.className.split(' '), name).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'items-start']))
     expect(row.className, name).not.toContain('grid-cols')
-    expect(key.className.split(' '), name).toEqual(expect.arrayContaining(['w-50', 'shrink-0']))
-    expect(value.className.split(' '), name).toEqual(expect.arrayContaining(['min-w-0', 'flex-1', 'basis-80']))
+    expect(key.className.split(' '), name).toEqual(expect.arrayContaining(['w-[200px]', 'shrink-0']))
+    expect(value.className.split(' '), name).toEqual(expect.arrayContaining(['min-w-0', 'flex-1', 'basis-[320px]']))
   }
 })

@@ -108,7 +108,7 @@ function BusyNotice({ onRetry, onCountsOnly }: { onRetry(): void; onCountsOnly()
  * Worker가 생긴 뒤에 그린다: useBridge는 처음부터 같은 Worker로 붙는다(Worker 오류가 없으면 한 번).
  * Worker 오류 뒤 [다시 불러오기]로 새 Worker가 오면 useBridge가 새 통로 포트로 다시 붙고(연결 중 → ready), ready에서 명단 자리를 새로 그린다(AC-610.6)
  */
-function Connected({ tool, worker, revisitSettings, kakao }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; kakao: KakaoAt }) {
+function Connected({ tool, worker, revisitSettings, kakao, clinicKnown }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; kakao: KakaoAt; clinicKnown: boolean }) {
   const bridge = useBridge({ worker })
   // 멈춘(error) Worker는 카톡 물음에 답하지 않는다 → 카톡알림에는 끊긴 통로로 넘겨 끝없이 기다리지 않게 한다. 새 Worker가 오면 풀린다
   const [stopped, setStopped] = useState<Worker | null>(null)
@@ -119,7 +119,7 @@ function Connected({ tool, worker, revisitSettings, kakao }: { tool: PatientsToo
   }, [worker])
   return (
     <>
-      <ListBody tool={tool} worker={worker} revisitSettings={revisitSettings} bridge={bridge} />
+      <ListBody tool={tool} worker={worker} revisitSettings={revisitSettings} bridge={bridge} clinicKnown={clinicKnown} />
       {tool === 'kakao' && (
         <ToolSlot tool="kakao">
           <KakaoTool tab={kakao.tab} logToday={kakao.logToday} link={stopped === worker ? { ...bridge, state: 'disconnected' } : bridge} worker={worker} />
@@ -130,7 +130,7 @@ function Connected({ tool, worker, revisitSettings, kakao }: { tool: PatientsToo
 }
 
 /** 명단 도구의 몸통. 문자 문구·카톡알림을 여는 동안은 아무것도 보이지 않는다(연결됨이면 PatientsScreen이 숨은 채 남는다) */
-function ListBody({ tool, worker, revisitSettings, bridge }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; bridge: UseBridge }) {
+function ListBody({ tool, worker, revisitSettings, bridge, clinicKnown }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; bridge: UseBridge; clinicKnown: boolean }) {
   const { state, hello, helloError, retry, stream, call } = bridge
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
@@ -173,7 +173,9 @@ function ListBody({ tool, worker, revisitSettings, bridge }: { tool: PatientsToo
   }
   // hello가 번호로 끝나 연결 중에 멈춘 것도 끊김이다. 번호와 [다시 확인]은 비트 PC 연결 화면이 보인다(ClaimEntry와 같다)
   const reason = REASON_OF[state] ?? (helloError === null ? undefined : 'disconnected')
-  if (reason) return handheld ? <CountsOnly /> : <ConnectFirst reason={reason} />
+  if (reason && !handheld) return <ConnectFirst reason={reason} />
+  // 병원 정보를 읽는 동안에는 건수를 읽지 않는다: 의사랑 병원이면 비트 건수나 '자료 없음'이 먼저 비친다
+  if (reason && clinicKnown) return <CountsOnly />
   return <ConnectingView tool={tool} />
 }
 
@@ -196,12 +198,13 @@ export function PatientsEntry(props: { tool: PatientsTool; kakao?: KakaoAt }) {
   return (
     <div>
       <PageHeadline size="hero" eyebrow="환자">환자</PageHeadline>
-      {uis ? <UisPatients tool={props.tool} pull={pull} /> : <BitPatients {...props} />}
+      {uis ? <UisPatients tool={props.tool} pull={pull} /> : <BitPatients {...props} clinicKnown={clinic.state !== 'loading'} />}
     </div>
   )
 }
 
-function BitPatients({ tool: asked, kakao = KAKAO_FIRST }: { tool: PatientsTool; kakao?: KakaoAt }) {
+/** clinicKnown = 병원 정보를 다 읽음(못 읽은 것 포함). 그 전에는 의사랑 병원도 잠깐 여기로 온다 */
+function BitPatients({ tool: asked, kakao = KAKAO_FIRST, clinicKnown }: { tool: PatientsTool; kakao?: KakaoAt; clinicKnown: boolean }) {
   const worker = usePatientsWorkerObject()
   const revisitSettings = useRevisitSettings()
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
@@ -211,7 +214,7 @@ function BitPatients({ tool: asked, kakao = KAKAO_FIRST }: { tool: PatientsTool;
   const tool: PatientsTool = items.some(({ id }) => id === asked) ? asked : 'followup'
   return (
     <PatientsFrame items={items} tool={tool}>
-      {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} kakao={kakao} /> : <Opening tool={tool} />}
+      {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} kakao={kakao} clinicKnown={clinicKnown} /> : <Opening tool={tool} />}
     </PatientsFrame>
   )
 }
