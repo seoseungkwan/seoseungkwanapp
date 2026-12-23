@@ -56,6 +56,12 @@
 
 ## TASK-8: 문서
 - REQ: REQ-19101 (결정 기록)
-- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md, helper/README.md
+- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
 - Tests: src/guardrails.test.ts
+- TDD: exempt
+
+## TASK-9: 다른 기능 시험의 판 · 명령 수 맞추기
+- REQ: REQ-19115 (AC-19115.1)
+- Files: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts, helper/tests/input-period.dotnet.test.ts, public/helper-update/latest.json
+- Tests: src/lib/bridge/client.test.ts, extension/src/relay.test.ts, src/lib/bridge/uploadKey.test.ts
 - TDD: exempt

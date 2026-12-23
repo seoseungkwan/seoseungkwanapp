@@ -1,6 +1,6 @@
 # 설계: 폰으로 청구메모 넣기 (phone-memo)
 
-> requirements.md의 REQ-19101~19115를 어떻게 만드는지. 시안 `docs/mockups/phone-memo/`. 결정 기록은 ADR-104.
+> requirements.md의 REQ-19101~19115를 어떻게 만드는지. 시안 `docs/mockups/phone-memo/`. 결정 기록은 ADR-105.
 
 ## 1. 큰 그림
 
@@ -53,7 +53,7 @@
   - `institution` = 도우미 등록 기관기호(`bit.check`의 institutionCode), `at` = 밀리초 정수 글자, `nonce` = 무작위 16바이트 base64(24자)
 - ECDSA P-256 · SHA-256, 서명은 IEEE P1363(r ‖ s, 64바이트) base64(88자). WebCrypto와 .NET `ECDsa.VerifyData`의 기본 꼴이 같다.
 - 시험 값: 위 두 줄(`all`은 서수 순이라 `0b4c…`가 앞) · institution `12345678` · at `1766400000000` · nonce `AAECAwQFBgcICQoLDA0ODw==` →
-  서명 글의 해시 `49d1b987b4f11503855c01be78fc0fb859e9e0afe505c15f5bb66127f9a9951a`, 위 signKey로 확인되는 서명
+  서명 글 마지막 줄(정렬한 목록)의 해시 `49d1b987b4f11503855c01be78fc0fb859e9e0afe505c15f5bb66127f9a9951a`, 위 signKey로 확인되는 서명
   `kmnpqoCP903W9juZWVNrypasCUw5b7Z5x1nEsvW5YSSemT4lH615eMHEQm/Z2g66Lfy0Vl8c3Xkn9kt3cY0cHg==`.
 
 ## 3. 주고받는 글 (잠긴 글 안의 JSON, `lib/phoneMemo/messages.ts`가 모양 검사)
@@ -167,6 +167,7 @@
 | E-PHONE-STOPPED | 폰에서 [멈추기]를 눌러 멈췄어요 | 남은 사람은 다시 [넣기]를 누르거나 PC 청구 탭에서 [이어서 하기]를 눌러 주세요. |
 | E-PHONE-TOO-BIG | 그날 메모가 너무 많아 폰으로 보내지 못했어요 | PC 청구 탭에서 넣어 주세요. |
 | E-PHONE-BAD | PC와 주고받은 글을 풀지 못했어요 | 폰 연결을 끊고 PC 옆에서 다시 지어 주세요. |
+| E-PHONE-CHANGED | 폰에서 본 뒤 PC에서 메모가 바뀌어 넣지 않았어요 | 폰에서 다시 불러와 확인한 뒤 [넣기]를 눌러 주세요. |
 | E-BIT-LIST-WINDOW | 비트 내원내역 창을 찾지 못했어요 | 비트에서 외래진료실 내원내역 창을 띄워 주세요. |
 
 ## 10. 시안에 없는 글자 (기본값)
@@ -180,3 +181,37 @@
 ## 11. 시안과 다른 점
 1. PC 카드는 날짜 칸 오른쪽 칸에만 늘 있고, 결과 · 메모 칸에서는 작은 단추로 열린다(메모 칸 두 칸 보기 폭을 지키려고).
 2. 폰 ④-2 [차트 보기]는 누르면 그 자리에 차트 줄을 펼친다(시안은 닫힌 모양만).
+
+## 12. 만들며 바꾼 점 (2026-12-23, 다시 자동 승인)
+
+### PC Worker (TASK-4)
+- 화면 → Worker `phoneOpen`은 `{ask, key, link, sealed:{iv, body}}`. 답 cmd `edit`에 `ok`(그 사람이 마지막 목록에 있었나)를 더한다
+- `phoneSeal list`는 `{k:'list', day}`(그날 고르기는 Worker가 day로 만든다). `run`은 `{k:'run', done}`(도우미 진행 수, Worker가 0~모두 수로 자르고 차례 id를 채운다), `done`은 `{k:'done'}`(Worker가 마지막 폰 입력 결과로 채운다). 채울 것이 없으면 E-CLAIM-PARTIAL
+- 잠근 글이 2,000,000자를 넘거나 목록이 500명을 넘으면 E-PHONE-TOO-BIG, 폰이 읽지 못할 모양이면 E-PHONE-BAD
+- 목록: 불러온 기간 밖 날이면 E-CLAIM-PARTIAL, 쓰다 멈춘 사람 · 메모 막힘이면 E-PHONE-NEED-PC. 경고 글 = 그 진료 점검 결과의 규칙 제목(겹침 없앰). `check` = 남은 묶음 가운데 완료 · 메모 없음이 아닌 수, `done` = 완료 묶음에서 특정내역 · 상병만 넣을 사람을 뺀 수
+- 넣기: 승인이 없거나 다른 날이면 E-PHONE-SIGN. 묶음이 없거나 승인한 사람이 모두 바뀌었으면 새 번호 E-PHONE-CHANGED. 바뀐 사람 = 승인 목록에 id는 있는데 c가 다른 사람. 승인 목록에 id도 없는 사람(폰에서 끈 사람)은 보내지도 결과에 남기지도 않는다
+- 둘째 묶음부터 통로 실패 · 조각 실패면 그때까지 받은 끝 답에 그 번호의 stopped 끝을 더해 합친다. 폰 [멈추기]는 남은 묶음이 있을 때만 stopped · E-PHONE-STOPPED(마지막 묶음 뒤 멈추기는 finished). inputStart askPc는 거짓
+- 끝 글 lines는 이번에 넣으러 보냈거나 바뀌어 뺀 사람 가운데 확인 필요 · 건너뜀인 사람만, 날짜가 없으면 `{달}-01`
+
+### 폰 Worker · 열쇠 · 서버 말 (TASK-5)
+- 시험 자리: phoneClient · tickClient 시험은 `src/workers/phone/client.test.ts` · `tick.test.ts`
+- `lib/phoneLink`에 `pair.ts`(열쇠 + 서버 차례: 짝 넣기 · 확인 · 끊기) · `errors.ts`(PhoneLinkError)를 더한다. `server.send`는 2,000,000자 넘는 글을 서버에 보내지 않고 E-PHONE-TOO-BIG
+- 폰 열쇠는 짝이 on이 된 뒤(finishPhone)에만 저장하고, PC는 기다리는 짝(waitPc)부터 저장한다. makePhone은 옛 짝을 지우고 그 id를 돌려줘 서버에서도 끊어 본다(실패는 무시)
+- checkPair는 서버 상태가 off일 때만 열쇠를 지우고, 줄이 안 보이면(관리자 보기) 열쇠를 둔다. 마지막 연락을 모르면 '답 없음'이 아니다(화면이 정함)
+- 묻기: 시작하자마자 한 번, 50개가 오면 바로 또, 상태를 먼저 알리고, 받은 번호를 넘기기 전에 옮긴다
+- approve: 목록을 정렬하고 겹친 id를 거절, 기관기호는 `^[0-9A-Za-z]{1,20}$`. Worker 시간 넘김 · 죽음은 E-PHONE-LINK, 풀기 · 모양 실패는 E-PHONE-BAD. tick.worker는 타입만 가져온다
+
+### 도우미 (TASK-3)
+- 짝 창은 연결이 끊기면(StdinClosed 또는 ConnectionLost) 닫힌다. 승인 상태는 도우미 프로세스 하나에 하나, 승인 때는 메모리에 넣기 전에 파일에 먼저 적고 서명이 틀리면 아무것도 적지 않는다
+- 묶음 검사는 from < 0 · of < 1 · of > 승인 수 · from + 사람 수 > of도 거절한다. 승인 검사를 지난 사람은 바로 받은 것으로 적어 같은 승인으로 다시 보낼 수 없다(폰은 새 승인을 만든다)
+- `bit.listPeriod`는 오류 없이 두 날짜가 맞고 from ≤ to일 때만 날짜를, 아니면 둘 다 null. 크롬 확장 0.6.0은 새 명령 넷을 모르므로 바로 잇기(창구)로 이어진 PC에서만 폰 카드가 보인다(옛 길이면 `phone.links`가 거절 → 카드 없음)
+- `helper/README.md`는 없어 만들지 않는다(TASK-8 Files에서 뺌)
+
+### 서버 (TASK-1)
+- off는 그 짝의 글을 지우고, 이미 off인 짝에 off는 참. poll은 1시간 안 글만, on이 아니면 other_seen null · 빈 목록, 쪽이 틀리면 22023
+- 잠긴 글은 표준 base64(길이 4의 배수), 폰 이름에 제어 문자 거부. open · on은 병원마다 트랜잭션 잠금, on 상한은 짝지은 때가 최근인 것을 남긴다
+- pc_key null은 23502, 색인 `phone_links(hospital_id, state)`, `phone_msgs_id_seq` 권한 회수
+
+### PC 이어 주기 (TASK-6)
+- PC 카드 상태는 `none`(옛 도우미 · 확장 길 · 관리자 보기 · 확인 중) · `off` · `wait` · `on`(넣는 중이면 run). 청구 탭을 다시 열었을 때 기다리던 짝(wait)이면 끊고 처음으로 간다
+- 넣는 중 제목 "폰에서 넣는 중 · {done} / {total}명"은 ClaimEntry가 그리는 청구 제목(flow.ts `ClaimHeadline`에 phone 종류를 더함)이다
