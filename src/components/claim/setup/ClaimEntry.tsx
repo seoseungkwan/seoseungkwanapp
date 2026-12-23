@@ -109,17 +109,20 @@ function watchScreen(change: () => void) {
 function WithoutHelper({ pinned = false }: { pinned?: boolean }) {
   const live = useSyncExternalStore(watchScreen, isPhoneScreen, () => false)
   const hydrated = useSyncExternalStore(noWatch, shown, notShown)
-  const phone = live || (pinned && hydrated)
   const readOnly = useReadOnly()
   const demo = useDemo()
+  const phone = (live || (pinned && hydrated)) && !demo
+  // 폰 화면은 한 줄(720)로도, 태블릿 두 칸(앱 폭 전체)으로도 서므로 너비를 스스로 정한다(AC-19117.1). 건수는 늘 한 줄 너비다
   return (
-    <div className={phone ? 'mx-auto w-full max-w-180 pt-2' : 'max-w-150 pt-2'}>
-      {phone && !demo ? !readOnly && <PhoneMemo /> : <ClaimOffline />}
-      <p className={`${chipLine} mt-8 border-t border-line pt-4`}>
-        <span>다른 PC에서는 건수만 볼 수 있어요</span>
-      </p>
-      <div className="mt-3">
-        <OutsideCounts />
+    <div className={phone ? 'pt-2' : 'max-w-150 pt-2'}>
+      {phone ? !readOnly && <PhoneMemo /> : <ClaimOffline />}
+      <div className={phone ? 'mx-auto w-full max-w-180' : undefined}>
+        <p className={`${chipLine} mt-8 border-t border-line pt-4`}>
+          <span>다른 PC에서는 건수만 볼 수 있어요</span>
+        </p>
+        <div className="mt-3">
+          <OutsideCounts />
+        </div>
       </div>
     </div>
   )
