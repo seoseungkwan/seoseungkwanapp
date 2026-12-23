@@ -21,8 +21,8 @@ function rowTime({ event, day, endDay, span }: Occurrence): string {
   return `${hm(event.startMin ?? 0)} – ${hm(event.endMin ?? 0)}`
 }
 
-/** 도구 줄 자리: 불러오기에 실패한 달에서도 다른 달로 갈 수 있게 달력과 따로 둔다 */
-export function PhoneMonthHead({ picked, today, onPick }: { picked: string; today: string; onPick(day: string): void }) {
+/** 도구 줄 자리(달 옮기기 · 오늘 · 떠 있는 일정 추가). 읽는 중이거나 실패한 달에서도 쓰게 달력과 따로 둔다 */
+export function PhoneMonthHead({ picked, today, onPick, onAdd }: { picked: string; today: string; onPick(day: string): void; onAdd(day: string): void }) {
   const move = (dir: 1 | -1) => {
     const first = step('month', picked, dir)
     onPick(first.slice(0, 7) === today.slice(0, 7) ? today : first)
@@ -45,6 +45,14 @@ export function PhoneMonthHead({ picked, today, onPick }: { picked: string; toda
       >
         오늘
       </button>
+      <button
+        type="button"
+        aria-label="일정 추가"
+        onClick={() => onAdd(picked)}
+        className={`fixed right-4 bottom-[calc(var(--phone-bar)+16px)] z-10 grid size-14 cursor-pointer place-items-center rounded-card bg-action text-on-action shadow-float ${ds.focusRing}`}
+      >
+        <PlusIcon />
+      </button>
     </div>
   )
 }
@@ -58,10 +66,9 @@ export type PhoneMonthProps = {
   loading: boolean
   onPick(day: string): void
   onOpen(occ: Occurrence): void
-  onAdd(day: string): void
 }
 
-export function PhoneMonth({ picked, today, occs, loading, onPick, onOpen, onAdd }: PhoneMonthProps) {
+export function PhoneMonth({ picked, today, occs, loading, onPick, onOpen }: PhoneMonthProps) {
   const { from, to } = viewRange('month', picked)
   const month = monthRange(picked.slice(0, 7))
   const days: string[] = []
@@ -69,7 +76,7 @@ export function PhoneMonth({ picked, today, occs, loading, onPick, onOpen, onAdd
   const list = dayList(occs, picked)
 
   return (
-    <div data-phone-month="" className="pb-24">
+    <div data-phone-month="" className="min-w-0 pb-24">
       <div aria-hidden="true" className="grid grid-cols-7">
         {WEEK_HEAD.map((name) => (
           <span key={name} className="py-1.5 text-center text-caption text-muted">
@@ -91,7 +98,7 @@ export function PhoneMonth({ picked, today, occs, loading, onPick, onOpen, onAdd
               data-day={day}
               aria-pressed={isPicked}
               aria-current={isToday ? 'date' : undefined}
-              aria-label={`${dayLabel(day)}${isToday ? ' 오늘' : ''}, 일정 ${count === 0 ? '없음' : `${count}개`}`}
+              aria-label={`${dayLabel(day)}${isToday ? ' 오늘' : ''}${loading ? '' : `, 일정 ${count === 0 ? '없음' : `${count}개`}`}`}
               onClick={() => onPick(day)}
               className={`flex min-h-13 min-w-0 cursor-pointer flex-col items-center rounded-control pt-1 ${ds.focusRing}`}
             >
@@ -136,15 +143,6 @@ export function PhoneMonth({ picked, today, occs, loading, onPick, onOpen, onAdd
           !loading && <p className="mt-2.5 text-body text-muted">이날은 일정이 없어요.</p>
         )}
       </section>
-
-      <button
-        type="button"
-        aria-label="일정 추가"
-        onClick={() => onAdd(picked)}
-        className={`fixed right-4 bottom-[calc(var(--phone-bar)+16px)] z-10 grid size-14 cursor-pointer place-items-center rounded-card bg-action text-on-action shadow-float ${ds.focusRing}`}
-      >
-        <PlusIcon />
-      </button>
     </div>
   )
 }

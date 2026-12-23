@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { telHref } from '@/lib/contacts/fields'
@@ -89,13 +88,5 @@ export function PhonePerson({ person, onEdit }: { person: Person; onEdit(): void
   )
 }
 
-/** 줄 묶음을 담는 카드. 마지막 줄의 밑줄은 카드 테두리와 겹쳐 지운다 */
-export function PhoneCard({ children }: { children: ReactNode }) {
-  return (
-    <div
-      className={`mt-2.5 px-4 ${ds.panel} [&>article:last-child]:border-b-0 [&>dl>div:last-child]:border-b-0 [&>p]:border-b-0 [&>ul:last-child>li:last-child>div]:border-b-0`}
-    >
-      {children}
-    </div>
-  )
-}
+/** 줄 묶음을 담는 카드 모양. 마지막 줄의 밑줄은 카드 테두리와 겹쳐 지운다 */
+export const PHONE_CARD = `mt-2.5 px-4 ${ds.panel} [&>article:last-child]:border-b-0 [&>div:last-child]:border-b-0 [&>dl>div:last-child]:border-b-0 [&>p]:border-b-0 [&>ul:last-child>li:last-child>div]:border-b-0`

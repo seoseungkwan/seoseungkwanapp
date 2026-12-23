@@ -59,7 +59,9 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
   const book: ContactBook | null = load.status === 'ready' ? load.book : null
   const selected = book && picked.id !== null ? (book.companies.find((c) => c.id === picked.id) ?? null) : null
   const onCompany = phone && selected !== null && preview === null // 폰의 업체 화면
-  const keepSpot = useListSpot(onCompany)
+  useListSpot(phone, onCompany)
+  // 폰: 주소의 업체가 주소록에 없으면(지운 업체로 앞으로 가기 등) 목록이고, 주소에서도 뗀다
+  if (phone && book && picked.id !== null && selected === null) picked.clear()
 
   const downloaded = () => say(TEMPLATE_DOWNLOADED)
   const openNew = () => setPanel({ mode: 'new' })
@@ -101,10 +103,7 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
   /** 업체 지우기: 되면 고른 업체를 비운다(알림은 자세히가 한다) */
   async function deleteCompany(id: string): Promise<SaveResult> {
     const result = await data.deleteCompany(id)
-    if (result.ok && picked.id === id) {
-      if (phone) picked.backToList()
-      else picked.clear()
-    }
+    if (result.ok) picked.clear(id)
     return result
   }
 
@@ -167,10 +166,7 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
         category={category}
         today={today}
         selectedId={selected?.id ?? null}
-        onSelect={(id) => {
-          keepSpot()
-          picked.pick(id)
-        }}
+        onSelect={picked.pick}
       />
     )
     const detail = selected && (
@@ -187,45 +183,43 @@ export function ContactsScreen({ initialCompanyId }: { initialCompanyId?: string
         onSaveRepair={data.saveRepair}
         onDeleteRepair={data.deleteRepair}
         onNotice={say}
-        phone={phone ? { onBack: picked.backToList } : undefined}
+        phone={phone ? { onBack: () => picked.clear() } : undefined}
       />
     )
-    body = onCompany ? (
-      detail
-    ) : (
+    // 폰과 PC가 같은 틀을 쓴다(폰은 목록과 업체 가운데 하나만): 폰을 돌려도 자세히의 적던 칸 · 확인 창이 남는다
+    body = (
       <>
-        <ContactsHeader
-          count={shown.companies.length}
-          actions={
-            <>
-              <WriteOnly>
-                <UploadButton onRead={onRead} />
-              </WriteOnly>
-              <TemplateLink onDownloaded={downloaded} />
-              <WriteOnly>
-                <AddCompanyButton onClick={openNew} />
-              </WriteOnly>
-            </>
-          }
-        />
-        {doneLine}
-        <FindRow book={shown} query={query} onQuery={setQuery} category={category} onCategory={setCategory} />
-        {phone ? (
-          <div data-contacts-list data-rise="" className="mt-4 border-t border-line-strong">
-            {list}
-          </div>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <div data-contacts-frame className="grid min-w-180 grid-cols-[300px_minmax(0,1fr)] border-t border-line-strong lg:grid-cols-[360px_minmax(0,1fr)]">
-              <div data-contacts-list data-track="" data-rise="" className="min-w-0 border-r border-line">
+        {!onCompany && (
+          <ContactsHeader
+            count={shown.companies.length}
+            actions={
+              <>
+                <WriteOnly>
+                  <UploadButton onRead={onRead} />
+                </WriteOnly>
+                <TemplateLink onDownloaded={downloaded} />
+                <WriteOnly>
+                  <AddCompanyButton onClick={openNew} />
+                </WriteOnly>
+              </>
+            }
+          />
+        )}
+        {!onCompany && doneLine}
+        {!onCompany && <FindRow book={shown} query={query} onQuery={setQuery} category={category} onCategory={setCategory} />}
+        <div className={phone ? undefined : 'mt-4 overflow-x-auto'}>
+          <div
+            data-contacts-frame={phone ? undefined : true}
+            className={phone ? undefined : 'grid min-w-180 grid-cols-[300px_minmax(0,1fr)] border-t border-line-strong lg:grid-cols-[360px_minmax(0,1fr)]'}
+          >
+            {!onCompany && (
+              <div data-contacts-list data-track={phone ? undefined : ''} data-rise="" className={phone ? 'mt-4' : 'min-w-0 border-r border-line'}>
                 {list}
               </div>
-              <div className="min-w-0 pt-5 pl-6 lg:pl-8">
-                {detail ?? <NoSelection />}
-              </div>
-            </div>
+            )}
+            {(onCompany || !phone) && <div className={phone ? undefined : 'min-w-0 pt-5 pl-6 lg:pl-8'}>{detail ?? <NoSelection />}</div>}
           </div>
-        )}
+        </div>
       </>
     )
   }

@@ -109,6 +109,8 @@ describe('REQ-19310 폰 내 일정', () => {
     fireEvent.click(day('다음 달'))
     await settle()
     expect(within(picked()).queryByText('이날은 일정이 없어요.')).toBeNull()
+    expect(screen.queryAllByRole('button', { name: /일정 (없음|\d+개)$/ })).toEqual([]) // 날짜 단추 이름도 아직 모른다
+    expect(day('1월 15일 (금)')).toBeTruthy()
     await act(async () => answer([]))
     expect(within(picked()).getByText('이날은 일정이 없어요.')).toBeTruthy()
   })
@@ -131,6 +133,7 @@ describe('REQ-19310 폰 내 일정', () => {
     await open()
     expect(day('일정 추가').className).toContain('bottom-[calc(var(--phone-bar)+16px)]')
     expect(document.querySelector('[data-phone-month]')?.className).toMatch(/\bpb-24\b/)
+    expect(document.querySelector('[data-phone-month]')?.className).toMatch(/\bmin-w-0\b/) // 긴 제목이 달력을 넓히지 않게(진짜 폭은 둘러보기가 잰다)
   })
 
   it('AC-19310.5: 768px 이상이면 지금 그대로이고, 폭을 오가도 고른 날과 앞서 고른 보기가 남는다', async () => {
@@ -143,10 +146,11 @@ describe('REQ-19310 폰 내 일정', () => {
     setPhone(true)
     await settle()
     expect(heading()).toBe('2026년 12월')
-    fireEvent.click(day('12월 9일 (수), 일정 2개'))
+    fireEvent.click(document.querySelector<HTMLElement>('[data-day="2026-12-16"]')!)
     setPhone(false)
     await settle()
-    expect(heading()).toBe(week)
+    expect(heading()).not.toBe(week) // 폰에서 고른 16일이 든 주다
+    expect(screen.getByRole('region', { name: '주 보기' }).textContent).toContain('16')
     expect(day('주').getAttribute('aria-pressed')).toBe('true')
   })
 
@@ -155,6 +159,8 @@ describe('REQ-19310 폰 내 일정', () => {
     await open()
     expect(screen.getByRole('alert').textContent).toContain('일정을 불러오지 못했어요.')
     expect([heading(), day('이전 달'), day('오늘')]).toHaveLength(3) // 못 읽은 달에서도 다른 달로 갈 수 있다
+    fireEvent.click(day('일정 추가')) // 컴퓨터처럼 못 읽었어도 추가할 수 있다
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '닫기' }))
     fireEvent.click(day('다시 불러오기'))
     await settle()
     expect(screen.queryByRole('alert')).toBeNull()

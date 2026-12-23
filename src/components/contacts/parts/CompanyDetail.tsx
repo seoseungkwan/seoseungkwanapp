@@ -1,12 +1,12 @@
 'use client'
 
-import { Fragment, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { WriteOnly } from '@/components/shell/viewing'
 import { categoryLabel } from '@/lib/contacts/categories'
 import { FIELD_LABELS, homepageHref, wonText } from '@/lib/contacts/fields'
 import { warrantyState } from '@/lib/contacts/warranty'
 import type { Company, CompanyFields, ContactBook, Equipment, EquipmentFields, Person, PersonFields, Repair, RepairFields } from '@/types/contacts'
-import { CallCompany, PhoneCard, PhonePerson, PhoneTop } from '../phone/PhoneCompany'
+import { CallCompany, PHONE_CARD, PhonePerson, PhoneTop } from '../phone/PhoneCompany'
 import { CopyButton } from './CopyButton'
 import { DeleteDialog, deleteNotice } from './DeleteDialog'
 import { ExternalIcon, PlusIcon } from './icons'
@@ -106,7 +106,7 @@ function Detail({
   phone,
 }: CompanyDetailProps) {
   const onPhone = phone !== undefined
-  const Card = onPhone ? PhoneCard : Fragment
+  const card = onPhone ? PHONE_CARD : 'contents' // PC는 틀 없이. 같은 div라 폰을 돌려도 적던 칸이 남는다
   const [open, setOpen] = useState<OpenForm | null>(null)
   const [asking, setAsking] = useState<Asking | null>(null)
   const people = book.people.filter((p) => p.companyId === company.id)
@@ -146,7 +146,7 @@ function Detail({
           </WriteOnly>
         }
       />
-      <Card>
+      <div className={card}>
         {people.length > 0 && (
           <ul className="list-none">
             {people.map((person) => (
@@ -175,7 +175,7 @@ function Detail({
         )}
         {people.length === 0 && !addingPerson && <p className={noneText}>담당자가 없어요.</p>}
         {addingPerson && personForm(null)}
-      </Card>
+      </div>
     </section>
   )
 
@@ -193,9 +193,9 @@ function Detail({
           </WriteOnly>
         }
       />
-      <Card>
+      <div className={card}>
         <CompanyInfo company={company} withPhone={onPhone} />
-      </Card>
+      </div>
     </section>
   )
 
@@ -232,7 +232,7 @@ function Detail({
           </WriteOnly>
         }
       />
-      <Card>
+      <div className={card}>
         {equipment.map((item) => (
           <article key={item.id} aria-label={item.name} className="border-b border-line pt-3 pb-3.5">
             {isOpen('equipment', item.id) ? (
@@ -252,7 +252,7 @@ function Detail({
         ))}
         {equipment.length === 0 && !addingEquipment && <p className={noneText}>장비가 없어요. 수리·관리하는 기계가 있으면 더해요.</p>}
         {addingEquipment && <div className="border-b border-line pt-1 pb-3.5">{equipmentForm(null)}</div>}
-      </Card>
+      </div>
     </section>
   )
 

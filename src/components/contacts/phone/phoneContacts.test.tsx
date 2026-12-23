@@ -10,7 +10,7 @@ import { BOOK, installClipboard, MEDICAL, PHARM, TAX, TOUCH_QUERY } from '../par
 // 저장 함수와 supabaseBrowser는 흉내다. 업체 · 사람 · 번호는 모두 지어낸 것이다(parts/book.test.data)
 
 // Next의 주소 읽기 흉내: 진짜처럼 pushState · replaceState · 뒤로 가기 때 다시 그린다
-const nav = vi.hoisted(() => ({ tell: new Set<() => void>() }))
+const nav = vi.hoisted(() => ({ tell: new Set<() => void>(), pops: 0 }))
 vi.mock('next/navigation', async () => {
   const { useMemo, useSyncExternalStore } = await import('react')
   const listen = (tell: () => void) => {
@@ -48,7 +48,11 @@ const setPhone = (next: boolean) => {
 }
 const settle = () => act(async () => {})
 
+const countPop = () => (nav.pops += 1)
+
 beforeEach(() => {
+  nav.pops = 0
+  window.addEventListener('popstate', countPop)
   phone = true
   touch = true
   listeners = []
@@ -80,6 +84,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  window.removeEventListener('popstate', countPop)
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -88,13 +93,19 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'scrollY')
 })
 
-async function open(props: { initialCompanyId?: string } = {}, viewing: Viewing | null = null) {
+/** id = 대시보드 알림처럼 ?c=로 바로 들어옴. stale = 뒤로 가기로 다시 놓일 때 Next가 넘기는 옛 값(주소는 그대로 둔다) */
+async function open({ id, stale }: { id?: string; stale?: string } = {}, viewing: Viewing | null = null) {
+  if (id) window.history.replaceState(null, '', `/contacts?c=${id}`)
   render(
     <ViewingProvider viewing={viewing}>
-      <ContactsScreen {...props} />
+      <ContactsScreen initialCompanyId={id ?? stale} />
     </ViewingProvider>,
   )
   await settle()
+}
+const scrollList = (y: number) => {
+  scrolled = y
+  fireEvent.scroll(window)
 }
 const row = (name: string) => document.querySelector<HTMLElement>(`[data-company="${name}"]`)
 const search = () => screen.queryByRole('searchbox') as HTMLInputElement | null
@@ -119,7 +130,7 @@ describe('REQ-19311 폰 주소록', () => {
     await open()
     fireEvent.change(search()!, { target: { value: '예시' } })
     fireEvent.click(button('거래처 3'))
-    scrolled = 640
+    scrollList(640)
     fireEvent.click(row(PHARM.name)!)
     expect(title()).toBe(PHARM.name)
     expect(search()).toBeNull()
@@ -134,12 +145,13 @@ describe('REQ-19311 폰 주소록', () => {
     fireEvent.click(row(PHARM.name)!)
     const depth = window.history.length
     fireEvent.click(button('목록'))
-    await waitFor(() => expect(search()).not.toBeNull())
-    expect([window.location.search, window.history.length]).toEqual(['', depth]) // 되돌아온 것이지 하나 더 쌓은 것이 아니다
+    expect(search()).not.toBeNull()
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect([search() !== null, window.history.length]).toEqual([true, depth]) // 되돌아온 것이지 하나 더 쌓은 것이 아니다
     cleanup()
     window.history.pushState(null, '', `/contacts?c=${MEDICAL.id}`)
     const before = window.history.length
-    await open({ initialCompanyId: MEDICAL.id })
+    await open({ id: MEDICAL.id })
     expect(title()).toBe(MEDICAL.name)
     fireEvent.click(button('목록'))
     expect(search()).not.toBeNull()
@@ -153,8 +165,49 @@ describe('REQ-19311 폰 주소록', () => {
     expect(search()).not.toBeNull()
   })
 
+  it('AC-19311.2: 다른 탭에 갔다가 뒤로 와도 보이는 업체는 주소와 같다', async () => {
+    await open()
+    fireEvent.click(row(PHARM.name)!)
+    cleanup() // 다른 탭으로 감. 뒤로 오면 주소는 ?c=인데 Next가 옛 값(없음)으로 다시 놓는다
+    await open()
+    expect(title()).toBe(PHARM.name)
+    fireEvent.click(button('목록'))
+    await waitFor(() => expect([window.location.search, search() !== null]).toEqual(['', true]))
+    cleanup() // 알림으로 들어와 [목록]을 누른 뒤 다른 탭. 뒤로 오면 주소에 업체가 없는데 옛 값은 그 업체다
+    await open({ stale: MEDICAL.id })
+    expect(search()).not.toBeNull()
+  })
+
+  it('AC-19311.2: 컴퓨터 폭에서 고른 업체도 폰 폭이 되면 주소와 맞고, 뒤로 가기는 목록이다', async () => {
+    phone = false
+    await open()
+    fireEvent.click(row(PHARM.name)!)
+    setPhone(true)
+    expect([title(), window.location.search]).toEqual([PHARM.name, `?c=${PHARM.id}`])
+    const depth = window.history.length
+    setPhone(false)
+    fireEvent.click(row(MEDICAL.name)!)
+    expect(window.location.search).toBe(`?c=${PHARM.id}`) // 컴퓨터 폭에서는 주소를 바꾸지 않는다
+    setPhone(true)
+    expect([title(), window.location.search, window.history.length]).toEqual([MEDICAL.name, `?c=${MEDICAL.id}`, depth])
+    await goBack()
+    expect(window.location.search).toBe('')
+  })
+
+  it('AC-19311.2: 목록에서 자리를 옮긴 뒤 새 업체를 열었다 와도 마지막에 보던 자리다', async () => {
+    await open()
+    scrollList(640)
+    fireEvent.click(row(PHARM.name)!)
+    await goBack()
+    scrollList(120)
+    act(() => window.history.forward())
+    await waitFor(() => expect(title()).toBe(PHARM.name))
+    await goBack()
+    expect(scrolled).toBe(120)
+  })
+
   it('AC-19311.3: 업체 화면의 차례와 전화 걸기', async () => {
-    await open({ initialCompanyId: MEDICAL.id })
+    await open({ id: MEDICAL.id })
     expect(screen.getByRole('link', { name: '대표 전화 걸기' }).getAttribute('href')).toBe('tel:020000001')
     expect(screen.getAllByRole('region').map((el) => el.getAttribute('aria-label'))).toEqual(['담당자', '업체 정보', '장비'])
     const call = screen.getByRole('link', { name: '김예시에게 전화 걸기' })
@@ -167,12 +220,12 @@ describe('REQ-19311 폰 주소록', () => {
   })
 
   it('AC-19311.3: 대표 전화가 없으면 전화 걸기가 없고, 마우스 기기면 번호를 눌러 복사한다', async () => {
-    await open({ initialCompanyId: TAX.id })
+    await open({ id: TAX.id })
     expect(title()).toBe(TAX.name)
     expect(screen.queryByRole('link', { name: /전화 걸기/ })).toBeNull()
     cleanup()
     touch = false
-    await open({ initialCompanyId: MEDICAL.id })
+    await open({ id: MEDICAL.id })
     expect(screen.queryByRole('link', { name: /전화 걸기/ })).toBeNull()
     expect(within(screen.getByRole('region', { name: '담당자' })).getByRole('button', { name: /^010-0000-0001/ })).toBeTruthy()
   })
@@ -196,6 +249,57 @@ describe('REQ-19311 폰 주소록', () => {
     await waitFor(() => expect(window.location.search).toBe(''))
   })
 
+  it('AC-19311.4: 지운 업체 주소로 앞으로 가면 목록이고 주소에도 남지 않는다', async () => {
+    vi.mocked(deleteCompany).mockResolvedValue(undefined as never)
+    await open()
+    fireEvent.click(row(MEDICAL.name)!)
+    fireEvent.click(button(`${MEDICAL.name} 지우기`))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^지우기/ }))
+    await waitFor(() => expect([window.location.search, search() !== null]).toEqual(['', true]))
+    act(() => window.history.forward())
+    await waitFor(() => expect(nav.pops).toBeGreaterThan(1))
+    await waitFor(() => expect([window.location.search, search() !== null]).toEqual(['', true]))
+    cleanup()
+    await open({ id: 'c-none' }) // 없는 업체 주소로 들어와도 같다
+    expect([window.location.search, search() !== null]).toEqual(['', true])
+  })
+
+  it('AC-19311.4: 지우기 답이 늦게 와도 그 사이 고른 다른 업체는 그대로다(컴퓨터 · 폰)', async () => {
+    for (const wide of [true, false]) {
+      let answer!: () => void
+      vi.mocked(deleteCompany).mockReturnValueOnce(new Promise<never>((resolve) => (answer = () => resolve(undefined as never))))
+      phone = !wide
+      await open()
+      fireEvent.click(row(MEDICAL.name)!)
+      fireEvent.click(button(`${MEDICAL.name} 지우기`))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^지우기/ }))
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+      if (!wide) await goBack()
+      fireEvent.click(row(PHARM.name)!)
+      await act(async () => answer())
+      expect(title()).toBe(PHARM.name)
+      cleanup()
+      window.history.replaceState(null, '', '/contacts')
+    }
+  })
+
+  it('AC-19311.4: 폰을 돌려도 적던 칸과 확인 창이 그대로다', async () => {
+    await open({ id: MEDICAL.id })
+    fireEvent.click(button('담당자 더하기'))
+    const typed = () => (within(screen.getByRole('form', { name: '담당자 더하기' })).getAllByRole('textbox')[0] as HTMLInputElement).value
+    fireEvent.change(within(screen.getByRole('form', { name: '담당자 더하기' })).getAllByRole('textbox')[0]!, { target: { value: '새예시' } })
+    for (const next of [false, true]) {
+      setPhone(next)
+      expect(typed()).toBe('새예시')
+    }
+    fireEvent.click(button('장비 더하기'))
+    fireEvent.change(within(screen.getByRole('form', { name: '장비 더하기' })).getAllByRole('textbox')[0]!, { target: { value: '새장비' } })
+    fireEvent.click(button(`${MEDICAL.name} 지우기`))
+    setPhone(false)
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect((within(screen.getByRole('form', { name: '장비 더하기' })).getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('새장비')
+  })
+
   it('AC-19311.4: 새 업체를 저장하면 그 업체 화면이고, 뒤로 가기는 목록이다', async () => {
     const added = { ...PHARM, id: 'c-new', name: '예시새업체' }
     vi.mocked(addCompany).mockResolvedValue(added as never)
@@ -211,7 +315,7 @@ describe('REQ-19311 폰 주소록', () => {
   })
 
   it('AC-19311.4: 다른 의원을 보는 중이면 쓰기 단추가 없다', async () => {
-    await open({ initialCompanyId: MEDICAL.id }, { hospitalId: 'h-view', name: '지어낸의원' } as unknown as Viewing)
+    await open({ id: MEDICAL.id }, { hospitalId: 'h-view', name: '지어낸의원' } as unknown as Viewing)
     expect(title()).toBe(MEDICAL.name)
     expect(screen.queryAllByRole('button', { name: /(고치기|지우기|더하기)$/ })).toEqual([])
     expect(screen.getByRole('link', { name: '대표 전화 걸기' })).toBeTruthy()

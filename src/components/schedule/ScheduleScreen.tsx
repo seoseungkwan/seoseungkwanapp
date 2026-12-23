@@ -133,7 +133,7 @@ export function ScheduleScreen() {
     // 처음 읽는 동안: 빈 달 카드를 띄우지 않고 판 자리만 둔다(글 없음 — 시안에 읽는 중 글이 없다)
     body = <div data-loading="" aria-busy="true" className="h-150 rounded-control border border-line bg-surface" />
   } else if (phone) {
-    body = <PhoneMonth picked={anchor} today={today} occs={occs} loading={loading} onPick={setAnchor} onOpen={openDetail} onAdd={addOn} />
+    body = <PhoneMonth picked={anchor} today={today} occs={occs} loading={loading} onPick={setAnchor} onOpen={openDetail} />
   } else if (view === 'month') {
     body = (
       <MonthView anchor={anchor} today={today} occs={occs} loading={loading} onOpen={openDetail} onAdd={addOn} onGoDay={goDay} onAddButton={addFromButton} />
@@ -160,7 +160,7 @@ export function ScheduleScreen() {
   return (
     <div data-wide-page="" className="grid gap-3">
       {phone ? (
-        <PhoneMonthHead picked={anchor} today={today} onPick={setAnchor} />
+        <PhoneMonthHead picked={anchor} today={today} onPick={setAnchor} onAdd={addOn} />
       ) : (
         <ScheduleToolbar
           view={view}
