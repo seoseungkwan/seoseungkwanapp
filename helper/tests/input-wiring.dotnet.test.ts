@@ -139,7 +139,9 @@ describe('REQ-035 도우미 배선 (글자·빌드)', () => {
   // 0.28.0 = 0.27.0 + revenue.days 선택 칸 qty · dayCodes 다섯째 칸 총투여량(inv-bit-out TASK-2). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 QTY_HELPER
   // 0.30.0 = 0.28.0 + 청구메모 빨리 넣기(memo-input-speed) + bit.check 선택 칸 uploadKey와 때맞춰 켜는 조용한 올리기(quiet-upload). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 QUIET_HELPER = 이 판
   // 0.31.5 = 0.30.0 + 청구메모와 함께 특정내역 · 상병 넣기(dx-input, bit.input 선택 칸 notes · dx · extraOnly). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 EXTRA_HELPER = 0.31.2
-  // 0.32.0 = 0.31.6(내원내역 날짜 저절로 맞추기, input-period) + 폰으로 청구메모 넣기(phone-memo, 명령 phone.pair · phone.off · phone.links · bit.listPeriod, bit.input 선택 칸 remote). MIN · 다른 최소 판은 그대로, 새 최소 판 PHONE_HELPER = 이 판
+  // 0.31.6 = 0.31.5 + 청구메모를 넣기 전에 내원내역 날짜를 저절로 맞추기(input-period). 명령 · 답의 칸과 다른 최소 판은 그대로
+  // 0.31.7 = 0.31.6 + 번호가 짧은 환자의 줄을 셈해 바로 열기(memo-input-speed REQ-18307). 명령 · 답의 칸과 다른 최소 판은 그대로
+  // 0.32.0 = 0.31.7(번호가 짧은 환자 바로 열기, memo-input-speed) + 폰으로 청구메모 넣기(phone-memo, 명령 phone.pair · phone.off · phone.links · bit.listPeriod, bit.input 선택 칸 remote). MIN · 다른 최소 판은 그대로, 새 최소 판 PHONE_HELPER = 이 판
   it('AC-11325.6·AC-11315.3·AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.32.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
     const props = readFileSync(path.join(ROOT, 'helper', 'Directory.Build.props'), 'utf8')
     expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.32.0')

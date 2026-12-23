@@ -23,16 +23,22 @@ public enum VisitOrder
 public sealed class InputPace
 {
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>>? days;
+    private readonly IReadOnlyList<PeriodRow> arrivals = Array.Empty<PeriodRow>();
+    private readonly List<RowSort> sorts = Enum.GetValues(typeof(RowSort)).Cast<RowSort>().ToList();
     private readonly string from;
     private readonly string to;
     private bool used;
 
-    /// <param name="days">차트번호(숫자만) → 내원내역 기간 안 진료일(옛날 → 최근, 같은 날 둘이면 두 번). 모르면 null.</param>
+    /// <param name="days">차트번호(숫자만) → 내원내역 기간 안 진료일(옛날 → 최근, 같은 날 둘이면 두 번). 뒤에 접수 시각이 붙어도 된다(yyyyMMddHHmm). 모르면 null.</param>
     /// <param name="from">그 기간의 첫날(내원내역 칸 글 그대로).</param>
     /// <param name="to">그 기간의 끝날.</param>
     public InputPace(IReadOnlyDictionary<string, IReadOnlyList<string>>? days, string? from = null, string? to = null)
     {
-        this.days = days;
+        if (days != null)
+        {
+            this.days = days.ToDictionary(patient => patient.Key, patient => (IReadOnlyList<string>)patient.Value.Select(DayOf).ToList(), StringComparer.Ordinal);
+            arrivals = days.SelectMany(patient => patient.Value.Select(at => new PeriodRow(patient.Key, ChartRules.Digits(DayOf(at)), ChartRules.Digits(at)))).ToList();
+        }
         this.from = from ?? "";
         this.to = to ?? "";
     }
@@ -69,6 +75,31 @@ public sealed class InputPace
     /// <summary>그 환자의 진료일들. 모르거나 빠른 길을 껐으면 null.</summary>
     public IReadOnlyList<string>? DaysOf(string chart) =>
         Fast && days != null && days.TryGetValue(ChartRules.Digits(chart), out var list) ? list : null;
+
+    /// <summary>
+    /// 검색 결과로 기다릴 줄 수. 비트 검색은 그 숫자가 든 번호를 모두 보이므로, 다른 환자가 섞이는 번호면 null이다: 그 환자 줄 수가 앞사람의 목록과 우연히 같으면
+    /// 옛 목록을 새 목록으로 본다(AC-18307.4). 모르거나 빠른 길을 껐어도 null.
+    /// </summary>
+    public int? RowsOf(string chart)
+    {
+        var own = DaysOf(chart);
+        return own != null && Found(chart).Count == own.Count ? own.Count : null;
+    }
+
+    /// <summary>그 번호로 검색하면 나올 접수 줄들. 다른 환자가 섞이지 않거나, 모르거나, 목록이 날짜 차례가 아니라고 본 뒤면 null.</summary>
+    public IReadOnlyList<PeriodRow>? CrowdOf(string chart)
+    {
+        var own = DaysOf(chart);
+        if (own == null || Order == VisitOrder.Off) return null;
+        var found = Found(chart);
+        return found.Count > own.Count ? found : null;
+    }
+
+    /// <summary>아직 맞을 수 있는 목록 차례(AC-18307.1). 한 환자의 목록에서 배운 날짜 차례와 반대인 것은 뺀다.</summary>
+    public IReadOnlyList<RowSort> Sorts() => sorts.Where(sort => !Against(sort)).ToList();
+
+    /// <summary>맞지 않는 차례를 묶음 끝까지 지운다.</summary>
+    public void DropSorts(Predicate<RowSort> wrong) => sorts.RemoveAll(wrong);
 
     /// <summary>그 환자의 그날 내원 수. 빠른 길을 껐어도 답하고, 모르면 0이다(AC-18302.4).</summary>
     public int VisitsOn(string chart, string date)
@@ -137,4 +168,33 @@ public sealed class InputPace
         [InputCounts.Rows] = Rows,
         [InputCounts.Saved] = SavedSeen,
     };
+
+    private static string DayOf(string at)
+    {
+        var digits = ChartRules.Digits(at);
+        return digits.Length > 8 ? digits.Substring(0, 8) : at;
+    }
+
+    private IReadOnlyList<PeriodRow> Found(string chart)
+    {
+        var digits = ChartRules.Digits(chart);
+        return arrivals.Where(row => row.Chart.IndexOf(digits, StringComparison.Ordinal) >= 0).ToList();
+    }
+
+    private bool Against(RowSort sort)
+    {
+        switch (sort)
+        {
+            case RowSort.TimeNewest:
+            case RowSort.DayNewestTimeOldest:
+            case RowSort.DayNewest:
+                return Order == VisitOrder.OldestFirst;
+            case RowSort.TimeOldest:
+            case RowSort.DayOldestTimeNewest:
+            case RowSort.DayOldest:
+                return Order == VisitOrder.NewestFirst;
+            default:
+                return false;
+        }
+    }
 }

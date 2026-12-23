@@ -24,7 +24,7 @@ function body(source: string, from: string, to: string): string {
 describe('REQ-18301 · 18302 · 18303 환자 찾기 (글자)', () => {
   it('AC-18301.1 검색 기다림은 Core SearchWait 하나이고 DB에서 센 줄 수를 넘긴다', () => {
     const source = automation()
-    expect(source).toMatch(/SearchWait\.Wait\(\(\) => GetText\(list\), clock, countBefore, pace\?\.DaysOf\(expChart\)\?\.Count\)/)
+    expect(source).toMatch(/SearchWait\.Wait\(\(\) => GetText\(list\), clock, countBefore, pace\?\.RowsOf\(expChart\)\)/)
     expect(source).not.toContain('WaitSearchCount')
     expect(source).toMatch(/pace\?\.CountSearch\(waited\.Early\)/)
   })
@@ -46,7 +46,7 @@ describe('REQ-18301 · 18302 · 18303 환자 찾기 (글자)', () => {
     const off = range.search(/if \(pace != null && !pace\.Covers\(filter\.From, filter\.To\)\) pace\.TurnOff\(\);/)
     expect(off).toBeGreaterThan(range.indexOf('ReadListFilter()'))
     expect(off).toBeLessThan(range.indexOf('lastSearch.Matches('))
-    expect(off).toBeLessThan(range.indexOf('DaysOf('))
+    expect(off).toBeLessThan(range.indexOf('RowsOf('))
   })
 
   it('AC-18302.1 줄 고르기는 PatientRows가 하고 VisitOpener가 열린 환자와 진료일을 본다', () => {

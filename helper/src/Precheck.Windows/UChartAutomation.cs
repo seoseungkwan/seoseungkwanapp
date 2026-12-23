@@ -639,7 +639,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
 
             var countBefore = GetText(list);
             if (!ClickButton(searchButton)) return ChartOpenResult.Failed("내원내역 검색 버튼을 누르지 못했습니다.");
-            var waited = SearchWait.Wait(() => GetText(list), clock, countBefore, pace?.DaysOf(expChart)?.Count);
+            var waited = SearchWait.Wait(() => GetText(list), clock, countBefore, pace?.RowsOf(expChart));
             pace?.CountSearch(waited.Early);
             var count = ChartRules.SearchCount(waited.Title);
             if (count == null) return ChartOpenResult.Failed("검색 결과 수를 읽지 못했습니다.");

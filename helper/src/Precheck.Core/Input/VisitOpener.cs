@@ -284,6 +284,8 @@ public static class VisitOpener
         var tried = new List<string>();
         var opened = new HashSet<int>();
         var stuckRun = 0;
+        // 앞줄을 눌러도 화면이 그대로였으면, 그 뒤에 바뀐 화면은 앞줄이 늦게 열린 것일 수 있다: 이 사람을 찾는 동안에는 더 배우지 않는다(AC-18307.3)
+        var late = false;
         while (rows.Next(expDate, opened) is int row)
         {
             // 프로그램은 환자 한 명 열기를 180초까지 기다리므로, 150초가 지나면 이 환자만 건너뛴다.
@@ -305,6 +307,15 @@ public static class VisitOpener
             rows.Opening(row);
 
             var wait = OpenWaiter.Wait(screen, clock, beforeChart, beforeWork, expChart, expName, pressUnsavedRx, sameVisitMs: rows.SameVisitMs, otherPatientMs: rows.OtherPatientMs, afterDialogMs: rows.AfterDialogMs);
+            if (wait.Result == OpenWaitResult.Opened || wait.Result == OpenWaitResult.Wrong)
+            {
+                var shown = screen.ReadIdentity();
+                var shownDay = screen.ReadWorkDate();
+                var changed = shown.Error == null && !string.IsNullOrEmpty(shownDay)
+                    && (!string.Equals(ChartRules.Digits(shown.Chart), beforeChart, StringComparison.Ordinal) || !string.Equals(shownDay, beforeWork, StringComparison.Ordinal));
+                if (changed && !late) rows.Saw(row, shown.Chart, shownDay);
+                late |= !changed;
+            }
             switch (wait.Result)
             {
                 case OpenWaitResult.Opened:
