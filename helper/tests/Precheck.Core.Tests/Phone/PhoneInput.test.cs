@@ -42,7 +42,7 @@ internal sealed class RemoteRig : IDisposable
     public RemoteRig()
     {
         Now = DateTimeOffset.FromUnixTimeMilliseconds(Start);
-        Phone.Links.Save(new PhoneLink(Link, Signer.PublicKey, "Android 폰", Now.AddDays(-1)));
+        Phone.Links.Save(new PhoneLink(Link, Signer.PublicKey, "Android 폰", Now.AddDays(-1), Synthetic.Institution));
         Approvals = NewApprovals();
         Input.Phone = Approvals;
         // 비트 내원 줄(차트번호 · 내원일 · 보험): 적어 둔 내원번호는 그 줄, 아니면 보낸 줄 그대로인 맞는 내원이다
@@ -258,6 +258,40 @@ public class PhoneInputTests
             Assert.Equal("E-PHONE-NOT-PAIRED", RemoteRig.ErrorOf(rig.Send(rig.Approve(items), 0, 1, items)));
             NobodyOpened(rig);
         }
+    }
+
+    // ---- AC-19105.5 다른 병원으로 다시 등록한 뒤의 옛 짝 ---------------------------------------------------
+
+    [Fact(DisplayName = "AC-19105.5 짝지은 때의 기관기호가 지금 등록과 다른 짝의 원격 승인은 서명이 맞아도 아무도 열지 않고 E-PHONE-NOT-PAIRED이며 그 짝을 지운다")]
+    public void OtherInstitutionLinkRefusedAndRemoved()
+    {
+        var items = RemoteRig.People(1);
+        using var rig = new RemoteRig();
+        rig.Phone.WriteRows(PhoneRig.Row(RemoteRig.Link, rig.Signer.PublicKey, Synthetic.OtherInstitution));
+        Assert.Contains(RemoteRig.Link, rig.Phone.ReadRows(), StringComparison.Ordinal);
+
+        // 폰은 지금 등록(bit.check)의 기관기호로 서명한다: 서명은 맞지만 그 짝은 다른 병원에서 지었다
+        Assert.Equal("E-PHONE-NOT-PAIRED", RemoteRig.ErrorOf(rig.Send(rig.Approve(items), 0, 1, items)));
+        NobodyOpened(rig);
+        Assert.DoesNotContain("visits", rig.Input.Steps);
+        // 짝 파일에서 지웠다(숨긴 것이 아님): 다시 읽어도 없다
+        Assert.DoesNotContain(RemoteRig.Link, rig.Phone.ReadRows(), StringComparison.Ordinal);
+        Assert.Empty(new PhoneLinkStore(rig.Phone.Folder, new FakeProtector()).Load());
+
+        // 짝지은 병원의 기관기호로 서명해 와도 이제 짝이 없다
+        Assert.Equal("E-PHONE-NOT-PAIRED", RemoteRig.ErrorOf(rig.Send(rig.Approve(items, institution: Synthetic.OtherInstitution), 0, 1, items)));
+        NobodyOpened(rig);
+    }
+
+    [Fact(DisplayName = "AC-19105.5 짝 파일의 옛 판 줄(기관기호 칸 없음)은 짝이 없는 것이라 원격 승인은 아무도 열지 않고 E-PHONE-NOT-PAIRED다")]
+    public void OldRowRemoteNotPaired()
+    {
+        var items = RemoteRig.People(1);
+        using var rig = new RemoteRig();
+        rig.Phone.WriteRows(PhoneRig.Row(RemoteRig.Link, rig.Signer.PublicKey, null));
+        Assert.Equal("E-PHONE-NOT-PAIRED", RemoteRig.ErrorOf(rig.Send(rig.Approve(items), 0, 1, items)));
+        NobodyOpened(rig);
+        Assert.DoesNotContain("visits", rig.Input.Steps);
     }
 
     // ---- AC-19110.2 때 · 다시 쓰기 -----------------------------------------------------------------------

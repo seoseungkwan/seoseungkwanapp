@@ -44,8 +44,23 @@ public static class PhoneKeys
 {
     private static readonly Regex LinkShape = new Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z", RegexOptions.CultureInvariant);
     private static readonly Regex KeyShape = new Regex("^B[A-Za-z0-9+/]{86}=\\z", RegexOptions.CultureInvariant);
+    private static readonly Regex NonceShape = new Regex("^[A-Za-z0-9+/]{22}==\\z", RegexOptions.CultureInvariant);
 
     public static bool IsLink(string? link) => link != null && LinkShape.IsMatch(link);
+
+    /// <summary>PC 한 번 값(design.md 2-2): 무작위 16바이트의 표준 base64(패딩 있음, 정확히 24자). 모양이 맞고 풀면 16바이트일 때만 참(예외 없음).</summary>
+    public static bool IsNonce(string? nonce)
+    {
+        if (nonce == null || !NonceShape.IsMatch(nonce)) return false;
+        try
+        {
+            return Convert.FromBase64String(nonce).Length == 16;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>열쇠 글을 65바이트로 푼다. 모양이 틀리거나 압축 안 한 점(04)이 아니면 null.</summary>
     public static byte[]? Decode(string? key)
@@ -105,17 +120,21 @@ public static class PhoneKeys
     }
 }
 
-/// <summary>짝 숫자(design.md 2-2, AC-19102.1): 두 쪽이 같은 열쇠를 받았는지 사람이 눈으로 맞춰 본다.</summary>
+/// <summary>
+/// 짝 숫자(design.md 2-2, AC-19102.1): 두 쪽이 같은 열쇠를 받았는지 사람이 눈으로 맞춰 본다.
+/// d = SHA-256("ssk-phone-pair/2\n" + 짝 id + "\n" + PC 열쇠 + "\n" + 폰 열쇠 + "\n" + 서명 열쇠 + "\n" + PC 한 번 값), 숫자 = d 앞 4바이트(big-endian) % 1000000.
+/// PC 한 번 값은 PC가 열쇠와 함께 먼저 잠가 두었다가(commit) 폰 열쇠를 본 뒤에 드러낸 값이라, 서버를 쥔 사람이 두 쪽 숫자를 맞춰 끼어들지 못한다.
+/// </summary>
 public static class PairCode
 {
-    public static string Compute(string link, string pcKey, string phoneKey, string signKey)
+    public static string Compute(string link, string pcKey, string phoneKey, string signKey, string pcNonce)
     {
-        var d = PhoneKeys.Sha256("ssk-phone-pair/1\n" + link + "\n" + pcKey + "\n" + phoneKey + "\n" + signKey);
+        var d = PhoneKeys.Sha256("ssk-phone-pair/2\n" + link + "\n" + pcKey + "\n" + phoneKey + "\n" + signKey + "\n" + pcNonce);
         var n = ((uint)d[0] << 24) | ((uint)d[1] << 16) | ((uint)d[2] << 8) | d[3];
         return (n % 1000000u).ToString("D6", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>보일 때: 앞 3 · 빈칸 · 뒤 3("474 582").</summary>
+    /// <summary>보일 때: 앞 3 · 빈칸 · 뒤 3("888 517").</summary>
     public static string Format(string code)
     {
         if (code == null || code.Length != 6) throw new ArgumentException("짝 숫자는 6자리다", nameof(code));

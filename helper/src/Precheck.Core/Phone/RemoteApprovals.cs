@@ -63,7 +63,8 @@ public sealed class RemoteRequest
 
 /// <summary>
 /// 폰 묶음 승인 검사(spec phone-memo REQ-19110, design.md 2-5 · 6-2). 도우미 프로세스마다 하나다(창구 모드는 연결이 바뀌어도 같은 것).
-/// - 짝: 저장된 짝(PhoneLinkStore)이 없으면 E-PHONE-NOT-PAIRED.
+/// - 짝: 저장된 짝(PhoneLinkStore)이 없으면 E-PHONE-NOT-PAIRED. 짝지은 때의 기관기호가 지금 등록(institution)과 다르면(다른 병원으로 다시 등록함)
+///   서명을 보기 전에 그 짝을 지우고 E-PHONE-NOT-PAIRED다(AC-19105.5).
 /// - 서명: 저장된 서명 열쇠로 (짝 id · 등록 기관기호 · at · nonce · all)을 확인한다. 틀리면 E-PHONE-SIGN.
 /// - 때: 새 승인(at · nonce가 지금 승인과 다름)은 PC 시계와 10분 안이고 그 짝에서 앞서 받은 승인 때(파일 · 메모리)보다 늦어야 한다.
 ///   같은 승인의 다음 묶음은 때를 다시 보지 않고 받는다(프로세스 메모리에 있는 동안만). 바로 다음 묶음(from = 이미 받은 사람 수)이고 승인이 닫히지 않았을 때만이다:
@@ -99,7 +100,10 @@ public sealed class RemoteApprovals
         if (remote.From < 0 || remote.Of < 1 || remote.Of > remote.All.Count || remote.From + items.Count > remote.Of) throw new HelperException(ErrorCodes.BadMessage);
     }
 
-    /// <summary>승인을 확인하고 받는다. institution은 이 PC 등록 기관기호다. 아무도 열기 전에 부른다.</summary>
+    /// <summary>
+    /// 승인을 확인하고 받는다. institution은 이 PC 등록 기관기호다(처리기가 등록 확인 관문 HospitalGate에서 읽어 비트와 맞춰 본 등록, bit.check와 같은 등록 파일).
+    /// 아무도 열기 전에 부른다.
+    /// </summary>
     public void Check(RemoteRequest remote, string institution, IReadOnlyList<InputItem> items)
     {
         CheckItems(remote, items);
@@ -109,6 +113,12 @@ public sealed class RemoteApprovals
         lock (gate)
         {
             var link = links.Find(remote.Link) ?? throw new HelperException(PhoneErrors.NotPaired);
+            if (!link.BelongsTo(institution))
+            {
+                // 옛 등록(다른 병원)에서 지은 짝: 이 등록으로는 받지 않고 지운다(AC-19105.5). 이미 쓸 수 없는 짝이라 서명을 보지 않는다
+                Forget(link.Link);
+                throw new HelperException(PhoneErrors.NotPaired);
+            }
             var text = RemoteSignature.Text(link.Link, institution, remote.At, remote.Nonce, remote.All);
             if (!RemoteSignature.Verify(link.SignKey, text, remote.Sig)) throw new HelperException(PhoneErrors.Sign);
 
@@ -155,6 +165,20 @@ public sealed class RemoteApprovals
         lock (gate)
         {
             if (current.TryGetValue(remote.Link, out var held) && held.At == at && string.Equals(held.Nonce, remote.Nonce, StringComparison.Ordinal)) held.Closed = true;
+        }
+    }
+
+    /// <summary>짝과 그 짝의 승인 상태를 지운다(gate 안에서 부른다). 파일에서 지우지 못해도(E-STORE-FAILED) 그 짝은 기관기호가 달라 계속 거절된다.</summary>
+    private void Forget(string link)
+    {
+        current.Remove(link);
+        try
+        {
+            links.Remove(link);
+        }
+        catch (HelperException)
+        {
+            // 거절은 그대로다: 다음 승인 때 다시 지워 본다
         }
     }
 
