@@ -7,7 +7,7 @@
 // - 두 저장 앞에서 마감 일자를 다시 본다. 부품이 던지면(뜻밖의 오류) 그때까지의 결과로 멈춘다. 멈춤은 모두 그날을 남은 날 맨 앞에 둔다
 // - 결과는 돌려주기만 하고 어디에도 저장하지 않는다
 import type { FillDay } from '../../src/lib/erp/fillJob'
-import type { Block, FailWhy, JournalState, KeptCell, LoadResult, RunSummary, SaveResult, ScanSummary } from './rangeTypes'
+import type { Block, FailWhy, JournalGuard, JournalState, KeptCell, LoadResult, RunSummary, SaveResult, ScanSummary } from './rangeTypes'
 
 /** 쪽지의 날을 나눈 것: from·to = 쪽지 첫 날·끝 날 · open = ERP에서 열 날 */
 export type JobDays = { from: string; to: string; open: string[]; zero: string[]; empty: string[] }
@@ -100,8 +100,8 @@ export async function runRange(
   onProgress: (saved: number, current: string) => void,
   stop: () => boolean,
   prior?: RunSummary,
-  /** skipConfirmed = 채우기 바로 전에 다시 읽어 ERP에서 확정된 날이면 건너뜀(ERP 자동 마감, spec erp-auto AC-17013.4) */
-  options: { skipConfirmed?: boolean } = {},
+  /** skipConfirmed = 채우기 바로 전에 다시 읽어 ERP에서 확정된 날이면 건너뜀(ERP 자동 마감, spec erp-auto AC-17013.4) · guard = 폰으로 채우기는 이것으로 본다(모르면 멈춤) */
+  options: { skipConfirmed?: boolean; guard?: () => JournalGuard } = {},
 ): Promise<{ run: RunSummary; outcome: 'end' | 'stopped' | 'blocked'; block?: Block } | { gone: true }> {
   const run: RunSummary = {
     from: prior?.from ?? days[0] ?? '',
@@ -135,7 +135,9 @@ export async function runRange(
       }
       const block = deps.blocker()
       if (block) return halt(block)
-      if (options.skipConfirmed && deps.readJournal().status === 'confirmed') {
+      const guard = options.guard?.() ?? (options.skipConfirmed && deps.readJournal().status === 'confirmed' ? 'confirmed' : 'ok')
+      if (guard === 'unsure') return halt({ kind: 'cellsMissing', places: ['상태'] })
+      if (guard === 'confirmed') {
         run.skipped.push({ date, why: 'confirmed' })
         done()
         continue

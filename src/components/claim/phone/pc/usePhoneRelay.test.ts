@@ -127,7 +127,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     if (cmd === 'phone.off') return { ok: true }
     if (cmd === 'bit.listPeriod') return helper.period
     if (cmd === 'bit.check') return { registered: true, steps: [{ ok: true }], institutionCode: '12345678' }
-    if (cmd === 'erp.fillState') return erp.run ? { v: 1, state: 'run', run: { id: 'job-1', ...erp.run } } : { v: 1, state: 'none' }
+    if (cmd === 'erp.fillState') return erp.run ? { v: 1, state: 'run', run: erp.run } : { v: 1, state: 'none' }
     throw new Error(`모르는 명령 ${cmd}`)
   })
   // 가짜 Worker: phoneOpen은 정해 둔 cmd, phoneSeal은 늘 같은 잠긴 글
@@ -199,6 +199,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
       return () => void progress.delete(fn)
     },
     busy: () => state.busy,
+    reading: () => false,
     has: () => state.has,
     load,
     fresh: vi.fn(async () => state.fresh),
@@ -1215,7 +1216,7 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
 })
 
 describe('폰으로 ERP 마감일지 채우기와 함께(specs/phone-erp)', () => {
-  const RUN: ErpRun = { from: '2026-12-22', to: '2026-12-22', days: 1, i: 1, of: 1, day: '2026-12-22', step: 'fill' }
+  const RUN: ErpRun = { id: 'job-1', from: '2026-12-22', to: '2026-12-22', days: 1, i: 1, of: 1, day: '2026-12-22', step: 'fill' }
 
   it('AC-19405.2 · AC-19405.7 청구 탭을 다시 열면 돌고 있는 ERP 채우기를 이어 보고 카드에 날짜가 있다. 끝나면 거둔다', async () => {
     const h = await setup({ paired: true })
@@ -1249,6 +1250,17 @@ describe('폰으로 ERP 마감일지 채우기와 함께(specs/phone-erp)', () =
     await h.phoneSays({ k: 'input', day: '2026-12-22', count: 3 })
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
     expect(h.load).not.toHaveBeenCalled()
+    expect(h.inputs).toEqual([])
+  })
+
+  it('AC-19403.6 다른 브라우저가 시킨 ERP 채우기도, 청구메모를 넣기 앞에 도우미에 물어 안다', async () => {
+    const h = await setup({ paired: true })
+    h.erp.ready = true
+    await h.relay.start()
+    await flush()
+    h.erp.run = RUN
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 3 })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'input' })
     expect(h.inputs).toEqual([])
   })
 

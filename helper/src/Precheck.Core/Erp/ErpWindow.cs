@@ -41,7 +41,8 @@ public sealed class ErpWindowParts
 /// 쪽지: 여기에는 두지 않는다(브라우저에 넣은 프로그램의 번호만 든다). drop이거나, 마지막으로 바쁨이 풀린 때(없으면 넣은 때)부터 30분이 지나면 프로그램을 뺀다 →
 /// 그 뒤 연 화면에는 나오지 않는다.
 /// 폰으로 채우기(FillOptions.Steps, spec phone-erp design.md 5절)만: 걸음(step:)을 Stepped로 알리고, 결과 없이 끊기면 프로그램을 바로 빼고 Lost로 알리며,
-/// 멈추기(Halt)는 그 자리에서 한 줄을 돌려 부탁한다. 사람이 연 쪽지 · ERP 자동 마감에서는 이 셋이 없다.
+/// 멈추기(Halt)는 그 자리에서 한 줄을 돌려 부탁한다. 프로그램을 넣거나 빼는 부름에 답이 없으면 남았는지 알 수 없으므로 브라우저를 닫는다(뒤늦게 혼자 채우지 않게, AC-19404.6).
+/// 사람이 연 쪽지 · ERP 자동 마감에서는 이 넷이 없다.
 /// </summary>
 public sealed class ErpWindow : IDisposable
 {
@@ -154,10 +155,11 @@ public sealed class ErpWindow : IDisposable
                 if (options?.Auto != true) Call("Page.bringToFront", null, tab);
                 return null;
             }
-            catch (CdpException)
+            catch (CdpException e)
             {
                 // 반쯤 넣은 것을 남기지 않는다. 앞 쪽지도 함께 잊는다(웹이 다시 누르면 새로 넣는다)
-                if (tab != null && added != null) Abandon(tab, added);
+                if (options?.Steps == true && e.Failure == CdpFailure.Timeout) browser.Dispose();
+                else if (tab != null && added != null) Abandon(tab, added, options?.Steps == true);
                 return ErpErrors.Open;
             }
         }
@@ -206,7 +208,7 @@ public sealed class ErpWindow : IDisposable
                 Release();
             }
             if (tab == null) return;
-            if (old != null) Abandon(tab, old);
+            if (old != null) Abandon(tab, old, true);
             Halt();
         }
     }
@@ -356,7 +358,10 @@ public sealed class ErpWindow : IDisposable
     private void Remove(string tab, string identifier) =>
         Call("Page.removeScriptToEvaluateOnNewDocument", w => w.WriteString("identifier", identifier), tab);
 
-    private void Abandon(string tab, string added)
+    /// <param name="tab">우리 탭.</param>
+    /// <param name="added">뺄 프로그램.</param>
+    /// <param name="sure">폰으로 채우기: 뺐는지 알 수 없으면(답이 없음) 브라우저를 닫는다.</param>
+    private void Abandon(string tab, string added, bool sure)
     {
         lock (state)
         {
@@ -366,9 +371,10 @@ public sealed class ErpWindow : IDisposable
         {
             Remove(tab, added);
         }
-        catch (CdpException)
+        catch (CdpException e)
         {
-            // 이미 없거나 창이 닫혔다
+            // 그 밖에는 이미 없거나 창이 닫혔다
+            if (sure && e.Failure == CdpFailure.Timeout) browser.Dispose();
         }
     }
 
@@ -418,9 +424,11 @@ public sealed class ErpWindow : IDisposable
         var lost = false;
         // 화면을 떠났다: 프로그램을 빼기 전에 새 화면이 먼저 열려 거기서 처음부터 또 돌 수 있다(폰으로 채우기만 막는다)
         var left = false;
+        bool sure;
         lock (state)
         {
             if (session == null || e.SessionId != session) return;
+            sure = stepped;
             switch (e.Method)
             {
                 case "Runtime.executionContextsCleared":
@@ -497,7 +505,7 @@ public sealed class ErpWindow : IDisposable
             var done = report;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                if (gone != null) Abandon(tab, gone);
+                if (gone != null) Abandon(tab, gone, sure);
                 if (left) HaltLeftover();
                 Reported?.Invoke(done);
             });
@@ -506,7 +514,7 @@ public sealed class ErpWindow : IDisposable
         if (dropped == null) return;
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            Abandon(tab, dropped);
+            Abandon(tab, dropped, sure);
             if (left) HaltLeftover();
         });
     }

@@ -18,9 +18,9 @@ const key = {} as CryptoKey
 const sign = {} as CryptoKey
 const record = { role: 'phone', stage: 'on', link: LINK, key, sign } as PhoneOn
 
-const run: ErpRun = { from: DAY, to: DAY, days: 1, i: 1, of: 1, day: DAY, step: 'fill' }
+const run: ErpRun = { id: 'job-1', from: DAY, to: DAY, days: 1, i: 1, of: 1, day: DAY, step: 'fill' }
 const report = { s: 'done', days: 1, cells: 111, skipped: 0, failed: 0, missed: 0, why: 'none' } as const
-const end: ErpEnd = { at: NOW, from: DAY, to: DAY, days: 1, blank: 20, report }
+const end: ErpEnd = { id: 'job-1', at: NOW, from: DAY, to: DAY, days: 1, blank: 20, report }
 const state = (over: Partial<Extract<PcSay, { k: 'erpState' }>> = {}): PcSay => ({ k: 'erpState', institution: '73518246', hospital: HOSPITAL, code: null, run: null, end: null, ...over })
 
 /** 밀린 약속을 다 흘려보낸다 */
@@ -192,6 +192,17 @@ describe('숫자', () => {
     expect(p.view).toMatchObject({ page: { kind: 'home', span: SPAN }, waiting: 'erpNums' })
   })
 
+  it('AC-19402.2: 여러 날을 기다리는데 같은 짝을 쓰는 다른 화면이 부른 하루치가 와도 그 숫자로 보지 않는다', async () => {
+    p = await setup()
+    await p.reply(state())
+    p.session.load({ from: '2026-12-22', to: DAY })
+    await settle()
+    await p.reply(sayOf([sampleDay(DAY)]))
+    expect(p.view).toMatchObject({ page: { kind: 'home' }, waiting: 'erpNums' })
+    await p.reply(sayOf([sampleDay('2026-12-22'), sampleDay(DAY)]))
+    expect(p.view.page).toMatchObject({ kind: 'nums', nums: { id: 'job-1' } })
+  })
+
   it('AC-19402.5: 숫자를 못 받으면 까닭 번호를 보이고 고른 날은 그대로다', async () => {
     p = await setup()
     await p.reply(state())
@@ -244,7 +255,7 @@ describe('채우기', () => {
     expect(p.view).toMatchObject({ page: { kind: 'run', run: { step: 'open' } }, waiting: null })
     p.session.stop()
     await settle()
-    expect(p.asks().at(-1)).toEqual({ k: 'erpStop' })
+    expect(p.asks().at(-1)).toEqual({ k: 'erpStop', id: 'job-1' })
     await p.reply({ k: 'erpRun', run }, 5 * MIN)
     expect(p.view).toMatchObject({ page: { kind: 'run', run: { step: 'fill' } }, waiting: 'erpStop', error: null })
     await p.reply({ k: 'erpEnd', end: { ...end, report: { ...report, s: 'stopped' } } })
@@ -281,6 +292,34 @@ describe('채우기', () => {
     await p.tick(2 * MIN + 1000)
     await p.reply(state({ run }))
     expect(p.view.page).toEqual({ kind: 'run', run })
+  })
+
+  it('AC-19405.5: 다른 쪽지의 진행 · 결과는 내가 시킨 것으로 보지 않는다(기다리는 중 · 되묻는 중)', async () => {
+    const other = { ...end, id: 'job-0' }
+    p = await shown()
+    p.session.fill()
+    await settle()
+    // 앞서 다른 기기가 시킨 채우기의 끝이 늦게 온다
+    await p.reply({ k: 'erpEnd', end: other })
+    await p.reply({ k: 'erpRun', run: { ...run, id: 'job-0' } })
+    expect(p.view).toMatchObject({ page: { kind: 'nums' }, waiting: 'erpFill' })
+    await p.tick(2 * MIN + 1000)
+    await p.reply(state({ end: other }))
+    expect(p.view).toMatchObject({ page: { kind: 'end', end: { id: 'job-1', ...SPAN, report: null } }, waiting: null })
+
+    p = await shown()
+    p.session.fill()
+    await settle()
+    await p.tick(2 * MIN + 1000)
+    await p.reply(state({ run: { ...run, id: 'job-0' } }))
+    expect(p.view.page).toMatchObject({ kind: 'end', end: { id: 'job-1', report: null } })
+
+    p = await shown()
+    p.session.fill()
+    await settle()
+    await p.tick(2 * MIN + 1000)
+    await p.reply(state({ end: { ...end, at: NOW - 181 * MIN } }))
+    expect(p.view.page).toMatchObject({ kind: 'end', end: { id: 'job-1', report } })
   })
 
   it('AC-19403.2: 서명이나 보내기가 안 되면 번호를 보이고 다시 누를 수 있다', async () => {
@@ -343,6 +382,35 @@ describe('이어 보기', () => {
     await p.tick(MIN + 1000)
     await p.reply(state())
     expect(p.view.page).toMatchObject({ kind: 'end', end: { ...SPAN, report: null } })
+  })
+
+  it('AC-19405.5: 채우는 중이었는데 PC가 다른 쪽지의 끝이나 진행을 말하면 결과 모름이다', async () => {
+    for (const later of [{ end: { ...end, id: 'job-2' } }, { run: { ...run, id: 'job-2' } }]) {
+      p = await setup()
+      await p.reply(state({ run }))
+      await p.tick(MIN + 1000)
+      await p.reply(state(later))
+      expect(p.view.page).toMatchObject({ kind: 'end', end: { id: 'job-1', report: null } })
+    }
+  })
+
+  it('AC-19405.2: 다시 열 때 첫 물음에 답을 못 받았어도, 저절로 다시 물어 온 끝 결과를 보인다', async () => {
+    p = await setup()
+    await p.reply({ k: 'error', code: 'E-PHONE-BUSY', about: 'erp' })
+    expect(p.view).toMatchObject({ page: { kind: 'home' }, waiting: null, error: 'E-PHONE-BUSY' })
+    await p.tick(MIN + 1000)
+    await p.reply(state({ end }))
+    expect(p.view.page).toEqual({ kind: 'end', end })
+  })
+
+  it('AC-19405.3: 닫은 결과가 한 번 더 와도 다시 뜨지 않고, 부르던 숫자는 그대로 기다린다', async () => {
+    p = await setup()
+    await p.reply(state({ end }))
+    p.session.home()
+    p.session.load(SPAN)
+    await settle()
+    await p.reply({ k: 'erpEnd', end })
+    expect(p.view).toMatchObject({ page: { kind: 'home', span: SPAN }, waiting: 'erpNums' })
   })
 
   it('AC-19405.3: 다른 날 채우기를 누르면 날짜 고르기로 가고, 같은 결과를 다시 띄우지 않는다', async () => {

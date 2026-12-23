@@ -11,6 +11,8 @@ export const STABLE_MS = 400
 export const FALLBACK_MS = 1_000
 
 export type JournalState = { exists: boolean; status: 'draft' | 'confirmed' | null }
+/** 폰으로 채우기: 그날을 채워도 되나. confirmed 확정(건너뜀) · unsure 마감일지가 있는데 상태를 모름(멈춤) */
+export type JournalGuard = 'ok' | 'confirmed' | 'unsure'
 export type LoadResult = 'ok' | 'error' | 'timeout'
 export type SaveResult = 'ok' | 'error' | 'timeout' | 'missing'
 export type Block =

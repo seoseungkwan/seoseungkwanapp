@@ -266,14 +266,14 @@ public class PhoneErpWindowTests
 
     private sealed class Rig : IDisposable
     {
-        public Rig()
+        public Rig(double callSeconds = 10)
         {
             Cdp = new CdpClient(Browser.ToBrowser, Browser.FromBrowser);
             Window = new ErpWindow(Cdp, new ErpWindowParts
             {
                 Script = job => "쪽지:" + job,
                 AutoScript = (job, _) => "auto쪽지:" + job,
-                CallTimeout = TimeSpan.FromSeconds(10),
+                CallTimeout = TimeSpan.FromSeconds(callSeconds),
                 NavigateTimeout = TimeSpan.FromMilliseconds(300),
                 Now = () => Clock,
             });
@@ -416,6 +416,65 @@ public class PhoneErpWindowTests
         Assert.Equal(new[] { "auto쪽지:B" }, rig.Browser.Scripts);
         rig.Say(FillWord);
         Assert.Single(rig.Steps);
+    }
+
+    private static readonly Func<Sent, string?> NoAnswerToRemove = sent => sent.Method == "Page.removeScriptToEvaluateOnNewDocument" ? "" : null;
+
+    [Theory(DisplayName = "AC-19404.6 넣은 프로그램을 뺐는지 알 수 없으면(브라우저가 답하지 않음) 다음 화면에서 뒤늦게 혼자 채우지 않게 그 창을 닫는다: 신호가 없을 때 · 끝났을 때 · 끊겼을 때")]
+    [InlineData("drop")]
+    [InlineData("report")]
+    [InlineData("reload")]
+    public void ClosesWhenNotRemoved(string how)
+    {
+        using var rig = new Rig(0.3);
+        Assert.Null(rig.Window.Open("A", Phone));
+        rig.Say("running");
+        rig.Browser.Override = NoAnswerToRemove;
+        if (how == "drop") rig.Window.Drop();
+        else if (how == "report") rig.Browser.Say(Report);
+        else rig.Browser.Reload();
+        Assert.True(Soon.Is(() => rig.Browser.LetGo));
+        Assert.False(rig.Window.HasJob);
+    }
+
+    [Fact(DisplayName = "AC-19404.6 새로 넣을 때도 같다: 앞 것을 뺐는지 · 새 것을 넣었는지 알 수 없으면 E-ERP-OPEN이고 그 창을 닫는다. 이미 없다는 답(거절)이면 닫지 않는다")]
+    public void ClosesWhenOpeningIsUnsure()
+    {
+        using (var rig = new Rig(0.3))
+        {
+            Assert.Null(rig.Window.Open("사람 쪽지"));
+            rig.Browser.Override = NoAnswerToRemove;
+            Assert.Equal("E-ERP-OPEN", rig.Window.Open("A", Phone));
+            Assert.True(rig.Browser.LetGo);
+        }
+        using (var rig = new Rig(0.3))
+        {
+            rig.Browser.Override = sent => sent.Method == "Page.addScriptToEvaluateOnNewDocument" ? "" : null;
+            Assert.Equal("E-ERP-OPEN", rig.Window.Open("A", Phone));
+            Assert.True(rig.Browser.LetGo);
+        }
+        using (var rig = new Rig())
+        {
+            Assert.Null(rig.Window.Open("A", Phone));
+            rig.Browser.Override = sent => sent.Method == "Page.removeScriptToEvaluateOnNewDocument" ? "{\"id\":" + sent.Id + ",\"error\":{\"code\":1,\"message\":\"x\"}}" : null;
+            rig.Window.Drop();
+            Assert.False(rig.Browser.LetGo);
+        }
+    }
+
+    [Fact(DisplayName = "AC-19404.8 사람이 연 쪽지 · ERP 자동 마감은 지금 그대로다: 빼는 답이 없어도 창을 닫지 않는다")]
+    public void OthersKeepWindow()
+    {
+        foreach (var options in new[] { null, new FillOptions { Auto = true, SkipConfirmed = true } })
+        {
+            using var rig = new Rig(0.3);
+            Assert.Null(rig.Window.Open("A", options));
+            rig.Browser.Override = NoAnswerToRemove;
+            rig.Say("drop");
+            Assert.True(Soon.Is(() => rig.Browser.Methods.Contains("Page.removeScriptToEvaluateOnNewDocument")));
+            Thread.Sleep(600);
+            Assert.False(rig.Browser.LetGo);
+        }
     }
 
     [Theory(DisplayName = "AC-19404.6 AC-19405.5 결과 없이 끊기면(탭 닫힘 · 화면 죽음 · 채우던 화면이 새로 열림) 한 번 알리고, 다시 열린 화면에서 혼자 채우지 않게 프로그램을 뺀다")]

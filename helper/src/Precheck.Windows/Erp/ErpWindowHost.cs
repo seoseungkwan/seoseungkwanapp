@@ -250,8 +250,8 @@ public static class ErpWindowHost
             }
             var kind = "";
             var code = asked.Job == null ? ErpErrors.Job : asked.Fill ? Fill(asked.Job, out kind) : Open(asked.Job, null, out kind);
-            // 있던 창이 막 닫혔다: 답하지 않고 끊으면 부르는 쪽이 새 도우미를 켜 새 창을 연다
-            if (existed && cdp!.IsClosed) return false;
+            // 있던 창이 막 닫혔다: 답하지 않고 끊으면 부르는 쪽이 새 도우미를 켜 새 창을 연다. 폰으로 채우기는 다시 넘기지 않으므로, 못 채운 것이 분명하면 답한다
+            if (existed && cdp!.IsClosed && !(asked.Fill && code != null)) return false;
             if (asked.Fill) parts.Log?.Invoke(ErpFillCommands.FillName, code);
             else parts.Log?.Invoke(ErpCommands.OpenName, code);
             Answer(server, asked.Fill

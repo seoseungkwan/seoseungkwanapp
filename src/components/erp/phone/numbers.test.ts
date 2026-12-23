@@ -85,7 +85,7 @@ describe('쪽지 → 하루 숫자', () => {
     const unpaid = { ...sampleDay('2026-12-22'), warnings: { ...sampleDay().warnings, unpaidVisits: 2 } }
     const nums = numbersOf(sayOf([sampleDay('2026-12-21'), unpaid]))!
     expect(nums.days.map(({ warns }) => warns)).toEqual([[], ['수납이 끝나지 않은 진료 2건이 있어요.']])
-    expect(numbersOf({ k: 'erpNums', job: '{}', whys: [], warns: [], notes: [] })).toBeNull()
+    expect(numbersOf({ k: 'erpNums', from: DAY, to: DAY, job: '{}', whys: [], warns: [], notes: [] })).toBeNull()
   })
 
   it('AC-19402.4: ERP 마감 탭의 [ERP에 채우기]와 같은 목록 · 같은 쪽지에서 나온다', () => {
@@ -100,7 +100,7 @@ describe('쪽지 → 하루 숫자', () => {
 
 describe('끝 화면 글', () => {
   const report = { s: 'done', days: 1, cells: 111, skipped: 0, failed: 0, missed: 0, why: 'none' } as const
-  const end = { at: 1, from: DAY, to: DAY, days: 1, blank: 20, report }
+  const end = { id: 'job-1', at: 1, from: DAY, to: DAY, days: 1, blank: 20, report }
   const week = { ...end, from: '2026-12-18', to: '2026-12-22', days: 4 }
 
   it('AC-19405.3: 다 저장하면 저장했어요와 채운 칸 · 비워 둔 칸만 있다', () => {

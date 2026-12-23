@@ -50,6 +50,8 @@ export type RelayDeps = {
   onProgress?(fn: (progress: Progress) => void): () => void
   /** PC에서 사람이 청구 탭을 쓰는 중인가(입력 · 불러오기 · 비트 메모 읽기 중, AC-19107.1) */
   busy(): boolean
+  /** PC 청구 탭이 비트 자료를 읽는 중인가: 도우미가 그 일이 끝나야 ERP 진행에 답한다 */
+  reading(): boolean
   /** 그날이 지금 불러온 기간 안인가. 다른 기기가 다른 날을 불러 갔으면 거짓이다(AC-19118.5) */
   has(day: string): boolean
   /** [자료 불러오기]처럼 비트에서 다시 읽는다: 그날이 불러온 기간 안이면 그 기간, 아니면 그날만. 되면 참 */
@@ -126,6 +128,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     read: deps.readErp,
     ready: deps.erpReady,
     memoBusy: helperTaken,
+    reading: deps.reading,
     say: async (link, what, about) => {
       const device = devices.get(link)
       if (device) await say(device, what, about)
@@ -353,7 +356,8 @@ export function createPhoneRelay(deps: RelayDeps) {
         return say(device, { k: 'list', day: cmd.day }, 'edit')
       }
       case 'input':
-        if (erp.busy()) return refuse('E-PHONE-BUSY', 'input')
+        if (blocked() || (await erp.filling())) return refuse('E-PHONE-BUSY', 'input')
+        if (!isOn(device)) return
         if (!(await bring(device, cmd.day, 'input'))) return
         void runInput(device, cmd.day, cmd.count) // 넣는 동안에도 멈추기 글을 받아야 해서 기다리지 않는다
         return

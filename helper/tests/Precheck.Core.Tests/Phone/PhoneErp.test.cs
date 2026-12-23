@@ -79,6 +79,24 @@ internal sealed class PhoneErpRig : IDisposable
     public List<string> Log { get; } = new List<string>();
     public string? Institution { get; set; } = Synthetic.Institution;
 
+    /// <summary>다른 도우미가 비트에 입력하는 중(일 잠금을 못 잡음).</summary>
+    public bool Working { get; set; }
+
+    private sealed class Held : IDisposable
+    {
+        private readonly Action free;
+
+        public Held(Action free) => this.free = free;
+
+        public void Dispose() => free();
+    }
+
+    private IDisposable? TryLock()
+    {
+        Filler.Asked.Add("lock");
+        return Working ? null : new Held(() => Filler.Asked.Add("free"));
+    }
+
     public string NextNonce() => Convert.ToBase64String(BitConverter.GetBytes((long)++nonces).Concat(new byte[8]).ToArray());
 
     /// <summary>폰이 job 글에 서명해 보낸 것. 하나씩 바꿔 끼워 본다.</summary>
@@ -94,7 +112,7 @@ internal sealed class PhoneErpRig : IDisposable
     public JsonElement Send(string cmd, string args)
     {
         var dispatcher = new Dispatcher(Table, (name, code) => Log.Add(name + " " + code));
-        ErpFillCommands.Register(dispatcher, Filler, Approvals, () => Institution);
+        ErpFillCommands.Register(dispatcher, Filler, Approvals, () => Institution, TryLock);
         var sink = new ListSink();
         dispatcher.Handle(Encoding.UTF8.GetBytes(Requests.Envelope(cmd, args)), sink);
         return Assert.Single(sink.Replies);
@@ -165,7 +183,8 @@ public class PhoneErpApprovalTests
         Assert.Equal("result", reply.GetProperty("type").GetString());
         Assert.Equal("{\"v\":1,\"started\":true,\"browser\":\"chrome\"}", reply.GetProperty("data").GetRawText());
         Assert.Equal(new[] { FillJobCheck.Read(Jobs.Json())! }, rig.Filler.Jobs);
-        Assert.Equal(new[] { "probe", "fill" }, rig.Filler.Asked);
+        // 비트 입력과 겹치지 않게 일 잠금을 잡아 창에 넘길 때까지 쥔다(AC-19403.6)
+        Assert.Equal(new[] { "probe", "lock", "fill", "free" }, rig.Filler.Asked);
         Assert.Equal(rig.Now.ToUnixTimeMilliseconds(), seen);
         Assert.Equal(new[] { "erp.fill " }, rig.Log);
     }
@@ -317,6 +336,27 @@ public class PhoneErpApprovalTests
         Assert.Null(rig.LastAt);
         rig.Filler.Blocked = null;
         Assert.Null(rig.Fill(args));
+    }
+
+    [Fact(DisplayName = "AC-19403.6 다른 도우미가 비트에 입력하는 중이면(일 잠금) E-BRIDGE-BUSY이고 창을 열지 않으며 승인 때를 쓰지 않는다. 끝난 뒤 같은 승인으로 다시 된다")]
+    public void WaitsForBitInput()
+    {
+        using var rig = new PhoneErpRig { Working = true };
+        var args = rig.Args();
+        Assert.Equal("E-BRIDGE-BUSY", rig.Fill(args));
+        Assert.Equal(new[] { "probe", "lock" }, rig.Filler.Asked);
+        Assert.Null(rig.LastAt);
+        rig.Working = false;
+        Assert.Null(rig.Fill(args));
+        // 창을 못 열었어도, 승인이 틀렸어도 잠금은 놓는다
+        rig.Filler.Asked.Clear();
+        rig.Now = rig.Now.AddSeconds(1);
+        rig.Filler.Result = ErpOpenResult.Failed("E-ERP-OPEN");
+        Assert.Equal("E-ERP-OPEN", rig.Fill(rig.Args()));
+        Assert.Equal("free", rig.Filler.Asked.Last());
+        rig.Filler.Asked.Clear();
+        Assert.Equal("E-PHONE-SIGN", rig.Fill(args));
+        Assert.DoesNotContain("lock", rig.Filler.Asked);
     }
 
     [Theory(DisplayName = "AC-19404.4 AC-19404.7 창을 여는 사이에 막힌 번호도 그대로 답하고, 모르는 글자는 E-ERP-OPEN이다")]

@@ -191,7 +191,7 @@ function Confirm({ nums, span, onCancel, onConfirm }: { nums: ErpNumbers; span: 
   const many = span.from !== span.to
   return (
     <dialog ref={sheet} aria-labelledby="phone-erp-confirm" onCancel={onCancel}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 mx-auto max-h-[90dvh] w-full max-w-150 overflow-y-auto rounded-float border-t border-line-strong bg-raised p-0 text-ink backdrop:bg-canvas/70">
+      className="fixed top-auto right-0 bottom-0 left-0 m-0 mx-auto max-h-[90dvh] w-full max-w-150 overflow-y-auto rounded-float border-t border-line-strong bg-raised p-0 text-ink backdrop:bg-canvas/70">
       <div className="flex flex-col gap-3 px-4 pt-2.5 pb-6">
         <div className="mx-auto mb-1.5 h-1 w-10 rounded-float bg-line-strong" />
         <h2 id="phone-erp-confirm" className="text-title font-semibold">ERP에 채우고 저장할까요?</h2>

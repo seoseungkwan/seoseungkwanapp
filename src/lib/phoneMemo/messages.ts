@@ -85,8 +85,9 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
     case 'stop':
       return onlyKeys(x, ['k']) ? { k: 'stop' } : null
     case 'erp':
+      return onlyKeys(x, ['k']) ? { k: 'erp' } : null
     case 'erpStop':
-      return onlyKeys(x, ['k']) ? { k: x.k } : null
+      return onlyKeys(x, ['k', 'id']) && isJobId(x.id) ? { k: 'erpStop', id: x.id } : null
     case 'erpNums':
       return onlyKeys(x, ['k', 'from', 'to']) && isErpSpan(x.from, x.to) ? { k: 'erpNums', from: x.from as string, to: x.to as string } : null
     case 'erpFill':
@@ -155,14 +156,16 @@ const doneLine = (x: unknown): PhoneDoneLine | null =>
 export const isErpSpan = (from: unknown, to: unknown): boolean => isDay(from) && isDay(to) && from <= to && diffDays(from, to) < MAX_ERP_DAYS
 
 const oneOf = <T extends string>(all: readonly T[], x: unknown): x is T => (all as readonly unknown[]).includes(x)
+/** 쪽지 이름표(fillJob.ts id와 같은 길이) */
+const isJobId = (x: unknown): x is string => isText(x, 64) && x !== ''
 const isMs = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
 /** 채우는 중 하나. 도우미 답(erp.fillState)을 볼 때도 쓴다 */
 export function readErpRun(x: unknown): ErpRun | null {
-  if (!isObj(x) || !onlyKeys(x, ['from', 'to', 'days', 'i', 'of', 'day', 'step']) || !isErpSpan(x.from, x.to)) return null
+  if (!isObj(x) || !onlyKeys(x, ['id', 'from', 'to', 'days', 'i', 'of', 'day', 'step']) || !isJobId(x.id) || !isErpSpan(x.from, x.to)) return null
   if (!isCount(x.days) || !isCount(x.i) || !isCount(x.of) || x.i > x.of || x.of > MAX_ERP_DAYS || x.days > MAX_ERP_DAYS) return null
   if (!(x.day === null || isDay(x.day)) || !oneOf(ERP_STEPS, x.step)) return null
-  return { from: x.from as string, to: x.to as string, days: x.days, i: x.i, of: x.of, day: x.day, step: x.step }
+  return { id: x.id, from: x.from as string, to: x.to as string, days: x.days, i: x.i, of: x.of, day: x.day, step: x.step }
 }
 
 const erpReport = (x: unknown): ErpReport | null =>
@@ -172,10 +175,10 @@ const erpReport = (x: unknown): ErpReport | null =>
 
 /** 끝 하나. report가 null이면 결과 모름 */
 export function readErpEnd(x: unknown): ErpEnd | null {
-  if (!isObj(x) || !onlyKeys(x, ['at', 'from', 'to', 'days', 'blank', 'report']) || !isMs(x.at) || !isErpSpan(x.from, x.to) || !isCount(x.days) || !isCount(x.blank)) return null
+  if (!isObj(x) || !onlyKeys(x, ['id', 'at', 'from', 'to', 'days', 'blank', 'report']) || !isJobId(x.id) || !isMs(x.at) || !isErpSpan(x.from, x.to) || !isCount(x.days) || !isCount(x.blank)) return null
   const report = x.report === null ? null : erpReport(x.report)
   if (x.report !== null && report === null) return null
-  return { at: x.at, from: x.from as string, to: x.to as string, days: x.days, blank: x.blank, report }
+  return { id: x.id, at: x.at, from: x.from as string, to: x.to as string, days: x.days, blank: x.blank, report }
 }
 
 /** 폰이 그리고 서명할 쪽지 글: 비트 쪽지 · 31일까지. 아니면 null */
@@ -194,9 +197,10 @@ export function readErpJob(text: unknown): FillJob | null {
 const ERP_WHYS: readonly ErpWhy[] = ['unpicked', 'unknown', 'missing', 'none', 'direct']
 
 function erpNums(x: Obj): PcSay | null {
-  if (!onlyKeys(x, ['k', 'job', 'whys', 'warns', 'notes'])) return null
+  if (!onlyKeys(x, ['k', 'from', 'to', 'job', 'whys', 'warns', 'notes']) || !isErpSpan(x.from, x.to)) return null
+  const [from, to] = [x.from as string, x.to as string]
   const job = readErpJob(x.job)
-  if (!job || !Array.isArray(x.whys) || x.whys.length !== job.days.length) return null
+  if (!job || job.days.some(({ date }) => date < from || date > to) || !Array.isArray(x.whys) || x.whys.length !== job.days.length) return null
   // 까닭은 빈칸에만 붙는다
   const whys: (ErpWhy | null)[][] = []
   for (const [d, row] of (x.whys as unknown[]).entries()) {
@@ -207,7 +211,7 @@ function erpNums(x: Obj): PcSay | null {
   const dates = new Set(job.days.map((day) => day.date))
   const warns = list(x.warns, (w): ErpWarn | null => (isObj(w) && onlyKeys(w, ['date', 'text']) && typeof w.date === 'string' && dates.has(w.date) && isText(w.text, 500) ? { date: w.date, text: w.text } : null))
   const notes = list(x.notes, (note) => (isText(note, 500) ? note : null), 50)
-  return warns && notes && { k: 'erpNums', job: x.job as string, whys, warns, notes }
+  return warns && notes && { k: 'erpNums', from, to, job: x.job as string, whys, warns, notes }
 }
 
 export function readPcSay(x: unknown): PcSay | null {

@@ -715,6 +715,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const value = statusSelect(doc)?.value;
     return { exists, status: value === "draft" || value === "confirmed" ? value : null };
   }
+  function journalGuard(doc) {
+    if (statusSelect(doc)?.value === "confirmed") return "confirmed";
+    const { exists, status } = readJournal(doc);
+    return exists && status === null ? "unsure" : "ok";
+  }
   async function toW1(doc) {
     const tab = w1Tab(doc);
     if (!tab || onW1(doc)) return;
@@ -984,7 +989,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         }
         const block = deps.blocker();
         if (block) return halt(block);
-        if (options.skipConfirmed && deps.readJournal().status === "confirmed") {
+        const guard = options.guard?.() ?? (options.skipConfirmed && deps.readJournal().status === "confirmed" ? "confirmed" : "ok");
+        if (guard === "unsure") return halt({ kind: "cellsMissing", places: ["상태"] });
+        if (guard === "confirmed") {
           run.skipped.push({ date, why: "confirmed" });
           done();
           continue;
@@ -1204,7 +1211,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         },
         () => f.halt,
         prior,
-        auto ? { skipConfirmed: auto.skipConfirmed } : void 0
+        auto ? { skipConfirmed: auto.skipConfirmed, ...auto.step ? { guard: () => journalGuard(doc) } : {} } : void 0
       );
       if ("gone" in out || flow !== f) return lost(f);
       setBusy(false);

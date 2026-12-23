@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Text.Json;
+using Precheck.Core.Input;
 using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 
@@ -25,7 +26,7 @@ public interface IErpFiller
 /// <summary>
 /// 폰으로 ERP 채우기 명령 셋(spec phone-erp REQ-19403 · 19404, design.md 4절).
 /// erp.fill 차례: 받은 글을 쪽지로 다시 봄(비트 쪽지 · 31일 안, 아니면 E-ERP-JOB) → 짝 · 병원 · 서명 · 때(RemoteApprovals.CheckErp, 서명은 받은 글 그대로) →
-/// 창이 받을 수 있나(바쁨 · 앞 판 창이면 승인 때를 쓰지 않고 그 번호) → 승인 때를 파일에 남김 → 창을 열어 넘김.
+/// 창이 받을 수 있나(바쁨 · 앞 판 창이면 승인 때를 쓰지 않고 그 번호) → 일 잠금(비트에 입력하는 중이면 E-BRIDGE-BUSY, AC-19403.6) → 승인 때를 파일에 남김 → 창을 열어 넘김.
 /// 답은 {v, started, browser} · {v, state, run?, end?} · {v, ok}뿐이고, 진단 기록에는 Dispatcher가 명령 이름과 오류 번호만 남긴다.
 /// </summary>
 public static class ErpFillCommands
@@ -39,12 +40,15 @@ public static class ErpFillCommands
 
     /// <param name="approvals">청구메모 폰 묶음과 같은 승인 검사(때가 한 줄로만 늦어진다).</param>
     /// <param name="institution">이 PC 등록 기관기호. 등록이 없거나 못 읽으면 null.</param>
-    public static void Register(Dispatcher dispatcher, IErpFiller filler, RemoteApprovals approvals, Func<string?> institution)
+    /// <param name="tryLock">일 잠금(WorkLock). 창에 넘길 때까지 쥔다: 비트 화면에 넣는 동안 ERP 창이 뜨지 않게. 못 잡으면 null.</param>
+    public static void Register(Dispatcher dispatcher, IErpFiller filler, RemoteApprovals approvals, Func<string?> institution, Func<IDisposable?>? tryLock = null)
     {
         if (dispatcher == null) throw new ArgumentNullException(nameof(dispatcher));
         if (filler == null) throw new ArgumentNullException(nameof(filler));
         if (approvals == null) throw new ArgumentNullException(nameof(approvals));
         if (institution == null) throw new ArgumentNullException(nameof(institution));
+
+        var acquire = tryLock ?? (() => WorkLock.TryAcquire(WorkLock.StoreSaveWait));
 
         dispatcher.Register(FillName, (request, sink) =>
         {
@@ -54,12 +58,21 @@ public static class ErpFillCommands
             // 등록을 못 읽은 때는 짝을 지우지 않는다(다른 병원으로 다시 등록한 것과 다르다)
             var registered = institution() ?? throw new HelperException(PhoneErrors.NotPaired);
 
-            approvals.CheckErp(Text(request, "link"), Text(request, "at"), Text(request, "nonce"), Text(request, "sig"), text, registered, ready: () =>
+            IDisposable? held = null;
+            ErpOpenResult result;
+            try
             {
-                if (filler.Probe() is { } blocked) throw new HelperException(ErpOpenResult.Failed(blocked).Code!);
-            });
-
-            var result = filler.Fill(job);
+                approvals.CheckErp(Text(request, "link"), Text(request, "at"), Text(request, "nonce"), Text(request, "sig"), text, registered, ready: () =>
+                {
+                    if (filler.Probe() is { } blocked) throw new HelperException(ErpOpenResult.Failed(blocked).Code!);
+                    held = acquire() ?? throw new HelperException(InputErrors.Busy);
+                });
+                result = filler.Fill(job);
+            }
+            finally
+            {
+                held?.Dispose();
+            }
             if (result.Code != null) throw new HelperException(result.Code);
             sink.Send(Envelope.Result(request.Id, new { v = 1, started = true, browser = result.Browser }));
         });

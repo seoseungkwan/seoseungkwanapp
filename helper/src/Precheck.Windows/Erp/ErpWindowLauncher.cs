@@ -85,7 +85,7 @@ public sealed class ErpWindowLauncher : IErpOpener, IErpFiller
         if (jobJson == null) throw new ArgumentNullException(nameof(jobJson));
         try
         {
-            // 한 번 더 해 보는 때는 하나: 붙은 창이 막 닫혀 답 없이 끊긴 때(그때는 새 창을 연다)
+            // 한 번 더 해 보는 때는 하나: 쪽지를 넘기기 전에 붙은 창이 막 닫힌 때(그때는 새 창을 연다)
             for (var tries = 0; tries < 2; tries++)
             {
                 var host = Ask(ErpWindowHost.AskState, parts.ConnectWait);
@@ -177,7 +177,10 @@ public sealed class ErpWindowLauncher : IErpOpener, IErpFiller
         return started != null;
     }
 
-    /// <summary>붙어서 넘기고 답을 받는다. 붙지 못했거나 답 없이 끊겼으면 null(새로 켤 때).</summary>
+    /// <summary>
+    /// 붙어서 넘기고 답을 받는다. 붙지 못했거나 답 없이 끊겼으면 null(새로 켤 때).
+    /// 폰으로 채우기는 넘긴 뒤 답이 없으면 채우고 있을 수 있다: 다시 넘기지 않게 연 것으로 답하고, 웹이 erp.fillState로 이어 본다(AC-19405.5).
+    /// </summary>
     /// <param name="jobJson">쪽지.</param>
     /// <param name="fill">폰으로 채우기({job, fill:true}). 답에 fill이 없으면 앞 판이라 E-ERP-WINDOW다.</param>
     /// <param name="connectWait">붙어 보는 한도.</param>
@@ -192,6 +195,7 @@ public sealed class ErpWindowLauncher : IErpOpener, IErpFiller
         var watch = Stopwatch.StartNew();
         var answer = ErpPipe.ReadFrame(pipe, MaxAnswer, parts.AnswerWait);
         if (answer != null) return Read(answer, fill);
+        if (fill) return ErpOpenResult.Opened(BrowserFinder.Chrome);
         return watch.Elapsed >= parts.AnswerWait ? ErpOpenResult.Failed(ErpErrors.Open) : null;
     }
 

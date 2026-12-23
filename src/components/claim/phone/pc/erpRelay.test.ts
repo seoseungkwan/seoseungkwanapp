@@ -17,16 +17,16 @@ const A = 'link-a'
 const B = 'link-b'
 const DAY = '2026-12-23'
 const NOW = Date.parse('2026-12-23T20:10:00+09:00')
-const run = (change: Partial<ErpRun> = {}): ErpRun => ({ from: DAY, to: DAY, days: 1, i: 1, of: 1, day: DAY, step: 'fill', ...change })
-const end = (change: Partial<ErpEnd> = {}): ErpEnd => ({ at: NOW, from: DAY, to: DAY, days: 1, blank: 3, report: { s: 'done', days: 1, cells: 111, skipped: 0, failed: 0, missed: 0, why: 'none' }, ...change })
+const run = (change: Partial<ErpRun> = {}): ErpRun => ({ id: 'job-1', from: DAY, to: DAY, days: 1, i: 1, of: 1, day: DAY, step: 'fill', ...change })
+const end = (change: Partial<ErpEnd> = {}): ErpEnd => ({ id: 'job-1', at: NOW, from: DAY, to: DAY, days: 1, blank: 3, report: { s: 'done', days: 1, cells: 111, skipped: 0, failed: 0, missed: 0, why: 'none' }, ...change })
 const fail = (code: string) => new BridgeError(code)
 const flush = async () => {
   for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-type State = { state: 'none' } | { state: 'run'; run: ErpRun & { id: string } } | { state: 'end'; end: ErpEnd & { id: string } }
-const running = (change: Partial<ErpRun> = {}): State => ({ state: 'run', run: { id: 'job-1', ...run(change) } })
-const ended = (change: Partial<ErpEnd> = {}): State => ({ state: 'end', end: { id: 'job-1', ...end(change) } })
+type State = { state: 'none' } | { state: 'run'; run: ErpRun } | { state: 'end'; end: ErpEnd }
+const running = (change: Partial<ErpRun> = {}): State => ({ state: 'run', run: run(change) })
+const ended = (change: Partial<ErpEnd> = {}): State => ({ state: 'end', end: end(change) })
 
 function setup(options: { ready?: boolean; place?: ErpPlace } = {}) {
   let time = NOW
@@ -34,6 +34,7 @@ function setup(options: { ready?: boolean; place?: ErpPlace } = {}) {
   const ticks = { start: vi.fn((_ms: number, fn: () => void) => void (tick = fn)), stop: vi.fn(() => void (tick = null)) }
   const pc = {
     memoBusy: false,
+    reading: false,
     fillState: { state: 'none' } as State | Error | Promise<State>,
     fill: null as Error | null,
     day: (date: string): unknown => (date === '2026-12-20' ? zeroDay(date) : sampleDay(date)),
@@ -73,6 +74,7 @@ function setup(options: { ready?: boolean; place?: ErpPlace } = {}) {
     read: pc.read,
     ready: () => options.ready ?? true,
     memoBusy: () => pc.memoBusy,
+    reading: () => pc.reading,
     say: async (link, what, about) => void said.push({ link, what, about }),
     onRun,
     now: () => time,
@@ -88,7 +90,7 @@ function setup(options: { ready?: boolean; place?: ErpPlace } = {}) {
     await send({ k: 'erpNums', from, to }, link)
     const { what } = last()
     if (what.k !== 'erpNums') throw new Error(`숫자가 아니다: ${JSON.stringify(what)}`)
-    return { job: what.job, h: await sha256Hex(what.job) }
+    return { job: what.job, h: await sha256Hex(what.job), id: (JSON.parse(what.job) as { id: string }).id }
   }
   const fill = (h: string, link = A) => send({ k: 'erpFill', h, at: '2026-12-23T11:10:00.000Z', nonce: 'n', sig: 's' }, link)
   return {
@@ -103,7 +105,7 @@ function setup(options: { ready?: boolean; place?: ErpPlace } = {}) {
 }
 
 describe('상태(erp)', () => {
-  it('AC-19405.2 기관기호 · 병원 이름과 도우미가 지닌 끝 결과(id는 뺌)를 준다', async () => {
+  it('AC-19405.2 기관기호 · 병원 이름과 도우미가 지닌 끝 결과를 준다', async () => {
     const t = setup()
     t.pc.fillState = ended()
     await t.send({ k: 'erp' })
@@ -127,7 +129,7 @@ describe('상태(erp)', () => {
     await t.send({ k: 'erp' })
     expect(t.last().what).toEqual({ k: 'erpState', institution: '', hospital: '', code: 'E-PHONE-ERP-HELPER', run: null, end: null })
     expect(readPcSay(t.last().what)).not.toBeNull()
-    for (const cmd of [{ k: 'erpNums', from: DAY, to: DAY }, { k: 'erpFill', h: 'h', at: 'a', nonce: 'n', sig: 's' }, { k: 'erpStop' }] as ErpCmd[]) {
+    for (const cmd of [{ k: 'erpNums', from: DAY, to: DAY }, { k: 'erpFill', h: 'h', at: 'a', nonce: 'n', sig: 's' }, { k: 'erpStop', id: 'job-1' }] as ErpCmd[]) {
       await t.send(cmd)
       expect(t.last().what).toEqual({ k: 'error', code: 'E-PHONE-ERP-HELPER', about: cmd.k })
     }
@@ -146,6 +148,15 @@ describe('상태(erp)', () => {
 })
 
 describe('숫자(erpNums)', () => {
+  it('AC-19403.1 의원 이름을 모르면 숫자를 보내지 않는다: 확인 판에서 어느 ERP인지 알 수 없다', async () => {
+    const t = setup({ place: { hospital: '', settings: bitAll() } })
+    await t.send({ k: 'erpNums', from: DAY, to: DAY })
+    expect(t.last().what).toEqual({ k: 'error', code: 'E-PHONE-ERP-NAME', about: 'erpNums' })
+    expect(t.count('closing.day')).toBe(0)
+    await t.send({ k: 'erp' })
+    expect(t.last().what).toMatchObject({ k: 'erpState', code: 'E-PHONE-ERP-NAME' })
+  })
+
   it('AC-19402.4 고른 날마다 저장된 설정으로 closing.day를 차례로 부르고, ERP 마감 탭과 같은 쪽지 글 · 까닭 · 확인할 것을 보낸다', async () => {
     const t = setup()
     await t.send({ k: 'erpNums', from: '2026-12-19', to: '2026-12-21' })
@@ -185,10 +196,10 @@ describe('숫자(erpNums)', () => {
 describe('채우기(erpFill)', () => {
   it('AC-19403.3 그 짝에 보낸 쪽지와 해시가 같은 글만 서명과 함께 도우미에 넘기고, 진행을 그 폰에 보낸다', async () => {
     const t = setup()
-    const { job, h } = await t.nums()
+    const { job, h, id } = await t.nums()
     await t.fill(h)
     expect(t.calls.at(-1)).toEqual({ cmd: 'erp.fill', args: { job, link: A, at: '2026-12-23T11:10:00.000Z', nonce: 'n', sig: 's' } })
-    expect(t.last()).toEqual({ link: A, about: 'erpFill', what: { k: 'erpRun', run: { from: DAY, to: DAY, days: 1, i: 0, of: 0, day: null, step: 'open' } } })
+    expect(t.last()).toEqual({ link: A, about: 'erpFill', what: { k: 'erpRun', run: { id, from: DAY, to: DAY, days: 1, i: 0, of: 0, day: null, step: 'open' } } })
     expect(readPcSay(t.last().what)).not.toBeNull()
     expect(t.relay.busy()).toBe(true)
     expect(t.onRun).toHaveBeenLastCalledWith({ from: DAY, to: DAY })
@@ -234,18 +245,48 @@ describe('채우기(erpFill)', () => {
     t.pc.fill = fail(code)
     await t.fill(h)
     expect(t.last().what).toEqual({ k: 'error', code: shown, about: 'erpFill' })
-    expect(t.count('erp.fillState')).toBe(0)
     expect(t.relay.busy()).toBe(false)
     expect(t.onRun).toHaveBeenLastCalledWith(null)
   })
 
-  it('AC-19405.5 답을 못 받고 끊겼으면 도우미에 물어본다: 채우는 중이면 이어 보고, 아니면 그 번호, 그마저 모르면 결과 모름', async () => {
+  it('AC-19403.6 다른 도우미가 비트에 입력하는 중이라고 하면 E-PHONE-BUSY다', async () => {
     const t = setup()
     const { h } = await t.nums()
-    t.pc.fill = fail('E-BRIDGE-DISCONNECTED')
-    t.pc.fillState = running()
+    t.pc.fill = fail('E-BRIDGE-BUSY')
     await t.fill(h)
-    expect(t.last().what).toEqual({ k: 'erpRun', run: run() })
+    expect(t.last().what).toEqual({ k: 'error', code: 'E-PHONE-BUSY', about: 'erpFill' })
+  })
+
+  it('AC-19405.5 거절로 보여도 도우미가 이 쪽지를 하고 있으면 이어 보고, 이미 끝났으면 그 결과를 준다. 다른 쪽지면 거절이다', async () => {
+    const t = setup()
+    const one = await t.nums()
+    t.pc.fill = fail('E-ERP-OPEN')
+    t.pc.fillState = running({ id: one.id })
+    await t.fill(one.h)
+    expect(t.last().what).toEqual({ k: 'erpRun', run: run({ id: one.id }) })
+
+    const done = setup()
+    const two = await done.nums()
+    done.pc.fill = fail('E-ERP-OPEN')
+    done.pc.fillState = ended({ id: two.id })
+    await done.fill(two.h)
+    expect(done.last().what).toEqual({ k: 'erpEnd', end: end({ id: two.id }) })
+    expect(done.relay.busy()).toBe(false)
+
+    const other = setup()
+    other.pc.fill = fail('E-ERP-BUSY')
+    other.pc.fillState = running({ id: 'job-0' })
+    await other.fill((await other.nums()).h)
+    expect(other.last().what).toEqual({ k: 'error', code: 'E-PHONE-ERP-BUSY', about: 'erpFill' })
+  })
+
+  it('AC-19405.5 답을 못 받고 끊겼으면 도우미에 물어본다: 채우는 중이면 이어 보고, 아니면 그 번호, 그마저 모르면 결과 모름', async () => {
+    const t = setup()
+    const { h, id } = await t.nums()
+    t.pc.fill = fail('E-BRIDGE-DISCONNECTED')
+    t.pc.fillState = running({ id })
+    await t.fill(h)
+    expect(t.last().what).toEqual({ k: 'erpRun', run: run({ id }) })
     expect(t.relay.busy()).toBe(true)
 
     const none = setup()
@@ -257,8 +298,9 @@ describe('채우기(erpFill)', () => {
     const dark = setup()
     dark.pc.fill = fail('E-BRIDGE-REJECTED')
     dark.pc.fillState = fail('E-BRIDGE-REJECTED')
-    await dark.fill((await dark.nums()).h)
-    expect(dark.last().what).toEqual({ k: 'erpEnd', end: { at: NOW, from: DAY, to: DAY, days: 1, blank: 0, report: null } })
+    const gone = await dark.nums()
+    await dark.fill(gone.h)
+    expect(dark.last().what).toEqual({ k: 'erpEnd', end: { id: gone.id, at: NOW, from: DAY, to: DAY, days: 1, blank: 0, report: null } })
     expect(dark.relay.busy()).toBe(false)
   })
 })
@@ -266,21 +308,22 @@ describe('채우기(erpFill)', () => {
 describe('진행 · 끝', () => {
   const started = async () => {
     const t = setup()
-    await t.fill((await t.nums()).h)
+    const { h, id } = await t.nums()
+    await t.fill(h)
     t.said.length = 0
-    return t
+    return Object.assign(t, { id })
   }
 
   it('AC-19405.1 3초마다 물어 걸음이 바뀔 때만 보내고, 끝나면 결과를 보내고 그만 묻는다', async () => {
     const t = await started()
-    t.pc.fillState = running({ step: 'scan' })
+    t.pc.fillState = running({ id: t.id, step: 'scan' })
     await t.fire()
     await t.fire()
-    t.pc.fillState = running({ step: 'save' })
+    t.pc.fillState = running({ id: t.id, step: 'save' })
     await t.fire()
-    t.pc.fillState = ended()
+    t.pc.fillState = ended({ id: t.id })
     await t.fire()
-    expect(t.said.map(({ what }) => what)).toEqual([{ k: 'erpRun', run: run({ step: 'scan' }) }, { k: 'erpRun', run: run({ step: 'save' }) }, { k: 'erpEnd', end: end() }])
+    expect(t.said.map(({ what }) => what)).toEqual([{ k: 'erpRun', run: run({ id: t.id, step: 'scan' }) }, { k: 'erpRun', run: run({ id: t.id, step: 'save' }) }, { k: 'erpEnd', end: end({ id: t.id }) }])
     expect(t.relay.busy()).toBe(false)
     expect(t.onRun).toHaveBeenLastCalledWith(null)
     expect(t.ticks.stop).toHaveBeenCalled()
@@ -288,11 +331,11 @@ describe('진행 · 끝', () => {
 
   it('AC-19405.2 도는 동안 상태를 물은 다른 기기도 진행 · 끝을 받는다', async () => {
     const t = await started()
-    t.pc.fillState = running()
+    t.pc.fillState = running({ id: t.id })
     await t.send({ k: 'erp' }, B)
-    expect(t.last()).toMatchObject({ link: B, what: { k: 'erpState', run: run(), end: null } })
+    expect(t.last()).toMatchObject({ link: B, what: { k: 'erpState', run: run({ id: t.id }), end: null } })
     t.said.length = 0
-    t.pc.fillState = ended()
+    t.pc.fillState = ended({ id: t.id })
     await t.fire()
     expect(t.said.map(({ link, what }) => [link, what.k])).toEqual([[A, 'erpEnd'], [B, 'erpEnd']])
   })
@@ -315,19 +358,23 @@ describe('진행 · 끝', () => {
     const t = await started()
     t.pc.fillState = { state: 'none' }
     await t.fire()
-    const lost = { at: NOW + 3000, from: DAY, to: DAY, days: 1, blank: 0, report: null }
+    const lost = { id: t.id, at: NOW + 3000, from: DAY, to: DAY, days: 1, blank: 0, report: null }
     expect(t.last().what).toEqual({ k: 'erpEnd', end: lost })
     await t.send({ k: 'erp' })
     expect(t.last().what).toMatchObject({ k: 'erpState', run: null, end: lost })
   })
 
-  it('AC-19405.5 1분 동안 답을 못 받으면 결과 모름이다. 도우미가 청구메모를 넣느라 못 답하는 동안은 세지 않는다', async () => {
+  it('AC-19405.5 1분 동안 답을 못 받으면 결과 모름이다. 도우미가 청구메모를 넣거나 비트 자료를 읽느라 못 답하는 동안은 세지 않는다', async () => {
     const t = await started()
     t.pc.fillState = new Promise(() => undefined)
     await t.fire(30_000)
     t.pc.memoBusy = true
     await t.fire(120_000)
     t.pc.memoBusy = false
+    // PC에서 여러 달 자료를 불러오는 동안도 같다(도우미는 명령을 하나씩 한다)
+    t.pc.reading = true
+    await t.fire(300_000)
+    t.pc.reading = false
     await t.fire(59_000)
     expect(t.said).toEqual([])
     await t.fire(2_000)
@@ -337,18 +384,96 @@ describe('진행 · 끝', () => {
 
   it('AC-19404.3 멈추기는 하던 숫자 세기를 기다리지 않고 바로 도우미에 간다. 이 탭이 모르는 채우기면 상태를 돌려준다', async () => {
     const t = await started()
-    t.pc.fillState = running()
+    t.pc.fillState = running({ id: t.id })
     t.pc.read.mockReturnValueOnce(new Promise(() => undefined))
     await t.send({ k: 'erpNums', from: DAY, to: DAY }, B)
-    await t.send({ k: 'erpStop' })
+    await t.send({ k: 'erpStop', id: t.id })
     expect(t.count('erp.fillStop')).toBe(1)
-    expect(t.said).toEqual([])
+    // 먼저 상태를 맞춰 보며 안 걸음만 나간다
+    expect(t.said).toEqual([{ link: A, about: 'erpFill', what: { k: 'erpRun', run: run({ id: t.id }) } }])
 
     const fresh = setup()
     fresh.pc.fillState = ended()
-    await fresh.send({ k: 'erpStop' })
-    expect(fresh.count('erp.fillStop')).toBe(1)
+    await fresh.send({ k: 'erpStop', id: 'job-1' })
+    expect(fresh.count('erp.fillStop')).toBe(0)
     expect(fresh.last().what).toMatchObject({ k: 'erpState', run: null, end: end() })
+  })
+
+  it('AC-19405.5 앞 채우기가 끝난 것을 알아채기 전에 다른 기기가 새로 시키면, 앞 결과를 앞 기기에 먼저 주고 새 진행은 새 기기에만 준다', async () => {
+    const t = await started()
+    const { h, id } = await t.nums(DAY, DAY, B)
+    t.said.length = 0
+    t.pc.fillState = ended({ id: t.id })
+    await t.fill(h, B)
+    expect(t.said).toEqual([
+      { link: A, about: 'erpFill', what: { k: 'erpEnd', end: end({ id: t.id }) } },
+      { link: B, about: 'erpFill', what: { k: 'erpRun', run: run({ id, i: 0, of: 0, day: null, step: 'open' }) } },
+    ])
+    t.said.length = 0
+    t.pc.fillState = ended({ id })
+    await t.fire()
+    expect(t.said).toEqual([{ link: B, about: 'erpFill', what: { k: 'erpEnd', end: end({ id }) } }])
+  })
+
+  it('AC-19404.4 앞 채우기가 아직 도는 중이면 새로 시키지 않고 E-PHONE-ERP-BUSY다', async () => {
+    const t = await started()
+    const { h } = await t.nums(DAY, DAY, B)
+    t.pc.fillState = running({ id: t.id })
+    await t.fill(h, B)
+    expect(t.last()).toEqual({ link: B, about: 'erpFill', what: { k: 'error', code: 'E-PHONE-ERP-BUSY', about: 'erpFill' } })
+    expect(t.count('erp.fill')).toBe(1)
+  })
+
+  it('AC-19405.5 보고 있던 채우기가 다른 쪽지로 바뀌어 있으면 앞 것은 결과 모름이고, 새 것은 그 기기에 섞이지 않는다', async () => {
+    const t = await started()
+    t.pc.fillState = running({ id: 'job-9' })
+    await t.fire()
+    expect(t.said.map(({ link, what }) => [link, what])).toEqual([[A, { k: 'erpEnd', end: { id: t.id, at: NOW + 3000, from: DAY, to: DAY, days: 1, blank: 0, report: null } }]])
+    expect(t.relay.busy()).toBe(true)
+    t.said.length = 0
+    t.pc.fillState = ended({ id: 'job-9' })
+    await t.fire()
+    expect(t.said).toEqual([])
+    expect(t.relay.busy()).toBe(false)
+  })
+
+  it('AC-19405.5 창이 막 닫힌 뒤 상태를 물으면 앞서 끝난 다른 쪽지의 성공을 주지 않는다', async () => {
+    const t = await started()
+    t.pc.fillState = ended({ id: t.id })
+    await t.fire()
+    const { h, id } = await t.nums()
+    await t.fill(h)
+    t.pc.fillState = { state: 'none' }
+    await t.send({ k: 'erp' })
+    expect(t.last().what).toMatchObject({ k: 'erpState', run: null, end: { id, report: null } })
+    expect(t.relay.busy()).toBe(false)
+  })
+
+  it('AC-19404.3 폰이 보던 채우기가 이미 끝나고 다른 쪽지가 도는 중이면 멈추기가 그것을 멈추지 않는다', async () => {
+    const t = await started()
+    t.pc.fillState = running({ id: 'job-9' })
+    await t.send({ k: 'erpStop', id: t.id })
+    expect(t.count('erp.fillStop')).toBe(0)
+    // 청구 탭을 새로 고쳐 이 탭이 모르는 채우기도, 폰이 보던 것이면 멈춘다
+    const fresh = setup()
+    fresh.pc.fillState = running()
+    await fresh.send({ k: 'erpStop', id: 'job-1' })
+    expect(fresh.count('erp.fillStop')).toBe(1)
+    expect(fresh.relay.busy()).toBe(true)
+  })
+
+  it('AC-19403.6 청구메모를 넣기 앞에 도우미에 물어, 다른 브라우저가 시킨 채우기도 안다. 못 물어보면 채우는 중으로 본다', async () => {
+    const t = setup()
+    expect(await t.relay.filling()).toBe(false)
+    t.pc.fillState = running()
+    expect(await t.relay.filling()).toBe(true)
+    expect(t.relay.busy()).toBe(true)
+    const dark = setup()
+    dark.pc.fillState = fail('E-ERP-OPEN')
+    expect(await dark.relay.filling()).toBe(true)
+    const old = setup({ ready: false })
+    expect(await old.relay.filling()).toBe(false)
+    expect(old.calls).toEqual([])
   })
 
   it('AC-19403.3 끊긴 기기의 쪽지는 버리고, 탭을 떠나면 더 묻지 않는다', async () => {

@@ -18,7 +18,7 @@
 // 승인 안내 → 하루씩 채우고 두 저장(runRange) → 끝 · 멈춤. 살펴본 결과 · 남은 날은 이 화면 기억에만 두고 떠나면 잊는다(돌아오면 살펴보기부터)
 import { ERP_URL, readFillJob, type FillJob } from '../../src/lib/erp/fillJob'
 import { createDock, HOST_ID } from './dock'
-import { blocker, dateLabels, draftNotice, readDate, readJournal, save as pressSave, setDate, todayOnly, waitLoaded } from './erpday'
+import { blocker, dateLabels, draftNotice, journalGuard, readDate, readJournal, save as pressSave, setDate, todayOnly, waitLoaded } from './erpday'
 import { fillAll, isEtcRow, locate, shortPlace, type Todo } from './fill'
 import { runRange, scanRange, splitDays, type RangeDeps } from './range'
 import type { Block, RangeAction, RunSummary, ScanSummary } from './rangeTypes'
@@ -281,7 +281,7 @@ export function startPage(
       },
       () => f.halt,
       prior,
-      auto ? { skipConfirmed: auto.skipConfirmed } : undefined,
+      auto ? { skipConfirmed: auto.skipConfirmed, ...(auto.step ? { guard: () => journalGuard(doc) } : {}) } : undefined,
     )
     if ('gone' in out || flow !== f) return lost(f)
     setBusy(false)

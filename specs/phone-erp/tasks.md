@@ -28,6 +28,6 @@
 
 ## TASK-4: PC 청구 탭이 받아 시키기
 - REQ: REQ-19402 (AC-19402.4 · .5), REQ-19403 (AC-19403.3 · .6), REQ-19405 (AC-19405.2 · .7), REQ-19406 (AC-19406.1)
-- Files: src/components/claim/**, src/components/erp/phone/**, src/workers/precheck/**, src/types/precheck.ts, src/guardrails.test.ts, eslint.config.mjs
+- Files: src/components/claim/**, src/components/erp/phone/**, src/workers/precheck/**, src/types/precheck.ts, src/guardrails.test.ts, eslint.config.mjs, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
 - Tests: src/components/claim/phone/pc/erpRelay.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/pc/PcPhoneCard.test.tsx, src/workers/precheck/phone.test.ts
 - TDD: required

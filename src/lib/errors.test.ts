@@ -366,6 +366,7 @@ const ALL_CODES = [
   'E-PHONE-RECHECK',
   'E-PHONE-GONE',
   'E-PHONE-ERP-SETUP',
+  'E-PHONE-ERP-NAME',
   'E-PHONE-ERP-HELPER',
   'E-PHONE-ERP-OLD',
   'E-PHONE-ERP-BUSY',
@@ -2933,6 +2934,7 @@ describe('폰으로 청구메모 넣기 오류 번호(specs/phone-memo design.md
 
 describe('폰으로 ERP 마감일지 채우기 오류 번호(specs/phone-erp design.md 8절)', () => {
   const TEXTS: Record<string, { what: string; fix: string }> = {
+    'E-PHONE-ERP-NAME': { what: '의원 이름을 읽지 못해 숫자를 보내지 않았어요', fix: '인터넷 연결을 확인하고 다시 불러와 주세요. 계속되면 컴퓨터의 설정에서 의원 이름을 적어 주세요.' },
     'E-PHONE-ERP-SETUP': { what: 'ERP 마감 코드 설정이 아직 없어요', fix: '컴퓨터에서 ERP 마감 › 코드 설정을 먼저 저장해 주세요. 그 뒤 폰에서 다시 불러올 수 있어요.' },
     'E-PHONE-ERP-HELPER': { what: '비트 PC 도우미가 아직 옛 판이에요', fix: '비트 PC를 켜 두면 도우미가 저절로 새 판으로 바뀌어요. 10분쯤 뒤 PC 청구 탭을 새로 고친(F5) 다음 다시 해 주세요.' },
     'E-PHONE-ERP-OLD': { what: '비트 PC가 이 일에 답하지 않아요', fix: '비트 PC 청구 탭을 새로 고친(F5) 뒤 다시 해 주세요. 웹앱이 새 판으로 바뀌기 전에 열어 둔 화면은 답하지 못해요.' },

@@ -314,6 +314,76 @@ public class PhoneErpHostTests
         }).Probe());
     }
 
+    [Theory(DisplayName = "AC-19405.5 쪽지를 넘긴 뒤 답을 못 받으면(끊김 · 시간 넘음) 다시 넘기지 않는다: 한 승인으로 두 번 채우지 않게 시작한 것으로 답하고, 웹이 상태를 물어 이어 본다")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandsOverOnce(bool cut)
+    {
+        var name = "ssk-erp-test-" + Guid.NewGuid().ToString("N");
+        var jobs = 0;
+        using var stop = new CancellationTokenSource();
+        var host = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                using var server = ErpPipe.NewServer(name);
+                var waiting = server.BeginWaitForConnection(null, null);
+                while (!waiting.AsyncWaitHandle.WaitOne(20)) if (stop.IsCancellationRequested) return;
+                try
+                {
+                    server.EndWaitForConnection(waiting);
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+                var request = ErpPipe.ReadFrame(server, ErpPipe.MaxFrame, TimeSpan.FromSeconds(5));
+                if (request == null) continue;
+                if (Encoding.UTF8.GetString(request).StartsWith("{\"ask\"", StringComparison.Ordinal))
+                {
+                    ErpPipe.WriteFrame(server, Encoding.UTF8.GetBytes("{\"state\":\"none\",\"busy\":false}"), TimeSpan.FromSeconds(5));
+                    ErpPipe.ReadFrame(server, 0, TimeSpan.FromSeconds(5));
+                    continue;
+                }
+                Interlocked.Increment(ref jobs);
+                if (!cut) ErpPipe.ReadFrame(server, 0, TimeSpan.FromSeconds(5));
+            }
+        });
+        var started = 0;
+        var launcher = new ErpWindowLauncher(new ErpLauncherParts
+        {
+            PipeName = name,
+            StartHost = () => Interlocked.Increment(ref started) > 0,
+            ConnectWait = TimeSpan.FromSeconds(5),
+            AnswerWait = TimeSpan.FromMilliseconds(500),
+        });
+
+        Assert.Null(launcher.Fill(Job).Code);
+
+        Assert.Equal(1, Volatile.Read(ref jobs));
+        Assert.Equal(0, started);
+        stop.Cancel();
+        await host;
+    }
+
+    [Fact(DisplayName = "AC-19404.6 있던 창이 답하지 않아 닫으며 채우지 못했으면 끊지 않고 E-ERP-OPEN으로 답한다. 다음에는 새 창으로 채운다")]
+    public void ClosesSilentWindow()
+    {
+        using var rig = Rig(out _);
+        rig.Parts.Window.CallTimeout = TimeSpan.FromMilliseconds(500);
+        Assert.Null(Calls(rig).Fill(Job).Code);
+        Report(rig, Done);
+        Assert.True(Becomes(rig, "\"state\":\"end\""));
+        Browser(rig).Override = sent => sent.Method == "Page.addScriptToEvaluateOnNewDocument" ? "" : null;
+        var next = FillJobCheck.Read(Jobs.Json("job-2"))!;
+        Assert.Equal("E-ERP-OPEN", Calls(rig).Fill(next).Code);
+        Assert.True(Browser(rig).LetGo);
+        Browser(rig).Exit();
+        Assert.True(Soon.Is(() => !ErpWindowHost.IsOpen(rig.LockName)));
+        Assert.Null(Calls(rig).Fill(next).Code);
+        Assert.Equal(2, rig.Windows.Count);
+    }
+
     [Fact(DisplayName = "AC-19404.4 창을 못 열면 그 번호로 답하고 앞 결과는 그대로다(도는 것으로 남지 않는다)")]
     public void CannotOpen()
     {

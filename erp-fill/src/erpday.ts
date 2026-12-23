@@ -4,7 +4,7 @@
 //   그날 마감일지 있음·상태(readJournal) · 저장 단추 누르고 쪽지 보기(save)
 // - 누르는 것은 #closing-tab-w1·'전체 저장'·'일일 상세 저장'뿐이다. 상태 select는 읽기만 하고, ERP 서버로 요청을 보내지 않는다
 // - 날짜 칸에는 focus를 주지 않는다(달력 창이 열림). 표시를 못 찾으면 아무거나 누르지 않고 'missing'·'timeout'으로 돌려준다
-import { FALLBACK_MS, LOAD_TIMEOUT_MS, SAVE_TIMEOUT_MS, STABLE_MS, type Block, type JournalState, type LoadResult, type SaveResult } from './rangeTypes'
+import { FALLBACK_MS, LOAD_TIMEOUT_MS, SAVE_TIMEOUT_MS, STABLE_MS, type Block, type JournalGuard, type JournalState, type LoadResult, type SaveResult } from './rangeTypes'
 
 /** 불러옴·쪽지를 보는 간격 */
 export const POLL_MS = 100
@@ -218,6 +218,16 @@ export function readJournal(doc: Document): JournalState {
   if (!exists) return { exists, status: null }
   const value = statusSelect(doc)?.value
   return { exists, status: value === 'draft' || value === 'confirmed' ? value : null }
+}
+
+/**
+ * 폰으로 채우기(spec phone-erp AC-19404.1)는 옆에서 보는 사람이 없어 더 조심한다: '마감일지 삭제' 단추를 못 알아봐도 상태 칸이 확정이면 확정이고,
+ * 마감일지가 있는데 상태가 작성중도 확정도 아니면 모르는 것이다. 마감일지가 없는 날은 상태 칸이 없어도 채운다
+ */
+export function journalGuard(doc: Document): JournalGuard {
+  if (statusSelect(doc)?.value === 'confirmed') return 'confirmed'
+  const { exists, status } = readJournal(doc)
+  return exists && status === null ? 'unsure' : 'ok'
 }
 
 /** 1 탭이 아니면 1 탭을 누르고 '전체 저장'이 생기길 기다린다 */

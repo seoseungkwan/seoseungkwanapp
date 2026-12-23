@@ -26,9 +26,9 @@ const NOW = Date.parse('2026-12-23T20:10:00+09:00')
 const DAY = '2026-12-23'
 const MIN = 60_000
 const record = { role: 'phone', stage: 'on', link: LINK, key: {}, sign: {} } as PhoneOn
-const run: ErpRun = { from: DAY, to: DAY, days: 1, i: 1, of: 1, day: DAY, step: 'fill' }
+const run: ErpRun = { id: 'job-1', from: DAY, to: DAY, days: 1, i: 1, of: 1, day: DAY, step: 'fill' }
 const report = { s: 'done', days: 1, cells: 111, skipped: 0, failed: 0, missed: 0, why: 'none' } as const
-const end: ErpEnd = { at: NOW, from: DAY, to: DAY, days: 1, blank: 20, report }
+const end: ErpEnd = { id: 'job-1', at: NOW, from: DAY, to: DAY, days: 1, blank: 20, report }
 const state = (over: Partial<Extract<PcSay, { k: 'erpState' }>> = {}): PcSay => ({ k: 'erpState', institution: '73518246', hospital: HOSPITAL, code: null, run: null, end: null, ...over })
 
 async function open(first: PcSay | null = state(), pair = true) {
@@ -254,7 +254,7 @@ describe('진행과 결과', () => {
     expect(text()).toContain('폰은 꺼도 돼요. 병원 PC가 끝까지 채우고, 이 화면을 다시 열면 결과가 보여요.')
     await press('멈추기')
     expect(button('멈추는 중…').disabled).toBe(true)
-    expect(p.asks().at(-1)).toEqual({ k: 'erpStop' })
+    expect(p.asks().at(-1)).toEqual({ k: 'erpStop', id: 'job-1' })
     await p.reply({ k: 'erpRun', run: { ...run, step: 'save' } })
     expect(step('저장').getAttribute('aria-current')).toBe('step')
   })

@@ -187,7 +187,7 @@ describe('AC-19112.5 폰 글 풀기', { timeout: 60_000 }, () => {
   it('AC-19403.3 AC-19405.2 ERP 마감 글(상태 · 숫자 · 채우기 승인 · 멈추기)은 청구 자료를 불러오지 않았어도 그대로 화면에 넘긴다', async () => {
     const made = blank()
     const fill = { k: 'erpFill', h: 'a'.repeat(64), at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: 'A'.repeat(86) + '==' } as const
-    for (const msg of [{ k: 'erp' }, { k: 'erpNums', from: '2026-12-18', to: '2026-12-22' }, fill, { k: 'erpStop' }] as PhoneAsk[])
+    for (const msg of [{ k: 'erp' }, { k: 'erpNums', from: '2026-12-18', to: '2026-12-22' }, fill, { k: 'erpStop', id: 'job-1' }] as PhoneAsk[])
       expect(await phoneSays(made, msg)).toEqual({ type: 'phoneOpen', ask: made.asks, ok: true, cmd: msg })
     expect(await phoneSays(made, { k: 'erpNums', from: '2026-12-22', to: '2026-12-18' })).toMatchObject({ ok: false, code: 'E-PHONE-BAD' })
   })
@@ -710,8 +710,8 @@ describe('AC-19112.5 PC 상태 글', { timeout: 60_000 }, () => {
   })
   it('AC-19402.6 ERP 마감 글(상태 · 숫자 · 진행 · 끝)도 청구 자료 없이 받은 값 그대로 잠그고, 폰이 못 읽을 모양이면 잠그지 않는다', async () => {
     const made = blank()
-    const run = { from: '2026-12-23', to: '2026-12-23', days: 1, i: 1, of: 1, day: '2026-12-23', step: 'fill' } as const
-    const end = { at: 1766400000000, from: '2026-12-23', to: '2026-12-23', days: 1, blank: 3, report: null }
+    const run = { id: 'job-1', from: '2026-12-23', to: '2026-12-23', days: 1, i: 1, of: 1, day: '2026-12-23', step: 'fill' } as const
+    const end = { id: 'job-1', at: 1766400000000, from: '2026-12-23', to: '2026-12-23', days: 1, blank: 3, report: null }
     const nums = sayOf([sampleDay('2026-12-23')])
     for (const what of [{ k: 'erpState', institution: '12345678', hospital: '가상의원', code: null, run, end: null }, nums, { k: 'erpRun', run }, { k: 'erpEnd', end }, { k: 'error', code: 'E-PHONE-ERP-CHANGED', about: 'erpFill' }] as Parameters<typeof pcSays>[1][])
       expect(await pcSays(made, what)).toEqual(what)

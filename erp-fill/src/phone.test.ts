@@ -71,7 +71,7 @@ describe('AC-19404.2 걸음 신호(steps일 때만)', () => {
     ])
     expect(reports(t.sent)[0]).toMatchObject({ s: 'done', days: 2, failed: 0 })
     expect(saved(t.page)).toEqual(both(N3, N4))
-  })
+  }, 30_000)
 
   it('AC-19404.2: save 걸음은 그날 첫 저장을 누르기 바로 앞이다(그때까지 누른 저장은 앞 날 것뿐)', async () => {
     const t = start({ page: { saveMs: 2_000 } })
@@ -95,6 +95,66 @@ describe('AC-19404.2 걸음 신호(steps일 때만)', () => {
     await wait(60_000)
     for (const word of steps(t.sent)) expect(word).toMatch(/^step:[1-9][0-9]*:[1-9][0-9]*:\d{4}-\d{2}-\d{2}:(scan|fill|save)$/)
   })
+})
+
+describe('AC-19404.1 확정한 날은 건드리지 않는다(steps일 때 더 조심)', () => {
+  /** '마감일지 삭제' 단추 글자가 바뀐 ERP 화면 */
+  const renameDelete = () => {
+    for (const b of document.querySelectorAll('button')) if (b.textContent === '마감일지 삭제') b.textContent = '일지 지우기'
+  }
+  /** '상태' 칸을 그날 그려진 뒤 모르는 모양으로 바꾼다 */
+  const eachDraw = (change: () => void) => {
+    const watch = new MutationObserver(change)
+    watch.observe(document.body, { childList: true, subtree: true })
+    change()
+    return watch
+  }
+  const statusSelect = () => [...document.querySelectorAll('label')].find((l) => l.textContent === '상태')?.parentElement?.querySelector('select')
+
+  it('AC-19404.1: 마감일지 삭제 단추를 못 알아봐도 상태 칸이 확정이면 그날 칸을 바꾸지 않고 건너뛴다', async () => {
+    const t = start({ days: [N3, N4], page: { days: { [N3]: { status: 'confirmed' } } } })
+    const watch = eachDraw(renameDelete)
+    await wait(60_000)
+    watch.disconnect()
+    expect(saved(t.page)).toEqual(both(N4))
+    expect(reports(t.sent)[0]).toMatchObject({ s: 'done', days: 1, skipped: 1 })
+  }, 30_000)
+
+  it.each([
+    ['상태 칸이 없음', () => statusSelect()?.remove()],
+    ['상태 값이 모르는 글자', () => {
+      const select = statusSelect()
+      if (select && select.value !== 'CONFIRMED') {
+        for (const option of [...select.options]) option.value = 'CONFIRMED'
+      }
+    }],
+  ])('AC-19404.1: 마감일지가 있는데 %s이면 칸을 바꾸기 전에 멈춘다(blocked · cellsMissing)', async (_name, change) => {
+    const t = start({ days: [N3, N4], page: { days: { [N3]: { status: 'confirmed' } } } })
+    const watch = eachDraw(change)
+    await wait(60_000)
+    watch.disconnect()
+    expect(t.page.saves).toEqual([])
+    expect(t.page.log.filter((l) => l.ev === 'input')).toEqual([])
+    expect(reports(t.sent)).toEqual([expect.objectContaining({ s: 'blocked', days: 0, why: 'cellsMissing' })])
+  }, 30_000)
+
+  it('AC-19404.1: 마감일지가 없는 새 날은 상태 칸이 없어도 채운다', async () => {
+    const t = start({ days: [N3], page: { days: {} } })
+    const watch = eachDraw(() => {
+      if (![...document.querySelectorAll('button')].some((b) => b.textContent === '마감일지 삭제')) statusSelect()?.remove()
+    })
+    await wait(60_000)
+    watch.disconnect()
+    expect(saved(t.page)).toEqual(both(N3))
+  }, 30_000)
+
+  it('AC-19404.8: ERP 자동 마감(steps 없음)은 지금 그대로다: 상태를 몰라도 멈추지 않는다', async () => {
+    const t = start({ days: [N3], page: { days: { [N3]: { status: 'draft' } } }, options: { auto: true, skipConfirmed: true } })
+    const watch = eachDraw(() => statusSelect()?.remove())
+    await wait(60_000)
+    watch.disconnect()
+    expect(saved(t.page)).toEqual(both(N3))
+  }, 30_000)
 })
 
 describe('AC-19404.3 멈추기(sskErpFillHalt)', () => {

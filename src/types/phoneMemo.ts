@@ -52,8 +52,8 @@ export type PhonePickEdit = { code: string; on: boolean }
 /** 병원 PC가 하는 걸음: ERP 창 열기 · 살펴보기 · 칸 채우기 · 저장 */
 export const ERP_STEPS = ['open', 'scan', 'fill', 'save'] as const
 export type ErpStep = (typeof ERP_STEPS)[number]
-/** 채우는 중. days = 진료가 있는 날 수, i / of = 몇째 날 / 모두(아직 모르면 0), day = 지금 날 */
-export type ErpRun = { from: string; to: string; days: number; i: number; of: number; day: string | null; step: ErpStep }
+/** 채우는 중. id = 쪽지 이름표(내가 시킨 것인지 가린다), days = 진료가 있는 날 수, i / of = 몇째 날 / 모두(아직 모르면 0), day = 지금 날 */
+export type ErpRun = { id: string; from: string; to: string; days: number; i: number; of: number; day: string | null; step: ErpStep }
 /** 채우기 프로그램(erp-fill)이 낸 끝 셈. 상태와 까닭은 erp-fill REPORT_WHY와 같다(시험이 견줌) */
 export const ERP_REPORT_STATUS = ['done', 'failed', 'blocked', 'stopped', 'login', 'hospital', 'elsewhere'] as const
 export const ERP_REPORT_WHY = ['dialog', 'todayOnly', 'noSaveBar', 'readOnly', 'noSaveButton', 'dateChanged', 'cellsMissing', 'unexpected', 'draft', 'load', 'w1', 'w2', 'none'] as const
@@ -70,7 +70,7 @@ export type ErpReport = {
   why: (typeof ERP_REPORT_WHY)[number]
 }
 /** 끝. at = 끝난 때(ms), blank = 채울 날들의 빈칸 수, report null = 결과 모름(ERP 창이 닫힘 등) */
-export type ErpEnd = { at: number; from: string; to: string; days: number; blank: number; report: ErpReport | null }
+export type ErpEnd = { id: string; at: number; from: string; to: string; days: number; blank: number; report: ErpReport | null }
 /** 확인할 것 하나 */
 export type ErpWarn = { date: string; text: string }
 
@@ -82,11 +82,11 @@ export type PhoneAsk =
   | { k: 'edit'; day: string; id: string; memo?: string; notes?: PhoneNoteEdit[]; picks?: PhonePickEdit[] }
   | { k: 'input'; day: string; at: string; nonce: string; sig: string; all: string[] }
   | { k: 'stop' }
-  /** ERP 마감: 지금 상태 · 숫자(31일까지) · 채우고 저장(h = 본 쪽지 글의 SHA-256) · 멈추기 */
+  /** ERP 마감: 지금 상태 · 숫자(31일까지) · 채우고 저장(h = 본 쪽지 글의 SHA-256) · 멈추기(id = 화면에 보이는 채우기) */
   | { k: 'erp' }
   | { k: 'erpNums'; from: string; to: string }
   | { k: 'erpFill'; h: string; at: string; nonce: string; sig: string }
-  | { k: 'erpStop' }
+  | { k: 'erpStop'; id: string }
 
 /** 오류가 난 일 */
 export type PhoneAbout = 'list' | 'edit' | 'input' | 'state' | 'erp' | 'erpNums' | 'erpFill' | 'erpStop'
@@ -101,7 +101,7 @@ export type PcSay =
   | { k: 'error'; code: string; about: PhoneAbout }
   /** code = 지금 못 쓰는 까닭 번호(코드 설정 없음 · 옛 도우미), run = 채우는 중, end = 마지막 결과 */
   | { k: 'erpState'; institution: string; hospital: string; code: string | null; run: ErpRun | null; end: ErpEnd | null }
-  /** job = 쪽지(FillJob) JSON 글: 폰은 이 글을 그리고 이 글에 서명한다. whys = 날 × 칸, 비운 까닭 */
-  | { k: 'erpNums'; job: string; whys: (ErpWhy | null)[][]; warns: ErpWarn[]; notes: string[] }
+  /** from ~ to = 부른 기간(넣을 값이 없는 날은 쪽지에 없다), job = 쪽지(FillJob) JSON 글: 폰은 이 글을 그리고 이 글에 서명한다. whys = 날 × 칸, 비운 까닭 */
+  | { k: 'erpNums'; from: string; to: string; job: string; whys: (ErpWhy | null)[][]; warns: ErpWarn[]; notes: string[] }
   | { k: 'erpRun'; run: ErpRun }
   | { k: 'erpEnd'; end: ErpEnd }

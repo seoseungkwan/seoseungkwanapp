@@ -423,6 +423,7 @@ export function ClaimScreen({
           call,
           channel,
           onProgress,
+          reading: () => busy.current || bitNow.current,
           busy: () => busy.current || bitNow.current || Date.now() - touched.current < PHONE_BUSY_MS,
           fresh: () => freshNow.current(),
           prepare: () => tellPhoneCodes.current(),

@@ -74,9 +74,16 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
   let asked = 0
   let statedAt = 0
   /** 숫자나 채우기에 답이 없어 상태를 되묻는 중: 무엇에 답이 없었나 */
-  let missing: { about: 'erpNums' } | { about: 'erpFill'; span: Span } | null = null
+  let missing: { about: 'erpNums' } | { about: 'erpFill'; span: Span; id: string } | null = null
   /** [다른 날 채우기]로 닫은 결과(같은 것을 다시 띄우지 않는다) */
   let closedEnd: number | null = null
+  /** 이 화면이 보고 있는 채우기의 쪽지: 시킨 것(답을 기다리거나 되묻는 중) 또는 보이는 진행. 다른 쪽지의 진행 · 결과를 제 것으로 보이지 않게 */
+  const tracked = (): string | null => {
+    const { page, waiting } = view
+    if (page.kind === 'run') return page.run.id
+    if (missing?.about === 'erpFill') return missing.id
+    return waiting === 'erpFill' && page.kind === 'nums' ? page.nums.id : null
+  }
   /** 서버를 못 읽어 번호를 보이고 있다: 다시 읽히면 지운다 */
   let offline = false
 
@@ -149,21 +156,24 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
     update({ page: { kind: 'end', end }, waiting: null, error: null })
   }
   /** 채웠는지 알 길이 없다(AC-19405.5) */
-  const showLost = ({ from, to }: Span) => showEnd({ at: now(), from, to, days: 0, blank: 0, report: null })
+  const showLost = (id: string, { from, to }: Span) => showEnd({ id, at: now(), from, to, days: 0, blank: 0, report: null })
 
   function stateCame(say: Extract<PcSay, { k: 'erpState' }>) {
     const { institution, hospital, run, end } = say
     const waited = view.waiting === 'erp'
     const lost = missing
+    const mine = tracked()
+    // 처음 물음에 답을 못 받았으면 저절로 다시 물어 온 이 답이 이어 볼 것이다
+    const first = view.info === null
     missing = null
     view = { ...view, info: { institution, hospital, code: say.code === null ? null : codeOf(say.code) } }
-    if (run) return showRun(run)
-    const fresh = end !== null && end.at !== closedEnd && now() - end.at < KEEP_END_MS
+    if (run && (mine === null || run.id === mine)) return showRun(run)
     const { page } = view
-    // 하던 채우기가 PC에 없다: 끝났으면 그 결과, 아니면 모름
-    if (page.kind === 'run') return end ? showEnd(end) : showLost(page.run)
-    if (lost?.about === 'erpFill') return fresh ? showEnd(end) : showLost(lost.span)
-    if (waited && lost === null && fresh) return showEnd(end)
+    // 하던 채우기를 PC가 하고 있지 않다: 그 쪽지의 결과가 있으면 그것, 아니면 모름
+    const span = page.kind === 'run' ? page.run : lost?.about === 'erpFill' ? lost.span : null
+    if (mine !== null && span !== null) return end?.id === mine ? showEnd(end) : showLost(mine, span)
+    const fresh = end !== null && end.at !== closedEnd && now() - end.at < KEEP_END_MS
+    if ((waited || first) && lost === null && fresh) return showEnd(end)
     // 숫자에는 답이 없었는데 상태에는 답한다: PC가 다른 일로 바쁘다
     update({ waiting: waited ? null : view.waiting, error: lost ? 'E-PHONE-BUSY' : null })
   }
@@ -183,17 +193,22 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
         return stateCame(say)
       case 'erpNums': {
         const { page } = view
-        // 기다리던 기간의 숫자만 받는다
+        // 기다리던 바로 그 기간의 숫자만 받는다(같은 짝을 쓰는 다른 화면이 부른 것일 수 있다)
         if (view.waiting !== 'erpNums' || page.kind !== 'home' || page.span === null) return
         const { span } = page
+        if (say.from !== span.from || say.to !== span.to) return
         const nums = numbersOf(say)
-        if (!nums || nums.days.some(({ date }) => date < span.from || date > span.to)) return
+        if (!nums) return
         return update({ page: { kind: 'nums', span, nums }, waiting: null, error: null })
       }
       case 'erpRun':
-        return showRun(say.run)
-      case 'erpEnd':
-        return showEnd(say.end)
+      case 'erpEnd': {
+        const mine = tracked()
+        if (mine !== null && mine !== (say.k === 'erpRun' ? say.run : say.end).id) return
+        if (say.k === 'erpRun') return showRun(say.run)
+        // 상태 답으로 이미 보고 닫은 결과가 뒤따라 온 것이다
+        return say.end.at === closedEnd ? undefined : showEnd(say.end)
+      }
       case 'error':
         return failed(say)
       default: // 청구메모 글은 이 화면의 것이 아니다
@@ -218,8 +233,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
   /** 보낸 것에 한도 안에 답이 없다. 숫자 · 채우기는 PC가 새 화면인지 상태로 먼저 알아본다 */
   function overdue(about: ErpAsking) {
     const { page } = view
-    const span = page.kind === 'home' || page.kind === 'nums' ? page.span : null
-    const probe = about === 'erpNums' ? { about } : about === 'erpFill' && span ? { about, span } : null
+    const probe = about === 'erpNums' ? { about } : about === 'erpFill' && page.kind === 'nums' ? { about, span: page.span, id: page.nums.id } : null
     view = { ...view, waiting: null }
     if (probe) {
       missing = probe
@@ -292,7 +306,9 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
   return {
     start, home, load, fill,
     /** [멈추기]: 끝 결과가 올 때까지 기다린다 */
-    stop: () => void ask({ k: 'erpStop' }),
+    stop() {
+      if (view.page.kind === 'run') void ask({ k: 'erpStop', id: view.page.run.id })
+    },
     /** [다시 확인] */
     recheck: () => void ask({ k: 'erp' }),
     /** 로그인 안내의 [다시 하기]: 같은 날 숫자를 다시 부른다(AC-19405.6) */

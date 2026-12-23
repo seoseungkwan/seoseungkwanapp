@@ -15,8 +15,8 @@ export type NumSection = NumGroup & { subs: NumGroup[] }
 export type NumTile = { name: string; value: string | null; unit: string }
 /** filled = 값이 있는 칸 수. 진료 0건(zero)인 날은 채우지 않으므로 늘 0 */
 export type DayNums = { date: string; zero: boolean; tiles: NumTile[]; sections: NumSection[]; filled: number; warns: string[] }
-/** job = 서명할 쪽지 글 */
-export type ErpNumbers = { job: string; hospital: string; days: DayNums[]; notes: string[] }
+/** id = 쪽지 이름표(진행 · 결과가 이 쪽지 것인지 가린다), job = 서명할 쪽지 글 */
+export type ErpNumbers = { id: string; job: string; hospital: string; days: DayNums[]; notes: string[] }
 
 const JOURNAL_2 = '업무일지 2'
 const FIELDS = '운영 지표'
@@ -78,6 +78,7 @@ export function numbersOf(say: Extract<PcSay, { k: 'erpNums' }>): ErpNumbers | n
   const job = readErpJob(say.job)
   if (job === null) return null
   return {
+    id: job.id,
     job: say.job,
     hospital: job.hospital,
     days: job.days.map(({ date, zero, values }, i) =>

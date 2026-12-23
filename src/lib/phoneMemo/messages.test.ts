@@ -118,14 +118,14 @@ const JOB = {
   cells: [{ j: 1, box: '환자현황', row: '신환' }, { j: 2, field: '예약 부도' }],
   days: [{ date: '2026-12-20', zero: true, values: [null, null] }, { date: '2026-12-21', zero: false, values: ['12', null] }],
 }
-const NUMS = { k: 'erpNums', job: JSON.stringify(JOB), whys: [[null, null], [null, 'unpicked']], warns: [{ date: '2026-12-21', text: '치료재료 중 ERP 줄에 넣지 않은 것: 도수치료 12,000원' }], notes: ['예약은 비트 메모 번호로 셌어요.'] }
-const RUN = { from: '2026-12-20', to: '2026-12-21', days: 1, i: 1, of: 1, day: '2026-12-21', step: 'fill' }
+const NUMS = { k: 'erpNums', from: '2026-12-20', to: '2026-12-21', job: JSON.stringify(JOB), whys: [[null, null], [null, 'unpicked']], warns: [{ date: '2026-12-21', text: '치료재료 중 ERP 줄에 넣지 않은 것: 도수치료 12,000원' }], notes: ['예약은 비트 메모 번호로 셌어요.'] }
+const RUN = { id: 'perp-1', from: '2026-12-20', to: '2026-12-21', days: 1, i: 1, of: 1, day: '2026-12-21', step: 'fill' }
 const REPORT = { s: 'done', days: 1, cells: 111, skipped: 0, failed: 0, missed: 0, why: 'none' }
-const END = { at: 1766400000000, from: '2026-12-20', to: '2026-12-21', days: 1, blank: 20, report: REPORT }
+const END = { id: 'perp-1', at: 1766400000000, from: '2026-12-20', to: '2026-12-21', days: 1, blank: 20, report: REPORT }
 const FILL = { k: 'erpFill', h: 'a'.repeat(64), at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG }
 
 describe('AC-19402.4 · AC-19403.2 폰 → PC ERP 글 모양', () => {
-  it.each([[{ k: 'erp' }], [{ k: 'erpNums', from: '2026-12-01', to: '2026-12-31' }], [{ k: 'erpNums', from: '2026-12-23', to: '2026-12-23' }], [FILL], [{ k: 'erpStop' }]])('AC-19403.2 맞는 모양 %j을 그대로 읽는다', (value) => {
+  it.each([[{ k: 'erp' }], [{ k: 'erpNums', from: '2026-12-01', to: '2026-12-31' }], [{ k: 'erpNums', from: '2026-12-23', to: '2026-12-23' }], [FILL], [{ k: 'erpStop', id: 'perp-1' }]])('AC-19403.2 맞는 모양 %j을 그대로 읽는다', (value) => {
     expect(readPhoneAsk(value)).toEqual(value)
   })
 
@@ -141,7 +141,10 @@ describe('AC-19402.4 · AC-19403.2 폰 → PC ERP 글 모양', () => {
     [{ ...FILL, nonce: 'x' }],
     [{ ...FILL, sig: 'x' }],
     [{ ...FILL, job: '{}' }],
-    [{ k: 'erpStop', now: true }],
+    [{ k: 'erpStop', id: 'perp-1', now: true }],
+    [{ k: 'erpStop' }],
+    [{ k: 'erpStop', id: '' }],
+    [{ k: 'erpStop', id: 'x'.repeat(65) }],
   ])('AC-19403.2 틀린 모양 %j는 null이다', (value) => {
     expect(readPhoneAsk(value)).toBeNull()
   })
@@ -176,6 +179,10 @@ describe('AC-19402.4 PC → 폰 ERP 글 모양', () => {
     ['값이 있는 칸에 까닭', { ...NUMS, whys: [[null, null], ['unpicked', null]] }],
     ['쪽지에 없는 날의 확인', { ...NUMS, warns: [{ date: '2026-12-22', text: 'x' }] }],
     ['모르는 칸', { ...NUMS, patients: [] }],
+    ['숫자 기간 없음', { ...NUMS, from: undefined }],
+    ['숫자 기간 밖의 날', { ...NUMS, from: '2026-12-21' }],
+    ['진행 이름표 없음', { k: 'erpRun', run: { ...RUN, id: undefined } }],
+    ['결과 이름표 없음', { k: 'erpEnd', end: { ...END, id: '' } }],
     ['진행 단계', { k: 'erpRun', run: { ...RUN, step: 'other' } }],
     ['진행 차례', { k: 'erpRun', run: { ...RUN, i: 2 } }],
     ['진행 날짜', { k: 'erpRun', run: { ...RUN, day: '12월 21일' } }],
@@ -191,7 +198,7 @@ describe('AC-19402.4 PC → 폰 ERP 글 모양', () => {
 
   it('AC-19402.4 한 번에 31일 쪽지까지 읽고 32일은 읽지 않는다', () => {
     const days = (n: number) => Array.from({ length: n }, (_, i) => ({ date: new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10), zero: false, values: ['1', null] }))
-    const nums = (n: number) => ({ ...NUMS, job: JSON.stringify({ ...JOB, days: days(n) }), whys: Array(n).fill([null, 'unpicked']), warns: [] })
+    const nums = (n: number) => ({ ...NUMS, from: '2026-11-01', to: '2026-12-01', job: JSON.stringify({ ...JOB, days: days(n) }), whys: Array(n).fill([null, 'unpicked']), warns: [] })
     expect(readPcSay(nums(31))).not.toBeNull()
     expect(readPcSay(nums(32))).toBeNull()
   })
