@@ -14,7 +14,7 @@ const title = 'text-small font-semibold text-ink'
 export const hasExtra = (extra: VisitExtra | undefined): extra is VisitExtra => extra !== undefined
 
 /** 처방코드 하나의 특정내역 글. 칸 밖을 누르면 알린다(AC-18502.2). 문구가 있는 처방이면 만든 글이 미리 들어 있다(AC-18511.4) */
-function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: boolean; onNote(code: string, text: string): void; onRemake(code: string): void }) {
+function NoteBox({ note, locked, phone, onNote, onRemake }: { note: ExtraNote; locked: boolean; phone: boolean; onNote(code: string, text: string): void; onRemake?(code: string): void }) {
   /** 쓰는 중인 글. 그 글이 저장되어 오면 비우고 저장된 글을 보인다. 그사이 더 썼으면 쓰던 글을 남긴다 */
   const [draft, setDraft] = useState<string | null>(null)
   useEffect(() => setDraft((now) => (now !== null && cleanNote(now) === note.text ? null : now)), [note.text])
@@ -32,7 +32,7 @@ function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: 
       <label htmlFor={id} className="text-small text-ink-2">
         <b className="font-semibold text-ink">{note.code}</b> {note.name}
       </label>
-      {note.inBit !== undefined && state !== 'none' && (
+      {!phone && note.inBit !== undefined && state !== 'none' && (
         <div className="flex flex-col gap-0.5 rounded-control border border-line bg-surface px-2 py-1.5 text-caption text-ink-2">
           <i className="font-medium not-italic text-muted">비트에 있는 글</i>
           <span className="whitespace-pre-wrap break-words">{note.inBit}</span>
@@ -44,30 +44,34 @@ function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: 
         value={value}
         rows={Math.max(2, value.split('\n').length)}
         readOnly={locked}
-        className={`${ds.input} resize-y`}
-        onChange={(event) => setDraft(event.target.value)}
+        autoComplete={phone ? 'off' : undefined}
+        spellCheck={phone ? false : undefined}
+        aria-invalid={phone ? size.over : undefined}
+        className={phone ? `${ds.input.replace('max-md:h-11 ', '')} resize-y` : `${ds.input} resize-y`}
+        // 폰에서는 상위 편집 화면이 초안을 갖고 [저장]으로 한 번에 보낸다.
+        onChange={(event) => phone ? onNote(note.code, event.target.value) : setDraft(event.target.value)}
         onBlur={() => {
           if (locked || draft === null) return
           if (cleanNote(draft) === note.text) setDraft(null)
           else onNote(note.code, draft)
         }}
       />
-      {state === 'same' && (
+      {!phone && state === 'same' && (
         <p className="flex items-center gap-1 text-small text-positive">
           <Icon name="check" size={12} />
           <span>비트에 들어 있어요</span>
         </p>
       )}
-      {state === 'other' && <p className="text-small text-warning">{sent ? '앞서 넣은 글이 비트에서 바뀌었어요. 다시 넣으려면 글을 고쳐 주세요.' : '비트에 다른 글이 있어요. 비트에 입력하면 이 글로 바뀌고, 원래 글은 이 PC 기록에 남아요.'}</p>}
-      {state === 'none' && sent && (
+      {!phone && state === 'other' && <p className="text-small text-warning">{sent ? '앞서 넣은 글이 비트에서 바뀌었어요. 다시 넣으려면 글을 고쳐 주세요.' : '비트에 다른 글이 있어요. 비트에 입력하면 이 글로 바뀌고, 원래 글은 이 PC 기록에 남아요.'}</p>}
+      {!phone && state === 'none' && sent && (
         <p className="flex items-center gap-1 text-small text-positive">
           <Icon name="check" size={12} />
           <span>비트에 넣었어요</span>
         </p>
       )}
-      {holes.length > 0 && <p className="text-small text-warning">{holes.join(' · ')}을 채워 주세요. 채우기 전에는 비트에 넣지 않아요.</p>}
-      {note.auto && kept && state === 'none' && !sent && holes.length === 0 && <p className="text-small text-positive">문구로 만든 글이에요. 고칠 수 있어요.</p>}
-      {remake && (
+      {!phone && holes.length > 0 && <p className="text-small text-warning">{holes.join(' · ')}을 채워 주세요. 채우기 전에는 비트에 넣지 않아요.</p>}
+      {!phone && note.auto && kept && state === 'none' && !sent && holes.length === 0 && <p className="text-small text-positive">문구로 만든 글이에요. 고칠 수 있어요.</p>}
+      {remake && onRemake && (
         <button
           type="button"
           aria-label={`${note.code} ${remake}`}
@@ -81,7 +85,7 @@ function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: 
           {remake}
         </button>
       )}
-      {size.over ? (
+      {phone ? null : size.over ? (
         <p role="alert" className={ds.fieldError}>
           {MAX_NOTE_CHARS}자(한글 2바이트로 {MAX_NOTE_BYTES}바이트)까지예요. 지금 {size.chars}자 · {size.bytes}바이트라 비트에 보내지 않아요.
         </p>
@@ -96,7 +100,7 @@ function NoteBox({ note, locked, onNote, onRemake }: { note: ExtraNote; locked: 
   )
 }
 
-function PickRow({ pick, locked, full, onPick }: { pick: ExtraPick; locked: boolean; full: boolean; onPick(code: string, on: boolean): void }) {
+function PickRow({ pick, locked, full, phone, onPick }: { pick: ExtraPick; locked: boolean; full: boolean; phone: boolean; onPick(code: string, on: boolean): void }) {
   const off = locked || pick.more === true || pick.sent === true || (full && !pick.on)
   return (
     <li>
@@ -108,15 +112,15 @@ function PickRow({ pick, locked, full, onPick }: { pick: ExtraPick; locked: bool
         <span className="min-w-0 break-words">
           <b className="font-semibold">{pick.code}</b> {pick.name}
           {pick.n > 0 && <span className="text-muted"> · 우리 의원 {pick.n}번</span>}
-          {pick.more && <span className="text-muted"> · 세부 코드로 넣으세요</span>}
-          {pick.sent && <span className="font-medium text-positive"> · 넣었어요</span>}
+          {!phone && pick.more && <span className="text-muted"> · 세부 코드로 넣으세요</span>}
+          {!phone && pick.sent && <span className="font-medium text-positive"> · 넣었어요</span>}
         </span>
       </label>
     </li>
   )
 }
 
-function DxBox({ picks, locked, today, onPick }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; onPick(code: string, on: boolean): void | Promise<void> }) {
+function DxBox({ picks, locked, today, phone, onPick }: { picks: readonly ExtraPick[]; locked: boolean; today: boolean; phone: boolean; onPick(code: string, on: boolean): void | Promise<void> }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   /** 방금 적어 넣은 코드: 답을 받고도 목록에 없으면 그 까닭을 보인다(AC-18503.4) */
@@ -142,32 +146,36 @@ function DxBox({ picks, locked, today, onPick }: { picks: readonly ExtraPick[]; 
       <p className="text-small font-medium text-ink">환자에게 실제로 있는 상병일 때만 고르세요.</p>
       {today && <p className="rounded-control bg-warning-soft px-2 py-1.5 text-small text-warning">오늘 진료라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>}
       {picks.length === 0 ? (
-        <p className="text-small text-ink-2">추천할 상병이 없어요. 넣을 상병이 있으면 코드를 적어 주세요.</p>
+        !phone && <p className="text-small text-ink-2">추천할 상병이 없어요. 넣을 상병이 있으면 코드를 적어 주세요.</p>
       ) : (
         <ul className="flex list-none flex-col gap-1.5">
           {picks.map((pick) => (
-            <PickRow key={pick.code} pick={pick} locked={locked} full={full} onPick={(code, on) => void onPick(code, on)} />
+            <PickRow key={pick.code} pick={pick} locked={locked} full={full} phone={phone} onPick={(code, on) => void onPick(code, on)} />
           ))}
         </ul>
       )}
       <form onSubmit={(event) => void add(event)} className="flex items-center gap-2">
-        <input type="text" aria-label="상병 코드" placeholder="예: M5456" autoComplete="off" className={ds.input} value={text} disabled={locked} onChange={(event) => setText(event.target.value)} />
+        <input type="text" aria-label="상병 코드" placeholder="예: M5456" autoComplete="off" aria-invalid={phone ? !!error : undefined}
+          className={ds.input} value={text} disabled={locked} onChange={(event) => {
+            setText(event.target.value)
+            if (phone) setError(null)
+          }} />
         <button type="submit" className={`${ds.button.secondarySmall} shrink-0`} disabled={locked || full}>
           코드 넣기
         </button>
       </form>
-      {error && (
+      {!phone && error && (
         <p role="alert" className={ds.fieldError}>
           {error}
         </p>
       )}
-      {asked !== null && !picks.some((pick) => pick.code === asked) && <p className="text-small text-warning">{asked}: 이미 그날 상병에 있거나 지금 넣을 수 없는 코드라 더하지 않았어요.</p>}
-      {full && <p className={ds.help}>한 사람에게 한 번에 {MAX_EXTRA_DX}개까지 넣어요.</p>}
+      {!phone && asked !== null && !picks.some((pick) => pick.code === asked) && <p className="text-small text-warning">{asked}: 이미 그날 상병에 있거나 지금 넣을 수 없는 코드라 더하지 않았어요.</p>}
+      {!phone && full && <p className={ds.help}>한 사람에게 한 번에 {MAX_EXTRA_DX}개까지 넣어요.</p>}
     </div>
   )
 }
 
-export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onRemake, onPick }: {
+export function ExtraBoxes({ name, extra, manual, today, locked, phone = false, onNote, onRemake, onPick }: {
   name: string
   extra: VisitExtra
   /** 같은 날 진료가 여럿이라(또는 도우미가 그렇다고 해서) 비트에서 직접 넣어야 하는 사람(AC-18505.2) */
@@ -176,9 +184,11 @@ export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onRemak
   today: boolean
   /** 비트에 입력하는 중 */
   locked: boolean
+  /** 폰 ④-2는 작업 파일에 바로 쓰지 않고 [저장] 전까지 화면에서만 고친다. */
+  phone?: boolean
   onNote(code: string, text: string): void
   /** [문구로 다시 만들기] · [문구로 바꾸기] */
-  onRemake(code: string): void
+  onRemake?(code: string): void
   /** 고르거나 뺀다. 답을 받은 뒤 끝나는 약속이면 [코드 넣기]가 그때 결과를 본다 */
   onPick(code: string, on: boolean): void | Promise<void>
 }) {
@@ -189,14 +199,14 @@ export function ExtraBoxes({ name, extra, manual, today, locked, onNote, onRemak
         <div role="group" aria-label="특정내역 메모" className={boxClass}>
           <b className={title}>특정내역 메모</b>
           {extra.notes.map((note) => (
-            <NoteBox key={note.code} note={note} locked={locked} onNote={onNote} onRemake={onRemake} />
+            <NoteBox key={note.code} note={note} locked={locked} phone={phone} onNote={onNote} onRemake={onRemake} />
           ))}
         </div>
       )}
       {extra.medicaid ? (
         <p className={`${boxClass} text-small text-ink-2`}>보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.</p>
       ) : (
-        <DxBox picks={extra.picks} locked={locked} today={today} onPick={onPick} />
+        <DxBox picks={extra.picks} locked={locked} today={today} phone={phone} onPick={onPick} />
       )}
     </section>
   )

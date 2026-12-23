@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -17,13 +17,14 @@ import { ClaimScreen, type DatePick } from '../ClaimScreen'
 import { STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
+import { PhoneMemo } from '../phone/mobile/PhoneMemo'
 import { useBridge } from '../useBridge'
 import { BusyCard, claimSetupHref, type ClaimWhy } from './SetupAlert'
 
 // /claim 입구 (precheck REQ-006·REQ-013, ui-90 REQ-413, design.md '청구 (TASK-10)', 시안 docs/mockups/ui-90/app/gen.py claim_body·BUSY).
 // 다른 PC에서 보는 건수(precheck AC-019.5)는 OutsideCounts가 아래 두 자리에 들어간다. ui-90 화면이 목업 화면 11보다 앞서므로 h1·안내·단추는 그대로다.
 // - 확장이 있는 PC 크롬인데 연결이 안 됐으면 비트 PC 연결(/claim/setup)이 먼저 나온다(목업 화면 1 "연결이 안 된 채로 청구 탭을 열면")
-// - 확장 없는 곳·휴대폰이면 "이 PC에서는 청구 점검을 열 수 없어요"(ClaimOffline, AC-013.8). 이때는 Worker를 만들지 않는다
+// - 확장 없는 PC는 ClaimOffline(AC-013.8), 좁은 터치 화면은 폰 청구메모(AC-19113.1). 둘 다 아래에 건수를 둔다
 // - 연결됐으면 청구 화면(ClaimScreen). 통로와 번호 칸은 Worker 하나를 함께 쓴다
 // - 다른 창에서 작업 중이면 카드 그대로. [건수만 보기]를 누르면 그 자리에서 건수와 "건수만 볼 수 있어요"(design.md '시안과 다른 점' 7)
 // claim-learn(REQ-9313·REQ-9315): 옮길 때 까닭을 주소에 싣고(?from=claim&why=…, 연결 화면이 띠로 보인다), 연결을 확인하는 동안 제목 아래 한 줄을 보인다.
@@ -63,13 +64,43 @@ const checkingLine = <p className="text-small text-muted">이 PC 연결을 확�
 // 건수 위 글 줄: small muted, 사이 8 · 줄 사이 6(시안 .cl-other gap 6px 8px)
 const chipLine = 'flex flex-wrap items-center gap-x-2 gap-y-1.5 text-small text-muted'
 
-// 확장 없는 곳·휴대폰(시안 claim_body): h1 → 점 목록 둘 → [이 PC를 비트 PC로 연결] → 위 1px line 아래 건수 줄 → 건수(AC-019.5).
+const coarsePointer = '(pointer: coarse)'
+export function isPhoneScreen() {
+  return typeof window !== 'undefined' && window.innerWidth < 768 && window.matchMedia?.(coarsePointer).matches === true
+}
+
+function watchScreen(change: () => void) {
+  const pointer = window.matchMedia?.(coarsePointer)
+  window.addEventListener('resize', change)
+  pointer?.addEventListener?.('change', change)
+  return () => {
+    window.removeEventListener('resize', change)
+    pointer?.removeEventListener?.('change', change)
+  }
+}
+
+function WithoutHelper() {
+  const phone = useSyncExternalStore(watchScreen, isPhoneScreen, () => false)
+  const readOnly = useReadOnly()
+  return (
+    <div className="max-w-150 pt-2">
+      {phone ? !readOnly && <PhoneMemo /> : <ClaimOffline />}
+      <p className={`${chipLine} mt-8 border-t border-line pt-4`}>
+        <span>다른 PC에서는 건수만 볼 수 있어요</span>
+      </p>
+      <div className="mt-3">
+        <OutsideCounts />
+      </div>
+    </div>
+  )
+}
+
+// 확장 없는 PC(시안 claim_body): h1 → 점 목록 둘 → [이 PC를 비트 PC로 연결] → 위 1px line 아래 건수 줄 → 건수(AC-019.5).
 // 건수는 600px 자리 안에 둔다: 네 칸 표가 그 폭에 들어가 윗부분과 폭을 맞춘다.
 // 안내 글자와 점 사이 간격은 준비 중 화면과 같다.
 function ClaimOffline() {
   return (
-    // 최대 폭 600px(시안 .cl), 위 8
-    <div className="max-w-150 pt-2">
+    <>
       <PageHeadline>이 PC에서는 청구 점검을 열 수 없어요</PageHeadline>
       <ul className="mt-4 flex flex-col gap-2">
         {['환자 정보와 삭감 경고는 비트 PC(비트가 깔린 의원 PC)에서만 보여요.', '이 PC는 아직 비트 PC로 연결되지 않았어요.'].map((line) => (
@@ -87,14 +118,7 @@ function ClaimOffline() {
           <Icon name="arrow" size={16} className="transition group-hover:translate-x-0.5" />
         </Link>
       </div>
-      {/* 위 32 + 1px line + 16 */}
-      <p className={`${chipLine} mt-8 border-t border-line pt-4`}>
-        <span>다른 PC에서는 건수만 볼 수 있어요</span>
-      </p>
-      <div className="mt-3">
-        <OutsideCounts />
-      </div>
-    </div>
+    </>
   )
 }
 
@@ -194,7 +218,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
       <div className={frameClass}>
         <div className="flex justify-end">{fileBar}</div>
         <ClaimNav current="/claim" />
-        <ClaimOffline />
+        <WithoutHelper />
       </div>
     )
 

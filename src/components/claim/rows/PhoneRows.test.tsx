@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import ts from 'typescript'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
+import type { VisitExtra } from '@/types/precheck'
+import { PhoneCard, PhoneDoneRow, PhoneEdit } from './PhoneRows'
+
+afterEach(cleanup)
+
+// 시안 ④ · ④-2의 가상 진료. 차트 글은 [차트 보기]를 눌렀을 때만 보인다.
+const extra: VisitExtra = {
+  medicaid: false,
+  notes: [{ code: 'MM421', name: '체외충격파', text: 'Rt shoulder calcific tendinitis' }],
+  picks: [
+    { code: 'M7531', name: '어깨의 석회성 건염', n: 41, on: true },
+    { code: 'M7510', name: '회전근개 증후군', n: 17, on: false },
+  ],
+}
+const item: PhoneItem = {
+  id: 'a'.repeat(64), c: 'b'.repeat(64), name: '이○영', date: '2025-12-22',
+  rx: '충격파 · 물리치료', memo: 'Rt shoulder ESWT 시행\n석회성건염 F/U',
+  only: false, on: false, today: false, manual: false, extra,
+  warns: ['충격파는 같은 부위 한 달에 3번째예요. 메모에 까닭을 적어 주세요.'],
+  chart: [{ kind: 'subj', text: '가상 오른쪽 어깨 통증' }, { kind: 'plan', text: '가상 재진 계획' }],
+}
+
+const button = (name: string) => screen.getByRole('button', { name })
+function edit(over: Partial<PhoneItem> = {}) {
+  const actions = { onSave: vi.fn(), onCancel: vi.fn() }
+  render(<PhoneEdit item={{ ...item, ...over }} {...actions} />)
+  return actions
+}
+
+describe('④ 메모 카드', () => {
+  it('AC-19107.2 가린 이름 · 월일 · 처방 · 메모만 보이고 메모를 누르면 고치기를 알린다', () => {
+    const onEdit = vi.fn()
+    const onToggle = vi.fn()
+    const { container } = render(<PhoneCard item={item} on={false} onEdit={onEdit} onToggle={onToggle} />)
+    expect(screen.getByText('이○영')).toBeTruthy()
+    expect(screen.getByText('12/22')).toBeTruthy()
+    expect(screen.getByText('충격파 · 물리치료')).toBeTruthy()
+    const memo = screen.getByText(item.memo, { normalizer: (text) => text })
+    for (const hidden of [item.id, item.c, ...item.chart.map((line) => line.text)]) {
+      expect(container.textContent).not.toContain(hidden)
+    }
+    fireEvent.click(memo)
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onToggle).not.toHaveBeenCalled()
+  })
+
+  it('AC-19107.3 경고 줄의 스위치는 고치기를 열지 않고 부모가 준 켜짐 값을 따른다', () => {
+    const actions = { onToggle: vi.fn(), onEdit: vi.fn() }
+    const card = (on: boolean) => <PhoneCard item={item} on={on} {...actions} />
+    const { rerender } = render(card(false))
+    expect(screen.getByText('⚠ 규칙 경고가 있어 꺼 두었어요. 눌러서 경고를 보고 고쳐 주세요.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: /이○영/, checked: false }))
+    expect(actions.onToggle).toHaveBeenCalledTimes(1)
+    expect(actions.onEdit).not.toHaveBeenCalled()
+    rerender(card(true))
+    expect(screen.getByRole('switch', { name: /이○영/, checked: true })).toBeTruthy()
+  })
+
+  it('AC-19107.4 특정내역과 고른 상병은 있는 것만 센다. 청구메모를 이미 넣은 줄에는 별도 안내가 있다', () => {
+    const card = (fields: VisitExtra, only = false) => (
+      <PhoneCard item={{ ...item, extra: fields, only, memo: only ? '' : item.memo }} on={false} onEdit={vi.fn()} onToggle={vi.fn()} />
+    )
+    const { rerender } = render(card(extra))
+    expect(screen.getByText('특정내역 1 · 상병 1')).toBeTruthy()
+    rerender(card({ ...extra, picks: [extra.picks[1]] }, true))
+    expect(screen.getByText('특정내역 1')).toBeTruthy()
+    expect(screen.getByText('청구메모는 비트에 넣었어요 · 특정내역 · 상병만 넣어요')).toBeTruthy()
+    rerender(card({ ...extra, notes: [] }))
+    expect(screen.getByText('상병 1')).toBeTruthy()
+    rerender(card({ medicaid: false, notes: [], picks: [] }))
+    expect(screen.queryByText(/특정내역|상병/)).toBeNull()
+  })
+})
+
+describe('④-2 메모 고치기', () => {
+  it('AC-19108.1 경고 · 청구메모 · PC의 특정내역 메모와 넣을 상병 칸을 보이고 차트는 그 자리에서 펼친다', () => {
+    edit()
+    expect(screen.getByText('이○영 · 12월 22일')).toBeTruthy()
+    expect(screen.getByText('충격파 · 물리치료')).toBeTruthy()
+    expect(screen.getByText('⚠ 규칙 경고')).toBeTruthy()
+    expect(screen.getByText('충격파는 같은 부위 한 달에 3번째예요. 메모에 까닭을 적어 주세요.')).toBeTruthy()
+    expect(screen.getByText('청구메모')).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: '청구메모' }) as HTMLTextAreaElement).value).toBe(item.memo)
+    const notes = within(screen.getByRole('group', { name: '특정내역 메모' }))
+    expect(notes.getByText('특정내역 메모')).toBeTruthy()
+    expect(notes.getByText('MM421').closest('label')?.textContent).toBe('MM421 체외충격파')
+    expect((notes.getByRole('textbox', { name: 'MM421 특정내역 메모' }) as HTMLTextAreaElement).value).toBe('Rt shoulder calcific tendinitis')
+    const picks = within(screen.getByRole('group', { name: '넣을 상병' }))
+    expect(picks.getByText('넣을 상병')).toBeTruthy()
+    expect(picks.getByText('환자에게 실제로 있는 상병일 때만 고르세요.')).toBeTruthy()
+    expect(picks.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'M7531 어깨의 석회성 건염 · 우리 의원 41번',
+      'M7510 회전근개 증후군 · 우리 의원 17번',
+    ])
+    expect(picks.getByRole('checkbox', { name: 'M7531 어깨의 석회성 건염', checked: true })).toBeTruthy()
+    expect(picks.getByRole('checkbox', { name: 'M7510 회전근개 증후군', checked: false })).toBeTruthy()
+    expect(picks.getByPlaceholderText('예: M5456')).toBeTruthy()
+    expect(button('코드 넣기')).toBeTruthy()
+    expect(screen.getByText('고친 글은 그 PC에 저장돼요. PC 청구 탭에도 그대로 보여요.')).toBeTruthy()
+    expect(button('저장')).toBeTruthy()
+    expect(button('취소')).toBeTruthy()
+    for (const line of item.chart) expect(screen.queryByText(line.text)).toBeNull()
+    fireEvent.click(button('차트 보기 ▾'))
+    for (const line of item.chart) expect(screen.getByText(line.text)).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: '청구메모' })).toBeTruthy()
+  })
+
+  it('AC-19108.2 특정내역을 고치고 상병을 빼면 저장할 때 바뀐 두 칸만 알린다', () => {
+    const { onSave } = edit({ warns: [] })
+    expect(screen.queryByText('⚠ 규칙 경고')).toBeNull()
+    const note = screen.getByRole('textbox', { name: 'MM421 특정내역 메모' })
+    fireEvent.change(note, { target: { value: 'Rt shoulder' } })
+    fireEvent.blur(note)
+    fireEvent.click(screen.getByRole('checkbox', { name: /^M7531 / }))
+    expect(onSave).not.toHaveBeenCalled()
+    fireEvent.click(button('저장'))
+    expect(onSave.mock.calls).toStrictEqual([[{
+      notes: [{ code: 'MM421', text: 'Rt shoulder' }],
+      picks: [{ code: 'M7531', on: false }],
+    }]])
+  })
+
+  it('AC-19108.3 보호환자에게는 특정내역만 고치게 하고 상병 칸 대신 PC와 같은 안내를 보인다', () => {
+    edit({ extra: { ...extra, medicaid: true, picks: [] } })
+    expect(screen.getByText('보호환자라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.')).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: 'MM421 특정내역 메모' }) as HTMLTextAreaElement).readOnly).toBe(false)
+    expect(screen.queryByRole('group', { name: '넣을 상병' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '코드 넣기' })).toBeNull()
+  })
+
+  it('AC-19108.3 오늘 진료는 상병을 직접 넣으라는 안내가 나온다', () => {
+    edit({ today: true })
+    expect(screen.getByText('오늘 진료라 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.')).toBeTruthy()
+  })
+
+  it('AC-19108.3 같은 날 진료가 여럿이면 특정내역과 상병 모두 직접 넣으라고 한다', () => {
+    edit({ manual: true })
+    expect(screen.getByText('같은 날 진료가 여럿이라 특정내역 · 상병은 앱이 넣지 않아요. 비트에서 직접 넣어 주세요.')).toBeTruthy()
+  })
+
+  it('AC-19108.4 고치다가 취소하면 저장 콜백을 부르지 않는다', () => {
+    const { onSave, onCancel } = edit()
+    fireEvent.change(screen.getByRole('textbox', { name: '청구메모' }), { target: { value: item.memo + ', 통증 지속(VAS 6)' } })
+    fireEvent.click(button('취소'))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+})
+
+it('AC-19109.6 끝 줄은 받은 가린 이름 · 월일과 그 사람의 까닭을 보인다', () => {
+  const line: PhoneDoneLine = { id: item.id, name: '정○미', date: '2025-12-22', reason: '비트에 다른 메모가 있어 건너뜀' }
+  const { container, rerender } = render(<PhoneDoneRow line={line} />)
+  expect(screen.getByText('정○미 · 12/22')).toBeTruthy()
+  expect(screen.getByText('비트에 다른 메모가 있어 건너뜀')).toBeTruthy()
+  expect(container.textContent).not.toContain(line.id)
+  rerender(<PhoneDoneRow line={{ ...line, name: '한○우', date: '2025-02-03', reason: '차트를 열지 못함 · PC에서 확인' }} />)
+  expect(screen.getByText('한○우 · 02/03')).toBeTruthy()
+  expect(screen.getByText('차트를 열지 못함 · PC에서 확인')).toBeTruthy()
+  expect(screen.queryByText('비트에 다른 메모가 있어 건너뜀')).toBeNull()
+})
+
+it('AC-19114.2 Phone 줄은 props로만 받으며 서버 · 저장소 · 인증 · 통로 · Worker를 가져오지 않는다', () => {
+  const dir = join(process.cwd(), 'src/components/claim/rows')
+  const files = readdirSync(dir).filter((file) => /^Phone.*\.tsx$/.test(file) && !file.endsWith('.test.tsx'))
+  expect(files).toContain('PhoneRows.tsx')
+  for (const file of files) {
+    const source = readFileSync(join(dir, file), 'utf8')
+    const imports = ts.preProcessFile(source, true, true).importedFiles.map((ref) => ref.fileName)
+    expect(imports.filter((path) => /^@supabase\/|(^|\/)(supabase|services|storage|auth|phoneLink|bridge|workers)(\/|$)/.test(path)), file).toEqual([])
+  }
+})

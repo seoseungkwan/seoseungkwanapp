@@ -5,7 +5,9 @@
 import type { ReactNode } from 'react'
 import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider } from '@/components/shell/viewing'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
+import type { PcSay, PhoneItem } from '@/types/phoneMemo'
 
 const mocks = vi.hoisted(() => ({
   useBridge: vi.fn(),
@@ -17,11 +19,42 @@ const mocks = vi.hoisted(() => ({
 }))
 // Next처럼 같은 router를 늘 돌려준다(옮긴 주소를 본다)
 const router = vi.hoisted(() => ({ replace: (href: string) => mocks.replace(href) }))
+const phone = vi.hoisted(() => ({
+  load: vi.fn(),
+  poll: vi.fn(),
+  open: vi.fn(),
+  tick: undefined as (() => void) | undefined,
+}))
 
 vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('../useBridge', () => ({ useBridge: mocks.useBridge }))
 vi.mock('../claimLoad', () => ({ openClaimChannel: (...args: unknown[]) => mocks.openClaimChannel(...args) }))
-vi.mock('../OutsideCounts', () => ({ OutsideCounts: () => null }))
+vi.mock('../OutsideCounts', () => ({ OutsideCounts: () => <div data-testid="outside-counts" /> }))
+// 입구와 폰 화면은 그대로 두고 열쇠 · 서버 · Worker · 시계만 바꾼다.
+vi.mock('@/lib/phoneLink/keys', () => ({ createPhoneKeys: () => ({ load: phone.load }) }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn() }))
+vi.mock('@/lib/phoneLink/server', async (original) => ({
+  ...await original<typeof import('@/lib/phoneLink/server')>(),
+  createPhoneServer: () => ({
+    readLink: async () => ({ state: 'on', pcSeen: new Date().toISOString() }),
+    poll: phone.poll,
+    send: async () => 1,
+  }),
+}))
+vi.mock('@/workers/phoneClient', async (original) => ({
+  ...await original<typeof import('@/workers/phoneClient')>(),
+  createPhoneClient: () => ({
+    open: phone.open,
+    seal: async () => ({ iv: 'AAECAwQFBgcICQoL', body: 'Ym9keQ==' }),
+    close: vi.fn(),
+  }),
+}))
+vi.mock('@/workers/tickClient', () => ({
+  createTicker: () => ({
+    start(_ms: number, cb: () => void) { phone.tick = cb },
+    stop() { phone.tick = undefined },
+  }),
+}))
 vi.mock('../memoFile/MemoFileBar', () => ({
   MemoFileBar: ({ onSaved }: { onSaved: () => void }) => (
     <button type="button" onClick={onSaved}>
@@ -282,5 +315,100 @@ describe('AC-13005.1 청구 안쪽 메뉴', () => {
       ['/claim/sam', null],
       ['/claim/audit', null],
     ])
+  })
+})
+
+describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
+  const offline = '이 PC에서는 청구 점검을 열 수 없어요'
+  const counts = '다른 PC에서는 건수만 볼 수 있어요'
+
+  function noHelper(width: number, coarse: boolean) {
+    vi.stubGlobal('innerWidth', width)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      media: query,
+      matches: query === '(pointer: coarse)' && coarse,
+    }))
+    mocks.openClaimChannel.mockReturnValue(null)
+    mocks.useBridge.mockReturnValue(bridge(null, 'no-extension'))
+    phone.load.mockReset().mockResolvedValue(null)
+    phone.tick = undefined
+  }
+
+  const entry = (viewing: boolean) => (
+    <ViewingProvider viewing={viewing ? { hospitalId: 'test', name: '가상 의원' } : null}>
+      <ClaimEntry />
+    </ViewingProvider>
+  )
+
+  it('AC-19113.1 너비 767인 터치 화면은 폰 ① 아래에 기존 건수 안내와 OutsideCounts를 둔다', async () => {
+    noHelper(767, true)
+    render(<ClaimEntry />)
+    const connect = await screen.findByRole('button', { name: '이 폰 연결' })
+    expect(screen.getByText('폰으로 청구메모 넣기')).toBeTruthy()
+    expect(screen.queryByText(offline)).toBeNull()
+    expect(screen.queryByRole('link', { name: '이 PC를 비트 PC로 연결' })).toBeNull()
+    const note = screen.getByText(counts)
+    expect(connect.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(note.compareDocumentPosition(screen.getByTestId('outside-counts')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    [1280, false],
+    [768, true],
+    [390, false],
+  ] as const)('AC-19113.2 너비 %i, 터치 %s인 PC에는 기존 연결 안내와 건수만 보인다', async (width, coarse) => {
+    noHelper(width, coarse)
+    render(<ClaimEntry />)
+    expect(await screen.findByText(offline)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '이 PC를 비트 PC로 연결' }).getAttribute('href')).toBe('/claim/setup')
+    expect(screen.getByText(counts)).toBeTruthy()
+    expect(screen.getByTestId('outside-counts')).toBeTruthy()
+    expect(screen.queryByText('폰으로 청구메모 넣기')).toBeNull()
+    expect(screen.queryByRole('button', { name: '이 폰 연결' })).toBeNull()
+  })
+
+  it('AC-19113.3 같은 폰에서 관리자가 다른 의원을 보는 중에는 짝짓기 단추가 없다', async () => {
+    noHelper(390, true)
+    const { rerender } = render(entry(false))
+    expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
+    rerender(entry(true))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '이 폰 연결' })).toBeNull())
+    expect(screen.queryByRole('button', { name: /^(?:\d+명 비트에 )?넣기$/ })).toBeNull()
+    expect(screen.getByTestId('outside-counts')).toBeTruthy()
+  })
+
+  it('AC-19113.3 짝지은 폰에서 확인 창을 연 뒤 관리자 보기로 바뀌면 목록과 확인 창의 넣기 단추가 모두 없다', async () => {
+    noHelper(390, true)
+    const date = '2025-12-22'
+    const item: PhoneItem = {
+      id: 'a'.repeat(64), c: 'b'.repeat(64), name: '박○진', date, rx: 'IA 주사 · 초음파',
+      memo: 'Rt knee IA 시행 (초음파 유도)', only: false, on: true, warns: [], today: false, manual: false, chart: [],
+    }
+    phone.load.mockResolvedValue({ role: 'phone', stage: 'on', link: '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5', key: {}, sign: {} })
+    const now = new Date('2025-12-23T14:13:00+09:00')
+    const online = { state: 'on', otherSeen: now.toISOString(), msgs: [] }
+    phone.poll.mockReset().mockResolvedValue(online)
+    phone.open.mockReset()
+    const reply = async (id: number, say: PcSay) => {
+      phone.poll.mockResolvedValueOnce({ ...online, msgs: [{ id, iv: 'AAECAwQFBgcICQoL', body: 'Ym9keQ==' }] })
+      phone.open.mockResolvedValueOnce(say)
+      await act(async () => { phone.tick?.() })
+    }
+    vi.useFakeTimers({ toFake: ['Date'], now })
+    try {
+      const { rerender } = render(entry(false))
+      await waitFor(() => expect(phone.poll).toHaveBeenCalled())
+      await reply(2, { k: 'state', period: { from: date, to: '2025-12-23' }, institution: '12345678', ready: true })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '12월 22일 메모 불러오기' })) })
+      await reply(3, { k: 'list', day: date, items: [item], counts: { go: 1, check: 0, done: 0 } })
+      fireEvent.click(screen.getByRole('button', { name: '1명 비트에 넣기' }))
+      expect(screen.getByRole('button', { name: '넣기' })).toBeTruthy()
+      rerender(entry(true))
+      await waitFor(() => expect(screen.queryByRole('button', { name: '넣기' })).toBeNull())
+      expect(screen.queryByRole('button', { name: '1명 비트에 넣기' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '이 폰 연결' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
