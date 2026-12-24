@@ -107,7 +107,7 @@ public class TrayUpdateTests
         var tray = pc.Tray();
         Assert.Equal(UpdateStep.Updated, pc.Check(tray));
         Assert.Equal(new[] { UpdateKit.ManifestUrl, UpdateKit.ZipUrl(UpdateKit.Next) }, pc.Site.Asked);
-        Assert.Equal(new[] { "1.2.0 " + UpdateKit.Sha(zip) + " " + zip.Length }, pc.Handed);
+        Assert.Equal(new[] { UpdateKit.Next + " " + UpdateKit.Sha(zip) + " " + zip.Length }, pc.Handed);
         Assert.Equal(1, pc.Exits);
         Assert.False(pc.Rig.Queue.TryStart(_ => { }, TimeSpan.FromMilliseconds(100)));
         using var web = pc.Rig.Paired();
@@ -119,7 +119,7 @@ public class TrayUpdateTests
     public void NotOurs()
     {
         using var pc = new Pc();
-        pc.Site.Release(UpdateKit.Release("1.1.0"), "1.1.0");
+        pc.Site.Release(UpdateKit.Release(UpdateKit.Installed), UpdateKit.Installed);
         var tray = pc.Tray();
         Assert.Equal(UpdateStep.NoUpdate, pc.Check(tray));
         var bit = Encoding.UTF8.GetString(UpdateKit.Manifest(UpdateKit.Release())).Replace("download/uis-helper-v", "download/helper-v").Replace("/uis-helper-1", "/precheck-helper-1");
@@ -197,7 +197,7 @@ public class TrayUpdateTests
         Assert.DoesNotContain(UpdateKit.ZipUrl(UpdateKit.Next), pc.Site.Asked);
         Assert.Empty(pc.Handed);
 
-        pc.Site.Release(UpdateKit.Release("1.2.1"), "1.2.1");
+        pc.Site.Release(UpdateKit.Release("1.3.1"), "1.3.1");
         Assert.Equal(UpdateStep.Updated, pc.Later(tray, 6));
     }
 
@@ -454,10 +454,10 @@ public class TrayUpdateTests
         File.WriteAllText(Path.Combine(pc.Data, "ready-1.0.9.txt"), "");
         File.WriteAllText(Path.Combine(pc.Data, "settings.json"), "{}");
         TrayUpdate.SayReady(pc.Data, UpdateKit.Installed);
-        Assert.Equal(new[] { "ready-1.1.0.txt" }, Directory.GetFiles(pc.Data, "ready-*").Select(Path.GetFileName));
+        Assert.Equal(new[] { "ready-" + UpdateKit.Installed + ".txt" }, Directory.GetFiles(pc.Data, "ready-*").Select(Path.GetFileName));
         Assert.True(File.Exists(Path.Combine(pc.Data, "settings.json")));
 
-        var stale = Path.Combine(pc.Data, "ready-1.2.0.txt");
+        var stale = Path.Combine(pc.Data, "ready-" + UpdateKit.Next + ".txt");
         File.WriteAllText(stale, "");
         pc.Site.Release(UpdateKit.Release());
         Assert.Equal(UpdateStep.Updated, pc.Check(pc.Tray()));

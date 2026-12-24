@@ -20,8 +20,8 @@ namespace ErpAuto.Windows.Tests.Update;
 
 internal static class UpdateKit
 {
-    public const string Installed = "1.1.0";
-    public const string Next = "1.2.0";
+    public const string Installed = "1.2.0";
+    public const string Next = "1.3.0";
 
     private static readonly RSAParameters Signer = NewKey();
     private static readonly RSAParameters Stranger = NewKey();

@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LATEST_UIS_HELPER, UIS_HELPER_ZIP } from '@/lib/bridge/uisVersions'
+import { LATEST_UIS_HELPER, MIN_UIS_HELPER, PHONE_UIS_HELPER, UIS_HELPER_ZIP } from '@/lib/bridge/uisVersions'
 import { runDotnet } from './runDotnet'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -126,6 +126,12 @@ describe('REQ-18116 판 내기 — 판 번호 · 알림 파일 · 일감', () =>
     const product = read('helper/src/Precheck.Core/Update/UpdateProduct.cs')
     const release = /"(https:\/\/github\.com\/[^"]+\/uis-helper-v)"/.exec(product)?.[1]
     expect(UIS_HELPER_ZIP).toBe(`${release}${LATEST_UIS_HELPER}/uis-helper-${LATEST_UIS_HELPER}.zip`)
+  })
+
+  it('AC-20007.1: 폰으로 채우기(phone-erp-uis)는 1.2.0부터이고 1.1.0 도우미도 다른 일은 그대로 한다', () => {
+    expect([MIN_UIS_HELPER, PHONE_UIS_HELPER, LATEST_UIS_HELPER]).toEqual(['1.1.0', '1.2.0', '1.2.0'])
+    // 카드가 견주는 판은 여기 한 곳뿐이다
+    expect(read('src/components/erp/uis/UisPhoneCard.tsx')).toContain("import { PHONE_UIS_HELPER } from '@/lib/bridge/uisVersions'")
   })
 
   it('AC-18116.1 사이트 알림 파일: 첫 판을 내기 전에는 없어도 되고(도우미는 404를 새 판 없음으로), 있으면 지금 판의 바른 모양이다', () => {

@@ -34,7 +34,7 @@ public class SwapTests
 
         var next = UpdateKit.Release();
         Assert.Equal(AutoErrors.UpdateOld, Try(UpdateKit.Request(UpdateKit.Release("1.0.6"), "1.0.6")));
-        Assert.Equal(AutoErrors.UpdateOld, Try(UpdateKit.Request(UpdateKit.Release("1.1.0"), "1.1.0")));
+        Assert.Equal(AutoErrors.UpdateOld, Try(UpdateKit.Request(UpdateKit.Release(UpdateKit.Installed), UpdateKit.Installed)));
         Assert.Equal(AutoErrors.UpdateProduct, Try(UpdateKit.Request(UpdateKit.Zip(("app/PrecheckHelper.exe", UpdateKit.Exe("PrecheckHelper", UpdateKit.Next))))));
         // 이름만 우리 것이고 속은 다른 프로그램
         Assert.Equal(AutoErrors.UpdateProduct, Try(UpdateKit.Request(UpdateKit.Zip(
@@ -68,7 +68,7 @@ public class SwapTests
 
         Assert.Equal(new[] { "gone:old core", "start:core 1.2.0" }, pc.Did);
         Assert.Equal("new 1.2.0", File.ReadAllText(Path.Combine(pc.App, "New.dll")));
-        Assert.Equal("1.2.0.0", AssemblyName.GetAssemblyName(Path.Combine(pc.App, "ErpAuto.exe")).Version!.ToString());
+        Assert.Equal(UpdateKit.Next + ".0", AssemblyName.GetAssemblyName(Path.Combine(pc.App, "ErpAuto.exe")).Version!.ToString());
         Assert.False(Directory.Exists(Path.Combine(pc.App, UpdateSwap.StagingFolder)));
         Assert.Equal("old core", File.ReadAllText(Path.Combine(pc.App, "ErpAuto.Core.dll.old")));
         UpdateSwap.CleanUp(pc.App);
