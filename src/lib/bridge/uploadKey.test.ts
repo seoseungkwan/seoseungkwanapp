@@ -11,7 +11,7 @@ const CHECK = { steps: ['find', 'db', 'registration'].map((name) => ({ name, ok:
 describe('bit.check의 uploadKey', () => {
   it('AC-18203.5: 새 명령 이름 없이 bit.check에 빠져도 되는 칸 하나를 더한다(옛 확장은 명령 이름만 본다)', () => {
     const commands = table.commands as Record<string, { patient: boolean; args: Record<string, { type: string; optional?: boolean; pattern?: string }> }>
-    expect(Object.keys(commands)).toHaveLength(36) // 폰 명령 넷(phone-memo AC-19115.1)과 폰으로 ERP 채우기 셋(phone-erp AC-19406.2)을 더한 수
+    expect(Object.keys(commands)).toHaveLength(38) // 폰 명령 넷(phone-memo AC-19115.1)과 폰으로 ERP 채우기 셋(phone-erp AC-19406.2) · 늘 연결 둘(phone-always AC-19704.3)을 더한 수
     expect(commands['bit.check'].patient).toBe(false)
     expect(Object.keys(commands['bit.check'].args)).toEqual(['uploadKey'])
     const { type, optional, pattern } = commands['bit.check'].args.uploadKey!

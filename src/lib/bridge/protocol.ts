@@ -3,7 +3,7 @@ import { isYmd } from '@/lib/analytics/dates'
 import { readFill, readLink, readMonths, readStatus } from '@/lib/gsheet/reply'
 import { readCatalog, readCode, readImport, readPing } from '@/lib/gsheet/settingsReply'
 import { readLink as readRevisitLink, readPing as readRevisitPing, readStatus as readRevisitStatus } from '@/lib/revisit/reply'
-import type { BitCheckStepName, CallCommand, CommandName, PatientCommand, PatientSendCommand, Reply } from '@/types/bridge'
+import type { BitCheckStepName, CallCommand, CommandName, HostSay, PatientCommand, PatientSendCommand, Reply } from '@/types/bridge'
 import { isClosingCodes, isClosingDay, isErpFillStarted, isErpFillState, isErpFillStopped, isErpOpened, isFoundCodes } from './closingResult'
 import commands from './commands.json'
 import { isRevenueDays } from './revenueResult'
@@ -228,6 +228,10 @@ export function checkResult(cmd: CallCommand, data: unknown): boolean {
       return exactKeys(data, ['ok']) && data.ok === true
     case 'phone.links':
       return isPhoneLinks(data)
+    case 'phone.host':
+      return isPhoneHost(data)
+    case 'phone.hostSay':
+      return exactKeys(data, ['window', 'do']) && isBool(data.window) && Array.isArray(data.do) && data.do.length <= MAX_PHONE_LINKS && data.do.every(isHostOrder)
     case 'bit.listPeriod':
       return isListPeriod(data)
   }
@@ -240,6 +244,9 @@ const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 const MAX_PHONE_LINKS = 20
 
 const isUtcTime = (x: unknown): boolean => typeof x === 'string' && UTC_TIME.test(x) && new Date(x).toISOString() === x
+const isLinkId = (x: unknown): boolean => typeof x === 'string' && PHONE_LINK_ID.test(x)
+/** 짝 줄의 세 칸 */
+const isLinkRow = (x: Rec): boolean => isLinkId(x.link) && typeof x.label === 'string' && x.label.length >= 1 && x.label.length <= 20 && isUtcTime(x.pairedAt)
 
 function isPhoneLinks(data: Rec): boolean {
   const links = data.links
@@ -247,19 +254,46 @@ function isPhoneLinks(data: Rec): boolean {
     exactKeys(data, ['links']) &&
     Array.isArray(links) &&
     links.length <= MAX_PHONE_LINKS &&
-    links.every(
-      (x) =>
-        isRecord(x) &&
-        exactKeys(x, ['link', 'label', 'pairedAt']) &&
-        typeof x.link === 'string' &&
-        PHONE_LINK_ID.test(x.link) &&
-        typeof x.label === 'string' &&
-        x.label.length >= 1 &&
-        x.label.length <= 20 &&
-        isUtcTime(x.pairedAt),
-    )
+    links.every((x) => isRecord(x) && exactKeys(x, ['link', 'label', 'pairedAt']) && isLinkRow(x))
   )
 }
+
+// 늘 연결(spec phone-always design.md 3절): 기기 · 날짜 · 수 · 번호뿐이다. 모르는 칸이 하나라도 있으면 받지 않는다
+const HOST_PHASES: readonly unknown[] = ['off', 'login', 'starting', 'up', 'lost']
+const HOST_ORDERS: readonly unknown[] = ['pair', 'cancelPair', 'stop', 'close', 'signOut']
+const isDay = (x: unknown): boolean => typeof x === 'string' && isYmd(x)
+const isCodeOrNull = (x: unknown): boolean => x === null || isErrorCode(x)
+
+export function isHostSay(x: unknown): x is HostSay {
+  if (!isRecord(x) || !exactKeys(x, ['v', 'devices', 'wait', 'adding', 'run', 'erp', 'working', 'code'])) return false
+  const { run, erp } = x
+  return (
+    x.v === 1 &&
+    Array.isArray(x.devices) &&
+    x.devices.length <= MAX_PHONE_LINKS &&
+    x.devices.every((d) => isRecord(d) && exactKeys(d, ['link', 'label', 'pairedAt', 'seen']) && isLinkRow(d) && (d.seen === null || isUtcTime(d.seen))) &&
+    isBool(x.wait) &&
+    isBool(x.adding) &&
+    isBool(x.working) &&
+    isCodeOrNull(x.code) &&
+    (run === null || (isRecord(run) && exactKeys(run, ['day', 'total', 'stopping']) && isDay(run.day) && isCount(run.total) && isBool(run.stopping))) &&
+    (erp === null || (isRecord(erp) && exactKeys(erp, ['from', 'to']) && isDay(erp.from) && isDay(erp.to)))
+  )
+}
+
+function isPhoneHost(data: Rec): boolean {
+  return (
+    exactKeys(data, ['on', 'phase', 'say', 'age', 'code']) &&
+    isBool(data.on) &&
+    HOST_PHASES.includes(data.phase) &&
+    (data.say === null || isHostSay(data.say)) &&
+    (data.age === null || isCount(data.age)) &&
+    isCodeOrNull(data.code)
+  )
+}
+
+const isHostOrder = (x: unknown): boolean =>
+  isRecord(x) && (x.k === 'unpair' ? exactKeys(x, ['k', 'link']) && isLinkId(x.link) : exactKeys(x, ['k']) && HOST_ORDERS.includes(x.k))
 
 /** 비트 내원내역 기간: 둘 다 YYYY-MM-DD이거나 둘 다 null(못 읽음) */
 function isListPeriod(data: Rec): boolean {

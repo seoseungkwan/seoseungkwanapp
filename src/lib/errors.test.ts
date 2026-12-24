@@ -377,6 +377,7 @@ const ALL_CODES = [
   'E-ERP-WINDOW',
   'E-BIT-LIST-WINDOW',
   'E-BIT-OPEN',
+  'E-PHONE-HOST',
   'E-KAKAO-NOKEY',
   'E-KAKAO-KEY',
   'E-KAKAO-MONEY',
@@ -2960,5 +2961,12 @@ describe('폰으로 ERP 마감일지 채우기 오류 번호(specs/phone-erp des
     expect(isErrorCode(code)).toBe(true)
     expect(errorInfo(code as ErrorCode)).toEqual(text)
     expect(readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')).toContain(`'${code}'`)
+  })
+})
+
+describe('폰 · 태블릿 늘 연결(specs/phone-always)', () => {
+  it('AC-19703.8: 켜지 못하면 명세 글 그대로이고 번호 타입에도 있다', () => {
+    expect(isErrorCode('E-PHONE-HOST')).toBe(true)
+    expect(errorInfo('E-PHONE-HOST' as ErrorCode)).toEqual({ what: '이 PC에서 늘 연결을 켜지 못했어요', fix: '크롬이 깔려 있는지 보고 다시 눌러 주세요.' })
   })
 })

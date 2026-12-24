@@ -556,6 +556,8 @@ describe('AC-004.6 숫자·상태 명령의 답 모양 검사', () => {
       | 'phone.pair'
       | 'phone.off'
       | 'phone.links'
+      | 'phone.host'
+      | 'phone.hostSay'
       | 'bit.listPeriod'
       | SheetCommand
     >()

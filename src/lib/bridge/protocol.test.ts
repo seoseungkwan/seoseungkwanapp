@@ -169,9 +169,9 @@ describe('AC-004.5·AC-004.6·AC-004.9 명령 표 읽기', () => {
   })
 
   // spec sunap-ilji: 수납일지 고친 칸은 달 파일의 새 칸 sunap으로 저장한다(새 명령 없음)
-  it('AC-4902.5 store.save payload 칸은 month·drafts·done·journal·sunap·contact·settings이고 sunap은 고르는 객체 칸이다', () => {
+  it('AC-4902.5 store.save payload 칸은 month·drafts·done·journal·sunap·contact·settings·visits(phone-always)이고 sunap은 고르는 객체 칸이다', () => {
     const fields = commands.commands['store.save'].args.payload.fields as Record<string, unknown>
-    expect(Object.keys(fields)).toEqual(['month', 'drafts', 'done', 'journal', 'sunap', 'contact', 'settings'])
+    expect(Object.keys(fields)).toEqual(['month', 'drafts', 'done', 'journal', 'sunap', 'contact', 'settings', 'visits'])
     expect(fields.sunap).toEqual({ type: 'json', of: 'object', optional: true })
   })
 
@@ -343,9 +343,9 @@ describe('AC-11315.1·AC-11315.3 카톡알림 통로 — kind kakao · ask · �
   const TODAY = '2026-12-12'
   const ID = '11111111-2222-4333-8444-555555555555'
 
-  it('AC-11315.1 AC-19115.1 AC-19406.2 명령 이름 목록은 36개다(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
+  it('AC-11315.1 AC-19115.1 AC-19406.2 명령 이름 목록은 38개다(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋 · 늘 연결 둘을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
     const names = Object.keys(commands.commands)
-    expect(names).toHaveLength(36)
+    expect(names).toHaveLength(38)
     expect(names.filter((name) => /kakao|solapi/i.test(name))).toEqual([])
     const kinds = names.filter((name) => JSON.stringify((commands.commands as Record<string, unknown>)[name]).includes('"kakao"'))
     expect(kinds).toEqual(['contact.targets'])
@@ -734,7 +734,7 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     const names = Object.keys(table)
     const after = names.indexOf('bit.input') + 1
     expect(names.slice(after, after + 4)).toEqual([...PHONE])
-    expect(names.filter((c) => c.startsWith('phone.'))).toEqual(['phone.pair', 'phone.off', 'phone.links'])
+    expect(names.filter((c) => c.startsWith('phone.'))).toEqual(['phone.pair', 'phone.off', 'phone.links', 'phone.host', 'phone.hostSay'])
     for (const name of PHONE) expect(table[name], name).toEqual(DESIGN[name])
   })
 
@@ -909,5 +909,86 @@ describe('AC-19404.2 AC-19406.2 폰으로 ERP 채우기 명령 — commands.json
     const empty: ArgsOf<'erp.fillState'> = {}
     const none: ArgsOf<'erp.fillStop'> = {}
     expect([empty, none]).toEqual([{}, {}])
+  })
+})
+
+// spec phone-always TASK-1(design.md 3절): 도우미 0.34.0이 늘 연결 명령 둘과 store.save 선택 칸 visits를 더한다
+describe('AC-19704.3 늘 연결 명령 — 환자 글자 없는 약속', () => {
+  type Spec = { patient: boolean; args: Record<string, unknown> }
+  const table = commands.commands as unknown as Record<string, Spec>
+  const ID = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
+  const UUID = { type: 'string', min: 36, max: 36, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+  const DEVICE = { link: ID, label: 'Android 폰', pairedAt: '2026-12-24T01:02:03.456Z', seen: '2026-12-24T01:12:03.456Z' }
+  const SAY = { v: 1, devices: [DEVICE], wait: false, adding: false, run: null, erp: null, working: false, code: null }
+  const HOST = { on: true, phase: 'up', say: SAY, age: 2, code: null }
+
+  it('AC-19704.3 commands.json: 시키는 phone.host와 알리는 phone.hostSay가 phone.links 바로 뒤에 있고 둘 다 환자 자료 아님이다', () => {
+    const names = Object.keys(table)
+    const after = names.indexOf('phone.links') + 1
+    expect(names.slice(after, after + 2)).toEqual(['phone.host', 'phone.hostSay'])
+    expect(table['phone.host']).toEqual({
+      patient: false,
+      args: { do: { type: 'enum', values: ['state', 'on', 'login', 'cancelLogin', 'close', 'pair', 'cancelPair', 'unpair', 'stop'] }, link: { ...UUID, optional: true } },
+    })
+    expect(table['phone.hostSay']).toEqual({ patient: false, args: { login: { type: 'enum', values: ['ok', 'needed'] }, say: { type: 'json', of: 'object' } } })
+    for (const name of ['phone.host', 'phone.hostSay']) {
+      expect(isSmallCommand(name), name).toBe(true)
+      expect(SMALL_COMMANDS, name).toContain(name)
+    }
+  })
+
+  it('AC-19704.3 phone.host 답은 정해 둔 칸만 받는다', () => {
+    const good = [
+      HOST,
+      { on: false, phase: 'off', say: null, age: null, code: null },
+      { on: true, phase: 'login', say: null, age: null, code: null },
+      { on: true, phase: 'starting', say: null, age: null, code: null },
+      { on: true, phase: 'lost', say: SAY, age: 130, code: 'E-PHONE-HOST' },
+      { ...HOST, say: { ...SAY, devices: [{ ...DEVICE, seen: null }] } },
+      { ...HOST, say: { ...SAY, run: { day: '2026-12-23', total: 14, stopping: true }, working: true } },
+      { ...HOST, say: { ...SAY, erp: { from: '2026-12-22', to: '2026-12-23' }, wait: true, adding: true, code: 'E-PHONE-BAD' } },
+    ]
+    for (const data of good) expect(checkResult('phone.host', data), JSON.stringify(data)).toBe(true)
+  })
+
+  it.each([
+    { ...HOST, on: 'yes' },
+    { ...HOST, phase: 'sleep' },
+    { ...HOST, age: -1 },
+    { ...HOST, code: '메모' },
+    { ...HOST, more: 1 },
+    { ...HOST, say: { ...SAY, v: 2 } },
+    { ...HOST, say: { ...SAY, name: '가상환자01' } },
+    { ...HOST, say: { ...SAY, code: '가상환자01' } },
+    { ...HOST, say: { ...SAY, devices: [{ ...DEVICE, chart: '1' }] } },
+    { ...HOST, say: { ...SAY, devices: [{ ...DEVICE, label: '스물한 글자가 넘는 아주 긴 폰 이름입니다요' }] } },
+    { ...HOST, say: { ...SAY, devices: Array.from({ length: 21 }, () => DEVICE) } },
+    { ...HOST, say: { ...SAY, run: { day: '2026-13-01', total: 1, stopping: false } } },
+    { ...HOST, say: { ...SAY, run: { day: '2026-12-23', total: 1, stopping: false, name: '가상환자01' } } },
+    { ...HOST, say: { ...SAY, erp: { from: '20261222', to: '20261223' } } },
+  ])('AC-19704.3 phone.host 답이 틀리면 받지 않는다 %#', (data) => {
+    expect(checkResult('phone.host', data)).toBe(false)
+  })
+
+  it('AC-19704.3 phone.hostSay 답: 창인가와 시킨 일만', () => {
+    expect(checkResult('phone.hostSay', { window: false, do: [] })).toBe(true)
+    expect(checkResult('phone.hostSay', { window: true, do: [{ k: 'pair' }, { k: 'unpair', link: ID }, { k: 'signOut' }, { k: 'close' }] })).toBe(true)
+    for (const bad of [
+      { window: 1, do: [] },
+      { window: false },
+      { window: false, do: [{ k: 'input' }] },
+      { window: false, do: [{ k: 'unpair' }] },
+      { window: false, do: [{ k: 'stop', link: ID }] },
+      { window: false, do: [], url: 'https://example.com' },
+      { window: false, do: Array.from({ length: 21 }, () => ({ k: 'stop' })) },
+    ]) {
+      expect(checkResult('phone.hostSay', bad), JSON.stringify(bad)).toBe(false)
+    }
+  })
+
+  it('AC-19705.3 store.save payload에 선택 칸 visits(바뀐 진료 번호)가 더해지고 나머지는 그대로다', () => {
+    const fields = commands.commands['store.save'].args.payload.fields as Record<string, unknown>
+    expect(Object.keys(fields)).toEqual(['month', 'drafts', 'done', 'journal', 'sunap', 'contact', 'settings', 'visits'])
+    expect(fields.visits).toEqual({ type: 'array', min: 1, max: 10000, items: { type: 'string', min: 1, max: 64 }, optional: true })
   })
 })

@@ -21,7 +21,24 @@ export type SmallCommand = 'bit.check' | 'bit.register' | 'claim.dates'
 /** 폰에서 시킨 ERP 채우기(spec phone-erp): 시작은 폰 서명이 맞아야 하고, 상태 묻기 · 멈추기는 창을 켜지 않는다 */
 export type ErpFillCommand = 'erp.fill' | 'erp.fillState' | 'erp.fillStop'
 /** 폰 짝 명령(spec phone-memo): 짓기는 그 PC 도우미 창 [연결]로만 된다 */
-export type PhoneCommand = 'phone.pair' | 'phone.off' | 'phone.links'
+export type PhoneCommand = 'phone.pair' | 'phone.off' | 'phone.links' | 'phone.host' | 'phone.hostSay'
+/** 늘 연결(spec phone-always): 청구 탭 카드가 도우미에게 시키는 일 */
+export type PhoneHostDo = 'state' | 'on' | 'login' | 'cancelLogin' | 'close' | 'pair' | 'cancelPair' | 'unpair' | 'stop'
+/** 이어 주는 쪽이 도우미에 알리는 것: 기기 · 날짜 · 수 · 번호뿐이고 환자 글자는 없다(AC-19704.3) */
+export type HostSay = {
+  v: 1
+  devices: { link: string; label: string; pairedAt: string; seen: string | null }[]
+  wait: boolean
+  adding: boolean
+  run: { day: string; total: number; stopping: boolean } | null
+  erp: { from: string; to: string } | null
+  working: boolean
+  code: string | null
+}
+/** lost = 로그인이 필요하거나 이어 주는 쪽이 멈춤. age = say를 받은 지 지난 초 */
+export type PhoneHostState = { on: boolean; phase: 'off' | 'login' | 'starting' | 'up' | 'lost'; say: HostSay | null; age: number | null; code: string | null }
+/** 도우미가 이어 주는 쪽에 시키는 일. 한 번만 준다 */
+export type HostOrder = { k: 'unpair'; link: string } | { k: 'pair' | 'cancelPair' | 'stop' | 'close' | 'signOut' }
 /** 환자 자료 명령: 답은 늘 chunk … end(통로는 풀지 않는다, AC-004.5) */
 export type PatientCommand = 'claim.month' | 'claim.memos' | 'store.load' | 'sam.latest' | 'contact.targets' | 'stats.rows'
 /**
@@ -100,6 +117,8 @@ export type ArgsMap = {
   'phone.pair': { link: string; pcKey: string; phoneKey: string; signKey: string; pcNonce: string; label: string }
   'phone.off': { link: string }
   'phone.links': Empty
+  'phone.host': { do: PhoneHostDo; link?: string }
+  'phone.hostSay': { login: 'ok' | 'needed'; say: HostSay }
   'bit.listPeriod': Empty
 }
 export type ArgsOf<C extends keyof ArgsMap> = ArgsMap[C]
@@ -135,6 +154,9 @@ export type ResultMap = {
   'phone.pair': { paired: boolean }
   'phone.off': { ok: true }
   'phone.links': { links: PhoneLinkRow[] }
+  'phone.host': PhoneHostState
+  /** window = 보이는 창으로 열렸는가(로그인 글을 보일지) */
+  'phone.hostSay': { window: boolean; do: HostOrder[] }
   // 비트 내원내역 창의 조회 기간(YYYY-MM-DD). 못 읽으면 둘 다 null(창이 없으면 옛 도우미는 E-BIT-LIST-WINDOW, 0.34.0부터 둘 다 null)
   /** idle = 그 PC의 마우스 · 키보드를 쓰지 않은 초(못 재면 null, 도우미 0.32.1부터) */
   'bit.listPeriod': { from: string | null; to: string | null; idle: number | null }

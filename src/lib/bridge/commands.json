@@ -67,7 +67,8 @@
             "journal": { "type": "json", "of": "object", "optional": true },
             "sunap": { "type": "json", "of": "object", "optional": true },
             "contact": { "type": "json", "of": "object", "optional": true },
-            "settings": { "type": "json", "of": "object", "optional": true }
+            "settings": { "type": "json", "of": "object", "optional": true },
+            "visits": { "type": "array", "min": 1, "max": 10000, "items": { "type": "string", "min": 1, "max": 64 }, "optional": true }
           }
         }
       }
@@ -168,6 +169,20 @@
     "phone.links": {
       "patient": false,
       "args": {}
+    },
+    "phone.host": {
+      "patient": false,
+      "args": {
+        "do": { "type": "enum", "values": ["state", "on", "login", "cancelLogin", "close", "pair", "cancelPair", "unpair", "stop"] },
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "optional": true }
+      }
+    },
+    "phone.hostSay": {
+      "patient": false,
+      "args": {
+        "login": { "type": "enum", "values": ["ok", "needed"] },
+        "say": { "type": "json", "of": "object" }
+      }
     },
     "sam.latest": {
       "patient": true,
