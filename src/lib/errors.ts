@@ -1190,7 +1190,7 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
   },
   'E-PHONE-UIS-BAD': {
     what: 'PC와 주고받은 글을 풀지 못했어요',
-    fix: '폰 화면을 새로 열어 주세요. 그래도 안 되면 폰 연결을 끊고 의사랑 PC 옆에서 다시 지어 주세요.',
+    fix: '폰 화면을 새로 열어 주세요. 그래도 안 되면 연결을 끊고 의사랑 PC 옆에서 폰을 다시 연결해 주세요.',
   },
   'E-ERP-WINDOW': {
     what: '도우미가 새 판으로 바뀌기 전에 연 ERP 창이 있어요',
