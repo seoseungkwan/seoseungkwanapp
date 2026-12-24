@@ -443,6 +443,7 @@ const NOT_VALUE = /(?<![A-Za-z0-9])(?:c[\s.-]*arm|[a-z]\s*\/\s*[a-z])(?![A-Za-z0
  */
 function newValue(from: string, to: string, tpl: PhraseTemplates, key: string | null): boolean {
   const plain = (value: string) => value.replace(NOT_VALUE, ' ')
+  const words: SlotWords = { side: BASE_SIDES, site: [], mark: '' }
   const short = key === null ? [] : key === 'lumbar' ? SIDE_SHORT.filter(([re]) => !re.test('L')) : SIDE_SHORT
   const sides = [...SIDE_ANY, ...short]
   const pairs = sitePairs(tpl).map(([at, word]): [string, RegExp] => [at, new RegExp(/[가-힣]$/.test(word) ? `(?<![${WORD}])${reEsc(word)}` : wordsOf([word]), 'i')])
@@ -451,8 +452,8 @@ function newValue(from: string, to: string, tpl: PhraseTemplates, key: string | 
     const body = plain(value)
     const found = new Set<string>()
     for (const [re, side] of sides) if (re.test(value)) found.add(`side:${side}`)
-    // 괄호 속 · 홀로 선 한글 한 글자 좌우('(우) 시행함')는 고정 문구에서도 그 환자 값이다(memo-learn-batch AC-19801.1)
-    for (const re of [PAREN_SIDE, LONE_KO_SIDE]) for (const [, word] of body.matchAll(re)) found.add(`side:${sideOf(word)}`)
+    // 고정 문구의 '(우) 시행함' · 'R 시행함' · '우슬 시행함'도 그 환자 값이다(memo-learn-batch AC-19801.1). 허리 부위 표기의 홀로 선 L은 앱 기본 표기다
+    for (const hit of ownHits(value, words, tpl)) if (hit.slot === '좌우' && !(key === 'lumbar' && loneL(value, hit))) found.add(hit.value)
     for (const [level] of body.matchAll(LEVEL_HEAD)) found.add(`level:${level.replace(/\s+/g, '').toUpperCase()}`)
     if (key !== null) for (const [number] of body.matchAll(NUMBER)) found.add(`number:${number.replace(/\s+/g, '')}`)
     for (const [re, finger] of FINGER_RE) if (re.test(body)) found.add(`finger:${finger}`)
@@ -887,14 +888,14 @@ const sideOf = (word: string): Side => (/^[왼좌l]/i.test(word) ? 'lt' : /^[오
 
 /** 칸 셋에 없는 쉬운 부위 이름(REGION_SHORT의 두 글자 이상에 더한다) */
 const PLAIN_SITES: readonly [string, string][] = [['hand', '손가락'], ['foot', '발가락'], ['chest', '늑골']]
-/** 좌우를 붙여 쓸 때만 부위로 보는 말(좌하지 · 양손 · 우견). 우발적 · 발생의 발은 아니다 */
-const SIDED_ONLY = '하지|상지|다리|팔|손|발(?!적|생)|(?:견|슬|완|족)(?=[은는이가을를에의]?(?![가-힣]))'
+/** 좌우를 붙여 쓸 때만 부위로 보는 말(좌하지 · 양손 · 우견 · 좌슬부). 우발적 · 발생의 발은 아니다 */
+const SIDED_ONLY = '하지|상지|다리|팔|손|발(?!적|생)|(?:(?:견|슬|완|족|대퇴|하퇴|전완|상완)부?|[수둔요경흉]부)(?=[은는이가을를에의]?(?![가-힣]))'
 /** 괄호 속 한 글자 좌우: knee(R) · (우) */
 const PAREN_SIDE = /\([ \t]*([좌우양rlb])[ \t.]*\)/gi
 /** 홀로 선 한글 한 글자 좌우: 우 SSNB. 양은 '양 조절'(부피)이 있어 시술 이름 앞에서만 본다 */
 const LONE_KO_SIDE = /(?<![A-Za-z0-9가-힣])([좌우](?![A-Za-z0-9가-힣])|양(?=[ \t]+[A-Z]))/g
-/** 시술 이름에 붙임표로 붙인 좌우: R-SSNB · L-FNB. L-MBB · L-SNRB의 L은 허리 표기라, L은 팔다리 시술 앞에서만 본다 */
-const DASH_SIDE = /(?<![A-Za-z0-9/-])(?:R(?=-[A-Z]{2})|L(?=-(?:SSNB|FNB|SNB|GNB|CPB|IA)(?![A-Za-z])))/g
+/** 시술 이름에 붙임표로 붙인 좌우: R-SSNB · L-MBB. L은 홀로 선 L처럼 허리 표기일 수 있다(backOnly) */
+const DASH_SIDE = /(?<![A-Za-z0-9/-])[RL](?=-[A-Z]{2})/g
 /** 홀로 선 대문자 R · L. R/O · L-spine · L 4,5(레벨) · 1 L(부피)은 아니다 */
 const LONE_SIDE = /(?<![A-Za-z0-9/-])(?:R|(?<!\d[ \t]*)L(?![ \t]*(?:\d|\{레벨|S(?![A-Za-z])|spine)))(?![A-Za-z0-9/-])/g
 /** 시술 준말에 붙여 쓴 레벨: MBBL4,5 */
@@ -905,12 +906,16 @@ const BARE_LEVEL = /(?<![A-Za-z0-9.])\d+(?:[ \t]*[,/~-][ \t]*\d+)+(?![A-Za-z0-9]
 const GAP_LEVEL = /(?<![A-Za-z0-9.,/~-])\d{1,2}(?:(?:[ \t]*[.·][ \t]*|[ \t]+)\d{1,2})+(?![A-Za-z0-9.])/g
 /** 4번 5번 */
 const NTH_LEVEL = /(?<!\d)\d{1,2}[ \t]*번(?:[ \t]*[,./~-]?[ \t]*\d{1,2}[ \t]*번)+/g
-/** 레벨 칸 바로 뒤에 남은 숫자: 레벨을 일부만 칸으로 바꾼 틀(L{레벨} 5) */
-const SPLIT_LEVEL = /\{레벨\}[ \t]*[.,/~·-]?[ \t]*\d+/g
+/** 레벨 칸 바로 뒤에 남은 숫자(1~12): 레벨을 일부만 칸으로 바꾼 틀(L{레벨} 5). 소수(1.5cc) · 2부위 · 2 level은 아니다 */
+const SPLIT_LEVEL = /\{레벨\}[ \t]*[.,/~·-]?[ \t]*(?:1[0-2]|[1-9])(?!\d|\.\d|(?<=[1-3])[ \t]*(?:부위|분절|번째|levels?|sites?))/gi
+/** 레벨 뒤에 적은 L(MBB L4,5 L). ownHits는 숫자 뒤 L을 부피(1 L)로 보아 못 찾는다 */
+const TAIL_L = /(?<![A-Za-z0-9])[CTLS]?\d[\d.,/~ \t-]*[ \t]L(?![A-Za-z0-9/-]|[ \t]*\d)/
+/** 한 시술씩 끊는 자리: 줄 · 쉼표(L4, 5는 아님) · + · & · 및 */
+const PART_CUT = /\n|,(?![ \t]*\d)|[+&]|(?<=[ \t])(?:및|\/)(?=[ \t])/
 /** 허리에서 홀로 선 L 뒤에 오는 시술 이름(L MBB · L SNRB · L TFESI) */
 const BACK_PROC = /(?:MBB|NRB|PDNB|ESI|RFA?)(?![A-Za-z])/i
 /** 숫자 묶음 바로 뒤에 오면 레벨이 아닌 세는 말(2-3회 · 1~2주 뒤 · 1/2 amp). 회전 · 차단 · 주사 · 일측 · 분절 · 초음파는 세는 말이 아니다 */
-const COUNTED = /^[ \t]*(?:(?:회|차례|차|주|일|개월|년|시간|분|초|개|곳|군데|타|병|알|정|봉|팩)(?:간|씩|차|째|정도|이상|이내|마다|뒤|후|에|로|를|을|은|는|도|동안|만)?(?![가-힣])|(?:cc|ml|mg|g|cm|mm|amps?|vials?|shots?|points?|weeks?|wks?|days?|times?|hrs?|min|bottles?|joules?|J|Hz|bar|kg)(?![A-Za-z])|%|앰플)/i
+const COUNTED = /^[ \t]*(?:(?:회|차례|차|주|일|개월|년|시간|분|초|개|곳|군데|타|병|알|정|봉|팩)(?:간|씩|차|째|정도|이상|이내|마다|뒤|후|에|로|를|을|은|는|도|동안|만)?(?![가-힣])|(?:cc|ml|mg|g|cm|mm|amps?|vials?|shots?|points?|weeks?|wks?|days?|times?|hrs?|min|bottles?|joules?|m?J|Hz|bar|kg)(?![A-Za-z])|%|앰플)/i
 /** 부위 번호: 3rd finger · 5th rib · index finger · 엄지 · 2지. 중지 · 약지는 '투약 중지' · '복약지도'와 헷갈려 보지 않는다 */
 const OWN_NUMBER = /(?<![A-Za-z0-9])\d+(?:st|nd|rd|th)(?:[ \t]*(?:finger|toe|rib|digit))?(?![A-Za-z])|(?<![A-Za-z])(?:thumb|(?:index|middle|ring|little)[ \t]+finger)(?![A-Za-z])|엄지|검지|(?<![0-9A-Za-z가-힣])제?[1-5]수?지(?![가-힣])/gi
 
@@ -998,16 +1003,22 @@ export function leftValues(text: string, words: SlotWords, tpl: PhraseTemplates,
 
 /**
  * 사람이 적은 메모(memo)의 홀로 선 L이 모두 허리 표기인가: 쉼표로 끊은 그 조각에 레벨이나 허리 시술 이름이 있고, 그 조각에 좌우가 따로 있거나(L MBB both 4,5) 그 진료가 왼쪽이 아니다.
- * visit = 그 진료의 차트 글 · 우리 메모. 왼쪽 진료의 'L MBB 4,5'는 왼쪽일 수 있어 아니라고 본다
+ * visit = 그 진료의 차트 글 · 우리 메모. 왼쪽 진료의 'L MBB 4,5'는 왼쪽일 수 있어 아니라고 본다. 차트가 좌우 없이 'L MBB 4,5'뿐이어도 왼쪽일 수 있다고 본다.
+ * 레벨 뒤에 적은 L('MBB L4,5 L')은 늘 왼쪽이다
  */
 export function backOnly(memo: string, visit: string, words: SlotWords, tpl: PhraseTemplates): boolean {
-  const left = ownHits(visit, words, tpl).some((hit) => hit.value === 'side:lt' && !loneL(visit, hit))
-  return memo.split(/\n|,(?![ \t]*\d)|(?<=[ \t])및(?=[ \t])/).every((part) => {
+  const read = (part: string) => {
     const sides = ownHits(part, words, tpl).filter((hit) => hit.slot === '좌우')
     const lone = sides.filter((hit) => loneL(part, hit))
+    return { sides, lone, tail: TAIL_L.test(part), own: sides.length > lone.length || part.includes('{좌우}') }
+  }
+  const left = visit.split(PART_CUT).map(read).some(({ sides, lone, tail, own }) => sides.some((hit) => hit.value === 'side:lt' && !lone.includes(hit)) || (!own && (tail || lone.length > 0)))
+  return memo.split(PART_CUT).every((part) => {
+    const { lone, tail, own } = read(part)
+    if (tail) return false
     if (!lone.length) return true
-    const level = BACK_PROC.test(part) || [...part.matchAll(/\d+/g)].some((hit) => Number(hit[0]) >= 1 && Number(hit[0]) <= 12 && !COUNTED.test(part.slice(hit.index + hit[0].length)))
-    return level && (sides.length > lone.length || !left)
+    const level = BACK_PROC.test(part) || part.includes('{레벨}') || [...part.matchAll(/\d+/g)].some((hit) => Number(hit[0]) >= 1 && Number(hit[0]) <= 12 && !COUNTED.test(part.slice(hit.index + hit[0].length)))
+    return level && (own || !left)
   })
 }
 
@@ -1017,7 +1028,10 @@ export function backOnly(memo: string, visit: string, words: SlotWords, tpl: Phr
  * 더한 줄의 앞 줄 틀(after)은 보지 않는다: 앞 줄을 못 찾은 진료에도 끝에 더한다
  */
 function ownSlots(line: LearnDraftLine, when: LearnWhen, input: AutoLearnInput): SlotKey[] {
-  return [...new Set(leftHits(line.to, line.from, when.regions, input.words, input.phrases.TPL).map((hit) => hit.slot))]
+  const { words, phrases } = input
+  // 차트를 모르니 왼쪽 진료로 보고, 좌우가 따로 있는 줄(L-MBB {레벨} {좌우})의 L만 허리 표기로 넘긴다
+  const back = backOnly(line.to, 'Lt', words, phrases.TPL)
+  return [...new Set(leftHits(line.to, line.from, when.regions, words, phrases.TPL, back).map((hit) => hit.slot))]
 }
 
 /** 그 환자 값을 뺀 글자 · 숫자만(값만 더한 고침인지 견준다) */

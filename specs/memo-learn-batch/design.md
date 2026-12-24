@@ -5,7 +5,7 @@
 - `leftValues(text, words, tpl, { from?, regions?, back? }): SlotKey[]`를 내보낸다: 남은 값의 칸 종류. `back`이면 홀로 선 `L`은 뺀다. 바꿀 틀의 홀로 선 `L`은 '이미 있는 왼쪽'으로 세지 않는다(새 글의 `L`만 넘어간다). `ownSlots`(사람이 고친 글)도 같은 `leftHits`를 쓴다
 - `backOnly(text, visit글, words, tpl): boolean`: 원하는 글의 홀로 선 `L`이 모두 허리 표기인가(용어의 조건). 세 곳(예시 · 묶음 · 처방 문구)이 이것으로 `back`을 정한다. 부위로는 정하지 않는다(차트에서 허리를 못 읽는 진료가 많다)
 - `ownHits`에 더하는 것: 홀로 선 한글 한 글자, `R-GNB`, `우견` 등 준말, 점 · 빈칸으로 이은 레벨, `4번 5번`, 레벨 칸 뒤 숫자. 척추 글자가 붙어도 첫 숫자가 1~12가 아니면(`C 500`) 레벨이 아니다
-- `newValue`(모양 고침)에 괄호 속 · 홀로 선 한글 한 글자 좌우를 더한다
+- `newValue`(모양 고침)는 `ownHits`가 찾은 좌우도 본다(허리 부위 표기의 홀로 선 `L`만 뺀다)
 - `oddSides(text): string[]`: 글에 적힌 좌우 낱말(SIDE_ANY) 가운데 고를 수 있는 좌우 표기(BASE_SIDES · SIDE_STYLES)에 없는 것, 나온 차례 · 겹침 없음
 
 ## 2. 예시로 만들기(examples.ts)
