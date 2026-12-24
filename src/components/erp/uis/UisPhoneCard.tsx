@@ -8,12 +8,11 @@ import { ds } from '@/components/ui/classes'
 import { useUisLink } from '@/components/uispull/UisDoorContext'
 import { compareVersions } from '@/lib/bridge/handshake'
 import type { UisDoor } from '@/lib/bridge/uisDoor'
+import { PHONE_UIS_HELPER } from '@/lib/bridge/uisVersions'
 
 // 의사랑 병원 ERP 마감 › 마감하기 맨 위의 '폰으로 채우기' 카드(specs/phone-erp-uis REQ-20001). 청구 탭의 늘 연결 카드와 같은 모양에 말만 다르다.
 // 폰은 늘 연결(의사랑 도우미가 켜 두는 /uis-phone)로만 잇는다: 꺼져 있을 때 [폰 연결하기]는 켜기이고, 켜지면 저절로 폰을 기다린다(usePhoneHost)
 
-/** 폰 명령을 아는 첫 의사랑 도우미 판 */
-export const PHONE_UIS_HELPER = '1.2.0'
 /** 마지막 연락 글자를 다시 그리는 사이 */
 const CLOCK_MS = 30_000
 

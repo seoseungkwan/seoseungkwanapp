@@ -66,14 +66,14 @@ public class SwapTests
 
         Assert.True(swap.Apply());
 
-        Assert.Equal(new[] { "gone:old core", "start:core 1.2.0" }, pc.Did);
-        Assert.Equal("new 1.2.0", File.ReadAllText(Path.Combine(pc.App, "New.dll")));
+        Assert.Equal(new[] { "gone:old core", "start:core " + UpdateKit.Next }, pc.Did);
+        Assert.Equal("new " + UpdateKit.Next, File.ReadAllText(Path.Combine(pc.App, "New.dll")));
         Assert.Equal(UpdateKit.Next + ".0", AssemblyName.GetAssemblyName(Path.Combine(pc.App, "ErpAuto.exe")).Version!.ToString());
         Assert.False(Directory.Exists(Path.Combine(pc.App, UpdateSwap.StagingFolder)));
         Assert.Equal("old core", File.ReadAllText(Path.Combine(pc.App, "ErpAuto.Core.dll.old")));
         UpdateSwap.CleanUp(pc.App);
         Assert.Empty(Directory.GetFiles(pc.App, "*.old"));
-        Assert.Equal("core 1.2.0", File.ReadAllText(Path.Combine(pc.App, "ErpAuto.Core.dll")));
+        Assert.Equal("core " + UpdateKit.Next, File.ReadAllText(Path.Combine(pc.App, "ErpAuto.Core.dll")));
         // zip에 없는 파일은 그대로 두고, 설치 파일(app\ 밖)은 풀지 않는다
         Assert.Equal("old other", File.ReadAllText(Path.Combine(pc.App, "Other.dll")));
         Assert.False(File.Exists(Path.Combine(pc.App, "설치.cmd")));
@@ -102,7 +102,7 @@ public class SwapTests
 
         Assert.False(swap.Apply());
 
-        Assert.Equal(new[] { "gone:old core", "start:core 1.2.0", "kill", "start:old core" }, pc.Did);
+        Assert.Equal(new[] { "gone:old core", "start:core " + UpdateKit.Next, "kill", "start:old core" }, pc.Did);
         Assert.Equal(before, pc.Photo(pc.Root));
     }
 
@@ -126,7 +126,7 @@ public class SwapTests
         var swap = pc.Swap();
         Assert.Null(swap.Stage(UpdateKit.Request(UpdateKit.Release())));
         Assert.True(swap.Apply());
-        Assert.Equal(new[] { "gone:old core", "kill", "start:core 1.2.0" }, pc.Did);
+        Assert.Equal(new[] { "gone:old core", "kill", "start:core " + UpdateKit.Next }, pc.Did);
     }
 
     private sealed class PowerCut : Exception { }
