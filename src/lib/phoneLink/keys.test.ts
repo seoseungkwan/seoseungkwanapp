@@ -83,8 +83,7 @@ describe('AC-19103.1 열쇠는 꺼낼 수 없는 WebCrypto 열쇠로 그 브라�
     const phone = createPhoneKeys(phoneSide.box)
 
     const wait = await pc.waitPc(await pc.makePc(), LINK)
-    const { draft, dropped } = await phone.makePhone()
-    expect(dropped).toBeNull()
+    const draft = await phone.makePhone()
     expect(isPublicKey(draft.phoneKey) && isPublicKey(draft.signKey)).toBe(true)
     expect(draft.phoneKey).not.toBe(draft.signKey)
     for (const key of [draft.ecdh, draft.sign]) {
@@ -99,7 +98,7 @@ describe('AC-19103.1 열쇠는 꺼낼 수 없는 WebCrypto 열쇠로 그 브라�
     expect(phoneOn).toMatchObject({ role: 'phone', stage: 'on', link: LINK, pcKey: wait.pcKey })
 
     const pcKeys = await pc.load('pc', LINK)
-    const phoneKeys = await phone.load('phone')
+    const phoneKeys = await phone.load('phone', LINK)
     if (pcKeys?.stage !== 'on' || !phoneKeys) throw new Error('짝이 저장되지 않았다')
     for (const key of [pcKeys.key, phoneKeys.key]) {
       expect(key.type).toBe('secret')
@@ -131,7 +130,7 @@ describe('AC-19103.1 열쇠는 꺼낼 수 없는 WebCrypto 열쇠로 그 브라�
     map.set('pc', { role: 'pc', stage: 'wait', link: LINK.toUpperCase(), ecdh: (await makeEcdh()).privateKey, pcKey, pcNonce })
     expect(await keys.load('pc', LINK)).toBeNull()
     map.set('phone', { role: 'pc', stage: 'wait', link: LINK, ecdh: (await makeEcdh()).privateKey, pcKey, pcNonce })
-    expect(await keys.load('phone')).toBeNull()
+    expect(await keys.load('phone', LINK)).toBeNull()
     map.delete('phone') // 진짜 상자는 줄 이름이 role이라 이런 줄이 생기지 않는다
     // 기다리는 PC 짝에 한 번 값이 없거나 모양이 틀리면 없는 것이다
     const ecdh = (await makeEcdh()).privateKey
@@ -146,18 +145,17 @@ describe('AC-19103.1 열쇠는 꺼낼 수 없는 WebCrypto 열쇠로 그 브라�
   it('AC-19103.1: 저장소를 못 쓰면(체험판 · IndexedDB 없음) 읽기는 없음이고 저장은 E-PHONE-LINK로 거절된다', async () => {
     const broken = createPhoneKeys(brokenBox)
     expect(await broken.load('pc', LINK)).toBeNull()
-    expect(await broken.load('phone')).toBeNull()
+    expect(await broken.load('phone', LINK)).toBeNull()
     const draft = await broken.makePc()
     expect(await codeOf(broken.waitPc(draft, LINK))).toBe('E-PHONE-LINK')
     expect(await codeOf(broken.drop('pc', LINK))).toBe('E-PHONE-LINK')
     // 폰은 앞 짝을 읽지 못해도(없음) 새 열쇠는 만들고, 저장할 때 거절된다
-    const made = await broken.makePhone()
-    expect(made.dropped).toBeNull()
-    expect(await codeOf(broken.finishPhone(made.draft, LINK, draft.pcKey))).toBe('E-PHONE-LINK')
+    expect(await broken.phones()).toEqual([])
+    expect(await codeOf(broken.finishPhone(await broken.makePhone(), LINK, draft.pcKey))).toBe('E-PHONE-LINK')
 
     // 진짜 IndexedDB 상자: 이 시험 환경(node)에는 IndexedDB가 없다
     const none = createPhoneKeys(indexedDbBox())
-    expect(await none.load('phone')).toBeNull()
+    expect(await none.load('phone', LINK)).toBeNull()
     expect(await codeOf(none.waitPc(draft, LINK))).toBe('E-PHONE-LINK')
     // 체험판은 indexedDB.open이 던진다(lib/demo/install.ts)
     vi.stubGlobal('indexedDB', {
@@ -183,7 +181,7 @@ describe('AC-19103.1 열쇠는 꺼낼 수 없는 WebCrypto 열쇠로 그 브라�
   })
 })
 
-describe('AC-19103.2 · AC-19103.3 열쇠 지우기', () => {
+describe('AC-19103.2 열쇠 지우기', () => {
   it('AC-19103.2: 지우면(drop) 다음에 볼 때 그 짝 열쇠가 없다', async () => {
     const { box, map } = memoryBox()
     const keys = createPhoneKeys(box)
@@ -191,19 +189,6 @@ describe('AC-19103.2 · AC-19103.3 열쇠 지우기', () => {
     await keys.drop('pc', LINK)
     expect(map.has('pc')).toBe(false)
     expect(await keys.load('pc', LINK)).toBeNull()
-  })
-
-  it('AC-19103.3: 폰에서 짝을 새로 지으면 앞 짝 열쇠를 지우고 그 짝 id를 알려 준다(폰 하나에 PC 하나)', async () => {
-    const { box, map } = memoryBox()
-    const keys = createPhoneKeys(box)
-    const first = await keys.makePhone()
-    const pc = (await makeEcdh()).publicKey
-    await keys.finishPhone(first.draft, OLD_LINK, await publicOf(pc))
-    expect(map.has('phone')).toBe(true)
-    const second = await keys.makePhone()
-    expect(second.dropped).toBe(OLD_LINK)
-    expect(map.has('phone')).toBe(false)
-    expect(second.draft.phoneKey).not.toBe(first.draft.phoneKey)
   })
 })
 
@@ -267,14 +252,14 @@ describe('AC-19104.4 폰이 기다리는 PC 짝에 열쇠를 넣는다', () => {
     expect(await codeOf(joinPhone({ keys, server: down.server }, '내 폰'))).toBe('E-PHONE-LINK')
   })
 
-  it('AC-19103.3: 앞 짝이 있던 폰은 그 열쇠를 지우고 서버의 앞 짝도 끊는다(off)', async () => {
+  it('AC-19103.3: 이 병원의 앞 짝이 있던 폰은 그 열쇠를 지우고 서버의 앞 짝도 끊는다(off)', async () => {
     const { box, map } = memoryBox()
     const keys = createPhoneKeys(box)
     const first = await keys.makePhone()
-    await keys.finishPhone(first.draft, OLD_LINK, await publicOf((await makeEcdh()).publicKey))
-    const { server, calls } = fakeServer({ findWaiting: async () => ({ id: LINK, pcCommit: COMMIT }) })
+    await keys.finishPhone(first, OLD_LINK, await publicOf((await makeEcdh()).publicKey))
+    const { server, calls } = fakeServer({ findWaiting: async () => ({ id: LINK, pcCommit: COMMIT }), readLink: async () => row('on') })
     await joinPhone({ keys, server }, '내 폰')
-    expect(calls[0]).toEqual({ name: 'off', args: [OLD_LINK] })
+    expect(calls.slice(0, 2)).toEqual([{ name: 'readLink', args: [OLD_LINK] }, { name: 'off', args: [OLD_LINK] }])
     expect(map.has('phone')).toBe(false)
   })
 
@@ -294,7 +279,7 @@ describe('AC-19104.4 폰이 기다리는 PC 짝에 열쇠를 넣는다', () => {
 describe('AC-19104.4 폰은 PC가 드러낸 열쇠가 잠금 값과 맞을 때만 숫자를 낸다', () => {
   /** design.md 2-2 시험 값으로 넣은 짝(폰 열쇠 글자만 시험 값으로 바꿈) */
   async function joinedOf(keys = createPhoneKeys(memoryBox().box)): Promise<PhoneJoin> {
-    const { draft } = await keys.makePhone()
+    const draft = await keys.makePhone()
     return { link: LINK, pcCommit: COMMIT, draft: { ...draft, phoneKey: PHONE_KEY, signKey: SIGN_KEY } }
   }
   function spyKeys() {
@@ -339,7 +324,7 @@ describe('AC-19104.4 폰은 PC가 드러낸 열쇠가 잠금 값과 맞을 때�
         { name: 'readLink', args: [LINK] },
         { name: 'off', args: [LINK] },
       ])
-      expect(drop).toHaveBeenCalledWith('phone')
+      expect(drop).toHaveBeenCalledWith('phone', LINK)
     }
     // 서버 끊기가 실패해도 E-PHONE-BAD로 끝나고 열쇠는 지운다
     const { keys, drop } = spyKeys()
@@ -350,7 +335,7 @@ describe('AC-19104.4 폰은 PC가 드러낸 열쇠가 잠금 값과 맞을 때�
       },
     })
     expect(await codeOf(checkReveal({ keys, server: down.server }, await joinedOf(), NOW, NOW + 1000))).toBe('E-PHONE-BAD')
-    expect(drop).toHaveBeenCalledWith('phone')
+    expect(drop).toHaveBeenCalledWith('phone', LINK)
   })
 
   it('AC-19104.4: 60초 안에 PC가 드러내지 않으면 짝을 off로 하고 폰 열쇠를 지우고 E-PHONE-NO-PC다. 그새 서버를 못 읽어도 같다', async () => {
@@ -360,7 +345,7 @@ describe('AC-19104.4 폰은 PC가 드러낸 열쇠가 잠금 값과 맞을 때�
       expect(await codeOf(checkReveal({ keys, server }, await joinedOf(), NOW, NOW + REVEAL_MS))).toBe('E-PHONE-NO-PC')
       expect(calls.map((call) => call.name)).toEqual(['readLink', 'off'])
       expect(calls[1].args).toEqual([LINK])
-      expect(drop).toHaveBeenCalledWith('phone')
+      expect(drop).toHaveBeenCalledWith('phone', LINK)
     }
     expect(REVEAL_MS).toBe(60_000)
   })
@@ -407,23 +392,23 @@ describe('AC-19103.2 서버가 off이거나 [연결 끊기]면 열쇠를 지운�
     const { box, map } = memoryBox()
     const keys = createPhoneKeys(box)
     const made = await keys.makePhone()
-    await keys.finishPhone(made.draft, LINK, await publicOf((await makeEcdh()).publicKey))
+    await keys.finishPhone(made, LINK, await publicOf((await makeEcdh()).publicKey))
     const { server, calls } = fakeServer()
-    await endPair({ keys, server }, 'phone')
+    await endPair({ keys, server }, 'phone', LINK)
     expect(calls).toEqual([{ name: 'off', args: [LINK] }])
     expect(map.has('phone')).toBe(false)
 
-    await keys.finishPhone(made.draft, LINK, await publicOf((await makeEcdh()).publicKey))
+    await keys.finishPhone(made, LINK, await publicOf((await makeEcdh()).publicKey))
     const down = fakeServer({
       off: async () => {
         throw new PhoneLinkError()
       },
     })
-    expect(await codeOf(endPair({ keys, server: down.server }, 'phone'))).toBe('E-PHONE-LINK')
+    expect(await codeOf(endPair({ keys, server: down.server }, 'phone', LINK))).toBe('E-PHONE-LINK')
     expect(map.has('phone')).toBe(false)
     // 열쇠가 없으면 서버를 부르지 않는다
     const none = fakeServer()
-    await endPair({ keys, server: none.server }, 'phone')
+    await endPair({ keys, server: none.server }, 'phone', LINK)
     expect(none.calls).toEqual([])
   })
 })
@@ -434,7 +419,7 @@ describe('AC-19112.2 PC가 마지막으로 처리한 폰 글 번호(탭을 다�
     const keys = createPhoneKeys(box, () => Date.parse('2026-12-23T01:00:00.000Z'))
     const wait = await keys.waitPc(await keys.makePc(), LINK)
     const phone = await keys.makePhone()
-    await keys.finishPc(wait, { phoneKey: phone.draft.phoneKey, signKey: phone.draft.signKey, label: '내 폰' })
+    await keys.finishPc(wait, { phoneKey: phone.phoneKey, signKey: phone.signKey, label: '내 폰' })
     return { keys, map }
   }
 
@@ -479,42 +464,41 @@ describe('REQ-19116 자동 승인을 폰 짝 기록에 남긴다', () => {
     const { box, map } = memoryBox()
     const keys = createPhoneKeys(box)
     const pc = await keys.makePc()
-    const { draft } = await keys.makePhone()
-    await keys.finishPhone(draft, LINK, pc.pcKey)
+    await keys.finishPhone(await keys.makePhone(), LINK, pc.pcKey)
     return { keys, map, pc }
   }
 
   it('AC-19116.1: 새 짝은 꺼짐이고, 켜면 그때의 글 번호가 그 짝 기록에 남고 끄면 없어진다. 다른 짝이면 남기지 않는다', async () => {
     const { keys, map } = await phoneOn()
-    expect(await keys.load('phone')).not.toHaveProperty('auto')
+    expect(await keys.load('phone', LINK)).not.toHaveProperty('auto')
     expect(await keys.setAuto(OLD_LINK, 7)).toBe(false)
     expect(map.get('phone')).not.toHaveProperty('auto')
-    const before = await keys.load('phone')
+    const before = await keys.load('phone', LINK)
     expect(await keys.setAuto(LINK, 7)).toBe(true)
-    expect(await keys.load('phone')).toEqual({ ...before, auto: 7 })
+    expect(await keys.load('phone', LINK)).toEqual({ ...before, auto: 7 })
     expect(await keys.setAuto(LINK, null)).toBe(true)
     expect(map.get('phone')).not.toHaveProperty('auto')
-    expect(await keys.load('phone')).toEqual(before)
+    expect(await keys.load('phone', LINK)).toEqual(before)
   })
 
   it('AC-19116.1: 짝을 끊거나 새로 지으면 자동 승인도 지워진다', async () => {
     const { keys, pc } = await phoneOn()
     await keys.setAuto(LINK, 7)
-    await keys.finishPhone((await keys.makePhone()).draft, LINK, pc.pcKey)
-    expect(await keys.load('phone')).not.toHaveProperty('auto')
+    await keys.finishPhone(await keys.makePhone(), LINK, pc.pcKey)
+    expect(await keys.load('phone', LINK)).not.toHaveProperty('auto')
     await keys.setAuto(LINK, 7)
-    await keys.drop('phone')
-    expect(await keys.load('phone')).toBeNull()
+    await keys.drop('phone', LINK)
+    expect(await keys.load('phone', LINK)).toBeNull()
     expect(await keys.setAuto(LINK, 7)).toBe(false)
-    expect(await keys.load('phone')).toBeNull()
+    expect(await keys.load('phone', LINK)).toBeNull()
   })
 
   it('AC-19116.1: 글 번호가 아닌 값이 적힌 기록은 꺼짐으로 읽는다. 저장이 안 되면 E-PHONE-LINK', async () => {
     const { keys, map } = await phoneOn()
     for (const auto of ['7', true, 0, -1, 1.5, null]) {
       map.set('phone', { ...(map.get('phone') as object), auto })
-      expect(await keys.load('phone')).not.toBeNull()
-      expect(await keys.load('phone')).not.toHaveProperty('auto')
+      expect(await keys.load('phone', LINK)).not.toBeNull()
+      expect(await keys.load('phone', LINK)).not.toHaveProperty('auto')
     }
     const stored = map.get('phone')
     const broken = createPhoneKeys({ get: async () => structuredClone(stored), all: async () => [structuredClone(stored)], put: refused, del: refused })
