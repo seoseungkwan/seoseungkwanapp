@@ -7,7 +7,7 @@
 
 ## TASK-1: 명령 약속
 - REQ: REQ-19704 (AC-19704.3), REQ-19705 (AC-19705.3)
-- Files: src/lib/bridge/**, src/types/bridge.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts
+- Files: src/lib/bridge/**, src/types/bridge.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts, extension/src/relay.test.ts
 - Tests: src/lib/bridge/protocol.test.ts, src/lib/errors.test.ts
 - TDD: required
 

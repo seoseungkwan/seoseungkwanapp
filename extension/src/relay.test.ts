@@ -161,8 +161,8 @@ describe('AC-11315.1 카톡알림 contact.targets kind kakao는 지금 확장(0.
     }
   })
 
-  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 36개(ERP 마감 넷 · erp-tab TASK-2, 폰 넷 · phone-memo AC-19115.1, 폰으로 ERP 채우기 셋 · phone-erp AC-19406.2를 더한 수)', () => {
-    expect(Object.keys(commands.commands)).toHaveLength(36)
+  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 38개(ERP 마감 넷 · erp-tab TASK-2, 폰 넷 · phone-memo AC-19115.1, 폰으로 ERP 채우기 셋 · phone-erp AC-19406.2, 늘 연결 둘 · phone-always AC-19704.3을 더한 수)', () => {
+    expect(Object.keys(commands.commands)).toHaveLength(38)
     for (const cmd of ['kakao.send', 'kakao.status', 'kakao']) expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
   })
 })

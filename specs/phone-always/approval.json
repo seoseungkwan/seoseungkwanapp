@@ -1,13 +1,14 @@
 {
   "status": "approved",
   "feature": "phone-always",
-  "approved_at": "2026-12-24T02:12:39Z",
+  "approved_at": "2026-12-24T02:53:24Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "9ea63dfb410fca267ae384b27b32a32e410c43085e61277fe6de1a881f8f44e0",
+  "spec_sha256": "4c9c2af2e8733a48c62c12528df89dd20171e56a99c68110ebb76452350e7b7d",
   "scope": [
     "docs/**",
     "docs/ADR.md",
+    "extension/src/relay.test.ts",
     "helper/Directory.Build.props",
     "helper/src/**",
     "helper/tests/**",
