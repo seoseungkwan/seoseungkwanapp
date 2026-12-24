@@ -11,11 +11,11 @@ import { WAIT_MS, type LinkRow, type PhoneServer, type PolledMsg } from '@/lib/p
 import type { Progress } from '@/types/bridge'
 import { spanOf, spanSelection } from '@/lib/phoneMemo/span'
 import type { PhoneAbout, PhoneSpan } from '@/types/phoneMemo'
-import type { PhoneSealWhat, PrecheckToScreen } from '@/types/precheck'
+import type { PhoneCmd, PhoneSealWhat, PrecheckToScreen } from '@/types/precheck'
 import type { TickSource } from '@/workers/tickClient'
 import type { ClaimChannel } from '../../claimLoad'
 import type { UseBridge } from '../../useBridge'
-import { createErpRelay, type ErpPlace, type ErpShown } from './erpRelay'
+import { createErpRelay, type ErpCmd, type ErpPlace, type ErpRelay, type ErpRelayDeps, type ErpShown, type RelaySay } from './erpRelay'
 
 // PC 청구 탭의 폰 이어 주기(specs/phone-memo design.md 4-4 · 4-5).
 // 이 화면 코드는 잠긴 글(iv · body)과 CryptoKey 손잡이만 다룬다. 푸는 것 · 목록 · 묶음은 precheck Worker가 하고(AC-19112.5),
@@ -66,6 +66,10 @@ export type RelayDeps = {
   /** ERP 마감(specs/phone-erp): 도우미가 새 명령을 아는 판인가 · 병원 이름과 코드 설정 읽기 */
   erpReady(): boolean
   readErp(): Promise<ErpPlace>
+  /** ERP 이어 주기를 바꿔 끼운다(의사랑 병원, specs/phone-erp-uis design.md 5절). 없으면 비트용이다 */
+  erp?(deps: ErpRelayDeps<RelaySay>): ErpRelay
+  /** 거짓이면 청구메모 글을 하지 않고 E-PHONE-UIS로 답한다(AC-20002.5) */
+  memo?: false
   /** 늘 연결(specs/phone-always): 도우미가 연 이어 주는 쪽이 돌린다. 폰에 알리는 상태에 always를 싣고, 넣기 앞에 저장된 작업을 다시 읽는다 */
   always?: boolean
   /** 불러온 기간의 저장된 작업만 도우미에서 다시 읽는다(AC-19705.2: 그새 청구 탭에서 고친 것). 되면 참 */
@@ -89,6 +93,9 @@ const REDRAW_MS = 30_000
 const EDIT_FAILED = 'E-PHONE-CHANGED'
 /** 폰이 저절로 부른 목록은 그 PC의 마우스 · 키보드를 이만큼(초) 쓰지 않았을 때만(AC-19116.6): 청구 탭의 2분(PHONE_BUSY_MS)과 같다 */
 const IDLE_SECONDS = 120
+/** 청구메모 글마다 거절할 때 알릴 일(멈추기는 넣기의 것이다) */
+const MEMO_ABOUT: Readonly<Record<Exclude<PhoneCmd['k'], ErpCmd['k']>, PhoneAbout>> = { ask: 'state', list: 'list', edit: 'edit', input: 'input', stop: 'input' }
+const isErp = (cmd: PhoneCmd | ErpCmd): cmd is ErpCmd => !(cmd.k in MEMO_ABOUT)
 
 export function createPhoneRelay(deps: RelayDeps) {
   const now = deps.now ?? Date.now
@@ -138,7 +145,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   const isOn = (device: Device) => devices.get(device.record.link) === device
   /** 폰이 시킨 ERP 마감일지(specs/phone-erp). 청구메모를 넣는 동안은 ERP를, ERP를 채우는 동안은 폰 청구메모 넣기를 막는다(AC-19403.6) */
   let erpShown: ErpShown | null = null
-  const erp = createErpRelay({
+  const erp = (deps.erp ?? createErpRelay)({
     call: deps.call,
     ticks: deps.makeTicks(),
     read: deps.readErp,
@@ -245,22 +252,24 @@ export function createPhoneRelay(deps: RelayDeps) {
   }
 
   /** 잠가 보낸다(보내기 차례 줄에 선다). Worker가 잠그지 못하면 그 번호를 오류 글로 보낸다 */
-  function say(device: Device, what: PhoneSealWhat, about: PhoneAbout): Promise<void> {
+  function say(device: Device, what: RelaySay, about: PhoneAbout): Promise<void> {
     const job = outbox.then(() => deliver(device, what, about))
     outbox = counted(job.catch(() => undefined))
     return job
   }
 
-  async function deliver(device: Device, what: PhoneSealWhat, about: PhoneAbout): Promise<void> {
+  async function deliver(device: Device, what: RelaySay, about: PhoneAbout): Promise<void> {
     if (!isOn(device)) return // 끊긴 기기에 다시 해 보느라 다른 기기의 답이 늦지 않게
     const { link, key } = device.record
-    const answer = await deps.channel.ask<Sealed>({ type: 'phoneSeal', ask: deps.channel.nextAsk(), key, link, what })
+    // erpPull은 의사랑 Worker(uisPhone)만 받는다: 청구 Worker의 글 종류에는 없다
+    const answer = await deps.channel.ask<Sealed>({ type: 'phoneSeal', ask: deps.channel.nextAsk(), key, link, what: what as PhoneSealWhat })
     if (!answer.ok) {
       if (what.k !== 'error') await deliver(device, { k: 'error', code: answer.code, about }, about)
       return
     }
     // 진행 글은 다음 진행이 대신하므로 한 번만 해 본다. 목록 · 오류 · 상태 · 끝은 몇 번 다시 해 본다(넣기는 폰이 저절로 다시 보내지 않는다)
-    const tries = what.k === 'run' ? 1 : SEND_TRIES
+    const passing = what.k === 'run' || what.k === 'erpPull'
+    const tries = passing ? 1 : SEND_TRIES
     for (let n = 1; ; n++) {
       try {
         await deps.server.send(link, 'pc', answer.sealed)
@@ -274,7 +283,7 @@ export function createPhoneRelay(deps: RelayDeps) {
           return
         }
         if (n >= tries || !isOn(device)) {
-          if (what.k !== 'run' && isOn(device)) showCode(failed)
+          if (!passing && isOn(device)) showCode(failed)
           return
         }
         await pause(SEND_GAP_MS * n)
@@ -351,6 +360,11 @@ export function createPhoneRelay(deps: RelayDeps) {
     }
     let opened = await open()
     if (!isOn(device)) return
+    if (deps.memo === false && opened.ok) {
+      // 의사랑 병원: 청구메모 글은 비트 길을 타기 전에 거절한다
+      const cmd: PhoneCmd | ErpCmd = opened.cmd
+      return isErp(cmd) ? erp.handle(link, cmd) : refuse('E-PHONE-UIS', MEMO_ABOUT[cmd.k])
+    }
     if (opened.ok && opened.cmd.k === 'edit' && !opened.cmd.ok && opened.cmd.code === 'E-PHONE-GONE' && !deps.has(opened.cmd.day, opened.cmd.to)) {
       // Worker는 불러온 기간 밖의 날을 저장하지 않고 돌려보낸다: 그날을 다시 읽고 같은 글을 한 번 더 연다
       if (!(await bring(device, opened.cmd, 'edit'))) return

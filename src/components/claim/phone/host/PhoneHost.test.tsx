@@ -537,3 +537,22 @@ describe('AC-19702.5 · AC-19702.6 스스로 다시 열기', () => {
     expect(window.location.href).toBe(href)
   })
 })
+
+describe('AC-20007.2 비트용은 지금 그대로', () => {
+  it('AC-20007.2: 끊겼다 다시 붙어도 병원은 처음 한 번만 확인하고 청구 화면을 다시 띄우지 않는다', async () => {
+    const { rerender } = await open()
+    await show()
+    const checks = () => asked().filter((cmd) => cmd === 'bit.check').length
+    expect(checks()).toBe(1)
+    const relayNow = screenProps()
+    for (const state of ['disconnected', 'connecting', 'ready']) {
+      bridge = { ...bridge, state }
+      await act(async () => rerender(<PhoneHost door={{ k: 'ok' }} ports={ports} />))
+      await settle()
+    }
+    await settle(60_000)
+    expect(checks()).toBe(1)
+    expect(screenProps().phone).toBe(relayNow.phone)
+    expect(said.at(-1)?.say).toMatchObject({ code: null, devices: [DEVICE] })
+  })
+})

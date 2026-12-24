@@ -58,7 +58,7 @@ async function phoneKeys() {
 }
 
 type Harness = Awaited<ReturnType<typeof setup>>
-async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있다 */ tablet?: boolean; helperLinks?: string[]; row?: Partial<LinkRow> | null; links?: 'fail' } = {}) {
+async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있다 */ tablet?: boolean; helperLinks?: string[]; row?: Partial<LinkRow> | null; links?: 'fail'; over?: Partial<RelayDeps> } = {}) {
   const keys = createPhoneKeys(memoryBox(), () => NOW)
   const phone = await phoneKeys()
   if (options.paired) {
@@ -218,6 +218,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     readErp: async () => ({ hospital: '가상의원', settings: null }),
     wait: vi.fn(async () => undefined),
     now: () => clock.now,
+    ...options.over,
   }
   const relay = createPhoneRelay(deps)
   const views: RelayView[] = []
@@ -1664,5 +1665,72 @@ describe('AC-19704.5 늘 연결을 처음 켤 때 청구 탭의 짝 모두 끊�
     await expect(h.relay.leaveAll()).resolves.toBeNull()
     expect(h.sealedWhat.some((what) => what.k === 'bye')).toBe(false)
     expect(h.call).not.toHaveBeenCalledWith('phone.off', { link: LINK })
+  })
+})
+
+describe('의사랑 이어 주는 쪽(specs/phone-erp-uis design.md 5절): 청구메모 없이, ERP 이어 주기를 바꿔 끼움', () => {
+  /** 바꿔 끼운 ERP 이어 주기: 받은 글을 적고, 준 say로 아무 글이나 보낸다 */
+  function fakeErp() {
+    const got: unknown[] = []
+    const erp = { handle: vi.fn((link: string, cmd: unknown) => void got.push([link, cmd])), resume: vi.fn(), busy: vi.fn(() => false), filling: vi.fn(async () => false), forget: vi.fn(), dispose: vi.fn() }
+    let say!: Parameters<NonNullable<RelayDeps['erp']>>[0]['say']
+    const make: RelayDeps['erp'] = (deps) => {
+      say = deps.say
+      return erp
+    }
+    return { got, erp, make, say: (...args: Parameters<typeof say>) => say(...args) }
+  }
+  const PULL = { id: 'c'.repeat(32), from: '2026-12-22', to: '2026-12-22', i: 1, of: 1, day: '2026-12-22', step: 'wait' } as const
+
+  it.each<[PhoneCmd, string]>([
+    [{ k: 'ask' }, 'state'],
+    [{ k: 'list', day: '2026-12-22' }, 'list'],
+    [{ k: 'edit', day: '2026-12-22', ok: false, code: 'E-PHONE-GONE' }, 'edit'],
+    [{ k: 'input', day: '2026-12-22', count: 3 }, 'input'],
+    [{ k: 'stop' }, 'input'],
+  ])('AC-20002.5: 청구메모 글 %j은 비트를 부르지 않고 E-PHONE-UIS로 답한다', async (cmd, about) => {
+    const h = await setup({ paired: true, over: { memo: false, erp: fakeErp().make } })
+    h.state.has = false
+    await h.relay.start()
+    const before = h.call.mock.calls.length
+    await h.phoneSays(cmd)
+    expect(h.sealedWhat).toEqual([{ k: 'error', code: 'E-PHONE-UIS', about }])
+    expect(h.call.mock.calls.length).toBe(before)
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.inputs).toEqual([])
+  })
+
+  it('AC-20002.5: ERP 글은 바꿔 끼운 이어 주기로 간다(받아 둔 숫자 치우기 포함)', async () => {
+    const mine = fakeErp()
+    const h = await setup({ paired: true, over: { memo: false, erp: mine.make } })
+    await h.relay.start()
+    expect(mine.erp.resume).toHaveBeenCalled()
+    const drop = { k: 'erpDrop', id: PULL.id }
+    await h.phoneSays({ k: 'erp' }, { k: 'erpNums', from: '2026-12-22', to: '2026-12-22', kept: true }, drop as unknown as PhoneCmd)
+    expect(mine.got).toEqual([[LINK, { k: 'erp' }], [LINK, { k: 'erpNums', from: '2026-12-22', to: '2026-12-22', kept: true }], [LINK, drop]])
+    expect(h.sealedWhat).toEqual([])
+    mine.erp.busy.mockReturnValue(true)
+    expect(h.relay.idle()).toBe(false)
+  })
+
+  it('AC-20007.3: 받는 걸음은 다음 걸음이 대신하므로 한 번만 보내 보고, 못 보내도 카드에 번호를 남기지 않는다', async () => {
+    const mine = fakeErp()
+    const h = await setup({ paired: true, over: { memo: false, erp: mine.make } })
+    await h.relay.start()
+    h.server.send.mockRejectedValue(new PhoneLinkError('E-PHONE-LINK'))
+    await mine.say(LINK, { k: 'erpPull', pull: PULL }, 'erpNums')
+    expect(h.sealedWhat).toEqual([{ k: 'erpPull', pull: PULL }])
+    expect(h.server.send).toHaveBeenCalledTimes(1)
+    expect(last(h)).toMatchObject({ k: 'on', code: null })
+  })
+
+  it('AC-20007.2: 비트 병원에서는 받아 둔 숫자 치우기 글을 조용히 버린다', async () => {
+    const h = await setup({ paired: true })
+    h.erp.ready = true
+    await h.relay.start()
+    await h.phoneSays({ k: 'erpDrop', id: PULL.id } as unknown as PhoneCmd)
+    expect(h.sealedWhat).toEqual([])
+    await h.phoneSays({ k: 'erp' })
+    expect(h.sealedWhat.at(-1)).toMatchObject({ k: 'erpState' })
   })
 })

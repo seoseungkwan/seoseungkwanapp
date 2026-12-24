@@ -13,6 +13,7 @@ import { dayText, firstFillDay, howText, lastRuns, missedSpan, resultText, runWh
 import type { DateRange } from '@/types/dates'
 import { AutoCard, Line } from './AutoCard'
 import { FillPanel } from './FillPanel'
+import { UisPhoneCard } from './UisPhoneCard'
 import type { UisFillHook } from './useUisFill'
 
 // 의사랑 의원 ERP 마감 탭 [마감하기](spec uis-helper REQ-18114, 승인 시안 docs/mockups/uis-pull/index.html?s=erp).
@@ -26,6 +27,7 @@ export function UisFill({ fill }: { fill: UisFillHook }) {
 
   return (
     <div className="grid min-w-0 gap-4">
+      <UisPhoneCard />
       <FillPanel fill={fill} link={link} onHelper={() => setHelper(true)} />
       <GoCard fill={fill} off={off} />
       <div className="grid grid-cols-2 items-start gap-4">

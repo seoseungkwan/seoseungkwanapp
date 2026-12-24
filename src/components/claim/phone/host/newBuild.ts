@@ -10,13 +10,13 @@ export function buildNames(html: string): string | null {
 }
 
 /** 지금 사이트의 이 주소 글. 로그인 화면 등 다른 곳으로 보내졌거나 못 읽었으면 null */
-export async function readOwnPage(): Promise<string | null> {
-  const response = await fetch('/phone-host', { cache: 'no-store' })
+export async function readOwnPage(path = '/phone-host'): Promise<string | null> {
+  const response = await fetch(path, { cache: 'no-store' })
   return response.ok && !response.redirected ? await response.text() : null
 }
 
 /** 처음 읽은 이름과 달라지면 새 판이다 */
-export function createBuildWatch(read: () => Promise<string | null> = readOwnPage) {
+export function createBuildWatch(read: () => Promise<string | null>) {
   let first: string | null = null
   let changed = false
   let timer: ReturnType<typeof setInterval> | null = null

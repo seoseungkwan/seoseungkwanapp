@@ -4,15 +4,15 @@ import { useEffect, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { GoogleMark } from '@/components/common/GoogleMark'
 import { ds } from '@/components/ui/classes'
-import { backCookie } from '@/lib/auth/backWay'
+import { backCookie, type BackWord } from '@/lib/auth/backWay'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ErrorCode } from '@/types/errors'
 
 // 시안 ②의 흰 단추. on-action(흰색) 바탕 + canvas 글자는 어두운 화면에서 18:1이다
 const google = `inline-flex h-13 w-full cursor-pointer items-center justify-center gap-2.5 rounded-float border border-transparent bg-on-action px-4 text-lead font-semibold text-canvas transition enabled:hover:opacity-90 enabled:active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 ${ds.focusRing}`
 
-/** 늘 연결 창의 로그인(specs/phone-always AC-19702.3, 시안 ②). 로그인이 끝나면 /phone-host로 돌아오고 도우미가 창을 닫는다 */
-export function HostLogin({ failed }: { failed: boolean }) {
+/** 늘 연결 창의 로그인(specs/phone-always AC-19702.3, 시안 ②). 로그인이 끝나면 이 쪽(back)으로 돌아오고 도우미가 창을 닫는다 */
+export function HostLogin({ failed, back: word }: { failed: boolean; back: BackWord }) {
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState<ErrorCode | null>(failed ? 'E-AUTH-CALLBACK' : null)
 
@@ -29,7 +29,7 @@ export function HostLogin({ failed }: { failed: boolean }) {
     setBusy(true)
     setCode(null)
     try {
-      document.cookie = backCookie() // 로그인 뒤 이 창으로 돌아오게
+      document.cookie = backCookie(word) // 로그인 뒤 이 창으로 돌아오게
       const { error } = await supabaseBrowser().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/auth/callback` } })
       if (!error) return // 구글로 넘어간다
     } catch {

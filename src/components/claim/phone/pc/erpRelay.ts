@@ -9,8 +9,8 @@ import { sha256Hex } from '@/lib/phoneMemo/crypto'
 import { readErpEnd, readErpRun } from '@/lib/phoneMemo/messages'
 import type { ClosingDay } from '@/types/closing'
 import type { ErrorCode } from '@/types/errors'
-import type { ErpEnd, ErpRun, PhoneAbout } from '@/types/phoneMemo'
-import type { PhoneCmd, PhoneSealWhat } from '@/types/precheck'
+import type { ErpEnd, ErpRun, PcSay, PhoneAbout, PhoneAsk } from '@/types/phoneMemo'
+import type { PhoneSealWhat } from '@/types/precheck'
 import type { TickSource } from '@/workers/tickClient'
 import type { UseBridge } from '../../useBridge'
 
@@ -20,11 +20,14 @@ export type { ErpPlace }
 // 다루는 것은 집계 숫자와 번호뿐이다(환자 이름 · 차트번호 없음). 글을 잠가 보내는 것은 usePhoneRelay(say)가 한다.
 // 채우는 일은 ERP 창을 맡은 도우미가 따로 하므로 이 탭을 새로 고쳐도 끊기지 않고, 다시 물으면 이어 본다(AC-19405.2)
 
-export type ErpCmd = Extract<PhoneCmd, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' }>
+/** erpDrop은 의사랑 병원만 보낸다(specs/phone-erp-uis): 비트에는 도우미가 쥔 쪽지가 없어 할 일이 없다 */
+export type ErpCmd = Extract<PhoneAsk, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' | 'erpDrop' }>
+/** 폰에 보내는 글: 의사랑 이어 주기는 받는 걸음도 보낸다 */
+export type RelaySay = PhoneSealWhat | Extract<PcSay, { k: 'erpPull' }>
 /** PC 폰 카드에 보일 것: 채우는 중인 기간 */
 export type ErpShown = { from: string; to: string }
 
-export type ErpRelayDeps = {
+export type ErpRelayDeps<Say = PhoneSealWhat> = {
   call: UseBridge['call']
   ticks: TickSource
   read(): Promise<ErpPlace>
@@ -35,7 +38,7 @@ export type ErpRelayDeps = {
   /** PC 청구 탭이 비트 자료를 읽는 중이다. 여러 달이면 몇 분 걸리고 그동안 도우미는 다른 명령에 답하지 못한다 */
   reading(): boolean
   /** 그 짝에 잠가 보낸다. 끊긴 짝이면 버린다 */
-  say(link: string, what: PhoneSealWhat, about: PhoneAbout): Promise<void>
+  say(link: string, what: Say, about: PhoneAbout): Promise<void>
   onRun(run: ErpShown | null): void
   now?: () => number
 }
@@ -230,7 +233,7 @@ export function createErpRelay(deps: ErpRelayDeps) {
     await deps.call('erp.fillStop', {})
   }
 
-  async function work(link: string, cmd: ErpCmd, mine: number): Promise<void> {
+  async function work(link: string, cmd: Exclude<ErpCmd, { k: 'erpDrop' }>, mine: number): Promise<void> {
     if (mine !== life) return
     if (!deps.ready()) {
       // 옛 도우미는 새 명령을 모른다(AC-19406.1)
@@ -251,6 +254,7 @@ export function createErpRelay(deps: ErpRelayDeps) {
   return {
     /** 폰 글 하나. 온 차례대로 하나씩 한다: 채우기 뒤에 온 상태 묻기는 채우기를 마친 상태를 답해야 폰이 결과를 옳게 안다 */
     handle(link: string, cmd: ErpCmd) {
+      if (cmd.k === 'erpDrop') return
       const mine = life
       // 멈추기는 다른 기기의 숫자 세기(31일이면 1분쯤)를 기다리지 않는다
       if (cmd.k === 'erpStop' && watch) return void work(link, cmd, mine)

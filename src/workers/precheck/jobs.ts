@@ -2022,6 +2022,9 @@ export function createPrecheckJobs(deps: {
       case 'erpFill':
       case 'erpStop':
         return answer(msg)
+      case 'erpDrop':
+        // 의사랑 병원의 글(specs/phone-erp-uis): 비트 PC에는 치울 것이 없다. 답이 없으면 이어 주기가 다음 글을 받지 못하므로 모르는 글로 버린다
+        return deps.post({ type: 'phoneOpen', ask, ok: false, code: 'E-PHONE-BAD' })
     }
   }
 

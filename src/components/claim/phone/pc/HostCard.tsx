@@ -4,7 +4,7 @@ import { ds } from '@/components/ui/classes'
 import { isErrorCode } from '@/lib/errors'
 import type { PhoneHostDo, PhoneHostState } from '@/types/bridge'
 import { EMPTY_SAY, fromHostSay } from '../host/hostSay'
-import { PcPhoneCard, PhoneButton, PhonePill } from './PcPhoneCard'
+import { MEMO_WORDS, PcPhoneCard, PhoneButton, PhonePill, type PhoneWords } from './PcPhoneCard'
 
 // 청구 탭 '폰으로 넣기' 카드의 늘 연결 모습(specs/phone-always REQ-19701 · AC-19704, 시안 PC ①~④).
 // 이어 주는 쪽이 도우미에 알린 것만 그린다(기기 이름 · 때 · 날짜와 수 · 번호). 단추는 모두 도우미에게 시킨다
@@ -57,14 +57,16 @@ function TurnOff({ onOff }: { onOff(): void }) {
   )
 }
 
-export function HostCard({ host, now, code, onDo }: { host: PhoneHostState; now: number; code: string | null; onDo(what: PhoneHostDo, link?: string): void }) {
+type HostCardProps = { host: PhoneHostState; now: number; code: string | null; words?: PhoneWords; onDo(what: PhoneHostDo, link?: string): void }
+
+export function HostCard({ host, now, code, words = MEMO_WORDS, onDo }: HostCardProps) {
   const { phase } = host
   const off = <TurnOff onOff={() => onDo('close')} />
   if (phase === 'login' || phase === 'lost')
     return (
       <section className={`${ds.panel} flex flex-col gap-3 px-6 pt-5.5 pb-5 max-md:px-4`} aria-labelledby="pc-phone-title">
         <h2 id="pc-phone-title" className={`${ds.panelTitle} flex items-center gap-1.5`}>
-          폰으로 넣기
+          {words.title}
           {phase === 'lost' && <span className={ds.chip.warning}>멈춤</span>}
         </h2>
         {phase === 'login' ? (
@@ -78,7 +80,7 @@ export function HostCard({ host, now, code, onDo }: { host: PhoneHostState; now:
         ) : (
           <>
             <p role="alert" className="rounded-control border border-warning-edge bg-warning-soft px-3.5 py-3 text-small text-warning">
-              로그인이 풀려 폰에서 넣을 수 없어요.
+              {words.lost}
               <br />
               [다시 로그인]을 누르면 작은 창이 떠요. 폰은 다시 연결하지 않아도 돼요.
             </p>
@@ -96,6 +98,7 @@ export function HostCard({ host, now, code, onDo }: { host: PhoneHostState; now:
       view={fromHostSay(host.say ?? EMPTY_SAY)}
       now={now}
       always={{ ready: phase === 'up' }}
+      words={words}
       onConnect={() => onDo('pair')}
       onCancel={() => onDo('cancelPair')}
       onDisconnect={(link) => onDo('unpair', link)}

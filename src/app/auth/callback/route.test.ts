@@ -2,7 +2,7 @@ import { RequestCookies } from 'next/dist/server/web/spec-extension/cookies'
 import { appendMutableCookies, MutableRequestCookiesAdapter } from 'next/dist/server/web/spec-extension/adapters/request-cookies'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backCookie } from '@/lib/auth/backWay'
+import { BACK_UIS_PHONE, backCookie } from '@/lib/auth/backWay'
 import { GET } from './route'
 
 // 실제 Supabase에 붙지 않는다. 코드 → 세션 바꾸기가 성공·실패했을 때 어디로 보내는지만 본다
@@ -162,5 +162,16 @@ describe('AC-19702.3 돌아갈 곳', () => {
     const text = backCookie()
     expect(text).toBe('ssk_back=phone-host; Path=/auth/callback; Max-Age=600; SameSite=Lax; Secure')
     expect((await back('?code=abc', text.split(';')[0]!)).headers.get('location')).toBe(`${ORIGIN}/phone-host`)
+  })
+
+  it('AC-20002.4: 의사랑 창이 적은 낱말이면 같은 origin의 /uis-phone으로만 가고, 실패하면 /uis-phone?error=1이다. 쿠키는 지운다', async () => {
+    const text = backCookie(BACK_UIS_PHONE)
+    expect(text).toBe('ssk_back=uis-phone; Path=/auth/callback; Max-Age=600; SameSite=Lax; Secure')
+    const done = await back('?code=abc&next=https://evil.example', text.split(';')[0]!)
+    expect(done.headers.get('location')).toBe(`${ORIGIN}/uis-phone`)
+    expect(gone(done)).toHaveLength(1)
+    expect((await back('?error=access_denied', 'ssk_back=uis-phone')).headers.get('location')).toBe(`${ORIGIN}/uis-phone?error=1`)
+    for (const value of ['/uis-phone', 'uis-phone/', 'uis-phone?x=1', 'UIS-PHONE'])
+      expect((await back('?code=abc', `ssk_back=${value}`)).headers.get('location'), value).toBe(`${ORIGIN}/dashboard`)
   })
 })
