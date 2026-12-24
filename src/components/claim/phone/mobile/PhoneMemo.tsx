@@ -13,6 +13,7 @@ import { sameSpan, spanOf } from '@/lib/phoneMemo/span'
 import type { ErrorCode } from '@/types/errors'
 import type { PhoneItem, PhoneSpan } from '@/types/phoneMemo'
 import { InfoError } from '../../ClaimError'
+import { useSplitKeys } from '../../memo/useSplitKeys'
 import { PhoneCodes } from '../../rows/PhoneCodes'
 import { DayLine, extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
 import { PhoneDetail, PhoneRow } from '../../rows/PhoneSplit'
@@ -335,6 +336,27 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   useEffect(() => {
     if (split) panes.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
   }, [split])
+  /** ↑ · ↓(REQ-19122): 태블릿은 [앞 분] · [다음 분]처럼 고른 사람을, 폰은 카드의 초점을 옮긴다 */
+  const move = (step: 1 | -1) => {
+    const lines = [...(panes.current?.querySelectorAll<HTMLElement>('[data-person]') ?? [])]
+    const focus = (line?: HTMLElement) => line?.querySelector('button')?.focus({ preventScroll: true })
+    const from = lines.findIndex((line) => line.contains(document.activeElement))
+    if (split) {
+      const to = Math.max(0, shown.findIndex((item) => item.id === picked)) + step
+      if (!shown[to]) return
+      setPicked(shown[to].id)
+      setStepped(shown[to].id)
+      if (from >= 0) focus(lines[to])
+      return
+    }
+    // 초점이 카드에 없으면 화면에 보이는(위에 붙은 머리에 다 가리지 않은) 첫 카드부터
+    const seen = lines.findIndex((line) => line.getBoundingClientRect().bottom > (parseFloat(getComputedStyle(line).scrollMarginTop) || 0))
+    const first = seen < 0 ? lines.length : seen
+    const next = lines[from >= 0 ? from + step : step > 0 ? first : first - 1]
+    focus(next)
+    next?.scrollIntoView?.({ block: 'start' })
+  }
+  useSplitKeys({ enabled: !held && !view.waiting, onMove: move })
   const insert = () => void session.send({ k: 'input', ...span, items: going.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
@@ -426,7 +448,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
     <>
       <h1 className={phoneUi.heading}>{title}</h1>
       {summary}
-      <div className="flex flex-col gap-3.5" inert={!!view.waiting || confirm}>
+      <div ref={panes} className="flex flex-col gap-3.5" inert={!!view.waiting || confirm}>
         {codes}
         {people(
           (date, count) => <DayLine day={date} count={count} />,

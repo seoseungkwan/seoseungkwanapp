@@ -2281,6 +2281,143 @@ describe('REQ-19121 처방코드로 고르기', () => {
   })
 })
 
+// ── 키보드로 환자 옮기기(REQ-19122) ─────────────
+describe('REQ-19122 키보드로 환자 옮기기', () => {
+  const press = (key: string, over: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...over })
+  const name = () => within(screen.getByRole('region', { name: '고른 사람' })).getByRole('heading').textContent
+  const row = (who: string) => screen.getByRole('button', { name: new RegExp('^' + who) })
+  /** 카드마다 화면 속 자리(위, 아래)를 정한다. 위에 붙는 줄에 가린 것은 아래가 0보다 작다 */
+  function place(spots: Record<string, [number, number]>) {
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const spot = Object.entries(spots).find(([who]) => this.textContent?.startsWith(who))?.[1] ?? [0, 0]
+      return { top: spot[0], bottom: spot[1], height: spot[1] - spot[0], left: 0, right: 0, width: 0, x: 0, y: spot[0], toJSON: () => null }
+    })
+  }
+
+  it('AC-19122.1 태블릿에서 ↓ · ↑가 [다음 분] · [앞 분]처럼 사람을 옮기고 왼쪽 줄이 따라가며, 처음과 끝에서는 그대로다', async () => {
+    tablet()
+    const moved: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { if (this.tagName === 'LI') moved.push(this.textContent!) }
+    try {
+      await showList()
+      expect(name()).toBe('김민수 12/22')
+      press('ArrowUp')
+      expect(name()).toBe('김민수 12/22')
+      expect(press('ArrowDown')).toBe(false)
+      expect(name()).toBe('박서진 12/22')
+      expect(row('박서진').getAttribute('aria-current')).toBe('true')
+      expect(moved).toHaveLength(1)
+      expect(moved[0]).toContain('박서진')
+      press('ArrowDown')
+      press('ArrowDown')
+      expect(name()).toBe('이가영 12/22')
+      press('ArrowUp')
+      expect(name()).toBe('박서진 12/22')
+      expect(moved).toHaveLength(3)
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  it('AC-19122.1 태블릿 왼쪽 줄에 초점이 있었으면 초점도 새 줄로 가고, 다른 곳에 있었으면 빼앗지 않는다', async () => {
+    tablet()
+    await showList()
+    row('김민수').focus()
+    press('ArrowDown')
+    expect(document.activeElement).toBe(row('박서진'))
+    screen.getByRole('switch', { name: '박서진' }).focus()
+    press('ArrowDown')
+    expect(document.activeElement).toBe(row('이가영'))
+    autoSwitch().focus()
+    press('ArrowUp')
+    expect(name()).toBe('박서진 12/22')
+    expect(document.activeElement).toBe(autoSwitch())
+  })
+
+  it('AC-19122.1 태블릿에서 처방코드로 거르면 보이는 사람 가운데서만 옮긴다', async () => {
+    tablet()
+    await showList([coded(kim, DAY, BLOCK), coded(park, DAY, HEAT), coded(lee, DAY, BLOCK)])
+    click('LA358 신경차단술 2명')
+    press('ArrowDown')
+    expect(name()).toBe('이가영 12/22')
+    press('ArrowUp')
+    expect(name()).toBe('김민수 12/22')
+  })
+
+  it('AC-19122.2 폰에서 ↓는 화면에 보이는 첫 카드부터 다음 카드로, ↑는 앞 카드로 초점을 옮기고 그 카드를 보인다', async () => {
+    const seen: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.textContent!.slice(0, 3)) }
+    const rects = place({ 김민수: [-300, -20], 박서진: [-10, 200], 이가영: [210, 420] })
+    try {
+      await showList()
+      seen.length = 0
+      expect(press('ArrowDown')).toBe(false)
+      expect(document.activeElement).toBe(row('박서진'))
+      press('ArrowDown')
+      expect(document.activeElement).toBe(row('이가영'))
+      press('ArrowDown')
+      expect(document.activeElement).toBe(row('이가영'))
+      press('ArrowUp')
+      press('ArrowUp')
+      press('ArrowUp')
+      expect(document.activeElement).toBe(row('김민수'))
+      expect(seen).toEqual(['박서진', '이가영', '박서진', '김민수'])
+      screen.getByRole('switch', { name: '김민수' }).focus()
+      press('ArrowDown')
+      expect(document.activeElement).toBe(row('박서진'))
+      // Enter는 단추의 보통 동작(누르기)이다
+      fireEvent.click(document.activeElement!)
+      expect(textbox('청구메모').value).toBe(park.memo)
+    } finally {
+      rects.mockRestore()
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  it('AC-19122.2 폰에서 카드에 초점이 없을 때 ↑는 보이는 첫 카드의 앞 카드로 간다', async () => {
+    const rects = place({ 김민수: [-300, -20], 박서진: [-10, 200], 이가영: [210, 420] })
+    try {
+      await showList()
+      press('ArrowUp')
+      expect(document.activeElement).toBe(row('김민수'))
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it('AC-19122.3 글 칸 · 고치는 중 · 함께 누른 키 · 한글 조합 중에는 사람을 옮기지 않는다', async () => {
+    tablet()
+    await showList()
+    const memo = textbox('청구메모')
+    memo.focus()
+    expect(press('ArrowDown')).toBe(true)
+    expect(name()).toBe('김민수 12/22')
+    memo.blur()
+    for (const over of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }]) expect(press('ArrowDown', over)).toBe(true)
+    expect(name()).toBe('김민수 12/22')
+    fireEvent.change(memo, { target: { value: '고치는 중' } })
+    expect(press('ArrowDown')).toBe(true)
+    expect(name()).toBe('김민수 12/22')
+    click('되돌리기')
+    press('ArrowDown')
+    expect(name()).toBe('박서진 12/22')
+  })
+
+  it('AC-19122.3 확인 창이 떠 있거나 PC 답을 기다리는 동안에는 사람을 옮기지 않는다', async () => {
+    tablet()
+    const p = await showList()
+    click('2명 비트에 넣기')
+    expect(press('ArrowDown')).toBe(true)
+    expect(name()).toBe('김민수 12/22')
+    click('취소')
+    fireEvent.change(textbox('청구메모'), { target: { value: '고친 메모' } })
+    click('저장')
+    await waitFor(() => expect(p.client.seal.mock.calls.at(-1)?.[2]).toMatchObject({ k: 'edit' }))
+    expect(press('ArrowDown')).toBe(true)
+    expect(name()).toBe('김민수 12/22')
+  })
+})
+
 // ── 늘 연결(specs/phone-always REQ-19706, 시안 ⑥) ─────────────
 describe('AC-19706.1 웹앱을 닫아도 이어 주는 PC(always)의 답 없음 글', () => {
   const ALWAYS = { ...state(), always: true } as PcSay

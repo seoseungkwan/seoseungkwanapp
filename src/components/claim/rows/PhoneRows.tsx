@@ -92,7 +92,8 @@ export function PhoneCard({ item, on, onToggle, onEdit }: {
 }) {
   const summary = extraSummary(item)
   return (
-    <div className={`relative ${ds.panel} ${on ? '' : 'opacity-65'}`}>
+    // 키보드 ↑ · ↓(AC-19122.2)로 오면 위에 붙은 머리(768부터 117px) 아래에 선다
+    <div data-person="" className={`relative scroll-mt-31.25 max-md:scroll-mt-2 ${ds.panel} ${on ? '' : 'opacity-65'}`}>
       <button type="button" onClick={onEdit} className={`flex w-full cursor-pointer flex-col gap-2 rounded-card px-3.5 pt-3 pb-3.5 text-left break-words ${ds.focusRing}`}>
         <span className="pr-16 text-lead font-semibold text-ink">
           {item.name}<small className="ml-1.5 text-small font-normal text-muted">{shortDay(item.date)}</small>
