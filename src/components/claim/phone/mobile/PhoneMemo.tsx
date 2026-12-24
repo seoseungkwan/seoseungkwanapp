@@ -261,7 +261,7 @@ function DateButton({ view, session, span, open, onOpen }: Screen & { span: Phon
   return (
     <div ref={box} className="relative">
       <button type="button" aria-label={`날짜 고르기 ${label}`} aria-haspopup="dialog" aria-expanded={open} disabled={!!view.waiting}
-        className={`${ds.button.compact} pointer-coarse:h-11`} onClick={() => onOpen(!open)}>
+        className={`${ds.button.compact} pointer-coarse:h-11`} onClick={() => { if (!open) session.openDates(); onOpen(!open) }}>
         <Icon name="cal" size={15} />
         {label}
         <Icon name="chev" size={14} />
@@ -274,7 +274,7 @@ function DateButton({ view, session, span, open, onOpen }: Screen & { span: Phon
 function DatePop({ view, session, span, onClose }: Screen & { span: PhoneSpan; onClose(): void }) {
   const { fields, loadButton } = useDayPick(view, span)
   return (
-    <div role="dialog" aria-label="날짜 고르기" className={`absolute top-full right-0 mt-2 flex w-96 flex-col gap-3 p-4 ${ds.layer}`}>
+    <div role="dialog" aria-label="날짜 고르기" className={`absolute top-full right-0 mt-2 flex w-110 flex-col gap-3 p-4 ${ds.layer}`}>
       <b className="text-lead font-semibold text-ink">어느 날 메모를 넣을까요?</b>
       {fields}
       {loadButton(session, onClose)}

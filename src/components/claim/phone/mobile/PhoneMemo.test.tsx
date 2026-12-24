@@ -2662,6 +2662,70 @@ describe('REQ-19123 넓은 태블릿', () => {
     expect(detail().getByRole('heading', { name: '박서진' })).toBeTruthy()
   })
 
+  /** 날짜 단추로 부르기를 PC가 거절해 보던 목록이 그대로 남은 상태 */
+  async function refused(p: Phone, pick: () => void, load: string, ask: PhoneAsk) {
+    fireEvent.click(dateButton())
+    pick()
+    fireEvent.click(dates().getByRole('button', { name: load }))
+    await p.sent(ask)
+    await p.reply(busy('list'))
+  }
+  async function saveMemo(p: Phone, ask: PhoneAsk) {
+    fireEvent.change(detail().getByRole('textbox', { name: '청구메모' }), { target: { value: '고친 가상 메모' } })
+    click('저장')
+    await p.sent(ask)
+  }
+
+  it('AC-19123.5 AC-19120.6 기간 목록에서 다른 하루를 부르다 거절된 뒤 고쳐 저장해도, 자동 승인이 확인 창 없이 넣지 않는다', async () => {
+    wide()
+    const p = await autoHome()
+    await askSpan(p)
+    const day = coded(kim, SPAN.day, BLOCK)
+    await p.reply(rangeList([day]))
+    await refused(p, () => fireEvent.click(dates().getByRole('button', { name: /^오늘/ })), '12월 23일 메모 불러오기', { k: 'list', day: TODAY })
+    await saveMemo(p, { k: 'edit', ...SPAN, id: kim.id, memo: '고친 가상 메모' })
+    await p.reply(rangeList([{ ...day, c: '7'.repeat(64), memo: '고친 가상 메모' }]))
+    await later(p, FIVE)
+    expect(p.client.approve).not.toHaveBeenCalled()
+  })
+
+  it('AC-19123.5 하루 목록에서 기간을 부르다 거절된 뒤 고쳐 저장하면, 자동 승인은 하던 대로 이어진다', async () => {
+    wide()
+    const p = await autoHome()
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([lee]))
+    await refused(p, () => {
+      fireEvent.click(dates().getByRole('button', { name: '기간 고르기' }))
+      pickSpan(SPAN)
+    }, '12월 15일 ~ 19일 메모 불러오기', { k: 'list', ...SPAN })
+    expect(p.client.approve).not.toHaveBeenCalled()
+    await saveMemo(p, { k: 'edit', day: DAY, id: lee.id, memo: '고친 가상 메모' })
+    const fixed = { ...lee, c: '7'.repeat(64), memo: '고친 가상 메모', warns: [], on: true }
+    await p.reply(list([fixed]))
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([fixed]) }]))
+  })
+
+  it('AC-19123.5 목록을 켜 둔 채 날이 바뀌면, 날짜 단추를 열 때 오늘 · 어제를 새로 세고 PC 상태도 다시 묻는다', async () => {
+    wide()
+    const p = await showList()
+    const asks = () => p.client.seal.mock.calls.filter(([, , ask]) => ask.k === 'ask').length
+    fireEvent.click(dateButton())
+    expect(dates().getByRole('button', { name: /^오늘/ }).textContent).toBe('오늘 12/23')
+    expect(asks()).toBe(1)
+    fireEvent.click(dateButton())
+    await later(p, 24 * 60 * 60_000)
+    fireEvent.click(dateButton())
+    await p.sent(ASK)
+    expect(dates().getByRole('button', { name: /^오늘/ }).textContent).toBe('오늘 12/24')
+    expect(dates().getByRole('button', { name: /^어제/ }).textContent).toBe('어제 12/23')
+    await p.reply(state({ from: '2025-12-01', to: '2025-12-24' }))
+    fireEvent.click(dates().getByRole('button', { name: /^오늘/ }))
+    fireEvent.click(dates().getByRole('button', { name: '12월 24일 메모 불러오기' }))
+    await p.sent({ k: 'list', day: '2025-12-24' })
+    expect(asks()).toBe(2)
+  })
+
   it('AC-19123.5 날짜를 고르는 동안 자동 승인이 저절로 부르지 않는다', async () => {
     wide()
     const p = await autoHome()
