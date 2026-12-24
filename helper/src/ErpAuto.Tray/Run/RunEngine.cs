@@ -26,6 +26,8 @@ public sealed class RunEngine
     /// <summary>ERP 단계에서 report:를 기다리는 시간(AC-17013.8)</summary>
     public static readonly TimeSpan FillWait = TimeSpan.FromMinutes(10);
     public const string HeldFile = "held.json";
+    /// <summary>폰 채우기의 끝을 기다리며 끊겼는지 보는 간격(spec phone-erp-uis AC-20006.2)</summary>
+    private static readonly TimeSpan PhoneBeat = TimeSpan.FromSeconds(5);
 
     private sealed class Pending
     {
@@ -165,6 +167,8 @@ public sealed class RunEngine
     private volatile bool stopSent;
     /// <summary>이번 export에 사람 입력으로 cancel을 보냄(AC-17008.3)</summary>
     private volatile bool pauseSent;
+    /// <summary>지금 도는 폰이 시킨 일(PhonePull · PhoneFill, spec phone-erp-uis). 없으면 null. stopGate 안에서 바꾼다</summary>
+    private object? phoneRun;
 
     public RunEngine(RunParts parts)
     {
@@ -407,11 +411,18 @@ public sealed class RunEngine
     /// [멈추기](아무 스레드에서): 엑셀 받기 중이면 일꾼에게 지금 cancel을 보내고 그날은 '멈춤'(다시 안 함, AC-17016.2 · 17011.8).
     /// 일꾼에 붙는 중 · 요청을 쓰는 중이어도 버려지지 않는다(일꾼 쪽이 붙은 바로 뒤 보냄). ERP 단계는 끊지 않고 그 단계가 끝난 뒤 남은 날을 시작하지 않는다
     /// </summary>
-    public void AskStop()
+    public void AskStop() => AskStop(null);
+
+    /// <summary>폰이 시킨 그 일이 지금 도는 것일 때만 [멈추기](spec phone-erp-uis AC-20006.4). 그새 끝나 다른 회차가 돌면 아무 일도 없다</summary>
+    public void StopPhone(object run) => AskStop(run);
+
+    private void AskStop(object? only)
     {
         var send = false;
+        PhoneFill? fill;
         lock (stopGate)
         {
+            if (only != null && !ReferenceEquals(only, phoneRun)) return;
             stopAsked = true;
             var view = runView;
             if (view != null) view.StopAsked = true;
@@ -420,9 +431,22 @@ public sealed class RunEngine
                 stopSent = true;
                 send = true;
             }
+            fill = phoneRun as PhoneFill;
         }
         if (send) p.Agent.Cancel();
+        // 폰으로 채우기는 여러 날이 한 번에 돌므로 ERP 화면에 부탁한다: 채우던 날의 저장까지 하고 멈춘다
+        if (fill != null && fill.Run.Stop()) Halt();
     }
+
+    /// <summary>걸음이 오는 브라우저 읽기 스레드 · 화면 줄에서 부르므로 따로 돌린다</summary>
+    private void Halt() => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try
+        {
+            p.Erp.Halt();
+        }
+        catch (Exception) { } // 다음 걸음에서 한 번 더 부탁한다
+    });
 
     private string Today => Ymd.Today(p.Clock.Now);
 
@@ -727,7 +751,6 @@ public sealed class RunEngine
 
     private bool RunDayCore(DayJob job, bool byPerson, int waited, DateTimeOffset t0)
     {
-        var today = Ymd.Today(t0);
         var s = store.ReadSettings();
         runView = new RunView { Day = job.Day, Step = RunStep.Export, ByPerson = byPerson, How = job.How, Codes = RxTreats.LineCodes(CodeSettings(s)) };
         phase = TrayPhase.Running;
@@ -748,121 +771,17 @@ public sealed class RunEngine
         {
             if (reads == null)
             {
-                var sinceMs = t0.ToUnixTimeMilliseconds();
-                var lastDone = 0;
-                var inputSeen = false;
-                bool go;
-                lock (stopGate)
+                var got = Receive(job, codes, byPerson, t0, pr =>
                 {
-                    stopSent = false;
-                    pauseSent = false;
-                    // 이 날이 막 시작할 때 누른 [멈추기]: 일꾼을 부르지 않고 '멈춤'(ERP에 채우지 않음, AC-17016.2)
-                    go = !stopAsked;
-                    exporting = go;
-                }
-                AgentReply? reply = null;
-                if (go)
-                {
-                    try
+                    var view = runView;
+                    if (view != null)
                     {
-                        reply = p.Agent.Call(AgentCommand.Export, job.Day, pr =>
-                        {
-                            var view = runView;
-                            if (view != null)
-                            {
-                                view.ReportsDone = pr.Done;
-                                view.ReportsTotal = pr.Total;
-                                view.Rx = pr.Rx ?? view.Rx;
-                            }
-                            // 저절로 회차만: 사람 입력을 보면(일꾼 inputAt 뒤 1초 안은 뺌) 보고서 하나가 끝난 자리에서 cancel
-                            if (!stopSent && !pauseSent)
-                            {
-                                if (ScheduleRules.PauseForInput(byPerson, RunStep.Export, p.Idle.LastInput.ToUnixTimeMilliseconds(), sinceMs, pr.InputAt)) inputSeen = true;
-                                var boundary = pr.Done > lastDone;
-                                if (inputSeen && boundary)
-                                {
-                                    pauseSent = true;
-                                    p.Agent.Cancel();
-                                }
-                            }
-                            if (pr.Done > lastDone) lastDone = pr.Done;
-                            Publish();
-                        }, codes.Rules.Select(r => new ExportRule(r.Key, r.Code, r.With, r.All)).ToList(), RxTreats.Of(codes).Select(t => new ExportGroup(t.Key, t.Codes)).ToList());
+                        view.ReportsDone = pr.Done;
+                        view.ReportsTotal = pr.Total;
+                        view.Rx = pr.Rx ?? view.Rx;
                     }
-                    finally
-                    {
-                        lock (stopGate) exporting = false;
-                    }
-                    // 환자 줄을 몇이나 못 읽었나(수만, AC-17017.5)
-                    if (runView.Rx is RxStep rx)
-                        Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = 2, Cells = rx.At, NotPut = rx.Moved, Blank = rx.Unread, How = job.How, RangeK = job.K, RangeN = job.N });
-                    // 실패 · 멈춤으로 끝나도 일꾼이 실은 보고서 2 코드 줄(코드 · 이름 · 총투여량)은 둔다(AC-17015.2, 의원 PC 13:25 백업 멈춤)
-                    if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0)
-                    {
-                        // 코드 목록 파일을 못 써도 회차의 까닭(특히 '엑셀이 남았을 수 있음')을 가리지 않는다(AC-17012.6)
-                        try
-                        {
-                            PutRows(job.Day, reply.Rows, today);
-                        }
-                        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { }
-                    }
-                    SeeUis(reply);
-                }
-                if (reply != null && !reply.Ok && AutoErrors.MayRemain(reply.Code))
-                {
-                    // 환자 엑셀이 남았을 수 있음: [멈추기] · 사람 입력으로 멈춘 회차라도 '못 함'으로 알린다. 멈추기를 눌렀으면 상태는 stopped로 두어 저절로 다시 하지 않는다(AC-17012.6)
-                    outcome = stopSent ? new DayOutcome(DayStatus.Stopped, reply.Code, false) : DayOutcome.Fail(reply.Code!);
-                }
-                else if (reply == null || stopSent)
-                {
-                    outcome = new DayOutcome(DayStatus.Stopped, null, false);
-                }
-                else if (pauseSent && !reply.Ok)
-                {
-                    paused = true;
-                }
-                else if (!reply.Ok)
-                {
-                    outcome = DayOutcome.Fail(reply.Code ?? AutoErrors.Agent);
-                }
-                else
-                {
-                    var list = new List<ErpUisRead>();
-                    string? code = null;
-                    foreach (var f in reply.Files ?? Array.Empty<ExportFile>())
-                    {
-                        if (f.Code != null)
-                        {
-                            // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2).
-                            // 기록에는 일꾼이 실은 단계 번호 그대로(AC-17011.14, 예 E-AUTO-UIS-SCREEN-COND-DATE. IsScreen이라 정한 번호뿐)
-                            // 아래쪽 표(4 · 6)는 어떤 번호든 그 칸만 빈다(AC-17011.16)
-                            if (f.Report == 4 || f.Report == 6 || (f.Report == 5 && AutoErrors.IsScreen(f.Code)))
-                            {
-                                blank++;
-                                Log(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How, RangeK = job.K, RangeN = job.N });
-                                continue;
-                            }
-                            code ??= f.Code;
-                            continue;
-                        }
-                        if (f.ReadJson == null) continue;
-                        try
-                        {
-                            list.Add(UisRead.FromJson(f.ReadJson));
-                            files++;
-                        }
-                        catch (Exception e) when (e is JsonException || e is FormatException || e is InvalidOperationException || e is KeyNotFoundException)
-                        {
-                            code ??= AutoErrors.UisFormat;
-                        }
-                    }
-                    // 그날 기간별처방통계(보고서 2)를 읽었으면 다른 보고서가 못 해 그날이 못 함이어도 코드 줄은 둔다
-                    // (코드 · 이름 · 총투여량뿐, AC-17015.2. 의원 PC 13:26 보고서 5에서 멈춰 코드 고르기가 비었음)
-                    try { PutCodes(job.Day, list, today); }
-                    catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { } // 목록을 못 써도 받은 숫자로 채운다
-                    if (code != null) outcome = DayOutcome.Fail(code);
-                    else reads = list;
-                }
+                }, Log);
+                (outcome, reads, files, blank, paused) = (got.Outcome, got.Reads, got.Files, got.Blank, got.Paused);
             }
 
             if (!paused && outcome == null && reads != null)
@@ -929,6 +848,355 @@ public sealed class RunEngine
         }
         Apply(job, outcome ?? DayOutcome.Fail(AutoErrors.Agent), reads, files, blank, todo, waited, t0);
         return true;
+    }
+
+    /// <summary>한 날 엑셀 받기의 끝. 셋 가운데 하나다: 읽은 것(Reads) · 끝난 까닭(Outcome) · 사람 입력으로 멈춤(Paused)</summary>
+    private sealed class Received
+    {
+        public DayOutcome? Outcome;
+        public List<ErpUisRead>? Reads;
+        public int Files;
+        public int Blank;
+        public bool Paused;
+        /// <summary>받는 사이에 사람이 PC를 만졌다(다 받은 뒤에 보였어도)</summary>
+        public bool Touched;
+    }
+
+    /// <summary>그날 엑셀 받기(저절로 · 지금 채우기 · 기간 채우기 · 폰이 시킨 받기가 함께 쓴다)</summary>
+    /// <param name="seen">일꾼이 알린 진행</param>
+    /// <param name="note">기록 줄(수 · 번호). 폰이 시킨 받기는 채울 때까지 들고 있는다</param>
+    private Received Receive(DayJob job, UisErpSettings codes, bool byPerson, DateTimeOffset t0, Action<AgentReply> seen, Action<LogLine> note)
+    {
+        var got = new Received();
+        var sinceMs = t0.ToUnixTimeMilliseconds();
+        var lastDone = 0;
+        RxStep? rx = null;
+        bool go;
+        lock (stopGate)
+        {
+            stopSent = false;
+            pauseSent = false;
+            // 이 날이 막 시작할 때 누른 [멈추기]: 일꾼을 부르지 않고 '멈춤'(ERP에 채우지 않음, AC-17016.2)
+            go = !stopAsked;
+            exporting = go;
+        }
+        AgentReply? reply = null;
+        if (go)
+        {
+            try
+            {
+                reply = p.Agent.Call(AgentCommand.Export, job.Day, pr =>
+                {
+                    rx = pr.Rx ?? rx;
+                    seen(pr);
+                    // 저절로 회차만: 사람 입력을 보면(일꾼 inputAt 뒤 1초 안은 뺌) 보고서 하나가 끝난 자리에서 cancel
+                    if (!stopSent && !pauseSent)
+                    {
+                        if (ScheduleRules.PauseForInput(byPerson, RunStep.Export, p.Idle.LastInput.ToUnixTimeMilliseconds(), sinceMs, pr.InputAt)) got.Touched = true;
+                        var boundary = pr.Done > lastDone;
+                        if (got.Touched && boundary)
+                        {
+                            pauseSent = true;
+                            p.Agent.Cancel();
+                        }
+                    }
+                    if (pr.Done > lastDone) lastDone = pr.Done;
+                    Publish();
+                }, codes.Rules.Select(r => new ExportRule(r.Key, r.Code, r.With, r.All)).ToList(), RxTreats.Of(codes).Select(t => new ExportGroup(t.Key, t.Codes)).ToList());
+            }
+            finally
+            {
+                lock (stopGate) exporting = false;
+            }
+            // 환자 줄을 몇이나 못 읽었나(수만, AC-17017.5)
+            if (rx != null)
+                note(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = 2, Cells = rx.At, NotPut = rx.Moved, Blank = rx.Unread, How = job.How, RangeK = job.K, RangeN = job.N });
+            // 실패 · 멈춤으로 끝나도 일꾼이 실은 보고서 2 코드 줄(코드 · 이름 · 총투여량)은 둔다(AC-17015.2, 의원 PC 13:25 백업 멈춤)
+            if (!reply.Ok && reply.Rows != null && reply.Rows.Count > 0)
+            {
+                // 코드 목록 파일을 못 써도 회차의 까닭(특히 '엑셀이 남았을 수 있음')을 가리지 않는다(AC-17012.6)
+                try
+                {
+                    PutRows(job.Day, reply.Rows, Ymd.Today(t0));
+                }
+                catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { }
+            }
+            SeeUis(reply);
+        }
+        if (reply != null && !reply.Ok && AutoErrors.MayRemain(reply.Code))
+        {
+            // 환자 엑셀이 남았을 수 있음: [멈추기] · 사람 입력으로 멈춘 회차라도 '못 함'으로 알린다. 멈추기를 눌렀으면 상태는 stopped로 두어 저절로 다시 하지 않는다(AC-17012.6)
+            got.Outcome = stopSent ? new DayOutcome(DayStatus.Stopped, reply.Code, false) : DayOutcome.Fail(reply.Code!);
+        }
+        else if (reply == null || stopSent)
+        {
+            got.Outcome = new DayOutcome(DayStatus.Stopped, null, false);
+        }
+        else if (pauseSent && !reply.Ok)
+        {
+            got.Paused = true;
+        }
+        else if (!reply.Ok)
+        {
+            got.Outcome = DayOutcome.Fail(reply.Code ?? AutoErrors.Agent);
+        }
+        else
+        {
+            var list = new List<ErpUisRead>();
+            string? code = null;
+            foreach (var f in reply.Files ?? Array.Empty<ExportFile>())
+            {
+                if (f.Code != null)
+                {
+                    // 예약환자통계 창이 다르면 보고서 5 · 6만 받지 않는다(그 칸 missing, 회차 실패 아님, AC-17020.2).
+                    // 기록에는 일꾼이 실은 단계 번호 그대로(AC-17011.14, 예 E-AUTO-UIS-SCREEN-COND-DATE. IsScreen이라 정한 번호뿐)
+                    // 아래쪽 표(4 · 6)는 어떤 번호든 그 칸만 빈다(AC-17011.16)
+                    if (f.Report == 4 || f.Report == 6 || (f.Report == 5 && AutoErrors.IsScreen(f.Code)))
+                    {
+                        got.Blank++;
+                        note(new LogLine { At = p.Clock.Now, Run = runNo, Step = LogStep.Export, Day = job.Day, Report = f.Report, Status = f.Code, How = job.How, RangeK = job.K, RangeN = job.N });
+                        continue;
+                    }
+                    code ??= f.Code;
+                    continue;
+                }
+                if (f.ReadJson == null) continue;
+                try
+                {
+                    list.Add(UisRead.FromJson(f.ReadJson));
+                    got.Files++;
+                }
+                catch (Exception e) when (e is JsonException || e is FormatException || e is InvalidOperationException || e is KeyNotFoundException)
+                {
+                    code ??= AutoErrors.UisFormat;
+                }
+            }
+            // 그날 기간별처방통계(보고서 2)를 읽었으면 다른 보고서가 못 해 그날이 못 함이어도 코드 줄은 둔다
+            // (코드 · 이름 · 총투여량뿐, AC-17015.2. 의원 PC 13:26 보고서 5에서 멈춰 코드 고르기가 비었음)
+            try { PutCodes(job.Day, list, Ymd.Today(t0)); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { } // 목록을 못 써도 받은 숫자로 채운다
+            if (code != null) got.Outcome = DayOutcome.Fail(code);
+            else got.Reads = list;
+        }
+        return got;
+    }
+
+    // ---- 폰이 시킨 것(spec phone-erp-uis) ----
+
+    /// <summary>한 번이라도 [코드 설정]을 저장했나(AC-20005.3)</summary>
+    public bool HasCodes => store.ReadSettings().CodesJson != null;
+
+    /// <summary>
+    /// 받기만(AC-20004.1 ~ 20004.3): 남은 날을 하루씩 받아 <see cref="PhonePull.Got"/>에 쌓고 ERP는 열지 않는다. 불러오기처럼 이 스레드를 쥔다.
+    /// 숫자를 보지 않은 채 끝날 수 있어 기록은 남기지 않는다(채울 때 남긴다)
+    /// </summary>
+    public PhonePullEnd RunPhonePull(PhonePull pull)
+    {
+        var end = PhonePullEnd.Failed;
+        Hold(() => end = ReceiveDays(pull), on => pulling = on);
+        return end;
+    }
+
+    private PhonePullEnd ReceiveDays(PhonePull pull)
+    {
+        stopAsked = false;
+        lock (stopGate) phoneRun = pull;
+        try
+        {
+            // 이 스레드가 집기 앞에 누른 그만두기
+            if (pull.Stopping) return PhonePullEnd.Stopped;
+            pull.Code = null;
+            var codes = CodeSettings(store.ReadSettings());
+            var rules = RuleText(codes);
+            // 받아 둔 숫자는 그때 규칙으로 센 것이다(AC-17009.4)
+            if (pull.Rules != rules) pull.Got.Clear();
+            pull.Rules = rules;
+            pull.Codes = codes;
+            while (pull.Got.Count < pull.Days.Count)
+            {
+                if (stopAsked) return PhonePullEnd.Stopped;
+                pull.Begin();
+                var day = pull.Days[pull.Got.Count];
+                var lines = new List<LogLine>();
+                var got = Receive(new DayJob(day, RunHow.Range, RetryFrom.Export, null), codes, byPerson: false, p.Clock.Now, pr => pull.Reports(pr.Done), lines.Add);
+                if (got.Outcome?.Code is string code)
+                {
+                    pull.Code = code;
+                    if (RestUntil(code, p.Clock.Now) is { } until) Quiet(until);
+                    return PhonePullEnd.Failed;
+                }
+                if (got.Outcome != null) return PhonePullEnd.Stopped;
+                if (got.Reads == null) return PhonePullEnd.Again;
+                pull.Got.Add(new PhoneDay(day, got.Reads, got.Files, got.Blank, lines));
+                if (got.Touched && pull.Got.Count < pull.Days.Count) return PhonePullEnd.Again;
+            }
+            return PhonePullEnd.Done;
+        }
+        catch (Exception)
+        {
+            // 예외 글(경로 등)은 어디에도 남기지 않는다
+            pull.Code = AutoErrors.Agent;
+            return PhonePullEnd.Failed;
+        }
+        finally
+        {
+            pull.Rest();
+            lock (stopGate) phoneRun = null;
+            stopAsked = false;
+        }
+    }
+
+    /// <summary>
+    /// 폰에서 본 쪽지 그대로 채우기(AC-20006.1): 엑셀을 다시 받지 않고 한 번에 넣어 날마다 저장한다. ERP에서 확정한 날은 건너뛴다.
+    /// 기록 · 상태는 하루면 [지금 채우기], 여러 날이면 [기간 채우기]와 같다(AC-20006.5). 다시 하기는 없다
+    /// </summary>
+    /// <param name="ended">끝이 정해진 뒤, '채우는 중'을 풀기 바로 앞에 부른다</param>
+    public void RunPhoneFill(PhoneFill fill, Action ended)
+    {
+        var t0 = p.Clock.Now;
+        var n = fill.Days.Count;
+        var many = n > 1;
+        var jobs = fill.Days.Select((d, i) => new DayJob(d.Day, many ? RunHow.Range : RunHow.Now, RetryFrom.Fill, d.Reads, many ? i + 1 : 0, many ? n : 0)).ToList();
+        stopAsked = false;
+        busy = true;
+        runNo++;
+        range = many ? new RangeRun { Start = jobs[0].Day, End = jobs[n - 1].Day, K = 1, N = n } : null;
+        fillStep = 3;
+        runView = new RunView { Day = jobs[0].Day, Step = RunStep.Fill, ByPerson = true, How = jobs[0].How, Codes = RxTreats.LineCodes(fill.Codes) };
+        phase = TrayPhase.Running;
+        var open = false;
+
+        void OnStep(FillStep step)
+        {
+            if (fill.Step(step)) Halt();
+            var at = jobs.FindIndex(j => j.Day == step.Day);
+            if (range is { } r && at >= 0) r.K = at + 1;
+            if (runView is { } view) view.Day = step.Day;
+            fillStep = step.Step == FillStep.Save ? 5 : 4;
+            SafePublish();
+        }
+        void OnLost() => fill.Run.End(null);
+
+        AwakeOn();
+        p.Erp.Stepped += OnStep;
+        p.Erp.Lost += OnLost;
+        try
+        {
+            lock (stopGate) phoneRun = fill;
+            SafePublish();
+            fill.OpenError = p.Erp.Open(fill.Job, new FillOptions { Auto = true, SkipConfirmed = true, Steps = true });
+            open = fill.OpenError == null;
+            if (open)
+            {
+                fill.Run.Opened();
+                p.Erp.Minimize();
+                if (fillStep == 3) fillStep = 4;
+                fill.Opened();
+                SafePublish();
+                fill.Report = WaitFill(fill.Run);
+                if (fill.Report != null)
+                {
+                    erp = fill.Report.NeedsLogin ? ErpLink.LoginNeeded : ErpLink.LoggedIn;
+                    erpAt = p.Clock.Now;
+                }
+            }
+            Settle(fill, jobs, PhoneOutcome.Of(fill.Plan(IsZero), fill.Steps, fill.OpenError, fill.Report), t0);
+            // 의사랑 PC 앞의 사람이 로그인하게(AC-20006.3)
+            if (fill.Report is { NeedsLogin: true }) ShowErp();
+        }
+        catch (Exception)
+        {
+            // 창을 연 뒤에 난 오류면 넣은 쪽지가 뒤늦게 혼자 채우지 않게 뺀다
+            try
+            {
+                if (fill.Run.IsLive) p.Erp.Drop();
+            }
+            catch (Exception) { }
+            if (!open) fill.OpenError ??= AutoErrors.Agent;
+            Unexpected(jobs[0], 0, t0);
+            range?.NotRun.AddRange(jobs.Skip(1).Select(j => j.Day));
+        }
+        finally
+        {
+            p.Erp.Stepped -= OnStep;
+            p.Erp.Lost -= OnLost;
+            fill.Run.End(null);
+            lock (stopGate) phoneRun = null;
+            ended();
+            AwakeOff();
+            busy = false;
+            stopAsked = false;
+            // 무엇이 빠져나와도 화면은 '채우는 중'에 남지 않는다(AC-17009.6)
+            runView = null;
+            if (many)
+            {
+                range!.Finished = true;
+                phase = TrayPhase.RangeDone;
+            }
+            else if (phase == TrayPhase.Running)
+            {
+                phase = TrayPhase.Failed;
+                failView = new FailView { Day = jobs[0].Day, Code = AutoErrors.Agent, Final = true };
+            }
+            SafePublish();
+            fill.Opened();
+        }
+    }
+
+    private void ShowErp()
+    {
+        try
+        {
+            p.Erp.ToFront();
+        }
+        catch (Exception) { } // 못 불러도 폰과 도우미 창에는 '로그인 필요'가 보인다
+    }
+
+    /// <summary>폰 채우기의 끝을 기다린다. 신호가 없거나 끊기면 null(결과 모름, AC-20006.2)</summary>
+    private ErpReport? WaitFill(FillRun run)
+    {
+        while (run.IsLive)
+        {
+            if (p.Erp.WaitReport(PhoneBeat) is { } report)
+            {
+                run.End(report);
+                return report;
+            }
+            if (run.TimedOut() && run.End(null)) p.Erp.Drop();
+        }
+        return null;
+    }
+
+    /// <summary>날마다 받을 때의 줄과 결과를 이 회차의 기록 · 상태로 남긴다</summary>
+    private void Settle(PhoneFill fill, IReadOnlyList<DayJob> jobs, IReadOnlyList<DayOutcome?> outcomes, DateTimeOffset t0)
+    {
+        for (var i = 0; i < jobs.Count; i++)
+        {
+            var (job, got) = (jobs[i], fill.Days[i]);
+            if (outcomes[i] is not { } outcome)
+            {
+                range?.NotRun.Add(job.Day);
+                continue;
+            }
+            // 이 회차에서는 엑셀을 받지 않았다: 앞서 엑셀이 남아 쉬던 것은 그대로 둔다
+            var rest = quietUntil;
+            try
+            {
+                foreach (var line in got.Lines)
+                {
+                    line.At = p.Clock.Now;
+                    line.Run = runNo;
+                    (line.How, line.RangeK, line.RangeN) = (job.How, job.K, job.N);
+                    Log(line);
+                }
+                Apply(job, outcome, got.Reads, got.Files, got.Blank, LeftOf(got.Reads, fill.Codes), 0, t0);
+            }
+            catch (Exception)
+            {
+                Unexpected(job, 0, t0);
+            }
+            quietUntil = rest;
+        }
     }
 
     private void Apply(DayJob job, DayOutcome o, List<ErpUisRead>? reads, int files, int blank, (int Count, IReadOnlyList<string> Names) todo, int waited, DateTimeOffset t0)

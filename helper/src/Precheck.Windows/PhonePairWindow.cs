@@ -9,11 +9,21 @@ namespace Precheck.Windows;
 /// 폰 연결 창(spec phone-memo AC-19105.1, 시안 PC ②): 맨 위에 뜨는 윈도 창. 짝 숫자를 크게 보이고 [연결]을 눌러야만 참이다.
 /// [취소] · 창 닫기 · Esc · 시간 지남 · 도우미 연결이 끝남(closeRequested)이면 거짓. 기본 단추는 [연결]이다(시안 그대로: 폰 숫자와 맞춰 본 뒤 누르는 창).
 /// 글은 PhonePrompt 한 곳에서 오고, 넘겨받은 짝 숫자 · 폰 이름만 보인다. ConfirmWindow와 같은 STA 창 꼴(Sta.Run)이다.
+/// 의사랑 도우미는 창 이름 · 아래 설명만 제 글로 바꾼다(spec phone-erp-uis AC-20001.3).
 /// </summary>
 public sealed class PhonePairWindow : IPhonePairWindow
 {
     private const int CloseCheckMs = 250;
     private const int TextWidth = 480;
+
+    private readonly string title;
+    private readonly string note;
+
+    public PhonePairWindow(string title = PhonePrompt.PairTitle, string note = PhonePrompt.PairNote)
+    {
+        this.title = title ?? throw new ArgumentNullException(nameof(title));
+        this.note = note ?? throw new ArgumentNullException(nameof(note));
+    }
 
     public bool Ask(string code, string label, TimeSpan timeout, Func<bool> closeRequested)
     {
@@ -24,9 +34,9 @@ public sealed class PhonePairWindow : IPhonePairWindow
         return Sta.Run(() => ShowHere(code, label, timeout, closeRequested));
     }
 
-    private static bool ShowHere(string code, string label, TimeSpan timeout, Func<bool> closeRequested)
+    private bool ShowHere(string code, string label, TimeSpan timeout, Func<bool> closeRequested)
     {
-        using var form = new PairForm(code, label);
+        using var form = new PairForm(title, note, code, label);
         using var closeCheck = new Timer { Interval = CloseCheckMs };
         closeCheck.Tick += (sender, e) =>
         {
@@ -51,9 +61,9 @@ public sealed class PhonePairWindow : IPhonePairWindow
 
     private sealed class PairForm : Form
     {
-        public PairForm(string code, string label)
+        public PairForm(string title, string note, string code, string label)
         {
-            Text = PhonePrompt.PairTitle;
+            Text = title;
             TopMost = true;
             ShowInTaskbar = true;
             StartPosition = FormStartPosition.CenterScreen;
@@ -93,7 +103,7 @@ public sealed class PhonePairWindow : IPhonePairWindow
             });
             layout.Controls.Add(new Label
             {
-                Text = PhonePrompt.PairNote,
+                Text = note,
                 AutoSize = true,
                 MaximumSize = new Size(TextWidth, 0),
                 Margin = new Padding(0, 0, 0, 16),

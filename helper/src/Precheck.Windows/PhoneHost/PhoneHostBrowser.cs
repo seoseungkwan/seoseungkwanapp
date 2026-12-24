@@ -49,6 +49,7 @@ public enum FolderClear
 /// 폰 · 태블릿을 이어 주는 쪽을 여는 전용 브라우저(spec phone-always AC-19701.2 · .3 · .5, ADR-109, design.md 1절). 조용한 올리기(QuietBrowser)와 같은 틀이고 자리만 따로다:
 /// data\phone-browser\chrome · edge. 로그인은 사람이 그 창에서 하고 이 자리에만 남는다. 도우미는 자리의 파일을 읽지 않고, 열고 · 지우기만 한다.
 /// 여는 주소는 도우미 안 명령 표의 origin + /phone-host 하나뿐이고 바깥에서 받지 않는다. 구글 로그인이 막히지 않게 원격 조종 인자는 쓰지 않는다.
+/// 의사랑 도우미(spec phone-erp-uis AC-20002.1)는 제 자료 폴더와 <see cref="UisPagePath"/>로 연다.
 /// </summary>
 public static class PhoneHostBrowser
 {
@@ -56,6 +57,9 @@ public static class PhoneHostBrowser
     public const string Folder = "phone-browser";
 
     public const string PagePath = "/phone-host";
+
+    /// <summary>의사랑 도우미의 폰을 이어 주는 쪽(spec phone-erp-uis AC-20002.1).</summary>
+    public const string UisPagePath = "/uis-phone";
 
     /// <summary>브라우저마다 자리 하나: &lt;data&gt;\phone-browser\chrome · edge.</summary>
     public static string ProfileFolder(string dataDirectory, string kind)
@@ -65,10 +69,10 @@ public static class PhoneHostBrowser
     }
 
     /// <summary>켜는 인자. 창은 주소 줄 없는 작은 창(--app), 화면 없는 쪽은 --headless=new. 로컬 네트워크 검사만 끄고(물어볼 사람이 없음) 보안 장치는 끄지 않는다.</summary>
-    public static string Arguments(CommandTable table, string profileFolder, bool window)
+    public static string Arguments(CommandTable table, string profileFolder, bool window, string pagePath = PagePath)
     {
         if (table == null) throw new ArgumentNullException(nameof(table));
-        var page = table.Origin + PagePath;
+        var page = table.Origin + pagePath;
         return "\"--user-data-dir=" + profileFolder + "\" " + (window ? "--app=" + page + " --window-size=520,640" : "--headless=new")
             + " --disable-features=LocalNetworkAccessChecks --no-first-run --no-default-browser-check --hide-crash-restore-bubble"
             + " --disable-extensions --disable-sync --disable-background-networking --disable-component-update --mute-audio"
@@ -76,7 +80,7 @@ public static class PhoneHostBrowser
     }
 
     /// <summary>찾은 차례(크롬 → 엣지)대로 켜 보고 처음 켜진 것을 준다. kind가 있으면(이미 로그인해 둔 브라우저) 그것만 켠다. 없으면 null.</summary>
-    public static IPhoneHostBrowser? Start(IReadOnlyList<BrowserChoice> choices, string? kind, string dataDirectory, CommandTable table, bool window)
+    public static IPhoneHostBrowser? Start(IReadOnlyList<BrowserChoice> choices, string? kind, string dataDirectory, CommandTable table, bool window, string pagePath = PagePath)
     {
         if (choices == null) throw new ArgumentNullException(nameof(choices));
         foreach (var choice in choices)
@@ -94,7 +98,7 @@ public static class PhoneHostBrowser
                 // 예외 글(경로)은 쓰지 않는다
                 return null;
             }
-            var started = JobProcess.Start(choice.Exe, Arguments(table, profile, window));
+            var started = JobProcess.Start(choice.Exe, Arguments(table, profile, window, pagePath));
             if (started != null) return new PhoneHostProcess(started, choice.Kind);
         }
         return null;

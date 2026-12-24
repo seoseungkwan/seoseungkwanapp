@@ -86,6 +86,8 @@ internal sealed class DoorRig : IDisposable
             Idle = Rig.Idle,
             Store = Store,
             QuietLock = Lock,
+            PhoneLock = Lock,
+            PairWindow = new FakePairWindow(),
             Now = () =>
             {
                 Interlocked.Exchange(ref OnNow, null)?.Invoke();

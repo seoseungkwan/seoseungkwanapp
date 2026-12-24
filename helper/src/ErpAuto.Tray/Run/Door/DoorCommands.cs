@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ErpAuto.Core.Contracts;
 using ErpAuto.Core.Schedule;
+using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 using Precheck.Core.Quiet;
 
@@ -23,6 +24,7 @@ internal sealed class DoorCommands
     private readonly Func<PullSession?> pull;
     private readonly Action<PullSession> setPull;
     private readonly Action begin, use;
+    private readonly PhoneCard card;
     /// <summary>이 연결이 못 쓰는 까닭. null = 짝을 맺음</summary>
     private string? refusal = DoorErrors.NotPaired;
     /// <summary>짝을 맺은 때의 자료 도장. 그 뒤 [병원 연결 지우기]를 누르면 달라진다</summary>
@@ -32,7 +34,7 @@ internal sealed class DoorCommands
     /// <summary>이 연결이 마지막에 청한 불러오기가 저절로였나(uis.quiet.done이 누구의 끝인지)</summary>
     private bool lastQuiet;
 
-    public DoorCommands(DoorParts parts, Dispatcher dispatcher, QuietLink quiet, Func<bool> lost, Func<PullSession?> pull, Action<PullSession> setPull, Action begin, Action use)
+    public DoorCommands(DoorParts parts, Dispatcher dispatcher, QuietLink quiet, Func<bool> lost, Func<PullSession?> pull, Action<PullSession> setPull, Action begin, Action use, PhoneCard card)
     {
         this.parts = parts;
         this.dispatcher = dispatcher;
@@ -42,6 +44,8 @@ internal sealed class DoorCommands
         this.setPull = setPull;
         this.begin = begin;
         this.use = use;
+        this.card = card;
+        card.Asked = Asked;
     }
 
     private static readonly JsonObject Nothing = new();
@@ -130,6 +134,17 @@ internal sealed class DoorCommands
             parts.Engine.SetCodes(codes.GetRawText());
             return Saved();
         });
+
+        // 폰 자리의 명령은 폰 자리에서만(spec phone-erp-uis AC-20002.1). 이 자리는 카드에서 켜고 끄기만 한다
+        foreach (var name in PhoneSeat.Only) PhoneSeat.Refuse(dispatcher, name);
+        PhoneHostCommands.Register(dispatcher, card, seat: null);
+    }
+
+    /// <summary>카드가 늘 연결에 시키기 앞: 짝을 맺은 연결만. 내내 묻는 상태는 '쓰는 중'으로 치지 않는다</summary>
+    private void Asked(string what)
+    {
+        Check();
+        if (what != "state") use();
     }
 
     private static bool IsObject(JsonElement at, string name) => at.TryGetProperty(name, out var one) && one.ValueKind == JsonValueKind.Object;
@@ -148,15 +163,20 @@ internal sealed class DoorCommands
     /// </summary>
     private Action<Request, IReplySink> Guard(string cmd, Action<Request, IReplySink> run) => (r, sink) =>
     {
-        begin();
-        if (refusal == null && stamp != parts.Store.Stamp) refusal = DoorErrors.NotPaired;
-        if (refusal != null) throw new HelperException(refusal);
+        Check();
         if (cmd != StateName) use();
         var session = cmd == StateName ? null : mine;
         session?.Enter();
         try { run(r, sink); }
         finally { session?.Leave(); }
     };
+
+    private void Check()
+    {
+        begin();
+        if (refusal == null && stamp != parts.Store.Stamp) refusal = DoorErrors.NotPaired;
+        if (refusal != null) throw new HelperException(refusal);
+    }
 
     private static void Reply(Request r, IReplySink sink, JsonObject data) => sink.Send(Envelope.Result(r.Id, data));
 

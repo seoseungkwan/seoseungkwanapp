@@ -27,19 +27,27 @@ public static class UisJob
 
     private sealed class Slot
     {
-        public Slot(Where where, List<string?> values)
+        public Slot(Where where, List<string?> values, List<string?> whys)
         {
             Where = where;
             Values = values;
+            Whys = whys;
         }
 
         public Where Where { get; }
         public List<string?> Values { get; }
+        /** 날마다 비운 까닭(웹 UIS_REASONS의 열쇠). 값이 있거나 까닭이 없으면 null */
+        public List<string?> Whys { get; }
     }
 
     /** 채울 쪽지. 채울 날(진료 0건이 아니고 넣을 값이 있는 날)이 하나도 없으면 null */
-    public static JsonObject? Of(IReadOnlyList<ErpUisRead> reads, UisErpSettings settings, string id, long madeAt, bool treats = false)
+    public static JsonObject? Of(IReadOnlyList<ErpUisRead> reads, UisErpSettings settings, string id, long madeAt, bool treats = false) =>
+        Of(reads, settings, id, madeAt, treats, Hospital, out _);
+
+    /** 폰이 볼 쪽지(spec phone-erp-uis AC-20005.2): 같은 칸 · 같은 값에 병원 이름과, 쪽지의 days × cells 차례로 비운 까닭 */
+    public static JsonObject? Of(IReadOnlyList<ErpUisRead> reads, UisErpSettings settings, string id, long madeAt, bool treats, string hospital, out List<IReadOnlyList<string?>> whys)
     {
+        whys = new List<IReadOnlyList<string?>>();
         var days = UisDay.Of(reads);
         var plans = days.Select(day => UisCells.Plan(day, settings, treats)).ToList();
         var frame = UisCells.Plan(new UisDay("", new Dictionary<string, ErpUisRead>()), settings, treats);
@@ -59,14 +67,17 @@ public static class UisJob
                     bySlot[key] = same;
                     order.Add(key);
                 }
-                same.Add(new Slot(where, plans.Select(plan => plan[i].Value != null && Value.IsMatch(plan[i].Value!) ? plan[i].Value : null).ToList()));
+                var values = plans.Select(plan => plan[i].Value != null && Value.IsMatch(plan[i].Value!) ? plan[i].Value : null).ToList();
+                same.Add(new Slot(where, values, plans.Select((plan, d) => values[d] == null ? plan[i].Why : null).ToList()));
             }
         }
         var slots = order.Select(key =>
         {
             var same = bySlot[key];
             var filled = same.Where(s => s.Values.Any(v => v != null)).ToList();
-            return filled.Count == 1 ? filled[0] : new Slot(same[0].Where, days.Select(_ => (string?)null).ToList());
+            if (filled.Count == 1) return filled[0];
+            var empty = days.Select(_ => (string?)null).ToList();
+            return new Slot(same[0].Where, empty, filled.Count == 0 ? same[0].Whys : empty);
         }).ToList();
 
         bool HasValue(int day) => slots.Any(s => s.Values[day] != null);
@@ -77,6 +88,7 @@ public static class UisJob
         for (int i = 0; i < days.Count; i++)
         {
             if (!zero[i] && !HasValue(i)) continue;
+            whys.Add(slots.Select(s => s.Whys[i]).ToList());
             jobDays.Add(new JsonObject
             {
                 ["date"] = days[i].Date,
@@ -84,7 +96,7 @@ public static class UisJob
                 ["values"] = new JsonArray(slots.Select(s => (JsonNode?)(s.Values[i] == null ? null : JsonValue.Create(s.Values[i]))).ToArray()),
             });
         }
-        var hospital = UisSettings.OneLine(Hospital, MaxHospital);
+        hospital = UisSettings.OneLine(hospital, MaxHospital);
         return new JsonObject
         {
             ["v"] = 1,
