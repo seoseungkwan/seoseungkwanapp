@@ -264,3 +264,10 @@
 - 이어 주기(usePhoneRelay): `has` · `load`가 (day, to)를 받는다. 저절로 부른 날(autoDay)은 하루뿐이다.
 - 화면: 거르기(칩 · 글)는 MemoList 안 상태다. 셈은 `lib/phoneMemo/codes.ts`(순수 함수: 코드 모으기 · 사람 거르기)에 두고 폰 · 태블릿이 함께 쓴다. 코드 칸 모양은 `rows/PhoneCodes.tsx` 하나다. 거르는 동안 `session.filter(true)`로 자동을 멈춘다.
 - session: `requestedDay`는 기간을 함께 견준다. `autoSend`는 기간 고르기에서 부른 목록(`byRange`, 시작 = 끝인 하루도)이면 아무것도 하지 않는다. `autoCheck`의 '오늘 목록'도 `byRange`가 아닐 때만이다.
+
+## 7 · 8차: 키보드 · 컴퓨터 같은 태블릿 (REQ-19122 · REQ-19123, 시안 tablet-pc.html)
+- 웹만 고친다. 글 모양 · 서버 · 도우미는 그대로다.
+- 모양은 셋이다: `phone`(한 줄) · `split`(768~1179 두 칸) · `desk`(1180부터). 창 너비로만 가른다: 원장 태블릿은 가로 약 1720 · 세로 약 1074라 세로는 split에 남는다. 방향(orientation)은 자판이 올라오면 바뀌는 기기가 있어 보지 않는다. 고치는 중 · 확인 창에는 바꾸지 않는다(지금의 held 그대로).
+- 고치기 셈(useDraft · useTellDraft) · session · 거르기 · 확인 창은 한 벌을 그대로 쓰고, desk는 그리는 부품만 다르다: `rows/PhoneDesk.tsx`(DeskRow · DeskDetail). 증상 · 상병 표는 컴퓨터의 것(`rows/MemoDetail.tsx`가 내보냄)을 같이 쓴다. 처방 표는 폰이 받는 칸(코드 · 이름 · 총투여량 · 급여)만이라 따로 그린다.
+- 청구 안 메뉴는 desk가 첫 줄에 스스로 그리고, 틀(ClaimEntry)의 메뉴와 "메모 설정 파일" 줄은 `data-desk`가 있는 동안 CSS로 숨긴다.
+- 날짜 고르기는 ③의 고르기(`DayPick`)를 떼어 ③과 날짜 단추가 같이 쓴다. ④에서 `list`를 보내는 길은 자동 부르기가 이미 쓰던 길이다.

@@ -138,3 +138,11 @@
 - Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/memo/useSplitKeys.ts
 - Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx
 - TDD: required
+
+# Phase 11 (8차: 넓은 태블릿은 컴퓨터처럼)
+
+## TASK-20: 컴퓨터 같은 태블릿 화면
+- REQ: REQ-19117, REQ-19123
+- Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/rows/MemoDetail.tsx, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, docs/mockups/phone-memo/**
+- Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/rows/MemoDetail.test.tsx
+- TDD: required

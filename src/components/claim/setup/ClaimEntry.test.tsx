@@ -357,6 +357,17 @@ describe('폰 청구 탭 자리 · isPhoneScreen()', () => {
     expect(note.compareDocumentPosition(screen.getByTestId('outside-counts')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('AC-19123.1 컴퓨터 같은 태블릿 모양([data-desk])이면 틀의 메뉴와 메모 설정 파일 줄을 숨긴다', async () => {
+    noHelper(767, true)
+    render(<ClaimEntry />)
+    await screen.findByRole('button', { name: '이 폰 연결' })
+    const hides = (element: Element) => element.closest('.group-has-\\[\\[data-desk\\]\\]\\/claim\\:hidden')
+    expect(hides(screen.getByRole('navigation', { name: '청구 안 메뉴' }))).toBeTruthy()
+    expect(hides(screen.getByRole('button', { name: '메모 설정 파일 단추' }))).toBeTruthy()
+    expect(hides(screen.getByRole('button', { name: '이 폰 연결' }))).toBeNull()
+    expect(screen.getByRole('navigation', { name: '청구 안 메뉴' }).closest('.group\\/claim')).toBeTruthy()
+  })
+
   const device = (platform: string, touches: number) => {
     vi.stubGlobal('chrome', undefined)
     vi.stubGlobal('navigator', Object.create(window.navigator, {

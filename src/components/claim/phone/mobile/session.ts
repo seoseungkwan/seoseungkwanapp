@@ -194,6 +194,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const byAuto = request.k === 'input' && view.auto
     if (request.k === 'list' || request.k === 'edit') requested = spanOf(request)
     if (request.k === 'list') byRange = ranged
+    // 고친 뒤 올 목록은 보고 있는 그 목록이다: 그사이 다른 날을 부르다 실패했으면 byRange가 그 날의 것으로 남아 있다(AC-19123.5)
+    if (request.k === 'edit' && view.page.kind === 'list') byRange = view.page.byRange
     if (request.k === 'input') {
       ended = false
       batch = view.auto ? request.items.map(({ id, c }) => `${id}:${c}`) : []
@@ -648,6 +650,13 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     hold(on: boolean, text: string | null = null) {
       held = on
       draft = text
+    },
+    /** 목록에서 날짜 고르기를 연다: 켜 둔 채 날이 바뀌었으면 오늘 · 어제를 새로 세고, 고를 수 있는 기간도 PC에 다시 묻는다(AC-19123.5) */
+    openDates() {
+      const time = now()
+      const turned = todayInKorea(new Date(time)) !== todayInKorea(new Date(view.time))
+      update({ time })
+      if (turned) void send(ask)
     },
     /** 처방코드로 거르는 동안은 저절로 부르거나 넣지 않는다. 풀면 미룬 목록을 넣는다(AC-19121.6) */
     filter(on: boolean) {
