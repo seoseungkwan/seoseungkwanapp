@@ -1,0 +1,14 @@
+{
+  "status": "approved",
+  "feature": "appt-keep",
+  "approved_at": "2026-12-24T20:16:34Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "6ade614e56eeb704b56593e83e3b1f40087b6374e8a8c0c4da9de98251ea66c5",
+  "scope": [
+    "src/components/calendar/AddPanel.test.tsx",
+    "src/components/calendar/AddPanel.tsx",
+    "src/components/calendar/CalendarScreen.test.tsx",
+    "src/components/calendar/CalendarScreen.tsx"
+  ]
+}
