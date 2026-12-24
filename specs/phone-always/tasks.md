@@ -38,3 +38,11 @@
 - Files: src/lib/bridge/**, helper/Directory.Build.props, helper/tests/**, public/helper-update/latest.json, src/**/*.test.ts, docs/**
 - Tests: helper/tests/phone-always.dotnet.test.ts
 - TDD: required
+
+# Phase 4
+
+## TASK-6: 관리자 계정의 병원 확인
+- REQ: REQ-19702 (AC-19702.4 · .9)
+- Files: supabase/migrations/20261224130000_phone_host_mine.sql, supabase/phoneHost.rls.test.ts, src/components/claim/phone/host/**, src/lib/demo/**, docs/ADR.md
+- Tests: supabase/phoneHost.rls.test.ts, src/components/claim/phone/host/PhoneHost.test.tsx
+- TDD: required

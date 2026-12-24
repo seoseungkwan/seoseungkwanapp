@@ -37,6 +37,7 @@ export const DEMO_NAMES_OFF: Readonly<Record<string, string>> = {
   claim_auto_upload: '저절로 올릴 것이 없다고 답한 뒤라 부르지 않는다(my_auto_upload_plan이 빈 답)',
   report_auto_upload: '저절로 올릴 것이 없어 부르지 않는다',
   note_helper_seen: '체험에는 도우미가 붙지 않아 판을 적을 일이 없다',
+  phone_host_mine: '늘 연결: 체험판에서는 폰을 잇지 않는다(phone-always AC-19701.7)',
   key_helper_seen: '올리기 열쇠를 가진 비트 PC의 조용한 쪽만',
   set_auto_upload_inj_group: '관리자만',
   desk_claim_upload: '데스크 계정만',

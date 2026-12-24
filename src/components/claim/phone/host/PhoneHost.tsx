@@ -193,7 +193,7 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
     if (!asks) return
     let live = true
     const look = async () => {
-      const code = await checkHost(call, version)
+      const code = await checkHost(call)
       if (live) setCheck(code === null ? 'pass' : { code })
     }
     void look()
@@ -202,7 +202,7 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
       live = false
       clearInterval(timer)
     }
-  }, [asks, call, version])
+  }, [asks, call])
 
   // ── 로그인이 풀림: 이어 주기를 거두고 알린 뒤 다시 열어 메모리를 비운다 ──
   useEffect(() => {
