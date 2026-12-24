@@ -123,7 +123,14 @@ internal sealed class FakeErp : IErpPort
 
     public void Cut() => Lost?.Invoke();
 
-    public void Halt() => System.Threading.Interlocked.Increment(ref Halts);
+    /// <summary>멈추기가 ERP 화면에 닿기 앞</summary>
+    public Action? Halting;
+
+    public void Halt()
+    {
+        Halting?.Invoke();
+        System.Threading.Interlocked.Increment(ref Halts);
+    }
 
     public void ToFront() => Fronts++;
 

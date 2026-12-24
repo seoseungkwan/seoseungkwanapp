@@ -285,4 +285,5 @@ export function createErpRelay(deps: ErpRelayDeps) {
     },
   }
 }
-export type ErpRelay = ReturnType<typeof createErpRelay>
+/** holds = 폰의 [멈추기]를 바로 들어야 하는 중이라 도우미 짝 창을 미룬다(의사랑만) */
+export type ErpRelay = ReturnType<typeof createErpRelay> & { holds?(): boolean }

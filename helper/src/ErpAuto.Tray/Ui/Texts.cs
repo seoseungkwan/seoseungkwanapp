@@ -564,7 +564,7 @@ public static class Texts
         if (fail && left) row.Result = new Badge(Tone.Warn, $"못 함 · {Ymd.Clock(l.At.AddMinutes(10))} 다시");
         else if (fail) row.Result = new Badge(Tone.Bad, "못 함");
         else if (l.Status == "skipped") row.Result = new Badge(Tone.Ok, "건너뜀");
-        else row.Result = new Badge(Tone.Ok, $"채움 · 칸 {l.Cells}개");
+        else row.Result = new Badge(Tone.Ok, l.Cells > 0 ? $"채움 · 칸 {l.Cells}개" : "채움");
 
         if (fail)
         {

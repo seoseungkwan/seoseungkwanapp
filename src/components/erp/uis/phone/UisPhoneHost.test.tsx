@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   readLink: vi.fn(),
   pcs: vi.fn(),
   place: vi.fn(),
+  emr: vi.fn(),
   ticks: [] as { fn: (() => void) | null }[],
   opened: [] as unknown[],
   sealed: [] as Record<string, unknown>[],
@@ -65,7 +66,7 @@ vi.mock('@/workers/uisPhoneClient', () => ({
     }
   },
 }))
-vi.mock('@/components/erp/phone/erpPc', () => ({ readErpPlace: mocks.place }))
+vi.mock('@/components/erp/phone/erpPc', () => ({ readErpPlace: mocks.place, readClinicEmr: mocks.emr }))
 
 import { UisPhoneHost } from './UisPhoneHost'
 
@@ -136,6 +137,7 @@ beforeEach(() => {
   mocks.readLink.mockReset().mockResolvedValue({ state: 'on', phoneSeen: null, pairedAt: '2026-12-24T00:30:00.000Z' })
   mocks.pcs.mockReset().mockResolvedValue([{ role: 'pc', stage: 'on', link: LINK, key: {}, label: 'Android 폰', pairedAt: '2026-12-24T00:30:00.000Z', read: 0 }])
   mocks.place.mockReset().mockResolvedValue({ hospital: '샘플정형외과의원', settings: null })
+  mocks.emr.mockReset().mockResolvedValue('uisarang')
   mocks.ticks.length = mocks.opened.length = mocks.sealed.length = 0
 })
 afterEach(() => {
@@ -203,6 +205,21 @@ describe('AC-20002.1 · AC-20002.3 붙기와 병원 확인', () => {
     expect(asked()).not.toContain('phone.links')
     expect(mocks.pcs).not.toHaveBeenCalled()
     door.pair.mockResolvedValue(undefined)
+    await settle(30_000)
+    await settle(2000)
+    expect(said.at(-1)?.say).toMatchObject({ code: null, devices: [{ link: LINK }] })
+  })
+
+  it.each([
+    ['비트로 바꾼 병원', 'bit', 'E-UIS-OTHER-CLINIC'],
+    ['병원 종류를 못 읽음', null, 'E-PAGE-FAILED'],
+  ])('AC-20002.3: 짝이 남아 있어도 의사랑 병원이 아니면 폰을 이어 주지 않는다(%s → %s). 다시 의사랑이면 이어 준다', async (_, emr, code) => {
+    mocks.emr.mockResolvedValue(emr)
+    await open()
+    expect(said.at(-1)?.say.code).toBe(code)
+    expect(door.pair).not.toHaveBeenCalled()
+    expect(mocks.pcs).not.toHaveBeenCalled()
+    mocks.emr.mockResolvedValue('uisarang')
     await settle(30_000)
     await settle(2000)
     expect(said.at(-1)?.say).toMatchObject({ code: null, devices: [{ link: LINK }] })

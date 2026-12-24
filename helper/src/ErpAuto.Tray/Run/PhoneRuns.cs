@@ -100,8 +100,8 @@ public sealed class PhoneFill
         Run = FillRun.Of(job, now);
     }
 
-    public string Job { get; }
-    public IReadOnlyList<PhoneDay> Days { get; }
+    public string Job { get; private set; }
+    public IReadOnlyList<PhoneDay> Days { get; private set; }
     public UisErpSettings Codes { get; }
     /// <summary>폰에 보일 진행 · 끝</summary>
     public FillRun Run { get; }
@@ -133,6 +133,13 @@ public sealed class PhoneFill
     {
         lock (gate) steps.Add(step);
         return Run.Step(step);
+    }
+
+    /// <summary>다 끝났다: 숫자는 놓고 진행 · 끝만 남긴다(AC-20004.8)</summary>
+    internal void Forget()
+    {
+        Job = "";
+        Days = Array.Empty<PhoneDay>();
     }
 
     /// <summary>ERP 창을 열었거나, 못 열고(<see cref="OpenError"/>) 다 치웠다</summary>
@@ -228,15 +235,16 @@ public static class PhoneOutcome
         // 살펴보다 못 연 날: 걸음이 없어 확정한 날과 가를 수 없다
         var unseen = Math.Max(0, (report?.Failed ?? 0) - unsaved - unopened);
         var missed = report?.Missed ?? 0;
-        var turn = 0;
         foreach (var i in open.Where(i => of[i] == null && i <= reach))
         {
             var cells = days[i].Cells!.Value;
             if (saved.Contains(i))
             {
-                // 못 넣은 칸 수도 합계뿐이라 저장한 날에 나눠 뺀다(나머지는 앞날부터)
-                var share = Math.Min(cells, missed / saved.Count + (turn++ < missed % saved.Count ? 1 : 0));
-                of[i] = kept && unsaved == 0 ? new DayOutcome(DayStatus.Done, null, false, cells - share, share) : new DayOutcome(DayStatus.Partial, AutoErrors.ErpSave, false, cells);
+                // 못 넣은 칸 수도 합계뿐이다: 저장한 날이 하나면 그날 것, 여럿이면 어느 날인지 몰라 칸 수를 적지 않는다(0)
+                var known = missed == 0 || saved.Count == 1;
+                of[i] = !kept || unsaved > 0 ? new DayOutcome(DayStatus.Partial, AutoErrors.ErpSave, false, cells)
+                    : known ? new DayOutcome(DayStatus.Done, null, false, Math.Max(0, cells - missed), Math.Min(cells, missed))
+                    : new DayOutcome(DayStatus.Done, null, false);
             }
             else
             {

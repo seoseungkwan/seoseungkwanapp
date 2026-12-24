@@ -39,7 +39,7 @@
 - TDD: required
 
 ## TASK-6: 폰 한 대에 병원마다 짝
-- REQ: REQ-20008 (AC-20008.1~.4)
-- Files: src/lib/phoneLink/**, src/components/claim/phone/mobile/**, src/components/erp/phone/**, docs/**, CLAUDE.md
-- Tests: src/lib/phoneLink/keys.test.ts, src/lib/phoneLink/pair.test.ts, src/components/erp/phone/uisSession.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx
+- REQ: REQ-20008 (AC-20008.1~.5)
+- Files: src/lib/phoneLink/**, src/components/claim/phone/mobile/**, src/components/claim/setup/ClaimEntry.test.tsx, src/components/erp/phone/**, src/components/auth/SignOutButton.tsx, src/components/auth/SignOutButton.test.tsx, src/components/shell/handheld.ts, docs/**, CLAUDE.md
+- Tests: src/lib/phoneLink/keys.test.ts, src/lib/phoneLink/pair.test.ts, src/components/erp/phone/uisSession.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/auth/SignOutButton.test.tsx
 - TDD: required

@@ -195,6 +195,8 @@ public sealed class DoorServer : IDisposable
         // 늘 연결이 꺼져 있었으면 위에서 지우지 않는다
         var unpaired = Did(links.RemoveAll);
         var ok = parts.Store.Clear() && unpaired;
+        // 짝을 지우는 사이에 폰이 새로 시킨 것도
+        Phone.Forget();
         parts.PairChanged();
         return ok;
     }

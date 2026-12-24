@@ -30,6 +30,9 @@ const SHOWN: Readonly<Record<string, ErrorCode>> = {
   'E-AUTO-NOT-IDLE': 'E-PHONE-UIS-IDLE',
   'E-AUTO-NO-VALUES': 'E-PHONE-UIS-NONE',
   'E-AUTO-CANCELLED': 'E-PHONE-UIS-STOPPED',
+  'E-AUTO-UIS-BACKUP': 'E-PHONE-UIS-BACKUP',
+  'E-AUTO-UIS-WINDOW': 'E-PHONE-UIS-WINDOW',
+  'E-AUTO-UIS-SLOW': 'E-PHONE-UIS-SLOW',
   'E-PHONE-SIGN': 'E-PHONE-ERP-SIGN',
   'E-BRIDGE-BUSY': BUSY,
   'E-ERP-BUSY': BUSY,
@@ -38,6 +41,8 @@ const SHOWN: Readonly<Record<string, ErrorCode>> = {
   'E-ERP-WINDOW': 'E-PHONE-UIS-OPEN',
   'E-ERP-JOB': 'E-PHONE-ERP-CHANGED',
 }
+/** 환자 엑셀이 그 PC에 남았을 수 있다(도우미의 MayRemain): 폰이 그만둔 받기여도 알린다(AC-20004.4) */
+const LEFT: ReadonlySet<string> = new Set(['E-AUTO-UIS-LEFT', 'E-AUTO-UIS-SAVE-FILE'])
 /** 도우미가 거절한 것이 아니라 답을 못 받은 것. 그 글은 비트 · 크롬 확장 이야기라 폰에는 '의사랑 PC가 답하지 않아요'로 보인다 */
 const NO_ANSWER = /^E-(BRIDGE-(?!BUSY$)|HELPER-)/
 function shownOf(code: string): ErrorCode {
@@ -72,6 +77,8 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
   let starting = false
   /** 폰이 멈춘 받기: 도우미가 아직 접는 중이어도 받는 중으로 보지 않는다 */
   let stopped: string | null = null
+  /** 그 받기를 도우미가 다 접을 때까지 본다 */
+  let folding: Watch<string> | null = null
   let sheets: Sheet[] = []
   /** 이 쪽이 본 마지막 결과: 도우미가 다시 켜져 모를 때만 쓴다 */
   let kept: ErpEnd | null = null
@@ -98,7 +105,7 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
   }
   /** 볼 것이 없으면 도우미에 더 묻지 않는다 */
   function rest() {
-    if (pulling || filling || !ticking) return
+    if (pulling || filling || folding || !ticking) return
     ticking = false
     deps.ticks.stop()
   }
@@ -141,6 +148,10 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
       if (!filling) deps.onRun({ from: run.from, to: run.to })
       filling = step(filling ?? begin(run), run, (link) => say(link, { k: 'erpRun', run }, 'erpFill'))
     }
+    if (folding && state.pull?.id !== folding.it) {
+      for (const link of folding.links) left(link, state)
+      folding = null
+    }
     const pull = state.pull?.id === stopped ? null : state.pull
     const before = pulling
     if (before && before.it.id !== pull?.id) {
@@ -157,6 +168,10 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
     if (pull && (!pulling || pulling.it.id === pull.id)) pulling = step(pulling ?? begin(pull), pull, (link) => say(link, { k: 'erpPull', pull }, 'erpNums'))
     rest()
     return state
+  }
+  /** 마지막 받기가 엑셀을 남겼을 수 있으면 알린다 */
+  function left(link: string, { fail }: UisPhoneState) {
+    if (fail && LEFT.has(fail.code)) refuse(link, fail.code, 'erpNums')
   }
   /** 걸음이 바뀌었을 때만 알린다: 한 짝에 1시간 300글까지다 */
   function step<T>(watch: Watch<T>, it: T, tell: (link: string) => void): Watch<T> {
@@ -182,7 +197,7 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
   function lose() {
     if (now() - heardAt <= LOST_MS) return
     const [pull, fill] = [pulling, filling]
-    pulling = null
+    pulling = folding = null
     if (pull) for (const link of pull.links) refuse(link, 'E-PHONE-UIS-OLD', 'erpNums')
     if (fill) finish(fill, unknown(fill.it))
     rest()
@@ -199,8 +214,10 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
     const run = fill.state === 'run' ? fill.run : null
     const end = fill.state === 'end' && (!kept || fill.end.id === kept.id || fill.end.at >= kept.at) ? fill.end : kept
     const code = !state.setup ? 'E-PHONE-ERP-SETUP' : hospital === '' ? 'E-PHONE-ERP-NAME' : null
-    const ready = sheet && { id: sheet.id, from: sheet.from, to: sheet.to }
+    // 끝난 채우기보다 먼저 받아 둔 다른 숫자가 그 결과를 가리지 않게
+    const ready = sheet && (!end || sheet.id === end.id || sheet.at > end.at) ? { id: sheet.id, from: sheet.from, to: sheet.to } : null
     say(link, { k: 'erpState', institution: state.institution, hospital, code, run, end: run ? null : end, uis: { pull: pulling?.it ?? null, ready } }, 'erp')
+    left(link, state)
   }
 
   async function nums(link: string, { from, to, kept: again }: Extract<ErpCmd, { k: 'erpNums' }>, mine: number) {
@@ -237,12 +254,16 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
     if (mine !== life) return
     starting = true
     if (sheet) deps.onRun({ from: sheet.from, to: sheet.to })
+    const from = now()
     try {
       await call('uis.phone.fill', { h, link, at, nonce, sig })
       if (mine !== life) return
       if (sheet) filling = begin<ErpRun>({ id: sheet.id, from: sheet.from, to: sheet.to, days: sheet.days, i: 0, of: 0, day: null, step: 'open' }, link)
-      await look(mine).catch(() => undefined)
-      if (mine === life) follow()
+      const state = await look(mine).catch(() => null)
+      if (mine !== life) return
+      follow()
+      // 어느 쪽지인지 모른 채 시켰는데 벌써 끝났다
+      if (!sheet && state?.fill.state === 'end' && state.fill.end.at >= from) say(link, { k: 'erpEnd', end: state.fill.end }, 'erpFill')
     } catch (error) {
       if (mine !== life) return
       const code = codeOf(error)
@@ -271,6 +292,7 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
     stopped = id
     // 그사이 다 받아졌으면 치운다: 그만둔 숫자가 다시 뜨지 않게
     const state = await look(mine)
+    if (state?.pull?.id === id) folding = Object.assign(begin(id), { links })
     if (state?.sheet?.id === id) await call('uis.phone.drop', { id })
     for (const to of links) if (mine === life) await tell(to, mine)
   }
@@ -290,7 +312,7 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
     }
   }
 
-  const busy = () => starting || pulling !== null || filling !== null
+  const busy = () => starting || pulling !== null || filling !== null || folding !== null
   return {
     handle(link: string, cmd: ErpCmd) {
       const mine = life
@@ -302,15 +324,17 @@ export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
       if (!deps.memoBusy()) void inLine(() => look(mine)).catch(() => undefined)
     },
     busy,
+    holds: () => starting || filling !== null || (pulling !== null && pulling.it.step !== 'wait'),
     filling: async () => busy(),
     /** 짝이 끊겼다. 하던 일은 끝까지 한다 */
     forget(link: string) {
       pulling?.links.delete(link)
       filling?.links.delete(link)
+      folding?.links.delete(link)
     },
     dispose() {
       life++
-      pulling = filling = null
+      pulling = filling = folding = null
       starting = ticking = false
       sheets = []
       deps.ticks.stop()

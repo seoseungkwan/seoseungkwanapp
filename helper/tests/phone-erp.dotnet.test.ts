@@ -89,13 +89,17 @@ describe('REQ-19406 판 · 울타리', () => {
     for (const args of logs) expect(args).toMatch(/^(?:ErpCommands\.OpenName|ErpFillCommands\.FillName), (?:code|ErpErrors\.\w+|null)$/)
   })
 
-  it('AC-19404.8 AC-19406.2 ERP 자동 마감 exe는 steps를 켜지 않고 판도 따로다', () => {
+  it('AC-19404.8 AC-19406.2 의사랑 도우미의 저절로 · [지금 채우기]는 steps를 켜지 않고(폰이 시킨 채우기만, specs/phone-erp-uis) 판도 따로다', () => {
     for (const dir of ['ErpAuto.Tray', 'ErpAuto.Agent']) {
       const files = readdirSync(path.join(SRC, dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.cs') && !/(^|[\\/])(obj|bin)[\\/]/.test(f))
       expect(files.length, dir).toBeGreaterThan(0)
-      // 자동 마감에는 이름이 같은 자기 Drop(IErpPort)이 따로 있다: ErpWindow를 쥔 자리(window)에서 새 부르기를 쓰지 않는지 본다
-      for (const file of files) expect(code(dir, file), file).not.toMatch(/\bSteps\s*=\s*true|\.(?:Stepped|Lost)\b|\bwindow[?!]?\.(?:Halt|Drop|ToFront)\(/)
+      const on = files.filter((file) => /\bSteps\s*=\s*true/.test(code(dir, file))).map((file) => file.replace(/\\/g, '/'))
+      expect(on, dir).toEqual(dir === 'ErpAuto.Tray' ? ['Run/RunEngine.cs'] : [])
     }
+    const engine = code('ErpAuto.Tray', 'Run/RunEngine.cs')
+    const phone = engine.slice(engine.indexOf('public void RunPhoneFill('), engine.indexOf('private void ShowErp('))
+    expect(engine.match(/\bSteps\s*=\s*true/g)).toHaveLength(1)
+    expect(phone).toMatch(/Steps = true/)
     const props = readFileSync(path.resolve(SRC, '..', 'Directory.Build.props'), 'utf8')
     expect(props).toContain('<Version>0.34.0</Version>')
   })

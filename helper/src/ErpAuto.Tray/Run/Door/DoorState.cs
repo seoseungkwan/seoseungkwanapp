@@ -102,7 +102,8 @@ public static class DoorState
             ["at"] = Ymd.ToKst(l.At).ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
             ["by"] = l.How switch { RunHow.Now => "now", RunHow.Range => "span", RunHow.Missed => "late", _ => "auto" },
             ["result"] = result,
-            ["cells"] = result == "filled" || result == "part" ? Math.Min(MaxCells, l.Cells) : null,
+            // 채운 날의 0 = 칸 수를 모름(폰으로 채운 여러 날, spec phone-erp-uis AC-20006.5)
+            ["cells"] = (result == "filled" || result == "part") && l.Cells > 0 ? Math.Min(MaxCells, l.Cells) : null,
             ["code"] = code,
             ["why"] = why is { Length: > MaxWhy } ? why.Substring(0, MaxWhy) : why,
         };

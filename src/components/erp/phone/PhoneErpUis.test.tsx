@@ -106,6 +106,7 @@ async function open(first: PcSay | null = state(), paired = true) {
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 const press = (name: string | RegExp) => act(async () => void fireEvent.click(button(name)))
+const pick = (name: string, value: string) => act(async () => void fireEvent.change(screen.getByLabelText(name), { target: { value } }))
 const title = () => screen.getByRole('heading', { level: 1 }).textContent
 const text = () => document.body.textContent!
 const line = (expected: string) => expect(screen.getByText(expected).textContent).toBe(expected)
@@ -128,6 +129,22 @@ async function shown(many = false) {
   await p.reply(numbers(many))
   return p
 }
+
+describe('AC-20003.2 고를 수 있는 날', () => {
+  it('AC-20003.2: 62일 전부터만 고를 수 있다. 그보다 앞이면 언제부터인지 보이고 부르지 않는다', async () => {
+    const p = await open()
+    await press('여러 날')
+    expect((screen.getByLabelText('시작 날짜') as HTMLInputElement).min).toBe('2026-10-23')
+    await pick('시작 날짜', '2026-10-22')
+    await pick('끝 날짜', '2026-10-25')
+    expect(text()).toContain('10월 23일부터 고를 수 있어요.')
+    expect(button('숫자 불러오기').disabled).toBe(true)
+    await pick('시작 날짜', '2026-10-23')
+    expect(text()).not.toContain('10월 23일부터')
+    await press('숫자 불러오기')
+    expect(p.asks().at(-1)).toStrictEqual({ k: 'erpNums', from: '2026-10-23', to: '2026-10-25' })
+  })
+})
 
 describe('연결과 날짜 고르기', () => {
   it('AC-20003.1: 짝이 없으면 의사랑 PC에서 누를 메뉴와 이 폰 연결을 안내한다', async () => {

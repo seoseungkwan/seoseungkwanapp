@@ -145,7 +145,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   const isOn = (device: Device) => devices.get(device.record.link) === device
   /** 폰이 시킨 ERP 마감일지(specs/phone-erp). 청구메모를 넣는 동안은 ERP를, ERP를 채우는 동안은 폰 청구메모 넣기를 막는다(AC-19403.6) */
   let erpShown: ErpShown | null = null
-  const erp = (deps.erp ?? createErpRelay)({
+  const erp: ErpRelay = (deps.erp ?? createErpRelay)({
     call: deps.call,
     ticks: deps.makeTicks(),
     read: deps.readErp,
@@ -541,7 +541,8 @@ export function createPhoneRelay(deps: RelayDeps) {
       if (!met.shown) return void relay.cancel()
     }
     // 비트에 넣는 중이면 도우미 창이 그 화면을 가린다: 끝난 뒤 다음 시계에 띄운다
-    if (!met.shown || inputOn() || deps.channel.inputBusy()) return
+    // 의사랑 도우미는 짝 창이 떠 있으면 폰의 [멈추기]를 못 듣는다: 받는 중 · 채우는 중이면 이것도 미룬다(specs/phone-erp-uis AC-20004.4)
+    if (!met.shown || inputOn() || deps.channel.inputBusy() || erp.holds?.()) return
     pairing = true
     stopWait()
     const { phone } = met

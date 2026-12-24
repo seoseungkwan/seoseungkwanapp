@@ -27,8 +27,10 @@ export type PhoneJoin = { link: string; pcCommit: string; draft: PhoneDraft }
  * 폰 공개 열쇠 · 서명 공개 열쇠 · 이름을 넣는다. 숫자는 PC가 열쇠를 드러낸 뒤 checkReveal이 낸다. 기다리는 짝이 없거나 넣기가 거절되면 E-PHONE-NO-PC
  */
 export async function joinPhone({ keys, server }: PairDeps, label: string): Promise<PhoneJoin> {
-  for (const { link } of await keys.phones()) {
-    if ((await server.readLink(link)) === null) continue // 다른 병원의 짝(AC-20008.1)
+  // 모두 읽은 뒤에 지운다: 뒤엣것을 읽다 실패하면 앞엣것도 그대로 둔다
+  const mine: string[] = []
+  for (const { link } of await keys.phones()) if ((await server.readLink(link)) !== null) mine.push(link) // 줄이 안 보이면 다른 병원의 짝(AC-20008.1)
+  for (const link of mine) {
     await keys.drop('phone', link)
     // 이 브라우저 열쇠는 이미 지웠다. 서버 끊기가 실패해도 그 짝은 이 폰에서 다시 쓰이지 않는다
     await server.off(link).catch(() => false)

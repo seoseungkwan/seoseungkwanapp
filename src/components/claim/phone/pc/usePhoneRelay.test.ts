@@ -1672,7 +1672,7 @@ describe('의사랑 이어 주는 쪽(specs/phone-erp-uis design.md 5절): 청�
   /** 바꿔 끼운 ERP 이어 주기: 받은 글을 적고, 준 say로 아무 글이나 보낸다 */
   function fakeErp() {
     const got: unknown[] = []
-    const erp = { handle: vi.fn((link: string, cmd: unknown) => void got.push([link, cmd])), resume: vi.fn(), busy: vi.fn(() => false), filling: vi.fn(async () => false), forget: vi.fn(), dispose: vi.fn() }
+    const erp = { handle: vi.fn((link: string, cmd: unknown) => void got.push([link, cmd])), resume: vi.fn(), busy: vi.fn(() => false), holds: vi.fn(() => false), filling: vi.fn(async () => false), forget: vi.fn(), dispose: vi.fn() }
     let say!: Parameters<NonNullable<RelayDeps['erp']>>[0]['say']
     const make: RelayDeps['erp'] = (deps) => {
       say = deps.say
@@ -1711,6 +1711,23 @@ describe('의사랑 이어 주는 쪽(specs/phone-erp-uis design.md 5절): 청�
     expect(h.sealedWhat).toEqual([])
     mine.erp.busy.mockReturnValue(true)
     expect(h.relay.idle()).toBe(false)
+  })
+
+  it('AC-20004.4: 받는 중 · 채우는 중에 새 기기가 열쇠를 넣으면 도우미 창은 끝난 뒤에 띄운다(그동안 도우미가 멈추기를 못 듣지 않게)', async () => {
+    const mine = fakeErp()
+    const h = await setup({ paired: true, over: { memo: false, erp: mine.make } })
+    await h.relay.start()
+    h.server.open.mockResolvedValueOnce(TAB)
+    await h.relay.connect()
+    mine.erp.holds.mockReturnValue(true)
+    h.others.set(TAB, { state: 'meet', pcKey: null, pcNonce: null, ...(await phoneKeys()), label: 'Android 태블릿', pairedAt: null, pcSeen: null, phoneSeen: null })
+    await h.ticks.fire()
+    await h.ticks.fire()
+    expect(h.server.reveal).toHaveBeenCalledTimes(1)
+    expect(h.call).not.toHaveBeenCalledWith('phone.pair', expect.anything())
+    mine.erp.holds.mockReturnValue(false)
+    await h.ticks.fire()
+    expect(h.call).toHaveBeenCalledWith('phone.pair', expect.objectContaining({ link: TAB }))
   })
 
   it('AC-20007.3: 받는 걸음은 다음 걸음이 대신하므로 한 번만 보내 보고, 못 보내도 카드에 번호를 남기지 않는다', async () => {

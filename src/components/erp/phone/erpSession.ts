@@ -66,6 +66,9 @@ const KEEP_END_MS = 3 * 60 * MIN
 /** 본 숫자로는 더 채울 수 없는 까닭: 날짜 고르기로 돌아가 다시 부른다 */
 const RELOAD: ReadonlySet<string> = new Set(['E-PHONE-ERP-CHANGED', 'E-PHONE-ERP-SIGN'])
 
+/** 의사랑 엑셀이 그 PC에 남았을 수 있다(환자 정보): 그만둔 뒤에 늦게 와도 보인다(AC-20004.4) */
+const LEFT: ReadonlySet<string> = new Set(['E-AUTO-UIS-LEFT', 'E-AUTO-UIS-SAVE'])
+
 const errorOf = (error: unknown): ErrorCode => (error instanceof PhoneWorkerError ? error.code : linkCodeOf(error))
 const codeOf = (code: string): ErrorCode => (isErrorCode(code) ? code : 'E-PHONE-BAD')
 
@@ -155,7 +158,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
 
   /** 날짜 고르기로. 병원 이름 · 못 쓰는 까닭을 모르면 상태부터 묻는다 */
   function home(span: Span | null = null) {
-    if (view.page.kind === 'nums') dropSheet()
+    if (view.page.kind === 'nums' || view.page.kind === 'login') dropSheet()
     if (view.page.kind === 'end') closedEnd = view.page.end.at
     update({ page: { kind: 'home', span }, error: null })
     if (view.info === null) void ask({ k: 'erp' })
@@ -199,6 +202,8 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
     missing = null
     if (uis && end.report?.s === 'login') {
       closedEnd = end.at
+      // 채우는 중에 다시 연 폰은 숫자를 모른다: 채우기의 이름표가 곧 도우미가 쥔 숫자의 이름표다
+      sheet ??= { ...spanOf(end), id: end.id, jobId: end.id }
       return update({ page: { kind: 'login', target: 'erp', span: spanOf(end) }, waiting: null, error: null })
     }
     update({ page: { kind: 'end', end }, waiting: null, error: null })
@@ -217,10 +222,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
     missing = null
     view = { ...view, info: { institution, hospital, code: say.code === null ? null : phoneCode(emr, codeOf(say.code)) } }
     const progress = uis ? say.uis : undefined
-    if (run && (mine === null || run.id === mine)) {
-      if (!sheet && progress?.ready && sameSpan(run, progress.ready)) sheet = { ...progress.ready, jobId: run.id }
-      return showRun(run)
-    }
+    if (run && (mine === null || run.id === mine)) return showRun(run)
     const { page } = view
     // 하던 채우기를 PC가 하고 있지 않다: 그 쪽지의 결과가 있으면 그것, 아니면 모름
     const span = page.kind === 'run' ? page.run : lost?.about === 'erpFill' ? lost.span : null
@@ -238,8 +240,9 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
       const { pull, ready } = progress
       if (pull) return showPull(pull)
       if (ready) {
-        if (fresh && end.report?.s === 'login' && sameSpan(end, ready)) {
-          sheet = ready
+        // 이 숫자로 채우다 칸을 하나도 못 바꾸고 끝났다: 까닭을 먼저 보인다(AC-20006.2)
+        if (fresh && end.id === ready.id) {
+          sheet = { ...ready, jobId: end.id }
           return showEnd(end)
         }
         return restore(ready)
@@ -255,7 +258,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
     const { page } = view
     if (uis && about === 'erpNums') {
       const span = requested()
-      if (!span) return
+      if (!span) return LEFT.has(code) ? update({ error: codeOf(code) }) : undefined
       missing = null
       sheet = null
       if (code === 'E-AUTO-UIS-LOGIN') return update({ page: { kind: 'login', target: 'uis', span: spanOf(span) }, waiting: null, error: null })

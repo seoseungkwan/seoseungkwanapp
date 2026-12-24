@@ -190,6 +190,92 @@ public class PhoneErpTests
         Assert.Equal(new[] { Day1, Day2, Day3 }, JsonNode.Parse(job)!["days"]!.AsArray().Select(d => d!["date"]!.GetValue<string>()));
     }
 
+    [Theory(DisplayName = "AC-20004.3 하루를 다 받은 뒤 다음 날로 넘어가는 사이에 만진 것도 비킨다. 잠겼으면 그만둔다")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void YieldsBetweenDays(bool locked)
+    {
+        using var rig = new PhoneRig();
+        using var phone = rig.Seat();
+        SixSteps(rig);
+        rig.Run.Agent.Answer = (_, day) =>
+        {
+            rig.Run.Clock.Now += TimeSpan.FromSeconds(1);
+            if (day == Day1 && locked) rig.Run.Idle.Locked = true;
+            else if (day == Day1) rig.Touch();
+            return Reads.Day(day!);
+        };
+        rig.Rest();
+        PhoneRig.Nums(phone, Day1, Day2);
+        Assert.True(Wait.For(() => rig.Run.Agent.Exports > 0));
+        rig.Settle();
+        Assert.Equal(new[] { Day1 }, Days(rig));
+        Assert.Equal("2 " + Day2 + " wait", Step(phone));
+        rig.Look();
+        rig.Settle();
+        Assert.Equal(1, rig.Run.Agent.Exports);
+        if (locked)
+        {
+            Assert.Equal(AutoErrors.Locked, Fail(phone));
+            return;
+        }
+        rig.Run.Clock.Now += TimeSpan.FromMinutes(3);
+        rig.Look();
+        rig.Settle();
+        Assert.Equal(new[] { Day1, Day2 }, Days(rig));
+        Assert.False(None(PhoneRig.State(phone), "sheet"));
+    }
+
+    [Fact(DisplayName = "AC-20004.3 일꾼이 누른 것은 사람이 만진 것으로 보지 않고 다음 날을 이어 받는다")]
+    public void OwnInputGoesOn()
+    {
+        using var rig = new PhoneRig();
+        using var phone = rig.Seat();
+        SixSteps(rig);
+        rig.Run.Agent.Before = i =>
+        {
+            rig.Run.Clock.Now += TimeSpan.FromSeconds(1);
+            rig.Touch();
+            rig.Run.Agent.Steps[i].InputAt = rig.Run.Clock.Now.ToUnixTimeMilliseconds();
+        };
+        Start(rig, phone, Day1, Day3);
+        rig.Settle();
+        Assert.Equal(new[] { Day1, Day2, Day3 }, Days(rig));
+        Assert.Equal(0, rig.Run.Agent.Cancels);
+    }
+
+    [Fact(DisplayName = "AC-20004.6 사람이 [의사랑에서 다시 받기]를 누른 동안 부르면 E-AUTO-BUSY다")]
+    public void BusyWithCodes()
+    {
+        using var rig = new PhoneRig();
+        using var phone = rig.Seat();
+        string? code = null;
+        rig.Run.Agent.Answer = (cmd, day) =>
+        {
+            if (cmd == AgentCommand.Codes) code = phone.Code("uis.phone.nums", PhoneRig.Span(Day1, Day1));
+            return cmd == AgentCommand.Export ? Reads.Day(day!) : new AgentReply { Ok = false, Code = AutoErrors.UisLogin };
+        };
+        rig.Door.Queue.Handle(UiCommand.Of(UiCommandKind.RefreshCodes));
+        rig.Settle();
+        Assert.Equal(AutoErrors.Busy, code);
+        Assert.Null(Step(phone));
+    }
+
+    [Fact(DisplayName = "AC-20001.5 받기를 시키는 바로 그때 [병원 연결 지우기]를 하면 그 받기는 시작하지 않는다")]
+    public void ForgetBeatsNums()
+    {
+        using var rig = new PhoneRig();
+        using var phone = rig.Seat();
+        rig.Rest();
+        rig.Door.OnNow = () => Assert.True(rig.Server.Forget());
+        Assert.Equal("E-UIS-NOT-PAIRED", phone.Code("uis.phone.nums", PhoneRig.Span(Day1, Day1)));
+        Assert.Null(rig.Door.OnNow);
+        rig.Server.Phone.Look();
+        rig.Settle();
+        Assert.Equal(0, rig.Run.Agent.Exports);
+        Assert.False(rig.Server.Phone.Active);
+    }
+
     [Fact(DisplayName = "AC-20004.3 다시 쉬기를 기다리는 때도 30분까지다")]
     public void WaitsAgainThirtyMinutes()
     {

@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import { isHandheld } from '@/components/shell/handheld'
 import { clearLater } from '@/lib/announce/live'
 import { stopAdminView } from '@/lib/auth/adminView'
 import { clearDemoCookie, DEMO_STORE_PREFIX, isDemoInstalled, readDemo } from '@/lib/demo/mode'
@@ -35,7 +36,10 @@ async function signOutAndLeave() {
   dropViewKey()
   clearLater()
   try {
-    await supabaseBrowser().auth.signOut() // 기본(전역) → 갱신 토큰까지 끊는다. 돌려준 오류도 보지 않는다
+    const { auth } = supabaseBrowser()
+    // 기본(전역) → 그 계정의 갱신 토큰을 모두 끊는다. 돌려준 오류도 보지 않는다.
+    // 폰 · 태블릿은 이 기기 것만: 계정을 바꿔 다른 병원을 볼 때 병원 PC의 늘 연결(전용 자리의 로그인)까지 풀리지 않게(phone-erp-uis AC-20008.5)
+    await (isHandheld() ? auth.signOut({ scope: 'local' }) : auth.signOut())
   } catch {
     // 끊기가 실패해도(인터넷·열쇠 없음) /login으로 간다. 오류 내용은 보이지 않는다
   }

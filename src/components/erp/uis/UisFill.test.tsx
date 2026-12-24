@@ -227,7 +227,7 @@ describe('AC-18114.1 도우미를 못 쓸 때', () => {
     expect(button('ERP에 채우기').disabled).toBe(true)
     await press(button('의사랑 도우미 받기'))
     const link = within(screen.getByRole('dialog', { name: '의사랑 도우미' })).getByRole('link', { name: /의사랑 도우미 받기/ }) as HTMLAnchorElement
-    expect(link.href).toMatch(/^https:\/\/github\.com\/seoseungkwan\/seoseungkwanapp\/releases\/download\/uis-helper-v1\.1\.0\/uis-helper-1\.1\.0\.zip$/)
+    expect(link.href).toMatch(/^https:\/\/github\.com\/seoseungkwan\/seoseungkwanapp\/releases\/download\/uis-helper-v1\.2\.0\/uis-helper-1\.2\.0\.zip$/)
     await press(within(screen.getByRole('dialog')).getByRole('button', { name: '이 PC에서 찾기' }))
     expect(connect).toHaveBeenCalledTimes(1)
   })

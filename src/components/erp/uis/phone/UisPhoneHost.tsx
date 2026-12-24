@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { browserPorts, HostFrame, HostUnread, type HostLine, type HostPorts, type HostSeat, type KnownDoor } from '@/components/claim/phone/host/HostFrame'
 import { phoneParts } from '@/components/claim/phone/pc/parts'
 import { usePhoneRelay, type RelayDeps } from '@/components/claim/phone/pc/usePhoneRelay'
+import { readClinicEmr } from '@/components/erp/phone/erpPc'
 import { BACK_UIS_PHONE } from '@/lib/auth/backWay'
 import type { PhoneHostDoor } from '@/lib/auth/phoneHostDoor.server'
 import { BridgeError } from '@/lib/bridge/protocol'
@@ -86,7 +87,7 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
     const now = door.current
     if (now === null || hospitalId === undefined) return Promise.reject(new BridgeError('E-UIS-OTHER-CLINIC'))
     if (pairing.current === null) {
-      const mine = uisPairOf(hospitalId).then((clinic) => now.pair(clinic))
+      const mine = readUisClinic().then(() => uisPairOf(hospitalId)).then((clinic) => now.pair(clinic))
       pairing.current = mine
       mine.catch(() => {
         if (pairing.current === mine) pairing.current = null
@@ -114,6 +115,12 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
   return { line: { state, helloError: null, version, turn, call, close, retry: NOTHING }, check }
 }
 const NOTHING = () => {}
+
+/** 병원이 비트로 바꿔도 병원 번호와 이 PC의 짝은 남는다: 지금 의사랑을 쓰는 병원일 때만 잇는다(AC-20002.3) */
+async function readUisClinic(): Promise<void> {
+  const emr = await readClinicEmr().catch(() => null)
+  if (emr !== 'uisarang') throw new BridgeError(emr === null ? 'E-PAGE-FAILED' : 'E-UIS-OTHER-CLINIC')
+}
 
 /** 이어 주기: 화면은 없고 모습만 뼈대에 알린다 */
 function Relay({ call, onLink, heard }: { call: RelayDeps['call'] } & HostSeat) {

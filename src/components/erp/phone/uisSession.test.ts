@@ -243,7 +243,77 @@ describe('보던 숫자와 승인', () => {
   })
 })
 
+describe('다시 연 폰: 못 본 결과와 받아 둔 숫자', () => {
+  // 의사랑 도우미의 채우기 이름표는 그 숫자의 받기 이름표와 같다
+  const over: ErpEnd = { ...end, id: PULL_ID }
+  const untouched = (s: 'blocked' | 'stopped' | 'login', why: 'readOnly' | 'none' = 'none'): ErpEnd => ({ ...over, report: { ...report, s, days: 0, cells: 0, why } })
+  async function reopened(end: ErpEnd) {
+    const p = await setup()
+    await p.reply(state({ end, uis: { pull: null, ready } }))
+    return p
+  }
+
+  it.each([
+    ['막힘', untouched('blocked', 'readOnly')],
+    ['멈춤', untouched('stopped')],
+    ['결과 모름', { ...over, report: null }],
+  ])('AC-20006.2: 칸을 바꾸지 못하고 끝난 채우기(%s)는 받아 둔 숫자보다 결과를 먼저 보이고, 그 숫자는 치운다', async (_, end) => {
+    const p = await reopened(end)
+    expect(p.view.page).toStrictEqual({ kind: 'end', end })
+    expect(p.asks()).toStrictEqual([{ k: 'erp' }, { k: 'erpDrop', id: PULL_ID }])
+  })
+
+  it('AC-20004.5: 앞에서 닫은 결과면 그 뒤에 물어도 다시 띄우지 않는다', async () => {
+    const p = await reopened(untouched('blocked', 'readOnly'))
+    p.session.home()
+    await settle()
+    p.session.recheck()
+    await settle()
+    await p.reply(state({ end: untouched('blocked', 'readOnly') }))
+    expect(p.view.page.kind).toBe('home')
+  })
+
+  it('AC-20006.3: 채우는 중에 다시 연 폰도 ERP 로그인이 필요하면 다시 하기로 도우미가 쥔 숫자를 청한다', async () => {
+    const p = await setup()
+    await p.reply(state({ run: { ...run, id: PULL_ID } }))
+    await p.reply({ k: 'erpEnd', end: untouched('login') })
+    expect(p.view.page).toMatchObject({ kind: 'login', target: 'erp' })
+    p.session.retry()
+    await settle()
+    expect(p.asks().at(-1)).toStrictEqual({ k: 'erpNums', ...SPAN, kept: true })
+  })
+
+  it('AC-20004.5: 채우는 중에 보이는 다른 숫자는 날짜가 같아도 채우는 숫자로 여기지 않는다', async () => {
+    const p = await setup()
+    await p.reply(state({ run, uis: { pull: null, ready } }))
+    await p.reply({ k: 'erpEnd', end })
+    expect(p.view.page).toStrictEqual({ kind: 'end', end })
+    expect(p.asks()).toStrictEqual([{ k: 'erp' }])
+  })
+
+  it('AC-20004.5: ERP 로그인 안내를 닫으면 그 숫자도 치운다', async () => {
+    const p = await reopened(untouched('login'))
+    expect(p.view.page.kind).toBe('login')
+    p.session.home()
+    await settle()
+    expect(p.view.page).toStrictEqual({ kind: 'home', span: null })
+    expect(p.asks().at(-1)).toStrictEqual({ k: 'erpDrop', id: PULL_ID })
+  })
+})
+
 describe('의사랑 로그인과 오류 번호', () => {
+  it.each(['E-AUTO-UIS-LEFT', 'E-AUTO-UIS-SAVE'])('AC-20004.4: 그만둔 뒤 늦게 온 %s(엑셀이 남았을 수 있음)은 날짜 고르기 위에 보이고, 다른 늦은 실패는 버린다', async (code) => {
+    const p = await load()
+    await p.reply({ k: 'erpPull', pull })
+    p.session.stop()
+    await settle()
+    await p.reply(state())
+    await p.reply({ k: 'error', about: 'erpNums', code: 'E-AUTO-UIS-READ' })
+    expect(p.view.error).toBeNull()
+    await p.reply({ k: 'error', about: 'erpNums', code })
+    expect(p.view).toMatchObject({ page: { kind: 'home', span: SPAN }, waiting: null, error: code })
+  })
+
   it('AC-20004.7: 받는 중 의사랑 통계 로그인이 풀리면 다시 하기로 같은 날을 새로 받는다', async () => {
     const p = await load()
     await p.reply({ k: 'erpPull', pull })

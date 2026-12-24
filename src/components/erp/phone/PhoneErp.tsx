@@ -7,6 +7,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
+import { firstFillDay } from '@/lib/erp/uisRuns'
 import { awayMinutes } from '@/lib/phoneLink/poll'
 import { isErpSpan } from '@/lib/phoneMemo/messages'
 import type { ErpEnd, ErpPull, ErpRun } from '@/types/phoneMemo'
@@ -63,7 +64,10 @@ function Home({ view, session, emr, page }: Screen & { page: Of<'home'> }) {
   const [pick, setPick] = useState<DayPick>(page.span === null || same(today) ? 'today' : same(yesterday) ? 'yesterday' : 'many')
   const [span, setSpan] = useState<Span>(page.span ?? { from: addDays(yesterday, -4), to: yesterday })
   const chosen: Span = pick === 'today' ? { from: today, to: today } : pick === 'yesterday' ? { from: yesterday, to: yesterday } : span
-  const fits = isErpSpan(chosen.from, chosen.to) && chosen.to <= today
+  /** 의사랑 도우미는 62일 전부터만 받는다(비트에는 이 한도가 없다) */
+  const first = emr === 'uisarang' ? firstFillDay(today) : undefined
+  const early = first !== undefined && chosen.from !== '' && chosen.from < first
+  const fits = isErpSpan(chosen.from, chosen.to) && chosen.to <= today && !early
   const minutes = awayMinutes(seen, time)
   const locked = waiting !== null
   const usable = info !== null && info.code === null
@@ -83,13 +87,14 @@ function Home({ view, session, emr, page }: Screen & { page: Of<'home'> }) {
       </div>
       {pick === 'many' && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-muted">
-          <input type="date" aria-label="시작 날짜" className={`${ds.input} w-full`} max={today} value={span.from} disabled={locked} onChange={(event) => setSpan({ ...span, from: event.target.value })} />
+          <input type="date" aria-label="시작 날짜" className={`${ds.input} w-full`} min={first} max={today} value={span.from} disabled={locked} onChange={(event) => setSpan({ ...span, from: event.target.value })} />
           ~
-          <input type="date" aria-label="끝 날짜" className={`${ds.input} w-full`} max={today} value={span.to} disabled={locked} onChange={(event) => setSpan({ ...span, to: event.target.value })} />
+          <input type="date" aria-label="끝 날짜" className={`${ds.input} w-full`} min={first} max={today} value={span.to} disabled={locked} onChange={(event) => setSpan({ ...span, to: event.target.value })} />
         </div>
       )}
       {pick === 'today' && <p className={phoneUi.note}>오늘 것은 진료와 수납이 다 끝난 뒤에 채워 주세요.</p>}
       {pick === 'many' && <p className={phoneUi.note}>{copy.many}</p>}
+      {early && <p role="status" className={warn}>{monthDay(first)}부터 고를 수 있어요.</p>}
       {copy.login && <p className={phoneUi.note}>{copy.login}</p>}
       {waiting === 'erpNums' && <Waiting>{copy.loading}</Waiting>}
       {waiting === 'erp' && <Waiting>{copy.pc}의 답을 기다리는 중이에요.</Waiting>}

@@ -121,6 +121,17 @@ describe('REQ-20008 폰 한 대로 여러 병원', () => {
     expect(await p.links()).toEqual([BIT, UIS].sort())
   })
 
+  it('AC-20008.3: 짝을 보다 뒤에서 서버를 못 읽어도 앞에서 본 이 병원의 짝을 지우지 않는다', async () => {
+    const p = await phone()
+    await p.pair('의사랑 병원', UIS)
+    p.at.login('비트 병원')
+    let reads = 0
+    const flaky = { ...p.at.server, readLink: async (link: string) => (++reads === 1 ? p.at.server.readLink(link) : Promise.reject(new PhoneLinkError())) }
+    await expect(joinPhone({ keys: p.keys, server: flaky }, '내 폰')).rejects.toMatchObject({ code: 'E-PHONE-LINK' })
+    expect(await p.links()).toEqual([BIT, UIS].sort())
+    expect(p.at.offs).toEqual([])
+  })
+
   it('AC-20008.4: 이 판 앞에 지은 짝(phone 한 줄)은 그 자리에서 그대로 쓰고, 자동 승인은 짝마다 따로 남는다', async () => {
     const p = await phone()
     expect([...p.map.keys()]).toEqual(['phone'])

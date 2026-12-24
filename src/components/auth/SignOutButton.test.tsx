@@ -46,6 +46,18 @@ describe('SignOutButton', () => {
     expect(replace).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['안드로이드 폰 · 태블릿', 5, 'Linux armv81', [{ scope: 'local' }]],
+    ['터치 되는 윈도우 PC', 10, 'Win32', []],
+    ['맥', 0, 'MacIntel', []],
+  ])('AC-20008.5: %s의 [로그아웃]: 폰 · 태블릿만 그 기기의 로그인만 푼다(병원 PC의 늘 연결은 그대로)', async (_, touch, platform, args) => {
+    vi.stubGlobal('navigator', Object.create(window.navigator, { maxTouchPoints: { value: touch }, platform: { value: platform } }))
+    render(<SignOutButton />)
+    screen.getByRole('button', { name: '로그아웃' }).click()
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'))
+    expect(signOut).toHaveBeenCalledExactlyOnceWith(...args)
+  })
+
   it('AC-003.6: signOut()이 던져도 /login으로 간다', async () => {
     signOut.mockRejectedValue(new Error('network'))
     const user = userEvent.setup()

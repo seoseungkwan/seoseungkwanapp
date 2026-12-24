@@ -128,6 +128,8 @@ public sealed class RunEngine
     private readonly object gate = new();
     /// <summary>[멈추기]와 엑셀 받기 시작 · 끝을 맞춘다(AC-17016.2)</summary>
     private readonly object stopGate = new();
+    /// <summary>폰 채우기의 멈추기 부탁이 ERP 화면에 닿는 동안 쥔다. 채우기는 이것을 얻어야 끝난다(늦은 부탁이 다음 채우기를 멈추지 않게)</summary>
+    private readonly object haltGate = new();
     private readonly Dictionary<string, Pending> pending = new(StringComparer.Ordinal);
     /// <summary>오늘 더 시도하지 않을 날(다시 하기를 다 썼음). 날이 바뀌면 비운다</summary>
     private readonly HashSet<string> spent = new(StringComparer.Ordinal);
@@ -180,6 +182,8 @@ public sealed class RunEngine
 
     /// <summary>회차가 도는 중</summary>
     public bool Busy => busy;
+    /// <summary>회차가 아니어도 의사랑을 누르는 일([의사랑에서 다시 받기])까지</summary>
+    public bool Working => busy || refreshing;
 
     /// <summary>웹앱의 자료 불러오기가 이 스레드를 쥠(spec uis-helper REQ-18105)</summary>
     private volatile bool pulling;
@@ -435,15 +439,18 @@ public sealed class RunEngine
         }
         if (send) p.Agent.Cancel();
         // 폰으로 채우기는 여러 날이 한 번에 돌므로 ERP 화면에 부탁한다: 채우던 날의 저장까지 하고 멈춘다
-        if (fill != null && fill.Run.Stop()) Halt();
+        if (fill != null && fill.Run.Stop()) Halt(fill);
     }
 
     /// <summary>걸음이 오는 브라우저 읽기 스레드 · 화면 줄에서 부르므로 따로 돌린다</summary>
-    private void Halt() => ThreadPool.QueueUserWorkItem(_ =>
+    private void Halt(PhoneFill fill) => ThreadPool.QueueUserWorkItem(_ =>
     {
         try
         {
-            p.Erp.Halt();
+            lock (haltGate)
+            {
+                if (ReferenceEquals(phoneRun, fill)) p.Erp.Halt();
+            }
         }
         catch (Exception) { } // 다음 걸음에서 한 번 더 부탁한다
     });
@@ -860,6 +867,8 @@ public sealed class RunEngine
         public bool Paused;
         /// <summary>받는 사이에 사람이 PC를 만졌다(다 받은 뒤에 보였어도)</summary>
         public bool Touched;
+        /// <summary>일꾼이 마지막으로 누른 때(사람이 만진 것과 가름)</summary>
+        public long InputAt;
     }
 
     /// <summary>그날 엑셀 받기(저절로 · 지금 채우기 · 기간 채우기 · 폰이 시킨 받기가 함께 쓴다)</summary>
@@ -889,6 +898,7 @@ public sealed class RunEngine
                 {
                     rx = pr.Rx ?? rx;
                     seen(pr);
+                    if (pr.InputAt > 0) got.InputAt = pr.InputAt;
                     // 저절로 회차만: 사람 입력을 보면(일꾼 inputAt 뒤 1초 안은 뺌) 보고서 하나가 끝난 자리에서 cancel
                     if (!stopSent && !pauseSent)
                     {
@@ -1012,13 +1022,14 @@ public sealed class RunEngine
             if (pull.Rules != rules) pull.Got.Clear();
             pull.Rules = rules;
             pull.Codes = codes;
+            var since = p.Clock.Now;
             while (pull.Got.Count < pull.Days.Count)
             {
                 if (stopAsked) return PhonePullEnd.Stopped;
                 pull.Begin();
                 var day = pull.Days[pull.Got.Count];
                 var lines = new List<LogLine>();
-                var got = Receive(new DayJob(day, RunHow.Range, RetryFrom.Export, null), codes, byPerson: false, p.Clock.Now, pr => pull.Reports(pr.Done), lines.Add);
+                var got = Receive(new DayJob(day, RunHow.Range, RetryFrom.Export, null), codes, byPerson: false, since, pr => pull.Reports(pr.Done), lines.Add);
                 if (got.Outcome?.Code is string code)
                 {
                     pull.Code = code;
@@ -1028,7 +1039,11 @@ public sealed class RunEngine
                 if (got.Outcome != null) return PhonePullEnd.Stopped;
                 if (got.Reads == null) return PhonePullEnd.Again;
                 pull.Got.Add(new PhoneDay(day, got.Reads, got.Files, got.Blank, lines));
-                if (got.Touched && pull.Got.Count < pull.Days.Count) return PhonePullEnd.Again;
+                if (pull.Got.Count == pull.Days.Count) break;
+                // 다음 날을 누르기 앞에 한 번 더 본다. 이 뒤에 만진 것은 다음 날이 본다
+                var before = since.ToUnixTimeMilliseconds();
+                since = p.Clock.Now;
+                if (got.Touched || p.Idle.Locked || ScheduleRules.PauseForInput(false, RunStep.Export, p.Idle.LastInput.ToUnixTimeMilliseconds(), before, got.InputAt)) return PhonePullEnd.Again;
             }
             return PhonePullEnd.Done;
         }
@@ -1068,7 +1083,7 @@ public sealed class RunEngine
 
         void OnStep(FillStep step)
         {
-            if (fill.Step(step)) Halt();
+            if (fill.Step(step)) Halt(fill);
             var at = jobs.FindIndex(j => j.Day == step.Day);
             if (range is { } r && at >= 0) r.K = at + 1;
             if (runView is { } view) view.Day = step.Day;
@@ -1101,6 +1116,8 @@ public sealed class RunEngine
                 }
             }
             Settle(fill, jobs, PhoneOutcome.Of(fill.Plan(IsZero), fill.Steps, fill.OpenError, fill.Report), t0);
+            // ERP가 받지 않은 칸이 어느 날 것인지 모를 수 있다
+            if (range != null && fill.Report?.Missed > 0) range.MoreLeft = true;
             // 의사랑 PC 앞의 사람이 로그인하게(AC-20006.3)
             if (fill.Report is { NeedsLogin: true }) ShowErp();
         }
@@ -1121,8 +1138,10 @@ public sealed class RunEngine
             p.Erp.Stepped -= OnStep;
             p.Erp.Lost -= OnLost;
             fill.Run.End(null);
+            lock (haltGate)
             lock (stopGate) phoneRun = null;
             ended();
+            fill.Forget();
             AwakeOff();
             busy = false;
             stopAsked = false;

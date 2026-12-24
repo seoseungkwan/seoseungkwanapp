@@ -36,7 +36,7 @@ vi.mock('../useBridge', () => ({ useBridge: mocks.useBridge }))
 vi.mock('../claimLoad', () => ({ openClaimChannel: (...args: unknown[]) => mocks.openClaimChannel(...args) }))
 vi.mock('../OutsideCounts', () => ({ OutsideCounts: () => <div data-testid="outside-counts" /> }))
 // 입구와 폰 화면은 그대로 두고 열쇠 · 서버 · Worker · 시계만 바꾼다.
-vi.mock('@/lib/phoneLink/keys', () => ({ createPhoneKeys: () => ({ load: phone.load, pcs: async () => [] }) }))
+vi.mock('@/lib/phoneLink/keys', () => ({ createPhoneKeys: () => ({ phones: async () => [await phone.load()].filter((one) => one !== null), pcs: async () => [] }) }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn() }))
 vi.mock('@/lib/phoneLink/server', async (original) => ({
   ...await original<typeof import('@/lib/phoneLink/server')>(),

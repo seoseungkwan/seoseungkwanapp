@@ -57,11 +57,11 @@ describe('ERP 마감 탭 소스', () => {
     const reach = SOURCES.filter((rel) => importsOf(rel).some((from) => SERVER.test(from)))
     // 코드 설정 화면(useDraft)과 의사랑 도우미 코드 잇기(useUisCodes)는 저장 실패의 번호를 알아보는 오류 종류만 가져온다
     const ONLY_ERROR = ['src/components/erp/settings/useDraft.ts', 'src/components/erp/uis/useUisCodes.ts']
-    // 폰이 숫자를 부를 때 PC 청구 탭이 병원 이름과 코드 설정을 읽는다(specs/phone-erp design.md 6절). 읽는 함수만 가져온다
+    // 폰이 숫자를 부를 때 PC 청구 탭이 병원 이름과 코드 설정을, 의사랑 폰을 잇는 쪽이 쓰는 EMR을 읽는다(specs/phone-erp design.md 6절, specs/phone-erp-uis AC-20002.3). 읽는 함수만 가져온다
     const PHONE_READ = 'src/components/erp/phone/erpPc.ts'
     expect(reach).toEqual([PHONE_READ, ...ONLY_ERROR, HOOK])
     expect(code(PHONE_READ).match(/import[^;\n]*(?:storage|supabase)\/[^;\n]*/g)).toEqual([
-      "import { loadClinicProfile, loadSignup } from '@/lib/storage/clinicProfile'",
+      "import { loadClinicProfile, loadSignup, loadSignupEmr } from '@/lib/storage/clinicProfile'",
       "import { loadErpSettings } from '@/lib/storage/erpSettings'",
       "import { supabaseBrowser } from '@/lib/supabase/browser'",
     ])

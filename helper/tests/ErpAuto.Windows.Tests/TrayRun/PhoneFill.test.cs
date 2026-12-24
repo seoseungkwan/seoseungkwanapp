@@ -246,6 +246,74 @@ public class PhoneFillTests
         }
     }
 
+    [Fact(DisplayName = "AC-20006.4 멈추기가 ERP 화면에 늦게 닿아도 그 채우기 안에서 끝난다(다음 채우기를 멈추지 않는다)")]
+    public void LateHaltStaysInside()
+    {
+        using var rig = new PhoneRig();
+        using var seat = rig.Seat();
+        using var phone = rig.Pair(seat);
+        var (id, job) = rig.Sheet(seat, Day1, Day1);
+        using var halting = new ManualResetEventSlim(false);
+        using var go = new ManualResetEventSlim(false);
+        using var told = new ManualResetEventSlim(false);
+        rig.Run.Erp.Halting = () => { halting.Set(); go.Wait(10_000); };
+        rig.Run.Erp.Waiting = () =>
+        {
+            told.Wait(10_000);
+            seat.Data("uis.phone.stop", PhoneRig.Id(id));
+            Assert.True(halting.Wait(10_000));
+            return Reads.Report("stopped", cells: 0, days: 0);
+        };
+        seat.Data("uis.phone.fill", phone.Approve(job, rig.Run.Clock.Now));
+        told.Set();
+        Assert.True(halting.Wait(10_000));
+        Assert.False(rig.Door.Queue.Flush(TimeSpan.FromMilliseconds(300)));
+        go.Set();
+        rig.Settle();
+        Assert.Equal(1, rig.Run.Erp.Halts);
+    }
+
+    [Fact(DisplayName = "AC-20004.8 채우기가 끝나면 그 숫자는 도우미가 다시 쥐지 않는다(결과만 남는다)")]
+    public void DropsNumbers()
+    {
+        string job;
+        using (var rig = new PhoneRig())
+        {
+            using var seat = rig.Seat();
+            (_, job) = rig.Sheet(seat, Day1, Day1);
+        }
+        var run = new Rig();
+        run.Store.Settings.CodesJson = PhoneRig.Codes;
+        var pull = new PhonePull(Day1, Day1);
+        Assert.Equal(PhonePullEnd.Done, run.Engine.RunPhonePull(pull));
+        run.Erp.Reports.Enqueue(Reads.Report("done"));
+        var fill = new PhoneFill(job, pull.Got.ToList(), pull.Codes, () => run.Clock.Now);
+        run.Engine.RunPhoneFill(fill, () => { });
+        Assert.Equal("done", run.Store.Lines.Last().Status);
+        Assert.False(fill.Run.IsLive);
+        Assert.Equal((0, ""), (fill.Days.Count, fill.Job));
+    }
+
+    [Fact(DisplayName = "AC-20006.5 여러 날에서 ERP가 받지 않은 칸은 어느 날인지 모르므로 칸 수를 적지 않고, 더 남았다고 알린다")]
+    public void UnknownMissedCells()
+    {
+        using var rig = new PhoneRig();
+        using var seat = rig.Seat();
+        using var person = rig.Door.Paired();
+        using var phone = rig.Pair(seat);
+        var (_, job) = rig.Sheet(seat, Day1, Day2);
+        Fill(rig, seat, phone, job, () =>
+        {
+            Walk(rig.Run.Erp, Day1, Day2);
+            return ErpReport.Parse("{\"s\":\"done\",\"days\":2,\"cells\":86,\"skipped\":0,\"failed\":0,\"missed\":4,\"why\":\"none\"}");
+        });
+        var runs = person.State().GetProperty("erp").GetProperty("runs").EnumerateArray().ToList();
+        Assert.Equal(new[] { "filled", "filled" }, runs.Select(r => r.GetProperty("result").GetString()));
+        Assert.All(runs, r => Assert.Equal(JsonValueKind.Null, r.GetProperty("cells").ValueKind));
+        Assert.True(rig.Run.Last!.Range!.MoreLeft);
+        Assert.Equal(new[] { "채움", "채움" }, ErpAuto.Tray.Ui.Texts.LogRows(rig.Run.Store.Lines.ToList()).Select(r => r.Result.Text));
+    }
+
     [Fact(DisplayName = "AC-20006.5 하루 채우기는 [지금 채우기]와 글자까지 같은 기록 · 상태로 남고, uis.state에 now로 보인다")]
     public void LogsLikeFillNow()
     {
@@ -404,8 +472,11 @@ public class PhoneFillTests
         Assert.Equal("Done 45 | Skipped 0 | Done 45", Of(Three, Scans.Concat(new[] { "1fill", "1save", "3fill", "3save" }), Reads.Report("done", cells: 90, days: 2, skipped: 1)));
         // 채우러 들어가 보니 확정한 날은 저장 걸음이 없다
         Assert.Equal("Done 45 | Skipped 0 | Done 45", Of(Three, Scans.Concat(new[] { "1fill", "1save", "2fill", "3fill", "3save" }), Reads.Report("done", cells: 90, days: 2, skipped: 1)));
-        // 보고의 못 넣은 칸은 모두의 합이라 저장한 날에 나눠 뺀다
-        Assert.Equal("Done 43 | Done 44 | Done 44", Of(Three, all, ErpReport.Parse("{\"s\":\"done\",\"days\":3,\"cells\":131,\"skipped\":0,\"failed\":0,\"missed\":4,\"why\":\"none\"}")));
+        // 보고의 못 넣은 칸은 모두의 합이라 여러 날이면 어느 날인지 모른다: 칸 수 없이(0) 저장만 적는다
+        var missed = ErpReport.Parse("{\"s\":\"done\",\"days\":3,\"cells\":131,\"skipped\":0,\"failed\":0,\"missed\":4,\"why\":\"none\"}");
+        Assert.Equal("Done 0 | Done 0 | Done 0", Of(Three, all, missed));
+        // 저장한 날이 하나면 그날 것이다
+        Assert.Equal("Done 41 | Skipped 0 | Skipped 0", Of(Three, Scans.Concat(new[] { "1fill", "1save" }), ErpReport.Parse("{\"s\":\"done\",\"days\":1,\"cells\":41,\"skipped\":2,\"failed\":0,\"missed\":4,\"why\":\"none\"}")));
         var mixed = new[] { new PhoneFillDay(Day1, 0, true), new PhoneFillDay(Day2, null, false), Open(Day3) };
         Assert.Equal("Zero 0 | Failed 0 " + AutoErrors.NoValues + " | Done 45", Of(mixed, new[] { "3scan", "3fill", "3save" }, Reads.Report("done", cells: 45, days: 1, skipped: 1)));
     }

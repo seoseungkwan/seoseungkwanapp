@@ -127,13 +127,19 @@ public sealed class PhoneErp : IDisposable
     {
         if (!parts.Engine.HasCodes) throw new HelperException(PhoneErpErrors.Setup);
         if (!RangeRule.IsValid(from, to, Ymd.Today(parts.Now()))) throw new HelperException(AutoErrors.DateRange);
+        int stamp;
+        lock (gate) stamp = forgets;
+        // [병원 연결 지우기]와 겹치면 시작하지 않는다: 짝을 다시 보고, 그 뒤에 지웠는지도 본다
+        _ = Institution;
+        var since = parts.Now();
         Asked next;
         lock (gate)
         {
-            if (asked != null || Filling || parts.Engine.Busy) throw new HelperException(AutoErrors.Busy);
+            if (stamp != forgets) throw new HelperException(DoorErrors.NotPaired);
+            if (asked != null || Filling || parts.Engine.Working) throw new HelperException(AutoErrors.Busy);
             if (parts.Idle.Locked) throw new HelperException(AutoErrors.Locked);
             fail = null;
-            asked = next = new Asked(from, to, hospital, parts.Now());
+            asked = next = new Asked(from, to, hospital, since);
         }
         SetTimer(TimeSpan.Zero);
         return next.Id;

@@ -115,7 +115,7 @@ const failed = (code: string, about: string) => ({ k: 'error', code, about })
 describe('상태(erp)', () => {
   it('AC-20004.5: 병원 표시 · 이름 · 끝 결과와 받아 둔 숫자를 알린다. 할 일이 없으면 도우미에 더 묻지 않는다', async () => {
     const t = setup()
-    t.set({ sheet: READY, fill: { v: 1, state: 'end', end: end() } })
+    t.set({ sheet: { ...READY, at: NOW + 1 }, fill: { v: 1, state: 'end', end: end() } })
     await t.send({ k: 'erp' })
     expect(t.last()).toEqual({ k: 'erpState', institution: 'a'.repeat(20), hospital: HOSPITAL, code: null, run: null, end: end(), uis: { pull: null, ready: { id: PULL_ID, from: DAY, to: DAY } } })
     await t.fire()
@@ -216,13 +216,16 @@ describe('숫자 받기(erpNums)', () => {
     ['E-AUTO-UIS-FORMAT', 'E-PHONE-UIS-PULL'],
     ['E-AUTO-UIS-WRONG-DAY', 'E-PHONE-UIS-PULL'],
     ['E-AUTO-PIPE-BAD', 'E-PHONE-UIS-PULL'],
-  ])('AC-20004.7: 웹이 모르는 번호 %s은 [자료 불러오기]가 아니라 폰에서 할 일을 말하는 %s로 알린다', async (code, shown) => {
+    ['E-AUTO-UIS-BACKUP', 'E-PHONE-UIS-BACKUP'],
+    ['E-AUTO-UIS-WINDOW', 'E-PHONE-UIS-WINDOW'],
+    ['E-AUTO-UIS-SLOW', 'E-PHONE-UIS-SLOW'],
+  ])('AC-20004.7: 글이 PC의 [자료 불러오기]를 말하는 번호 %s은 폰에서 할 일을 말하는 %s로 알린다', async (code, shown) => {
     const t = setup()
     await t.ask()
     t.set({ fail: { ...READY, code } })
     await t.fire()
     expect(t.last()).toEqual(failed(shown, 'erpNums'))
-    expect(ERRORS[shown as ErrorCode]?.fix).not.toContain('자료 불러오기')
+    expect(ERRORS[shown as ErrorCode]?.fix).not.toMatch(/자료 불러오기|받은 데까지/)
   })
 
   it('AC-20004.6: 앞에 남은 다른 받기의 실패 · 쪽지는 이번 받기의 것이 아니다. 도우미가 다시 켜져 받기가 사라졌으면 답 없음이다', async () => {
@@ -292,6 +295,51 @@ describe('숫자 받기(erpNums)', () => {
     expect(t.relay.busy()).toBe(false)
   })
 
+  it.each([
+    ['E-AUTO-UIS-LEFT', 'E-AUTO-UIS-LEFT'],
+    ['E-AUTO-UIS-SAVE-FILE', 'E-AUTO-UIS-SAVE'],
+  ])('AC-20004.4: 멈춘 받기를 도우미가 접다가 엑셀이 남았을 수 있으면(%s) 늦게라도 그 폰에 알리고 그만 본다', async (code, shown) => {
+    const t = setup()
+    await t.ask()
+    await t.send({ k: 'erpStop', id: PULL_ID })
+    expect(t.kinds()).toEqual(['erpPull', 'erpState'])
+    expect(t.relay.busy()).toBe(true)
+    await t.fire()
+    expect(t.kinds()).toEqual(['erpPull', 'erpState'])
+    t.set({ fail: { ...READY, code } })
+    await t.fire()
+    expect(t.last()).toEqual(failed(shown, 'erpNums'))
+    expect(t.relay.busy()).toBe(false)
+    const asks = t.calls.length
+    await t.fire()
+    expect(t.calls.length).toBe(asks)
+    // 폰을 다시 열어도 보인다
+    await t.send({ k: 'erp' }, B)
+    expect(t.kinds(B)).toEqual(['erpState', 'error'])
+  })
+
+  it('AC-20004.4: 멈추자마자 엑셀이 남았다는 답이면 상태 뒤에 알린다', async () => {
+    const t = setup()
+    await t.ask()
+    t.set({ fail: { ...READY, code: 'E-AUTO-UIS-LEFT' } })
+    await t.send({ k: 'erpStop', id: PULL_ID })
+    expect(t.kinds()).toEqual(['erpPull', 'erpState', 'error'])
+    expect(t.relay.busy()).toBe(false)
+  })
+
+  it('AC-20004.4: 다른 기기를 잇는 도우미 창은 받는 중 · 채우는 중에만 미룬다', async () => {
+    const t = setup()
+    expect(t.relay.holds?.()).toBe(false)
+    await t.ask()
+    expect(t.relay.holds?.()).toBe(false)
+    t.set({ pull: pull({ step: 'rx' }) })
+    await t.fire()
+    expect(t.relay.holds?.()).toBe(true)
+    t.set(running())
+    await t.fire()
+    expect(t.relay.holds?.()).toBe(true)
+  })
+
   it('AC-20004.4: 멈추는 사이 다 받아졌으면 그 숫자를 치워 다시 뜨지 않게 한다', async () => {
     const t = setup()
     await t.ask()
@@ -338,6 +386,30 @@ describe('채우기(erpFill)', () => {
     await t.send({ k: 'erpFill', h: 'a'.repeat(64), ...FILL })
     expect(t.last()).toEqual({ k: 'erpRun', run: run() })
     expect(t.relay.busy()).toBe(true)
+  })
+
+  it('AC-20006.2: 이 쪽이 다시 열린 뒤 채우기가 묻기 전에 끝났어도 그 결과를 바로 준다. 앞 채우기의 결과는 아니다', async () => {
+    const t = setup()
+    t.helper.onFill = () => t.set({ fill: { v: 1, state: 'end', end: end() } })
+    await t.send({ k: 'erpFill', h: 'a'.repeat(64), ...FILL })
+    expect(t.last()).toEqual({ k: 'erpEnd', end: end() })
+    expect(t.relay.busy()).toBe(false)
+    const old = setup()
+    old.helper.onFill = () => old.set({ fill: { v: 1, state: 'end', end: end({ at: NOW - 1 }) } })
+    await old.send({ k: 'erpFill', h: 'a'.repeat(64), ...FILL })
+    expect(old.said).toEqual([])
+  })
+
+  it('AC-20004.5: 끝난 채우기보다 먼저 받아 둔 다른 숫자는 상태에 싣지 않는다(결과를 가리지 않게). 그 채우기의 숫자와 뒤에 받은 숫자는 싣는다', async () => {
+    const t = setup()
+    const uis = async (sheet: UisPhoneState['sheet'], over: ErpEnd) => {
+      t.set({ sheet, fill: { v: 1, state: 'end', end: over } })
+      await t.send({ k: 'erp' })
+      return (t.last() as { uis: { ready: unknown } }).uis.ready
+    }
+    expect(await uis({ ...READY, at: NOW - 1 }, end())).toBeNull()
+    expect(await uis({ ...READY, at: NOW - 1 }, end({ id: PULL_ID }))).toEqual({ id: PULL_ID, from: DAY, to: DAY })
+    expect(await uis({ ...READY, at: NOW + 1 }, end())).toEqual({ id: PULL_ID, from: DAY, to: DAY })
   })
 
   it('AC-20005.5: 걸음이 바뀔 때만 알리고, 끝나면 결과를 한 번 보낸 뒤 더 묻지 않는다', async () => {
