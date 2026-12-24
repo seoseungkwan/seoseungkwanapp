@@ -177,16 +177,21 @@ public sealed class DirectServerPhoneTests : IDisposable
     }
 
     [Theory(DisplayName = "AC-19601.5 명령을 처리하느라 읽지 않는 동안에도 브라우저가 닫힌 것을 안다: 바로 끊김(FIN · RST)과 닫겠다는 글(close). 다음 명령이 와 있는 것은 끊김이 아니다")]
-    [InlineData("abort")]
-    [InlineData("shutdown")]
-    [InlineData("close")]
-    public void PeerGoneWhileWorking(string how)
+    [InlineData("abort", false)]
+    [InlineData("shutdown", false)]
+    [InlineData("close", false)]
+    [InlineData("abort", true)]
+    [InlineData("shutdown", true)]
+    public void PeerGoneWhileWorking(string how, bool waiting)
     {
         using var phone = Open(phone: true);
         Assert.Contains("\"result\"", Say(phone));
         var signal = LastSignal();
         phone.SendText(WsClient.Envelope(Table, "bit.check", "b-1"));
         Assert.True(Wait.For(() => Volatile.Read(ref running) == 1));
+        // 이어 주는 쪽 · 카드는 넣는 동안에도 2 · 3초마다 묻는다: 읽지 않은 글이 앞에 있어도 안다
+        if (waiting) phone.SendText(WsClient.Envelope(Table, "hello", "h-2"));
+        Thread.Sleep(100);
         Assert.False(signal.IsGone);
         Assert.False(signal.ConnectionLost);
 

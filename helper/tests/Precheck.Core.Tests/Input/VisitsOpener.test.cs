@@ -540,16 +540,14 @@ public class BitOpenRunTests
 
         using var entering = new RemoteRig();
         var asked = false;
-        var window = new StopWindow();
         entering.Input.StopAsked = () => asked;
-        entering.Input.PhoneProgress = _ =>
-        {
-            asked = true;
-            return window;
-        };
+        // 첫 사람을 저장하는 순간에 누른다
+        entering.Input.Ui.AfterSave = () => asked = true;
         var result = WiringRig.Result(entering.Send(entering.Approve(items), 0, 2, items));
         Assert.Equal("stopped", result.GetProperty("status").GetString());
-        Assert.True(result.GetProperty("results").EnumerateArray().Count(row => row.GetProperty("result").GetString() == "완료") <= 1);
+        Assert.Equal(("완료", "입력"), WiringRig.Row(result, items[0].VisitKey));
+        Assert.NotEqual("완료", WiringRig.Row(result, items[1].VisitKey).Result);
+        Assert.False(entering.Input.Ui.Bit.ContainsKey(items[1].Chart) && entering.Input.Ui.Bit[items[1].Chart] == items[1].Memo);
     }
 
     [Fact(DisplayName = "AC-19601.7 폰 묶음에서 PC 확인이 꼭 필요하면(지금의 거절) 비트를 켜지 않는다")]

@@ -46,6 +46,9 @@ public sealed class BrowserWindow
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr window);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+
     /// <summary>진짜 바탕화면: GetForegroundWindow·창 프로세스 이름·ShowWindow(최소화·되돌리기).</summary>
     public static BrowserWindow ForDesktop() => new BrowserWindow(
         GetForegroundWindow,
@@ -53,7 +56,8 @@ public sealed class BrowserWindow
         window => ShowWindow(window, ShowMinimize),
         window =>
         {
-            if (IsWindow(window)) ShowWindow(window, ShowRestore);
+            // 넣는 사이에 사람이 다시 올려 둔 창은 그대로 둔다(크게 편 창이 작아지지 않게)
+            if (IsWindow(window) && IsIconic(window)) ShowWindow(window, ShowRestore);
         });
 
     private static string? WindowProcessName(IntPtr window)

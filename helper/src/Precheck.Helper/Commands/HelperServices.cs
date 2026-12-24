@@ -51,10 +51,10 @@ internal static class HelperServices
     /// 지금 등록의 기관기호(spec phone-memo AC-19105.5): 폰 짝을 지을 때 적고, phone.links는 이것과 같은 기관기호로 지은 짝만 낸다.
     /// bit.check · 등록 확인(HospitalGate)과 같은 등록 파일(registration.dat)을 읽는다. 등록이 없거나 · 읽지 못하거나 · 기관기호가 비었으면 null.
     /// </summary>
+    public static string? RegisteredInstitution() => Registered(NewStore())?.InstitutionCode is { Length: > 0 } code ? code : null;
+
     /// <summary>등록한 병원의 프로필 ID: 같은 병원으로 다시 등록하면 그대로고 다른 병원이면 바뀐다(phone-always AC-19702.8). 못 읽으면 null.</summary>
     public static string? RegisteredProfile() => Registered(NewStore())?.ProfileId;
-
-    public static string? RegisteredInstitution() => Registered(NewStore())?.InstitutionCode is { Length: > 0 } code ? code : null;
 
     private static RegistrationStore NewStore() => new RegistrationStore(DataDirectory(), new DpapiProtector());
 

@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 using Precheck.Core.Direct;
@@ -338,7 +340,8 @@ public sealed class DirectServer : IDisposable
     }
 
     /// <summary>
-    /// 상대가 닫았나를 읽지 않고 본다: 끊겼거나(FIN · RST), 기다리는 첫 글이 닫겠다는 웹소켓 글(0x88)이다. 다음 명령이 와 있는 것은 닫힘이 아니다.
+    /// 상대가 닫았나를 읽지 않고 본다: 끊겼거나(FIN · RST), 기다리는 첫 글이 닫겠다는 웹소켓 글(0x88)이다. 다음 명령이 와 있는 것은 닫힘이 아니고,
+    /// 그때는 그 뒤의 끊김이 엿보기로 보이지 않아 윈도의 연결 상태로 본다(넣는 동안에도 카드 · 이어 주는 쪽이 2 · 3초마다 묻는다).
     /// 세션 스레드가 명령을 처리하는 동안만 부른다(그때는 아무도 읽지 않는다).
     /// </summary>
     private static bool HasLeft(Socket socket)
@@ -347,9 +350,24 @@ public sealed class DirectServer : IDisposable
         {
             if (!socket.Poll(0, SelectMode.SelectRead)) return false;
             var first = new byte[1];
-            return socket.Receive(first, 0, 1, SocketFlags.Peek) == 0 || first[0] == CloseFrame;
+            return socket.Receive(first, 0, 1, SocketFlags.Peek) == 0 || first[0] == CloseFrame || !IsEstablished(socket);
         }
         catch (Exception e) when (e is SocketException || e is ObjectDisposedException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>윈도의 연결 표에서 두 끝이 다 열려 있나. 표를 못 읽으면 열려 있는 것으로 본다(멀쩡한 넣기를 멈추지 않는다).</summary>
+    private static bool IsEstablished(Socket socket)
+    {
+        try
+        {
+            var row = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
+                .FirstOrDefault(one => one.LocalEndPoint.Equals(socket.LocalEndPoint) && one.RemoteEndPoint.Equals(socket.RemoteEndPoint));
+            return row != null && row.State == TcpState.Established;
+        }
+        catch (NetworkInformationException)
         {
             return true;
         }

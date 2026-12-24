@@ -246,7 +246,8 @@ public sealed class PhoneHostAgent : IPhoneHost
 
     public bool MustStop(object seat)
     {
-        lock (gate) return run != null && ReferenceEquals(seat, run) && run.Orders.Any(order => order.Kind == HostOrder.Stop);
+        // 자리의 표는 그 브라우저(Run)다: 닫는 중이거나 이미 끝났어도 그 자리에서 시작한 묶음은 멈춘다
+        lock (gate) return seat is Run asked && asked.StopAsked;
     }
 
     public PhoneHostView Do(string what, string? link)
@@ -431,6 +432,7 @@ public sealed class PhoneHostAgent : IPhoneHost
         code = null;
         again = false;
         if (goal == Goal.None) return;
+        if (run != null) run.StopAsked = true;
         if (saved)
         {
             saved = false;
@@ -466,6 +468,7 @@ public sealed class PhoneHostAgent : IPhoneHost
             run.Orders.RemoveAll(waiting => waiting.Kind == HostOrder.Pair);
             run.PairCancelled = true;
         }
+        if (order.Kind == HostOrder.Stop) run.StopAsked = true;
         if (run.Orders.Count < MaxOrders && !run.Orders.Any(waiting => waiting.Kind == order.Kind && waiting.Link == order.Link)) run.Orders.Add(order);
     }
 
@@ -693,6 +696,7 @@ public sealed class PhoneHostAgent : IPhoneHost
         {
             // 넣는 중이어도 기다리지 않는다: 새 병원의 자료가 앞 병원 때 이은 폰으로 가지 않게. 다시 켜면 병원 확인부터 한다
             openAt = now;
+            watched.StopAsked = true;
             Close(HostOrder.Close);
         }
         else if (trial)
@@ -847,6 +851,9 @@ public sealed class PhoneHostAgent : IPhoneHost
         /// <summary>카드가 연결하기를 [취소]했고 아직 쪽에 못 건넸다.</summary>
         public bool PairCancelled { get; set; }
 
+        /// <summary>도는 묶음을 멈춰야 한다: 카드의 [멈추기]를 쪽이 아직 못 받았거나, 사람이 껐거나, 등록한 병원이 바뀌었다.</summary>
+        public bool StopAsked { get; set; }
+
         public List<HostOrder> Orders { get; } = new List<HostOrder>();
 
         /// <summary>처음 본 병원의 표와 다음에 볼 때.</summary>
@@ -881,6 +888,7 @@ public sealed class PhoneHostAgent : IPhoneHost
             var taken = Orders.ToArray();
             Orders.Clear();
             PairCancelled = false;
+            if (taken.Any(order => order.Kind == HostOrder.Stop)) StopAsked = false;
             if (IsClosing) toldAt = now;
             return taken;
         }

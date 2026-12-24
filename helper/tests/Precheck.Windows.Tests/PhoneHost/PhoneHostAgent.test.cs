@@ -774,6 +774,45 @@ public sealed class PhoneHostAgentTests : IDisposable
         Assert.False(rig.Agent.MustStop(seat));
     }
 
+    [Fact(DisplayName = "AC-19704.2 [멈추기]를 누르고 이어서 끄거나, 넣는 중에 끄거나, 병원이 바뀌어도 도는 묶음은 멈춘다. 브라우저가 저절로 죽은 것만으로는 멈추지 않는다")]
+    public void StopSurvivesClosing()
+    {
+        rig.TurnOn();
+        var seat = rig.Seat!;
+        rig.Working = true;
+        rig.Do("stop");
+        rig.Do("close");
+        Assert.True(rig.Agent.MustStop(seat));
+        rig.Browser.HasEnded = true;
+        rig.Run(3);
+        Assert.Null(rig.Seat);
+        Assert.True(rig.Agent.MustStop(seat));
+
+        using var off = new Rig();
+        off.TurnOn();
+        var offSeat = off.Seat!;
+        off.Working = true;
+        off.Do("close");
+        Assert.True(off.Agent.MustStop(offSeat));
+
+        using var moved = new Rig();
+        moved.TurnOn();
+        moved.Run(6);
+        var movedSeat = moved.Seat!;
+        moved.Working = true;
+        moved.Hospital = "나";
+        moved.Run(6);
+        Assert.True(moved.Agent.MustStop(movedSeat));
+
+        using var died = new Rig();
+        died.TurnOn();
+        var diedSeat = died.Seat!;
+        died.Working = true;
+        died.Browser.HasEnded = true;
+        died.Run(3);
+        Assert.False(died.Agent.MustStop(diedSeat));
+    }
+
     [Fact(DisplayName = "AC-19702.8 이 PC에 등록한 병원이 바뀌면 전용 브라우저를 닫고 다시 켠다. 잠깐 못 읽은 것은 바뀐 것이 아니다")]
     public void HospitalChangeReopens()
     {
