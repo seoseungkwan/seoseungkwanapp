@@ -66,6 +66,26 @@ export function draftOf(appt: CalAppt): AddDraft {
   }
 }
 
+// 함께 저장하는 칸 묶음(appt-keep AC-20401.3): 하나만 보내면 다른 PC가 고친 것과 섞여 아무도 고르지 않은 시간 · 다른 분의 차트번호가 된다
+const FIELD_GROUPS: readonly (readonly (keyof AddFields)[])[] = [
+  ['day', 'start'],
+  ['len'],
+  ['name', 'chart'],
+  ['staffId', 'staffName', 'staffMark'],
+  ['kindId', 'kindName'],
+  ['memo'],
+]
+
+/**
+ * 고치기에서 바꾼 칸만(appt-keep REQ-20401): 판을 연 때 예약(opened)과 달라진 묶음만 새 객체로. 바꾼 것이 없으면 빈 객체다.
+ * 모두 보내면 판을 연 사이 다른 PC · 구글이 옮긴 시간을 옛 시간으로 되돌린다. 이름 · 메모는 [저장]처럼 앞뒤 빈칸을 빼고 견준다
+ */
+export function changedFields(opened: CalAppt, fields: AddFields): Partial<AddFields> {
+  const old: AddFields = { ...opened, name: opened.name.trim(), memo: opened.memo.trim() }
+  const groups = FIELD_GROUPS.filter((keys) => keys.some((key) => fields[key] !== old[key]))
+  return Object.fromEntries(groups.flat().map((key) => [key, fields[key]]))
+}
+
 // ── 오른쪽 판 틀(예약 더하기·자세히·설정이 같이 쓴다, 시안 .drawer 460px) ──────────
 
 /** 오른쪽에서 나오는 판: 머리(제목·닫기) · 몸(스크롤) · 발(단추). Esc·바탕 누름은 닫기다. 폰은 전체 폭 */

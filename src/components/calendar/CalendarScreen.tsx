@@ -14,7 +14,7 @@ import { setFixState, skipGcalFixes } from '@/lib/storage/gcal'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { DEFAULT_CAL_SETTINGS, type CalAppt, type CalCountRow, type CalSettings } from '@/types/calendar'
 import type { GcalFix } from '@/types/gcal'
-import { AddPanel, draftOf, newDraft, type AddDraft, type AddFields } from './AddPanel'
+import { AddPanel, changedFields, draftOf, newDraft, type AddDraft, type AddFields } from './AddPanel'
 import { AllDayPanel } from './AllDayPanel'
 import { CalendarLegend, CalendarToolbar, dayLabel, hm, type CalView } from './CalendarToolbar'
 import { DetailPanel, type ArrivalPick, type DetailGoogle } from './DetailPanel'
@@ -62,6 +62,7 @@ const BLOCKED_APPT = '이름이나 메모에 전화번호·주민번호·메일 
 const BLOCKED_ALLDAY = '메모에 전화번호·주민번호·메일 같은 글자가 있어 저장하지 않았어요.'
 const FIND_FAILED = '비트에서 찾지 못했어요. 이름과 차트번호를 손으로 적어 주세요.'
 const SHARED = '다른 PC에도 몇 초 안에 보여요.'
+const EDIT_DONE = `예약을 고쳤어요. ${SHARED}`
 const KAKAO_FAILED = '예약은 저장했어요. 카톡 안내는 맞추지 못했어요.'
 
 const saveError = (error: unknown) => (error instanceof CalendarStorageError && error.kind === 'offline' ? OFFLINE : FAILED)
@@ -442,14 +443,22 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
 
   function saveAdd(fields: AddFields) {
     if (layer?.kind !== 'add') return
-    const { editId, from } = layer
+    const { editId, from, appt: opened } = layer
     const before = editTarget(layer, appts, seen.current)
+    const patch = opened === null ? fields : changedFields(opened, fields) // 고치기는 바꾼 칸만(appt-keep REQ-20401)
     const talk = kakao.take() // 판이 닫히기 전에 고른 것을 꺼내 둔다(카톡 칸이 없으면 null)
     void run(async () => {
+      if (editId !== null && Object.keys(patch).length === 0) {
+        // 바꾼 칸이 없다: 예약은 쓰지 않고(목록도 그대로) 카톡 칸에서 고른 것만 저장한다(AC-20401.4)
+        close()
+        say(EDIT_DONE)
+        if (talk !== null) void kakao.save(editId, talk).then((ok) => ok || say(KAKAO_FAILED))
+        return true
+      }
       const saved =
         editId === null
           ? await addAppt(client, { ...fields, status: 'auto', ...googleNew(saveLink, fields.day) })
-          : await updateAppt(client, editId, before ? { ...fields, ...googlePatch(saveLink, before, fields) } : fields)
+          : await updateAppt(client, editId, before ? { ...patch, ...googlePatch(saveLink, before, patch) } : patch)
       if (saved === 'blocked') {
         setError(BLOCKED_APPT)
         return false
@@ -460,7 +469,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
       if (editId === null) say(`${dayLabel(saved.day)} ${hm(saved.start)} 예약을 넣었어요. ${SHARED}`)
       else if (from !== null && (from.day !== fields.day || from.start !== fields.start))
         say(`예약을 옮겼어요. '변경'으로 표시하고 원래 시간(${slotLabel(saved.origDay ?? from.day, saved.origStart ?? from.start)})을 남겼어요.`)
-      else say(`예약을 고쳤어요. ${SHARED}`)
+      else say(EDIT_DONE)
       if (talk !== null) void kakao.save(saved.id, talk).then((ok) => ok || say(KAKAO_FAILED))
       return true
     })

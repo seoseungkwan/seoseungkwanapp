@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CalAllDay } from '@/lib/calendar/shapes'
 import { DEFAULT_CAL_SETTINGS, type CalAppt, type CalSettings } from '@/types/calendar'
-import { AddPanel, Drawer, draftOf, newDraft, type AddDraft } from './AddPanel'
+import { AddPanel, changedFields, Drawer, draftOf, newDraft, type AddDraft, type AddFields } from './AddPanel'
 
 // 예약 더하기·고치기 판 (spec clinic-calendar AC-5905.2·AC-5905.6, 시안 ?s=new·phone-new·overlap-warn·off-warn).
 // 판은 draft를 받아 onDraft로 돌려주고(화면이 쥔다), [저장]은 onSave로 칸만 넘긴다(저장은 화면이 한다).
@@ -383,6 +383,49 @@ describe('AC-5905.2·AC-5906.2: 고치기', () => {
 })
 
 // 시행자 없는 예약(구글에서 시행자 없이 가져온 지난 예약, spec google-link AC-8532.5 뒤쪽 — TASK-21): 고치기 판의 담당 고르기에만 '없음'
+describe('AC-20401.3·AC-20401.4: changedFields — 연 때 예약과 견줘 바뀐 묶음만', () => {
+  const OPENED = appt({})
+  const SAME: AddFields = {
+    day: '2026-11-18',
+    start: 840,
+    len: 30,
+    name: '박○○',
+    chart: '10457',
+    staffId: 'ga',
+    staffName: '한○○',
+    staffMark: '가',
+    kindId: 'dosu',
+    kindName: '도수',
+    memo: '목·어깨',
+  }
+
+  it.each<[string, Partial<AddFields>, Partial<AddFields>]>([
+    ['날짜', { day: '2026-11-19' }, { day: '2026-11-19', start: 840 }],
+    ['시작', { start: 900 }, { day: '2026-11-18', start: 900 }],
+    ['길이', { len: 40 }, { len: 40 }],
+    ['이름', { name: '박○' }, { name: '박○', chart: '10457' }],
+    ['차트번호', { chart: null }, { name: '박○○', chart: null }],
+    ['담당', { staffId: 'na', staffName: '윤○○', staffMark: '나' }, { staffId: 'na', staffName: '윤○○', staffMark: '나' }],
+    ['담당 없음', { staffId: null, staffName: null, staffMark: null }, { staffId: null, staffName: null, staffMark: null }],
+    ['담당 표시만', { staffMark: '한' }, { staffId: 'ga', staffName: '한○○', staffMark: '한' }],
+    ['종류', { kindId: 'inj', kindName: '주사', len: 10 }, { kindId: 'inj', kindName: '주사', len: 10 }],
+    ['메모', { memo: '무릎' }, { memo: '무릎' }],
+    ['메모 비우기', { memo: '' }, { memo: '' }],
+  ])('AC-20401.3: %s만 바꾸면 그 묶음만 있다', (_name, change, want) => {
+    expect(changedFields(OPENED, { ...SAME, ...change })).toEqual(want)
+  })
+
+  it('AC-20401.4: 바꾼 것이 없으면 빈 객체다(연 때 이름·메모의 앞뒤 빈칸은 바뀐 것이 아니다)', () => {
+    expect(changedFields(OPENED, SAME)).toEqual({})
+    expect(changedFields(appt({ name: ' 박○○ ', memo: '목·어깨\n' }), SAME)).toEqual({})
+  })
+
+  it('AC-20401.4: 시행자·차트번호 없는 예약도 그대로 저장하면 빈 객체다', () => {
+    const bare = appt({ chart: null, staffId: null, staffName: null, staffMark: null })
+    expect(changedFields(bare, { ...SAME, chart: null, staffId: null, staffName: null, staffMark: null })).toEqual({})
+  })
+})
+
 describe("AC-8532.5: 시행자 없는 예약의 고치기 판 '없음'", () => {
   const NO_STAFF = appt({ id: 'a7', staffId: null, staffName: null, staffMark: null })
 

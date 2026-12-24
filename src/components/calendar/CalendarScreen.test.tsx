@@ -370,7 +370,7 @@ describe('AC-5905.2 예약 더하기', () => {
     expect((save as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('AC-5905.2: 저장하면 addAppt(상태 auto)로 넣고 판이 닫히며 칸이 바로 보인다. 알림 글이 뜬다', async () => {
+  it('AC-5905.2·AC-20401.5: 저장하면 addAppt(상태 auto)로 모든 칸을 넣고 판이 닫히며 칸이 바로 보인다. 알림 글이 뜬다', async () => {
     await open()
     const panel = openAdd()
     fillBasics(panel)
@@ -575,10 +575,48 @@ describe('AC-5905.3 자세히 판', () => {
     await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
     expect(vi.mocked(updateAppt).mock.calls[0]!.slice(1)).toEqual([
       'a1',
-      { day: TODAY, start: 600, len: 30, name: '김○○', chart: '10231', staffId: 'ga', staffName: '한○○', staffMark: '가', kindId: 'dosu', kindName: '도수', memo: '' },
+      { day: TODAY, start: 600 }, // 바꾼 묶음만(AC-20401.3)
     ])
     expect(await screen.findByText("예약을 옮겼어요. '변경'으로 표시하고 원래 시간(11/17 (화) 09:30)을 남겼어요.")).toBeTruthy()
     expect(block(/^10231 김○○ 도수 \(가\) 10:00–10:30 30분 · 변경 \(원래 11\/17 \(화\) 09:30\)$/)).toBeTruthy()
+  })
+
+  // ── 고치기 판은 바꾼 칸만 저장한다(spec appt-keep REQ-20401) ──
+  /** 오늘 09:30 예약 a1의 고치기 판을 연 뒤, 다른 PC가 14:00으로 옮긴다(화면은 아직 다시 읽지 않음) */
+  async function openThenMovedElsewhere() {
+    await open()
+    fireEvent.click(block(/^10231 김○○ 도수 \(가\)/))
+    fireEvent.click(within(dialog('예약')).getByRole('button', { name: '고치기' }))
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, start: 840, origDay: TODAY, origStart: 570 } : a))
+    return dialog('예약 고치기')
+  }
+
+  it('AC-20401.1: 판을 연 뒤 다른 PC가 옮긴 예약은 메모만 고쳐 저장하면 메모만 보내고, 옮긴 시간에 그대로 있다', async () => {
+    const panel = await openThenMovedElsewhere()
+    fireEvent.change(within(panel).getByLabelText(/^메모/), { target: { value: '허리' } })
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateAppt).mock.calls[0]!.slice(1)).toEqual(['a1', { memo: '허리' }])
+    expect(await screen.findByText(/^예약을 고쳤어요\./)).toBeTruthy()
+    expect(block(/^10231 김○○ 도수 \(가\) 14:00–14:30/)).toBeTruthy()
+  })
+
+  it('AC-20401.4: 아무 칸도 안 바꾸고 저장하면 예약을 쓰지 않고, 판이 닫히고 같은 글이 나온다', async () => {
+    const panel = await openThenMovedElsewhere()
+    fireEvent.change(within(panel).getByLabelText(/^메모/), { target: { value: '  ' } })
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    expect(await screen.findByText(/^예약을 고쳤어요\./)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(updateAppt).not.toHaveBeenCalled()
+  })
+
+  it('AC-20401.4: 판을 연 사이 지워진 예약을 안 바꾸고 저장해도 화면에 되살아나지 않는다', async () => {
+    const panel = await openThenMovedElsewhere()
+    db.appts = db.appts.filter((a) => a.id !== 'a1')
+    vi.mocked(loadCalendarRev).mockResolvedValue(2)
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^10231 김○○/ })).toBeNull())
+    expect(updateAppt).not.toHaveBeenCalled()
   })
 
   it('AC-5906.2: 옮긴 예약은 칸에 작은 "변경" 표시가 있고 자세히 판에 원래 자리가 있다', async () => {
@@ -1339,6 +1377,31 @@ describe('google-link 예약 탭', () => {
     expect(document.querySelectorAll('[data-block="fix"]')).toHaveLength(1)
   })
 
+  it.each([false, true])("AC-20401.2: 판을 연 뒤 다른 PC가 옮긴 예약의 메모만 고치면(다시 읽음 %s) 구글에는 g_wait 'edit'만 싣고 '변경'은 싣지 않는다", async (reread) => {
+    linkGoogle()
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, gEventId: PAIRED, gFrom: 'web' } : a))
+    await open()
+    await screen.findByRole('button', { name: '지금 맞추기' })
+    fireEvent.click(block(/^10231 김○○ 도수/))
+    fireEvent.click(within(dialog('예약')).getByRole('button', { name: '고치기' }))
+    const panel = dialog('예약 고치기')
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, start: 840 } : a))
+    if (reread) {
+      vi.mocked(loadCalendarRev).mockResolvedValue(2)
+      const reads = vi.mocked(listAppts).mock.calls.length
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await waitFor(() => expect(vi.mocked(listAppts).mock.calls.length).toBeGreaterThan(reads))
+      await act(async () => {})
+    }
+    fireEvent.change(within(panel).getByLabelText(/^메모/), { target: { value: '허리' } })
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateAppt).mock.calls[0]!.slice(1)).toEqual(['a1', { memo: '허리', gWait: 'edit' }])
+    await waitFor(() => expect(sendAppt).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1', start: 840, memo: '허리', gWait: 'edit' })))
+  })
+
   // ── 보는 주 밖으로 옮긴 고치기(spec gcal-move-week REQ-17301): 날짜를 바꾸면 화면이 그 주를 다시 읽어 a1이 목록에서 빠진다 ──
   /** a1을 [고치기]로 열고 날짜를 day로 바꾼 뒤, 그 주를 다 읽을 때까지 기다린다 */
   async function moveA1(day: string, from: string, to: string) {
@@ -1365,7 +1428,7 @@ describe('google-link 예약 탭', () => {
     await waitFor(() => expect(sendAppt).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1', day: '2026-11-24', gWait: 'move' })))
   })
 
-  it("AC-17301.2: 시행자 없는 예약을 다음 주로 옮겨도 담당 맨 앞 '없음'이 눌려 있고, 그대로 저장하면 시행자 세 칸이 비어 간다", async () => {
+  it("AC-17301.2: 시행자 없는 예약을 다음 주로 옮겨도 담당 맨 앞 '없음'이 눌려 있고, 그대로 저장하면 시행자 칸은 보내지 않아 빈 채로 남는다(AC-20401.3)", async () => {
     db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, staffId: null, staffName: null, staffMark: null } : a))
     await open()
     const panel = await moveA1('2026-11-24', '2026-11-23', '2026-11-29')
@@ -1374,7 +1437,7 @@ describe('google-link 예약 탭', () => {
     expect(first.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
     await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
-    expect(vi.mocked(updateAppt).mock.calls[0]![2]).toEqual(expect.objectContaining({ day: '2026-11-24', staffId: null, staffName: null, staffMark: null }))
+    expect(vi.mocked(updateAppt).mock.calls[0]![2]).toEqual({ day: '2026-11-24', start: 570 })
   })
 
   it("AC-17301.4: 짝 없는 예약의 판을 연 뒤 다시 읽기로 구글 짝이 생기면, 다음 주로 옮겨 저장할 때 새 일정 id를 싣지 않고 g_wait 'move'만 싣는다", async () => {
@@ -1743,8 +1806,17 @@ describe('AC-11316 카톡 안내', () => {
       )
     })
 
+    it('AC-20401.4: 예약 칸은 안 바꾸고 카톡 줄만 바꿔 저장하면 예약은 쓰지 않고 카톡 줄만 저장한다', async () => {
+      const panel = await openSkipped()
+      press(panel, '당일 안내 보내지 않기')
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
+      expect(updateAppt).not.toHaveBeenCalled()
+    })
+
     it('AC-11316.4: 줄을 바꾸고 저장하면 예약 저장 뒤 그대로 저장한다(확정 안내 없음)', async () => {
       const panel = await openSkipped()
+      put(panel, /메모/, '무릎')
       press(panel, '당일 안내 보내지 않기')
       save(panel)
       await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
