@@ -236,6 +236,27 @@ public class BitOpenWindowTests
         Assert.Null(Read(bit.Record + ".pressed"));
     }
 
+    [Fact(DisplayName = "AC-19601.3 단추를 찾는 사이에 사람이 [외래환자]를 눌러 내원내역이 떴으면 또 누르지 않는다")]
+    public void PersonOpenedItWhileFinding()
+    {
+        using var bit = FakeBit.Start("open");
+        var windows = Windows(bit, BitWindowsState.MainOnly);
+        // 멈췄는지 물을 때마다 본다: 찾기를 시작한 뒤 첫 물음에서 사람이 연 것으로 한다
+        var asked = 0;
+        var person = new BitWindows(new NativeTarget(bit.Root), () => true);
+        Assert.False(windows.PressOutpatients(() =>
+        {
+            if (++asked != 2) return false;
+            Assert.True(person.PressOutpatients(Go));
+            Assert.True(Until(() => person.Look() == BitWindowsState.Both, 20));
+            return false;
+        }));
+        Thread.Sleep(1000);
+        Assert.Equal("1", Read(bit.Record + ".pressed"));
+        using var ui = new UChartAutomation(bit.Root);
+        Assert.Null(ui.OpenVisits(Go));
+    }
+
     [Fact(DisplayName = "AC-19601.6 내원내역이 여럿이면 누르지 않고 지문 검사에 맡긴다")]
     public void TwoLists()
     {

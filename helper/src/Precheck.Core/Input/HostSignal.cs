@@ -27,6 +27,12 @@ public sealed class HostSignal
     /// </summary>
     public object? PhoneSeat { get; set; }
 
+    /// <summary>
+    /// 상대가 연결을 닫았는지 지금 보는 길(창구). 세션은 명령을 처리하는 동안 읽지 않아 끊김을 다음 답을 쓸 때에야 아는데,
+    /// 비트를 여는 2분 동안은 쓸 답이 없다(spec bit-open AC-19601.5).
+    /// </summary>
+    public Func<bool>? PeerGone { get; set; }
+
     private readonly TimeSpan keep;
     private readonly Func<DateTime> utcNow;
     private int closed;
@@ -64,6 +70,9 @@ public sealed class HostSignal
 
     /// <summary>웹 연결이 끊긴 것을 알았다(창구: 답 쓰기 실패·읽기 끝).</summary>
     public bool ConnectionLost => Interlocked.Read(ref lostAt) != 0;
+
+    /// <summary>웹 연결이 끊겼거나 지금 보니 닫혔다. 아직 아무것도 넣지 않았을 때만 멈출 까닭이 된다: 넣기는 끊겨도 이어 간다(AC-10803.1).</summary>
+    public bool IsGone => ConnectionLost || PeerGone?.Invoke() == true;
 
     public void MarkStdinClosed() => Volatile.Write(ref closed, 1);
 

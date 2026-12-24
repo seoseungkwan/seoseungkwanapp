@@ -79,6 +79,7 @@ describe.runIf(ON_WINDOWS)('REQ-19701 켜고 끄기 (C# Precheck.Windows.Tests.P
   it('AC-19701.3 로그인이 끝나면 창이 닫힌 뒤 화면 없이 다시 켠다', () => expectAc(windows, 'AC-19701.3'))
   it('AC-19701.4 로그인하지 않으면 처음은 꺼짐, 다시 로그인이면 멈춤', () => expectAc(windows, 'AC-19701.4'))
   it('AC-19701.5 끄면 로그아웃 · 닫기 · 짝 지우기 · 자리 지우기, junction은 지우지 않는다', () => expectAc(windows, 'AC-19701.5'))
+  it('AC-19702.8 등록한 병원이 바뀌면 전용 브라우저를 다시 켠다', () => expectAc(windows, 'AC-19702.8'))
   it('AC-19701.6 다시 켜도 그대로다', () => expectAc(windows, 'AC-19701.6'))
 })
 
@@ -133,10 +134,18 @@ describe('늘 연결 배선 (글자 · 빌드)', () => {
     expect(code('Precheck.Helper', 'Commands', 'HelperServices.cs')).toContain('signal.PhoneSeat != null ? PhoneStatsLogin : new StatsLogin(PhoneStatsLogin)')
   })
 
+  it('AC-19704.2 AC-19702.8 카드의 [멈추기]는 도는 bit.input에, 등록한 병원은 돌보는 쪽에 이어진다', () => {
+    expect(code('Precheck.Helper', 'Commands', 'PhoneHelperServices.cs')).toMatch(/signal\.PhoneSeat is object seat && PhoneHostLoop\.Host\?\.MustStop\(seat\) == true/)
+    expect(code('Precheck.Helper', 'Commands', 'InputCommands.cs')).toContain('stopAsked: () => PhoneHelperServices.MustStop(signal)')
+    expect(code('Precheck.Helper', 'Commands', 'InputCommands.cs')).toContain('WorkLock.TryAcquire(WorkLock.InputWaitOf(signal))')
+    expect(code('Precheck.Helper', 'Serve', 'PhoneHostLoop.cs')).toContain('Hospital = HelperServices.RegisteredProfile')
+  })
+
   it('AC-19703.4 비트 통계 화면 · 로그인 창은 한 차례(VendorTurn.Shared)로 줄 세운다', () => {
     expect(code('Precheck.Windows', 'VendorGridExport.cs')).toContain('VendorTurn.Shared.Read(')
     expect(code('Precheck.Windows', 'VendorLogin.cs')).toContain('VendorTurn.Shared.Hold(')
-    expect(code('Precheck.Windows', 'ReadOnlyConnection.cs')).toMatch(/lock \(VendorCall\)/)
+    expect(code('Precheck.Windows', 'ReadOnlyConnection.cs')).toContain('new VendorKept(VendorTurn.Shared,')
+    expect(code('Precheck.Windows', 'ReadOnlyConnection.cs')).toContain('Harden(Kept.Read(installRoot, () => VendorConnectionString(installRoot))')
   })
 
   it('AC-19701.5 도우미는 로그인 자리의 파일을 읽지 않는다: 열고 지우기만 한다', () => {

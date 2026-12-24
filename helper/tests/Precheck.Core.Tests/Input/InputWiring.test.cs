@@ -41,7 +41,7 @@ internal sealed class WiringRig : IDisposable
     public StoreRig Files { get; } = new StoreRig();
     public FakeChartUi Ui { get; } = new FakeChartUi();
     public FakeInputConfirm Confirm { get; } = new FakeInputConfirm();
-    public HostSignal Signal { get; } = new HostSignal();
+    public HostSignal Signal { get; set; } = new HostSignal();
     public List<string> Steps { get; } = new List<string>();
     public List<(string? Cmd, string? Code)> Log { get; } = new List<(string? Cmd, string? Code)>();
     public int UiOpened { get; private set; }
@@ -104,7 +104,7 @@ internal sealed class WiringRig : IDisposable
             Signal,
             _ => { UiOpened++; Steps.Add("ui"); return Ui; },
             Confirm,
-            _ => { ProgressOpened++; return new SilentWindow(); },
+            _ => { ProgressOpened++; return ProgressWindow?.Invoke() ?? new SilentWindow(); },
             registration =>
             {
                 IBatchJournal journal = new WorkStoreJournal(Files.Open(registration.ProfileId));
@@ -116,7 +116,14 @@ internal sealed class WiringRig : IDisposable
             NoAsk,
             phone: Phone,
             idleSeconds: IdleSeconds,
-            openPhoneProgress: PhoneProgress == null ? null : of => { ProgressOpened++; return PhoneProgress(of); }));
+            openPhoneProgress: PhoneProgress == null ? null : of => { ProgressOpened++; return PhoneProgress(of); },
+            stopAsked: StopAsked));
+
+    /// <summary>보통 진행 창. 없으면 멈추기를 누르지 않는 창이다.</summary>
+    public Func<IProgressWindow>? ProgressWindow { get; set; }
+
+    /// <summary>늘 연결 카드의 [멈추기]를 눌렀나(spec phone-always AC-19704.2).</summary>
+    public Func<bool>? StopAsked { get; set; }
 
     /// <summary>폰 묶음 승인 검사(spec phone-memo REQ-19110). 없으면 remote가 온 묶음은 E-PHONE-NOT-PAIRED다.</summary>
     public Precheck.Core.Phone.RemoteApprovals? Phone { get; set; }

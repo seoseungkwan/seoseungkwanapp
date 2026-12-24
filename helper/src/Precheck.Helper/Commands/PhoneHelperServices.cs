@@ -30,6 +30,9 @@ internal static class PhoneHelperServices
     public static PhoneServices Create(HostSignal? signal) =>
         new PhoneServices(SharedLinks.Value, new PhonePairWindow(), HelperServices.RegisteredInstitution, () => signal != null && MustClosePairing(signal));
 
+    /// <summary>카드의 [멈추기]가 이 폰 자리의 넣기를 멈추라고 했나(phone-always AC-19704.2). 사람 자리면 늘 아니다.</summary>
+    public static bool MustStop(HostSignal signal) => signal.PhoneSeat is object seat && PhoneHostLoop.Host?.MustStop(seat) == true;
+
     /// <summary>떠 있는 짝 숫자 창을 닫을 때인가: 연결이 끊겼거나, 폰을 이어 주는 쪽이 띄운 것인데 카드에서 [취소] · [끄기]를 눌렀다(phone-always AC-19704.2).</summary>
     private static bool MustClosePairing(HostSignal signal) =>
         signal.StdinClosed || signal.ConnectionLost || (signal.PhoneSeat is object seat && PhoneHostLoop.Host?.MayPair(seat) == false);

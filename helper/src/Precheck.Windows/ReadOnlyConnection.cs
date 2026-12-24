@@ -171,12 +171,15 @@ public static class ReadOnlyConnection
     public const string VendorType = "BIT.DrBIT.Library.BITDataBaseCommon";
     public const string ApplicationName = "Seoseungkwan PrecheckHelper";
 
-    /// <summary>비트 DLL에서 접속 글자를 읽는 짧은 일은 한 번에 하나(phone-always AC-19703.4). 통계 화면의 긴 차례(VendorTurn)와는 따로다: 로그인 창이 떠 있어도 SQL 읽기는 막히지 않는다.</summary>
-    private static readonly object VendorCall = new object();
+    /// <summary>
+    /// 비트 DLL에서 접속 글자를 읽는 짧은 일도 통계 화면 · 로그인 창과 한 차례다(phone-always AC-19703.4). 그쪽이 차례를 쥔 동안에는 앞서 읽은 것을 쓴다:
+    /// 통계를 읽는 몇 분 동안 폰의 목록 · 넣기가 멈추지 않게. 이 도우미에서 처음 읽는 것이면 20초까지 기다린다.
+    /// </summary>
+    private static readonly VendorKept Kept = new VendorKept(VendorTurn.Shared, TimeSpan.FromSeconds(20));
 
     /// <summary>비트 DLL의 접속 정보로 굳힌 접속을 만든다. 비트 DLL을 못 쓰거나 서버가 막히면 E-BIT-DB-FAILED.</summary>
     public static ReadOnlyConnectionInfo Create(string installRoot) =>
-        Harden(VendorConnectionString(installRoot), installRoot, Environment.MachineName);
+        Harden(Kept.Read(installRoot, () => VendorConnectionString(installRoot)), installRoot, Environment.MachineName);
 
     /// <summary>접속 글자를 굳힌다(시험이 부르는 순수 부분).</summary>
     public static ReadOnlyConnectionInfo Harden(string sourceConnectionString, string installRoot, string machineName)
@@ -221,7 +224,7 @@ public static class ReadOnlyConnection
     public static string VendorConnectionString(Type vendorType)
     {
         if (vendorType == null) throw new ArgumentNullException(nameof(vendorType));
-        lock (VendorCall) return ReadConnectionString(vendorType);
+        return ReadConnectionString(vendorType);
     }
 
     private static string ReadConnectionString(Type vendorType)

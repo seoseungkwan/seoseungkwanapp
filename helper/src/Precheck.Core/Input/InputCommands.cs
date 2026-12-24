@@ -28,7 +28,8 @@ public sealed class InputServices
         Action<string, IReadOnlyDictionary<string, long>>? logCounts = null,
         RemoteApprovals? phone = null,
         Func<int, IProgressWindow>? openPhoneProgress = null,
-        Func<int?>? idleSeconds = null)
+        Func<int?>? idleSeconds = null,
+        Func<bool>? stopAsked = null)
     {
         Bit = bit ?? throw new ArgumentNullException(nameof(bit));
         Signal = signal ?? throw new ArgumentNullException(nameof(signal));
@@ -44,6 +45,7 @@ public sealed class InputServices
         Phone = phone;
         OpenPhoneProgress = openPhoneProgress ?? openProgress;
         IdleSeconds = idleSeconds ?? (() => null);
+        StopAsked = stopAsked ?? (() => false);
     }
 
     public BitServices Bit { get; }
@@ -54,7 +56,7 @@ public sealed class InputServices
 
     public IInputConfirm Confirm { get; }
 
-    /// <summary>진행 창을 띄운다(인자: 전체 수). [확인] 뒤에만 부른다.</summary>
+    /// <summary>진행 창을 띄운다(인자: 전체 수). [확인] 뒤, 또는 비트를 켜거나 [외래환자]를 누르기 바로 앞에 부른다(bit-open AC-19601.5).</summary>
     public Func<int, IProgressWindow> OpenProgress { get; }
 
     public Func<HospitalRegistration, IBatchJournal> OpenJournal { get; }
@@ -79,6 +81,9 @@ public sealed class InputServices
 
     /// <summary>그 PC의 마우스 · 키보드를 쓰지 않은 초(bit.listPeriod idle, spec phone-memo AC-19105.3). 모르면 null.</summary>
     public Func<int?> IdleSeconds { get; }
+
+    /// <summary>늘 연결 카드의 [멈추기]를 눌렀나(spec phone-always AC-19704.2). 진행 창의 [멈추기]와 같다: 지금 사람까지.</summary>
+    public Func<bool> StopAsked { get; }
 }
 
 /// <summary>
@@ -220,14 +225,16 @@ public static class InputCommands
             ? new ProgressReply(sink, requestId, services.OpenProgress)
             : new ProgressReply(sink, requestId, _ => services.OpenPhoneProgress(remote.Of), remote.From, remote.Of);
         using var ui = services.OpenUi(registration.InstallPath);
+        bool StopPressed() => reply.StopPressed || services.StopAsked();
         var runner = new InputRunner(ui, services.Confirm, reply, journal, services.Matcher,
-            () => services.Signal.StdinClosed || reply.StopPressed || reply.OutputClosed,
+            () => services.Signal.StdinClosed || StopPressed() || reply.OutputClosed,
             new BitInputReads(services.Bit),
-            ui is IHasChartExtras screen ? new ExtrasRunner(screen.Extras, new BitExtrasReads(services.Bit), new SystemWaitClock(), services.Bit.Today) : null);
+            ui is IHasChartExtras screen ? new ExtrasRunner(screen.Extras, new BitExtrasReads(services.Bit), new SystemWaitClock(), services.Bit.Today) : null,
+            peerGone: () => services.Signal.IsGone);
         var outcome = runner.Run(batch, registration, services.NoAsk, remote: remote != null);
         if (runner.Pace.People > 0) services.LogCounts?.Invoke(Name, runner.Pace.Counts(reply.ElapsedMs));
         // 마지막 사람을 넣는 동안 누른 도우미 [멈추기]: 지금 사람까지 했고, 폰 묶음 뒤에 남은 사람이 있으면 멈춘 것으로 답해 다음 묶음이 가지 않게 한다(AC-19111.3)
-        if (more && outcome.Status == InputStatus.Finished && reply.StopPressed) outcome = outcome.AsStopped(InputErrors.Stopped);
+        if (more && outcome.Status == InputStatus.Finished && StopPressed()) outcome = outcome.AsStopped(InputErrors.Stopped);
         return outcome;
     }
 
@@ -295,7 +302,7 @@ public static class InputCommands
 
     private static bool IsClosedOutput(Exception e) => e is IOException || e is ObjectDisposedException;
 
-    /// <summary>진행 숫자를 진행 창과 웹에 보낸다. 창은 첫 알림(= [확인] 뒤)에 띄운다. 숫자만 받는다.</summary>
+    /// <summary>진행 숫자를 진행 창과 웹에 보낸다. 창은 첫 알림(= [확인] 뒤)이나 비트를 열기 바로 앞에 띄우고 끝날 때까지 하나다. 숫자만 받는다.</summary>
     private sealed class ProgressReply : IInputProgress, IDisposable
     {
         private readonly IReplySink sink;
@@ -326,6 +333,8 @@ public static class InputCommands
 
         /// <summary>창구 연결이 끊겼다(AC-10803.1): 답만 그만 보내고 입력은 HostSignal(30분)이 정할 때까지 이어 간다</summary>
         private bool replyGone;
+
+        public void Opening(int total) => window ??= openWindow(overall ?? total);
 
         public void Report(int done, int total)
         {

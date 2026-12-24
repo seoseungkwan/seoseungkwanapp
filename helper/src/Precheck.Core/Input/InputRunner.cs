@@ -76,14 +76,17 @@ public sealed class InputRunner
     private readonly IInputJournal journal;
     private readonly IMemoMatcher matcher;
     private readonly Func<bool> stopRequested;
+    private readonly Func<bool> peerGone;
     private readonly IInputBit? bit;
     private readonly ExtrasRunner? extras;
 
     /// <param name="bit">비트 DB에서 읽는 빠른 길 재료(memo-input-speed). 없으면 줄 수도 저장도 모르는 것이라 지금 방식이다.</param>
     /// <param name="extras">특정내역 · 상병 넣기(dx-input). 없으면 그 칸이 있는 사람도 메모만 넣는다.</param>
-    public InputRunner(IChartUi ui, IInputConfirm confirm, IInputProgress progress, IInputJournal journal, IMemoMatcher matcher, Func<bool> stopRequested, IInputBit? bit = null, ExtrasRunner? extras = null)
+    /// <param name="peerGone">브라우저가 닫혔나(bit-open AC-19601.5). 비트를 여는 동안에만 멈출 까닭이 된다: 넣기는 끊겨도 이어 간다.</param>
+    public InputRunner(IChartUi ui, IInputConfirm confirm, IInputProgress progress, IInputJournal journal, IMemoMatcher matcher, Func<bool> stopRequested, IInputBit? bit = null, ExtrasRunner? extras = null, Func<bool>? peerGone = null)
     {
         this.extras = extras;
+        this.peerGone = peerGone ?? (() => false);
         this.ui = ui ?? throw new ArgumentNullException(nameof(ui));
         this.confirm = confirm ?? throw new ArgumentNullException(nameof(confirm));
         this.progress = progress ?? throw new ArgumentNullException(nameof(progress));
@@ -118,9 +121,18 @@ public sealed class InputRunner
 
         // 비트가 꺼져 있거나 내원내역이 없으면 사람 대신 연다. 여는 곳은 여기뿐이다(bit-open REQ-19601). 넣을 사람이 없으면(풀 사람만) 열지 않는다
         // 못 열었으면 아무것도 하지 않은 것이라 기록도 결과 줄도 없다
-        if (items.Count > 0 && ui.OpenVisits(stopRequested) is string closed)
+        if (items.Count > 0)
         {
-            return stopRequested() ? NotConfirmed(batch) : new InputOutcome(InputStatus.Stopped, InputErrors.Open, closed, null, null);
+            var opened = false;
+            bool Stopping() => stopRequested() || peerGone();
+            var closed = ui.OpenVisits(Stopping, () =>
+            {
+                opened = true;
+                progress.Opening(items.Count);
+            });
+            // 여는 중에 멈췄거나 브라우저가 닫혔다(AC-19601.5). 막 다 열린 순간이어도 확인 창을 띄우지 않는다
+            if ((opened || closed != null) && Stopping()) return NotConfirmed(batch);
+            if (closed != null) return new InputOutcome(InputStatus.Stopped, InputErrors.Open, closed, null, null);
         }
 
         // 묶음을 시작할 때의 값이다: 이 묶음의 창에서 막 켠 체크는 다음 묶음부터 친다(AC-037.6). 폰 묶음은 늘 꺼진 것으로 본다

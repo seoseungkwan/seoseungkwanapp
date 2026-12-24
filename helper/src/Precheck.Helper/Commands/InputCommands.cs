@@ -27,12 +27,13 @@ internal static class ServeInputCommands
             browser.LowerBefore(_ => new ProgressWindow()),
             HelperStore.OpenJournal,
             new MemoMatcher(),
-            browser.CaptureBefore(() => WorkLock.TryAcquire(WorkLock.InputWait)),
+            browser.CaptureBefore(() => WorkLock.TryAcquire(WorkLock.InputWaitOf(signal))),
             log,
             phone: PhoneHelperServices.Approvals,
             openPhoneProgress: browser.LowerBefore(_ => ProgressWindow.ForPhone()),
             idleSeconds: UserIdle.Seconds,
-            logCounts: new DiagnosticLog().WriteCounts);
+            logCounts: new DiagnosticLog().WriteCounts,
+            stopAsked: () => PhoneHelperServices.MustStop(signal));
         InputCommands.Register(dispatcher, services);
     }
 }

@@ -69,7 +69,8 @@ public static class VisitsOpener
     private const string Stopped = "여는 중에 멈췄습니다.";
 
     /// <summary>열려 있거나 열었으면 null, 못 열었으면 까닭. 여럿이면 열지 않고 null이다: 지문 검사가 알린다(AC-19601.6).</summary>
-    public static string? Open(IBitWindows windows, IWaitClock clock, Func<bool> stop)
+    /// <param name="opening">켜거나 누르기 바로 앞에 한 번: 부르는 쪽이 [멈추기]가 달린 진행 창을 먼저 띄운다(AC-19601.5). 할 일이 없으면 부르지 않는다.</param>
+    public static string? Open(IBitWindows windows, IWaitClock clock, Func<bool> stop, Action? opening = null)
     {
         if (windows == null) throw new ArgumentNullException(nameof(windows));
         if (clock == null) throw new ArgumentNullException(nameof(clock));
@@ -79,9 +80,11 @@ public static class VisitsOpener
         var state = Look(windows, stop);
         if (state == BitWindowsState.Both || state == BitWindowsState.Several) return null;
         var starting = state == BitWindowsState.Off || state == BitWindowsState.Starting;
+        if (state == BitWindowsState.Off && !windows.CanStart) return CannotStart;
+        if (starting || state == BitWindowsState.MainOnly) opening?.Invoke();
         if (state == BitWindowsState.Off)
         {
-            if (!windows.CanStart) return CannotStart;
+            if (stop()) return Stopped;
             if (!windows.Start()) return StartFailed;
         }
 

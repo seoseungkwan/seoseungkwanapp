@@ -170,7 +170,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
 
     // ── 열기 · 지문 ────────────────────────────────────────
 
-    public string? OpenVisits(Func<bool> stop) => VisitsOpener.Open(new BitWindows(target), clock, stop);
+    public string? OpenVisits(Func<bool> stop, Action? opening = null) => VisitsOpener.Open(new BitWindows(target), clock, stop, opening);
 
     public FingerprintResult CheckFingerprint()
     {

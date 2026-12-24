@@ -128,7 +128,8 @@ internal sealed class BitWindows : IBitWindows
         while (!press.Searched.WaitOne(PollMs) && !stop() && watch.ElapsedMilliseconds < FindMs)
         {
         }
-        var go = press.Found && !stop() && IsWindowEnabled(main);
+        // 찾는 사이에 사람이 눌러 내원내역이 이미 떴거나 다른 창이 앞을 막았을 수 있다: 누르기 바로 앞에 다시 본다(AC-19601.3)
+        var go = press.Found && !stop() && Look() == BitWindowsState.MainOnly && IsWindowEnabled(main);
         press.Decide(go);
         return go;
     }

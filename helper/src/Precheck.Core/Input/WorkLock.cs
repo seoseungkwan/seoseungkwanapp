@@ -16,6 +16,12 @@ public sealed class WorkLock : IDisposable
     public static readonly TimeSpan InputWait = TimeSpan.Zero;
     public static readonly TimeSpan StoreSaveWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>폰 묶음이 기다리는 한도: 늘 연결에서는 묶음 사이에 청구 탭의 짧은 저장이 끼어들 수 있다(phone-always AC-19703.4).</summary>
+    private static readonly TimeSpan PhoneInputWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>bit.input이 기다리는 한도. 사람 자리는 바로 바쁨이다.</summary>
+    public static TimeSpan InputWaitOf(HostSignal signal) => signal?.PhoneSeat != null ? PhoneInputWait : InputWait;
+
     private readonly Mutex mutex;
     private bool disposed;
 

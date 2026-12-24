@@ -93,6 +93,9 @@ public interface IPhoneHost
 
     /// <summary>그 폰 자리가 지금 짝을 지어도 되나. 거짓이면 떠 있는 짝 숫자 창을 닫는다(카드의 [취소] · 끄는 중 · 옛 브라우저).</summary>
     bool MayPair(object seat);
+
+    /// <summary>카드의 [멈추기]를 눌렀고 그 자리의 쪽은 아직 못 받았나: 넣는 동안 쪽은 다음 소식을 보내지 못하므로 도는 묶음이 바로 본다(AC-19704.2).</summary>
+    bool MustStop(object seat);
 }
 
 /// <summary>

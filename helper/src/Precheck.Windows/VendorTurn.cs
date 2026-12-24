@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using Precheck.Core.Bit;
 
@@ -42,6 +43,24 @@ public sealed class VendorTurn
         }
     }
 
+    /// <summary>차례가 비어 있을 때만 이 스레드에서 한다. 차 있으면 하지 않고 false다.</summary>
+    public bool TryHold<T>(Func<T> work, out T? result)
+    {
+        if (work == null) throw new ArgumentNullException(nameof(work));
+        result = default;
+        if (!free.Wait(TimeSpan.Zero)) return false;
+        var turn = new Turn(free);
+        try
+        {
+            result = work();
+            return true;
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
     /// <summary>차례를 받아 이 스레드에서 한다(사람이 닫는 로그인 창이라 일 자체에는 한도가 없다).</summary>
     public T Hold<T>(Func<T> work, TimeSpan wait)
     {
@@ -80,5 +99,34 @@ public sealed class VendorTurn
             if (Volatile.Read(ref released) != 0) return;
             Volatile.Write(ref later, new Timer(_ => Release(), null, time, Timeout.InfiniteTimeSpan));
         }
+    }
+}
+
+/// <summary>
+/// 비트 DLL에서 짧은 값 하나를 읽는 길(접속 글자, phone-always AC-19703.4). 통계 화면이나 로그인 창이 차례를 몇 분씩 쥐어도 다른 자리의 읽기가
+/// 멈추지 않고, DLL을 나란히 부르지도 않는다: 차례가 비면 새로 읽고, 차 있으면 앞서 읽어 둔 것을 쓴다. 둔 것이 없을 때만 차례를 기다린다.
+/// 값은 이 프로세스의 메모리에만 둔다(파일 · 기록에 쓰지 않는다).
+/// </summary>
+public sealed class VendorKept
+{
+    private readonly ConcurrentDictionary<string, string> kept = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private readonly VendorTurn turn;
+    private readonly TimeSpan wait;
+
+    public VendorKept(VendorTurn turn, TimeSpan wait)
+    {
+        this.turn = turn ?? throw new ArgumentNullException(nameof(turn));
+        this.wait = wait;
+    }
+
+    public string Read(string key, Func<string> read)
+    {
+        if (!turn.TryHold(read, out var value))
+        {
+            if (kept.TryGetValue(key, out var before)) return before;
+            value = turn.Hold(read, wait);
+        }
+        kept[key] = value!;
+        return value!;
     }
 }

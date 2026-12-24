@@ -27,6 +27,9 @@ public sealed class NoAskSwitch
 /// <summary>진행 알림. 숫자만 받는다(AC-017.6). 던지지 않는다.</summary>
 public interface IInputProgress
 {
+    /// <summary>비트를 켜거나 [외래환자]를 누르기 바로 앞(bit-open AC-19601.5): 여는 동안에도 [멈추기]를 누를 수 있게 진행 창을 먼저 띄운다.</summary>
+    void Opening(int total);
+
     void Report(int done, int total);
 }
 

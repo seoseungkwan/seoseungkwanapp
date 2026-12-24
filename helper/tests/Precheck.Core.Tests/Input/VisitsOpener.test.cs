@@ -301,6 +301,31 @@ public class BitOpenVisitsTests
         Assert.InRange(clock.NowMs - from, 0, 2500);
     }
 
+    [Fact(DisplayName = "AC-19601.5 켜거나 누를 일이 있을 때만, 그 바로 앞에 한 번 알린다(진행 창의 [멈추기]를 먼저 띄우게)")]
+    public void TellsBeforeTouching()
+    {
+        var clock = new Clock();
+        foreach (var (state, did) in new[] { (BitWindowsState.Off, "start"), (BitWindowsState.MainOnly, "press") })
+        {
+            var windows = new FakeWindows(clock, (0, state)) { AfterStart = new[] { (0L, BitWindowsState.Starting), (3000L, BitWindowsState.MainOnly) } };
+            Assert.Null(VisitsOpener.Open(windows, clock, Go, () => windows.Did.Add("tell")));
+            Assert.Equal(new[] { "tell", did }, windows.Did.Take(2));
+            Assert.Equal(1, windows.Did.Count(one => one == "tell"));
+        }
+
+        var starting = new FakeWindows(clock, (0, BitWindowsState.Starting));
+        var told = 0;
+        Assert.NotNull(VisitsOpener.Open(starting, clock, () => told > 0, () => told++));
+        Assert.Equal(1, told);
+
+        // 할 일이 없거나 하지 못하면 알리지 않는다: 창이 번쩍이기만 한다
+        foreach (var state in new[] { BitWindowsState.Both, BitWindowsState.Several, BitWindowsState.Unreachable, BitWindowsState.MainBlocked, BitWindowsState.Off })
+        {
+            VisitsOpener.Open(new FakeWindows(clock, (0, state)) { CanStart = false }, clock, Go, () => told++);
+        }
+        Assert.Equal(1, told);
+    }
+
     // ── AC-19601.6 여럿 ─────────────────────────────────────
 
     [Fact(DisplayName = "AC-19601.6 외래진료실이나 내원내역이 여럿이면 아무것도 하지 않고 지금 지문 검사에 맡긴다")]
@@ -402,6 +427,129 @@ public class BitOpenRunTests
         Assert.Empty(rig.Journal.Marks);
         Assert.Empty(rig.Confirm.Shown);
         Assert.Equal(new[] { "open-visits" }, rig.Ui.Calls);
+    }
+
+    /// <summary>[멈추기]가 달린 진행 창.</summary>
+    private sealed class StopWindow : IProgressWindow
+    {
+        public bool StopPressed { get; set; }
+        public bool Disposed { get; private set; }
+
+        public void Update(int done, int total)
+        {
+        }
+
+        public void Dispose() => Disposed = true;
+    }
+
+    [Theory(DisplayName = "AC-19601.5 여는 동안 진행 창이 떠 있어 [멈추기]가 듣는다: 취소로 끝나고 확인 창 · 기록 · 결과 줄이 없다(PC · 폰 같음)")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StopInTheWindowWhileOpening(bool phone)
+    {
+        using var rig = new RemoteRig();
+        var window = new StopWindow();
+        var input = rig.Input;
+        input.ProgressWindow = () => window;
+        input.PhoneProgress = _ => window;
+        input.Ui.VisitsOpening = true;
+        input.Ui.VisitsClosed = stop =>
+        {
+            Assert.Equal(1, input.ProgressOpened);
+            Assert.False(stop());
+            window.StopPressed = true;
+            Assert.True(stop());
+            return "가짜 까닭";
+        };
+        var items = RemoteRig.People(2);
+        var result = phone ? WiringRig.Result(rig.Send(rig.Approve(items), 0, 2, items)) : input.Run(items.ToArray()).Result;
+        Assert.Equal("cancelled", result.GetProperty("status").GetString());
+        Assert.Equal(0, result.GetProperty("results").GetArrayLength());
+        Assert.Empty(input.Confirm.Shown);
+        Assert.Null(input.Reopen().LastState(items[0]));
+        Assert.True(window.Disposed);
+    }
+
+    [Fact(DisplayName = "AC-19601.5 막 열린 순간에 멈춰도 확인 창을 띄우거나 넣지 않는다. 이미 떠 있던 비트면 진행 창은 지금처럼 [확인] 뒤에 뜬다")]
+    public void StopJustAfterOpening()
+    {
+        using var rig = new WiringRig();
+        var window = new StopWindow();
+        rig.ProgressWindow = () => window;
+        rig.Ui.VisitsOpening = true;
+        rig.Ui.VisitsClosed = _ =>
+        {
+            window.StopPressed = true;
+            return null;
+        };
+        Assert.Equal("cancelled", rig.Run(Sample.Item(1)).Result.GetProperty("status").GetString());
+        Assert.Empty(rig.Confirm.Shown);
+
+        using var open = new WiringRig();
+        var before = -1;
+        open.Confirm.Behavior = _ =>
+        {
+            before = open.ProgressOpened;
+            return true;
+        };
+        Assert.Equal("finished", open.Run(Sample.Item(1)).Result.GetProperty("status").GetString());
+        Assert.Equal((0, 1), (before, open.ProgressOpened));
+    }
+
+    [Fact(DisplayName = "AC-19601.5 창구 연결은 끊겨도 30분 이어 넣지만, 여는 중에 브라우저가 닫히면 바로 취소다. 연 뒤에 닫히면 지금처럼 끝까지 넣는다")]
+    public void BrowserGoneWhileOpening()
+    {
+        using var rig = new WiringRig { Signal = HostSignal.KeepAfterLoss(HostSignal.InputKeep) };
+        var gone = false;
+        rig.Signal.PeerGone = () => gone;
+        rig.Ui.VisitsOpening = true;
+        rig.Ui.VisitsClosed = stop =>
+        {
+            Assert.False(stop());
+            gone = true;
+            Assert.True(stop());
+            return "가짜 까닭";
+        };
+        Assert.Equal("cancelled", rig.Run(Sample.Item(1)).Result.GetProperty("status").GetString());
+        Assert.Null(rig.Reopen().LastState(Sample.Item(1)));
+
+        using var later = new WiringRig { Signal = HostSignal.KeepAfterLoss(HostSignal.InputKeep) };
+        later.Confirm.Behavior = _ =>
+        {
+            later.Signal.PeerGone = () => true;
+            return true;
+        };
+        Assert.Equal("finished", later.Run(Sample.Item(1)).Result.GetProperty("status").GetString());
+    }
+
+    [Fact(DisplayName = "AC-19704.2 늘 연결 카드의 [멈추기]는 도는 묶음에 바로 닿는다: 여는 중이면 취소, 넣는 중이면 지금 사람까지다")]
+    public void CardStop()
+    {
+        using var opening = new RemoteRig();
+        var pressed = false;
+        opening.Input.StopAsked = () => pressed;
+        opening.Input.Ui.VisitsOpening = true;
+        opening.Input.Ui.VisitsClosed = stop =>
+        {
+            pressed = true;
+            Assert.True(stop());
+            return "가짜 까닭";
+        };
+        var items = RemoteRig.People(2);
+        Assert.Equal("cancelled", WiringRig.Result(opening.Send(opening.Approve(items), 0, 2, items)).GetProperty("status").GetString());
+
+        using var entering = new RemoteRig();
+        var asked = false;
+        var window = new StopWindow();
+        entering.Input.StopAsked = () => asked;
+        entering.Input.PhoneProgress = _ =>
+        {
+            asked = true;
+            return window;
+        };
+        var result = WiringRig.Result(entering.Send(entering.Approve(items), 0, 2, items));
+        Assert.Equal("stopped", result.GetProperty("status").GetString());
+        Assert.True(result.GetProperty("results").EnumerateArray().Count(row => row.GetProperty("result").GetString() == "완료") <= 1);
     }
 
     [Fact(DisplayName = "AC-19601.7 폰 묶음에서 PC 확인이 꼭 필요하면(지금의 거절) 비트를 켜지 않는다")]

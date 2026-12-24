@@ -12,7 +12,7 @@ namespace Precheck.Core.Input;
 public interface IChartUi : IDisposable
 {
     /// <summary>외래진료실이 꺼져 있으면 켜고, 내원내역이 없으면 [외래환자]를 눌러 연다(VisitsOpener). 열렸으면 null, 못 열었으면 까닭. stop이 참이면 그 뒤로 켜거나 누르지 않고 끝낸다.</summary>
-    string? OpenVisits(Func<bool> stop);
+    string? OpenVisits(Func<bool> stop, Action? opening = null);
 
     /// <summary>지문 읽기. 읽기만 한다(확인 창 전에 부른다).</summary>
     FingerprintResult CheckFingerprint();

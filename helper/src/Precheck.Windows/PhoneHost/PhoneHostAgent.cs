@@ -49,6 +49,9 @@ public sealed class PhoneHostAgentParts
     /// <summary>이 PC 도우미의 폰 짝을 모두 지운다. 못 지우면 false.</summary>
     public Func<bool> RemoveLinks { get; set; } = null!;
 
+    /// <summary>이 PC에 등록한 병원의 표(AC-19702.8). 등록이 없거나 못 읽으면 null.</summary>
+    public Func<string?> Hospital { get; set; } = null!;
+
     public Action<string?, string?> Log { get; set; } = null!;
 }
 
@@ -89,6 +92,8 @@ public sealed class PhoneHostAgent : IPhoneHost
     private static readonly TimeSpan QuickEnd = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan GoodRun = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan BusySayLimit = TimeSpan.FromMinutes(2);
+
+    private static readonly TimeSpan HospitalEvery = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PauseStep = TimeSpan.FromMilliseconds(100);
 
     /// <summary>잇달아 실패한 수마다 다시 켜기까지. 첫 번은 1분 안이어야 한다.</summary>
@@ -237,6 +242,11 @@ public sealed class PhoneHostAgent : IPhoneHost
     public bool MayPair(object seat)
     {
         lock (gate) return run != null && ReferenceEquals(seat, run) && !run.IsClosing && saved && !run.PairCancelled;
+    }
+
+    public bool MustStop(object seat)
+    {
+        lock (gate) return run != null && ReferenceEquals(seat, run) && run.Orders.Any(order => order.Kind == HostOrder.Stop);
     }
 
     public PhoneHostView Do(string what, string? link)
@@ -679,7 +689,13 @@ public sealed class PhoneHostAgent : IPhoneHost
             return;
         }
         if (parts.IsWorking()) watched.HeardAt = now;
-        if (trial)
+        if (!trial && HospitalChanged(watched, now))
+        {
+            // 넣는 중이어도 기다리지 않는다: 새 병원의 자료가 앞 병원 때 이은 폰으로 가지 않게. 다시 켜면 병원 확인부터 한다
+            openAt = now;
+            Close(HostOrder.Close);
+        }
+        else if (trial)
         {
             if (watched.Spoke || now - watched.StartedAt < TrialLimit) return;
             LookEnded(now);
@@ -699,6 +715,17 @@ public sealed class PhoneHostAgent : IPhoneHost
         {
             failures = 0;
         }
+    }
+
+    /// <summary>켠 뒤로 이 PC에 등록한 병원이 바뀌었나(5초마다 본다). 못 읽은 것은 바뀐 것이 아니다.</summary>
+    private bool HospitalChanged(Run watched, TimeSpan now)
+    {
+        if (now < watched.LookAt) return false;
+        watched.LookAt = now + HospitalEvery;
+        var hospital = parts.Hospital();
+        if (hospital == null) return false;
+        watched.Hospital ??= hospital;
+        return watched.Hospital != hospital;
     }
 
     /// <summary>새벽 4시대이고 오늘 4시 전에 켠 것인가(AC-19703.6). 새로 켜면 4시 뒤에 켠 것이라 하루 한 번이다.</summary>
@@ -766,8 +793,9 @@ public sealed class PhoneHostAgent : IPhoneHost
         return failures >= 2 ? PhoneHostPhase.Lost : PhoneHostPhase.Starting;
     }
 
+    /// <summary>켬 표시 적기 · 짝 지우기가 남은 것도 일이다: 끈 것을 못 적은 채 새 도우미로 바뀌면 되살아난다.</summary>
     private bool HasWork(TimeSpan now) =>
-        parts.IsWorking() || (run != null && (run.Window || run.IsClosing || (run.Say != null && run.Say.IsBusy && now - run.SaidAt < BusySayLimit)));
+        parts.IsWorking() || unsaved != null || dropLinks || (run != null && (run.Window || run.IsClosing || (run.Say != null && run.Say.IsBusy && now - run.SaidAt < BusySayLimit)));
 
     /// <summary>바쁜가를 보고 언제부터 이어졌나를 잰다. 매 걸음마다 불러 잠깐 노는 때를 놓치지 않는다.</summary>
     private bool MeasureBusy()
@@ -820,6 +848,10 @@ public sealed class PhoneHostAgent : IPhoneHost
         public bool PairCancelled { get; set; }
 
         public List<HostOrder> Orders { get; } = new List<HostOrder>();
+
+        /// <summary>처음 본 병원의 표와 다음에 볼 때.</summary>
+        public string? Hospital { get; set; }
+        public TimeSpan LookAt { get; set; }
 
         public TimeSpan? ClosingAt { get; set; }
         public bool IsClosing => ClosingAt != null;

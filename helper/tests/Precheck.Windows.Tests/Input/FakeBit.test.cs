@@ -395,6 +395,10 @@ internal sealed class YesConfirm : IInputConfirm
 
 internal sealed class NoProgress : IInputProgress
 {
+    public void Opening(int total)
+    {
+    }
+
     public void Report(int done, int total)
     {
     }

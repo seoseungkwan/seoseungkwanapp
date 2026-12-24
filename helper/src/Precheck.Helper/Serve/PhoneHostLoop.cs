@@ -40,6 +40,7 @@ internal static class PhoneHostLoop
                 HasFolder = () => PhoneHostBrowser.HasFolder(HelperServices.DataDirectory()),
                 ClearFolder = () => PhoneHostBrowser.ClearFolder(HelperServices.DataDirectory()),
                 IsWorking = () => server.PhoneIsWorking,
+                Hospital = HelperServices.RegisteredProfile,
                 RemoveLinks = () => Try(PhoneHelperServices.RemoveLinks),
                 Log = log.Write,
             });

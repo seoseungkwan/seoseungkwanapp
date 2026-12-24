@@ -80,6 +80,7 @@ public sealed class PhoneHostAgentTests : IDisposable
         public bool Working;
         public bool SaveFails;
         public bool LinksFail;
+        public string? Hospital = "가";
         public Func<FolderClear>? Clear;
         public string BrowserKind = "chrome";
 
@@ -122,6 +123,7 @@ public sealed class PhoneHostAgentTests : IDisposable
                 return result;
             },
             IsWorking = () => Working,
+            Hospital = () => Hospital,
             RemoveLinks = () => { Events.Add("links"); return !LinksFail; },
             Log = (cmd, code) => Log.Add((cmd, code)),
         });
@@ -757,6 +759,66 @@ public sealed class PhoneHostAgentTests : IDisposable
         rig.Do("close");
         Assert.False(rig.Agent.MayPair(seat));
         Assert.False(rig.Agent.MayPair(new object()));
+    }
+
+    [Fact(DisplayName = "AC-19704.2 카드의 [멈추기]는 쪽이 받을 때까지 도우미가 바로 본다: 넣는 동안 쪽은 다음 소식을 못 보낸다. 받은 뒤에는 쪽이 멈춘다")]
+    public void StopReachesTheRunningInput()
+    {
+        rig.TurnOn();
+        var seat = rig.Seat!;
+        Assert.False(rig.Agent.MustStop(seat));
+        rig.Do("stop");
+        Assert.True(rig.Agent.MustStop(seat));
+        Assert.False(rig.Agent.MustStop(new object()));
+        Assert.Equal(new[] { "stop" }, Orders(rig.Say(true)));
+        Assert.False(rig.Agent.MustStop(seat));
+    }
+
+    [Fact(DisplayName = "AC-19702.8 이 PC에 등록한 병원이 바뀌면 전용 브라우저를 닫고 다시 켠다. 잠깐 못 읽은 것은 바뀐 것이 아니다")]
+    public void HospitalChangeReopens()
+    {
+        rig.TurnOn();
+        rig.KeepSaying();
+        rig.Run(30);
+        var before = rig.Browsers.Count;
+        rig.Hospital = null;
+        rig.Run(20);
+        rig.Hospital = "가";
+        rig.Run(20);
+        Assert.Equal(before, rig.Browsers.Count);
+
+        // 넣는 중이어도 기다리지 않는다: 다른 병원의 자료가 이어진 폰으로 가지 않게
+        rig.EachSecond = null;
+        rig.Working = true;
+        rig.Hospital = "나";
+        rig.Run(6);
+        Assert.Equal(new[] { "close" }, Orders(rig.Say(true)));
+        rig.Browser.HasEnded = true;
+        rig.Working = false;
+        rig.Run(3);
+        rig.KeepSaying();
+        Assert.Equal(before + 1, rig.Browsers.Count);
+        Assert.False(rig.Browser.Window);
+        Assert.True(rig.Do("state").On);
+        rig.Run(30);
+        Assert.Equal(before + 1, rig.Browsers.Count);
+    }
+
+    [Fact(DisplayName = "AC-19701.5 AC-19703.5 껐는데 켬 표시를 아직 못 지웠으면 새 판으로 바꾸지 않는다: 새 도우미가 끈 것을 되살리지 않게. 끝내 안 되면 3시간 뒤에는 바꾼다")]
+    public void UnsavedTurnOffHoldsTheUpdate()
+    {
+        rig.TurnOn();
+        rig.SaveFails = true;
+        rig.Do("close");
+        rig.Browser.HasEnded = true;
+        rig.Run(5);
+        Assert.Equal("off", rig.Phase);
+        Assert.True(rig.Agent.IsBusy);
+        Assert.False(rig.Agent.TryPause());
+        rig.SaveFails = false;
+        rig.Run(120);
+        Assert.False(rig.Agent.IsBusy);
+        Assert.Equal(PhoneHostSaved.Off, rig.State.Saved);
     }
 
     [Fact(DisplayName = "AC-19704.1 AC-19704.4 카드에는 마지막 알림과 지난 초를 준다. 로그인이 풀리면 멈춤이고 창은 [다시 로그인]을 누를 때만 뜬다")]

@@ -176,6 +176,41 @@ public sealed class DirectServerPhoneTests : IDisposable
         phone.Dispose();
     }
 
+    [Theory(DisplayName = "AC-19601.5 명령을 처리하느라 읽지 않는 동안에도 브라우저가 닫힌 것을 안다: 바로 끊김(FIN · RST)과 닫겠다는 글(close). 다음 명령이 와 있는 것은 끊김이 아니다")]
+    [InlineData("abort")]
+    [InlineData("shutdown")]
+    [InlineData("close")]
+    public void PeerGoneWhileWorking(string how)
+    {
+        using var phone = Open(phone: true);
+        Assert.Contains("\"result\"", Say(phone));
+        var signal = LastSignal();
+        phone.SendText(WsClient.Envelope(Table, "bit.check", "b-1"));
+        Assert.True(Wait.For(() => Volatile.Read(ref running) == 1));
+        Assert.False(signal.IsGone);
+        Assert.False(signal.ConnectionLost);
+
+        if (how == "abort") phone.Abort();
+        else if (how == "shutdown") phone.Tcp.Client.Shutdown(SocketShutdown.Send);
+        else phone.Tcp.GetStream().Write(new byte[] { 0x88, 0x80, 1, 2, 3, 4 }, 0, 6);
+        Assert.True(Wait.For(() => signal.IsGone));
+        // 넣기는 지금처럼 30분 이어 간다: 닫힘으로 보지 않는다
+        Assert.False(signal.StdinClosed);
+    }
+
+    [Fact(DisplayName = "AC-19601.5 명령을 처리하는 동안 다음 명령이 와 기다리는 것은 끊김이 아니다")]
+    public void WaitingCommandIsNotGone()
+    {
+        using var phone = Open(phone: true);
+        Assert.Contains("\"result\"", Say(phone));
+        var signal = LastSignal();
+        phone.SendText(WsClient.Envelope(Table, "bit.check", "b-1"));
+        Assert.True(Wait.For(() => Volatile.Read(ref running) == 1));
+        phone.SendText(WsClient.Envelope(Table, "hello", "h-2"));
+        Thread.Sleep(200);
+        Assert.False(signal.IsGone);
+    }
+
     [Fact(DisplayName = "AC-19703.1 이어 주는 쪽이 다시 열리면 앞 폰 연결의 자리가 풀리기를 5초까지 기다렸다 앉고, 안 풀리면 바쁨이다")]
     public void PhoneReconnectWaits()
     {
@@ -247,6 +282,35 @@ public class VendorTurnTests
         Assert.Throws<BitException>(() => stuck.Hold(() => 5, TimeSpan.FromMilliseconds(50)));
         Assert.True(Wait.For(() => holding.IsCompleted, 20_000));
         Assert.Equal(4, held);
+    }
+
+    [Fact(DisplayName = "AC-19703.4 비트 DLL에서 접속 글자를 읽는 짧은 일도 같은 차례다: 다른 자리의 통계 화면이 도는 동안 나란히 부르지 않고, 앞서 읽어 둔 것을 쓴다")]
+    public void ConnectionReadTakesTheSameTurn()
+    {
+        var turn = new VendorTurn();
+        var kept = new VendorKept(turn, TimeSpan.FromMilliseconds(300));
+        var reads = 0;
+        string Read() => "값" + ++reads;
+        Assert.Equal("값1", kept.Read("A", Read));
+        // 차례가 비어 있으면 늘 새로 읽는다: 비트의 접속 설정이 바뀌면 다음 읽기부터 따라간다
+        Assert.Equal("값2", kept.Read("A", Read));
+
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var screen = Task.Run(() => turn.Read(() => { inside.Set(); release.Wait(20_000); return 1; }, Long));
+        Assert.True(inside.Wait(20_000));
+        var watch = Stopwatch.StartNew();
+        Assert.Equal("값2", kept.Read("A", Read));
+        Assert.True(watch.ElapsedMilliseconds < 250, watch.ElapsedMilliseconds.ToString());
+        // 읽어 둔 것이 없으면 차례를 기다리고, 한도를 넘기면 나란히 부르지 않고 실패다
+        Assert.Equal(BitErrors.ReadFailed, Assert.Throws<BitException>(() => kept.Read("B", Read)).Code);
+        Assert.Equal(2, reads);
+        release.Set();
+        Assert.True(Wait.For(() => screen.IsCompleted, 20_000));
+        Assert.Equal("값3", kept.Read("B", Read));
+        // 읽기에 실패하면 옛것을 쓰지 않고 그 실패를 알린다. 차례는 놓는다
+        Assert.Throws<BitException>(() => kept.Read("A", () => throw new BitException(BitErrors.DbFailed)));
+        Assert.Equal("값4", kept.Read("A", Read));
     }
 
     [Fact(DisplayName = "AC-19703.4 폰을 이어 주는 쪽이 띄운 비트 로그인 창은 한도가 지나면 [취소]처럼 닫혀 차례를 놓는다: 아무도 없는 PC에 남아 사람의 읽기를 막지 않는다")]

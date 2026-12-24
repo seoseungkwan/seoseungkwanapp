@@ -266,6 +266,8 @@ public class PhoneHostCommandsTests
         }
 
         public bool MayPair(object seat) => true;
+
+        public bool MustStop(object seat) => false;
     }
 
     private static JsonElement Send(IPhoneHost? host, object? seat, string cmd, string argsJson)

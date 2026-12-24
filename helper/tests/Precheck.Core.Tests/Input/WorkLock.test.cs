@@ -70,6 +70,14 @@ public class WorkLockTests
         Assert.Equal(TimeSpan.FromSeconds(5), WorkLock.StoreSaveWait);
     }
 
+    [Fact(DisplayName = "AC-19703.4 폰 묶음은 청구 탭의 짧은 저장이 끝나기를 잠깐 기다린다: 묶음 사이에 끼어든 저장 때문에 넣기가 멈추지 않게")]
+    public void PhoneWaitsForAShortSave()
+    {
+        Assert.Equal(TimeSpan.Zero, WorkLock.InputWaitOf(new HostSignal()));
+        var wait = WorkLock.InputWaitOf(new HostSignal { PhoneSeat = new object() });
+        Assert.InRange(wait, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4));
+    }
+
     [Fact(DisplayName = "AC-017.10 아무도 안 쥐었으면 잡고, 놓으면 다른 쪽이 잡는다")]
     public void AcquireAndRelease()
     {

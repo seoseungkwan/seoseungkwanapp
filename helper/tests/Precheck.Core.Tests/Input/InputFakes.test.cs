@@ -176,9 +176,13 @@ internal sealed class FakeChartUi : IChartUi
 
     public int VisitsOpened => Calls.Count(call => call == "open-visits");
 
-    public string? OpenVisits(Func<bool> stop)
+    /// <summary>비트를 켜거나 [외래환자]를 누르기 바로 앞을 알리는 화면(bit-open AC-19601.5). 비우면 이미 다 떠 있던 것이다.</summary>
+    public bool VisitsOpening { get; set; }
+
+    public string? OpenVisits(Func<bool> stop, Action? opening = null)
     {
         Note("open-visits");
+        if (VisitsOpening) opening?.Invoke();
         return VisitsClosed?.Invoke(stop);
     }
 
@@ -300,6 +304,9 @@ internal sealed class FakeProgress : IInputProgress
 {
     public List<(int Done, int Total)> Reports { get; } = new List<(int Done, int Total)>();
     public Action<int, int>? OnReport { get; set; }
+    public List<int> Openings { get; } = new List<int>();
+
+    public void Opening(int total) => Openings.Add(total);
 
     public void Report(int done, int total)
     {

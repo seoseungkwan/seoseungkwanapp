@@ -170,7 +170,7 @@ describe('창구 모드 배선 (글자 · 빌드)', () => {
     const input = code('Precheck.Helper', 'Commands', 'InputCommands.cs')
     expect(input).toContain('InputCommands.Register(dispatcher, ')
     expect(input).toContain('browser.LowerBefore(_ => new ProgressWindow())')
-    expect(input).toContain('browser.CaptureBefore(() => WorkLock.TryAcquire(WorkLock.InputWait))')
+    expect(input).toContain('browser.CaptureBefore(() => WorkLock.TryAcquire(WorkLock.InputWaitOf(signal)))')
     expect(input).toMatch(/new InputServices\(\s*HelperServices\.Create\(\),\s*signal,/)
   })
 

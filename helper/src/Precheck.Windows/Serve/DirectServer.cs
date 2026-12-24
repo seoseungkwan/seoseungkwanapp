@@ -25,6 +25,9 @@ public sealed class DirectServer : IDisposable
     public static readonly TimeSpan DefaultHandshakeTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMinutes(1);
 
+    /// <summary>웹소켓 닫기 글의 첫 바이트(FIN + 0x8).</summary>
+    private const byte CloseFrame = 0x88;
+
     private static readonly TimeSpan AcceptErrorPause = TimeSpan.FromMilliseconds(200);
 
     /// <summary>조용한 쪽이 제 앞 연결의 자리가 풀리기를 기다리는 한도(닫자마자 다시 붙는다).</summary>
@@ -270,6 +273,7 @@ public sealed class DirectServer : IDisposable
                 var signal = HostSignal.KeepAfterLoss(HostSignal.InputKeep);
                 signal.QuietStop = asked.Stop;
                 signal.PhoneSeat = phone;
+                signal.PeerGone = () => HasLeft(client.Client);
                 var dispatcher = newDispatcher(signal);
                 var stream = new LossWatchStream(network, signal.MarkConnectionLost, waiting => asked.IsWaiting = waiting);
 
@@ -331,6 +335,24 @@ public sealed class DirectServer : IDisposable
             Thread.Sleep(50);
         }
         return true;
+    }
+
+    /// <summary>
+    /// 상대가 닫았나를 읽지 않고 본다: 끊겼거나(FIN · RST), 기다리는 첫 글이 닫겠다는 웹소켓 글(0x88)이다. 다음 명령이 와 있는 것은 닫힘이 아니다.
+    /// 세션 스레드가 명령을 처리하는 동안만 부른다(그때는 아무도 읽지 않는다).
+    /// </summary>
+    private static bool HasLeft(Socket socket)
+    {
+        try
+        {
+            if (!socket.Poll(0, SelectMode.SelectRead)) return false;
+            var first = new byte[1];
+            return socket.Receive(first, 0, 1, SocketFlags.Peek) == 0 || first[0] == CloseFrame;
+        }
+        catch (Exception e) when (e is SocketException || e is ObjectDisposedException)
+        {
+            return true;
+        }
     }
 
     private object? PhoneOf(TcpClient client)
