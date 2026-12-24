@@ -6,7 +6,7 @@
 ## TASK-1: 고치기 판은 바꾼 칸만 저장하기
 - Step: Phase 1
 - REQ: REQ-20401
-- AC: AC-20401.1, AC-20401.2, AC-20401.3, AC-20401.4, AC-20401.5
+- AC: AC-20401.1, AC-20401.2, AC-20401.3, AC-20401.4, AC-20401.5, AC-20401.6
 - Files: src/components/calendar/AddPanel.tsx, src/components/calendar/AddPanel.test.tsx, src/components/calendar/CalendarScreen.tsx, src/components/calendar/CalendarScreen.test.tsx
 - Tests: src/components/calendar/AddPanel.test.tsx, src/components/calendar/CalendarScreen.test.tsx
 - TDD: required

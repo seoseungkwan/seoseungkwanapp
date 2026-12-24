@@ -7,6 +7,7 @@
 
 ## 2. `src/components/calendar/CalendarScreen.tsx` `saveAdd`
 - 고치기면 `patch = changedFields(layer.appt, fields)`를 `updateAppt`에 보내고, `googlePatch(saveLink, before, patch)`도 같은 `patch`로 셈한다. `before`는 지금처럼 다시 읽은 목록 모습이 먼저다(gcal-move-week) → 다른 PC가 옮긴 것을 '내가 옮김'으로 보지 않는다
+- 다른 분으로 바뀐 예약(AC-20401.6): `samePerson(opened, before)`가 거짓이고 고친 것(`patch` 또는 카톡 고른 것)이 있으면 `patch = fields`(지금처럼 모두). `samePerson`은 `AddPanel.tsx`에 `changedFields` 옆에 둔다
 - `patch`가 비면 `updateAppt`를 부르지 않는다. 목록도 고치지 않는다(그사이 지워진 예약을 화면에 되살리지 않게). 판 닫기 · 알림 글 · 카톡 저장(`kakao.save(editId, …)`) · 다시 읽기는 지금과 같다
 - 저장 뒤 화면은 DB가 준 줄로 그린다(지금과 같음) → 다른 PC가 옮긴 자리가 바로 보인다
 

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CalAllDay } from '@/lib/calendar/shapes'
 import { DEFAULT_CAL_SETTINGS, type CalAppt, type CalSettings } from '@/types/calendar'
-import { AddPanel, changedFields, Drawer, draftOf, newDraft, type AddDraft, type AddFields } from './AddPanel'
+import { AddPanel, changedFields, Drawer, draftOf, newDraft, samePerson, type AddDraft, type AddFields } from './AddPanel'
 
 // 예약 더하기·고치기 판 (spec clinic-calendar AC-5905.2·AC-5905.6, 시안 ?s=new·phone-new·overlap-warn·off-warn).
 // 판은 draft를 받아 onDraft로 돌려주고(화면이 쥔다), [저장]은 onSave로 칸만 넘긴다(저장은 화면이 한다).
@@ -409,6 +409,7 @@ describe('AC-20401.3·AC-20401.4: changedFields — 연 때 예약과 견줘 바
     ['담당 없음', { staffId: null, staffName: null, staffMark: null }, { staffId: null, staffName: null, staffMark: null }],
     ['담당 표시만', { staffMark: '한' }, { staffId: 'ga', staffName: '한○○', staffMark: '한' }],
     ['종류', { kindId: 'inj', kindName: '주사', len: 10 }, { kindId: 'inj', kindName: '주사', len: 10 }],
+    ['종류 이름만', { kindName: '도수치료' }, { kindId: 'dosu', kindName: '도수치료' }],
     ['메모', { memo: '무릎' }, { memo: '무릎' }],
     ['메모 비우기', { memo: '' }, { memo: '' }],
   ])('AC-20401.3: %s만 바꾸면 그 묶음만 있다', (_name, change, want) => {
@@ -423,6 +424,22 @@ describe('AC-20401.3·AC-20401.4: changedFields — 연 때 예약과 견줘 바
   it('AC-20401.4: 시행자·차트번호 없는 예약도 그대로 저장하면 빈 객체다', () => {
     const bare = appt({ chart: null, staffId: null, staffName: null, staffMark: null })
     expect(changedFields(bare, { ...SAME, chart: null, staffId: null, staffName: null, staffMark: null })).toEqual({})
+  })
+})
+
+describe('AC-20401.6: samePerson — 판을 연 사이 다른 분 예약이 됐는지', () => {
+  it.each<[string, Partial<CalAppt>, boolean]>([
+    ['그대로', {}, true],
+    ['차트번호가 같으면 이름을 고쳐 적어도 같은 분', { name: '박○' }, true],
+    ['차트번호가 다르면 이름이 같아도 다른 분', { chart: '20999' }, false],
+    ['차트번호를 지워도 이름이 같으면 같은 분', { chart: null, name: ' 박○○' }, true],
+    ['차트번호가 없고 이름이 다르면 다른 분', { chart: null, name: '최○○' }, false],
+  ])('AC-20401.6: %s', (_name, now, same) => {
+    expect(samePerson(appt({}), appt(now))).toBe(same)
+  })
+
+  it('AC-20401.6: 신환에게 차트번호가 생긴 것은 같은 분이다', () => {
+    expect(samePerson(appt({ chart: null }), appt({ chart: '10457' }))).toBe(true)
   })
 })
 

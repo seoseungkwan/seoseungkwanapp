@@ -271,6 +271,17 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'matchMedia')
 })
 
+/** 다른 PC가 바꾼 db를 화면이 다시 읽게 한다(rev가 바뀜) */
+async function rereadBoard() {
+  vi.mocked(loadCalendarRev).mockResolvedValue(2)
+  const reads = vi.mocked(listAppts).mock.calls.length
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await waitFor(() => expect(vi.mocked(listAppts).mock.calls.length).toBeGreaterThan(reads))
+  await act(async () => {})
+}
+
 async function open() {
   const view = render(<CalendarScreen initialToday={TODAY} />)
   await waitFor(() => expect(document.querySelector('[data-slot-day], [aria-label="월 보기"], [aria-expanded]')).not.toBeNull())
@@ -613,9 +624,34 @@ describe('AC-5905.3 자세히 판', () => {
   it('AC-20401.4: 판을 연 사이 지워진 예약을 안 바꾸고 저장해도 화면에 되살아나지 않는다', async () => {
     const panel = await openThenMovedElsewhere()
     db.appts = db.appts.filter((a) => a.id !== 'a1')
-    vi.mocked(loadCalendarRev).mockResolvedValue(2)
+    await rereadBoard()
+    expect(screen.queryByRole('button', { name: /^10231 김○○/ })).toBeNull()
+    vi.mocked(loadCalendarRev).mockReturnValue(new Promise(() => {})) // 저장 뒤 다시 읽기가 되살아난 것을 가리지 않게
     fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^10231 김○○/ })).toBeNull())
+    expect(await screen.findByText(/^예약을 고쳤어요\./)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^10231 김○○/ })).toBeNull()
+    expect(updateAppt).not.toHaveBeenCalled()
+  })
+
+  it('AC-20401.6: 판을 연 사이 다른 분 예약이 된 것을 다시 읽었으면, 메모만 고쳐도 판의 모든 칸을 보낸다(메모가 다른 분에게 붙지 않음)', async () => {
+    const panel = await openThenMovedElsewhere()
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, name: '최○○', chart: '20999' } : a))
+    await rereadBoard()
+    fireEvent.change(within(panel).getByLabelText(/^메모/), { target: { value: '허리' } })
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(updateAppt).mock.calls[0]!.slice(1)).toEqual([
+      'a1',
+      { day: TODAY, start: 570, len: 30, name: '김○○', chart: '10231', staffId: 'ga', staffName: '한○○', staffMark: '가', kindId: 'dosu', kindName: '도수', memo: '허리' },
+    ])
+  })
+
+  it('AC-20401.6: 다른 분 예약이 됐어도 아무것도 안 고치고 저장하면 쓰지 않는다', async () => {
+    const panel = await openThenMovedElsewhere()
+    db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, name: '최○○', chart: '20999' } : a))
+    await rereadBoard()
+    fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
+    expect(await screen.findByText(/^예약을 고쳤어요\./)).toBeTruthy()
     expect(updateAppt).not.toHaveBeenCalled()
   })
 
@@ -1386,15 +1422,7 @@ describe('google-link 예약 탭', () => {
     fireEvent.click(within(dialog('예약')).getByRole('button', { name: '고치기' }))
     const panel = dialog('예약 고치기')
     db.appts = db.appts.map((a) => (a.id === 'a1' ? { ...a, start: 840 } : a))
-    if (reread) {
-      vi.mocked(loadCalendarRev).mockResolvedValue(2)
-      const reads = vi.mocked(listAppts).mock.calls.length
-      await act(async () => {
-        document.dispatchEvent(new Event('visibilitychange'))
-      })
-      await waitFor(() => expect(vi.mocked(listAppts).mock.calls.length).toBeGreaterThan(reads))
-      await act(async () => {})
-    }
+    if (reread) await rereadBoard()
     fireEvent.change(within(panel).getByLabelText(/^메모/), { target: { value: '허리' } })
     fireEvent.click(within(panel).getByRole('button', { name: '저장' }))
     await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
@@ -1812,6 +1840,16 @@ describe('AC-11316 카톡 안내', () => {
       save(panel)
       await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
       expect(updateAppt).not.toHaveBeenCalled()
+    })
+
+    it('AC-20401.6: 다른 분 예약이 된 뒤 카톡 줄만 바꿔 저장해도 판의 모든 칸을 먼저 보낸다(고른 것이 다른 분에게 붙지 않음)', async () => {
+      const panel = await openSkipped()
+      db.appts = db.appts.map((a) => (a.id === 'a4' ? { ...a, name: '최○○', chart: '20999' } : a))
+      await rereadBoard()
+      press(panel, '당일 안내 보내지 않기')
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
+      expect(vi.mocked(updateAppt).mock.calls.map((call) => call[2])).toEqual([expect.objectContaining({ name: '송○○', chart: '30117', day: '2026-11-19', start: 660, memo: '' })])
     })
 
     it('AC-11316.4: 줄을 바꾸고 저장하면 예약 저장 뒤 그대로 저장한다(확정 안내 없음)', async () => {

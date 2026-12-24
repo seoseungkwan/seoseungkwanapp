@@ -14,7 +14,7 @@ import { setFixState, skipGcalFixes } from '@/lib/storage/gcal'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { DEFAULT_CAL_SETTINGS, type CalAppt, type CalCountRow, type CalSettings } from '@/types/calendar'
 import type { GcalFix } from '@/types/gcal'
-import { AddPanel, changedFields, draftOf, newDraft, type AddDraft, type AddFields } from './AddPanel'
+import { AddPanel, changedFields, draftOf, newDraft, samePerson, type AddDraft, type AddFields } from './AddPanel'
 import { AllDayPanel } from './AllDayPanel'
 import { CalendarLegend, CalendarToolbar, dayLabel, hm, type CalView } from './CalendarToolbar'
 import { DetailPanel, type ArrivalPick, type DetailGoogle } from './DetailPanel'
@@ -445,8 +445,13 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
     if (layer?.kind !== 'add') return
     const { editId, from, appt: opened } = layer
     const before = editTarget(layer, appts, seen.current)
-    const patch = opened === null ? fields : changedFields(opened, fields) // 고치기는 바꾼 칸만(appt-keep REQ-20401)
     const talk = kakao.take() // 판이 닫히기 전에 고른 것을 꺼내 둔다(카톡 칸이 없으면 null)
+    // 고치기는 바꾼 칸만(appt-keep REQ-20401)
+    const edits = opened === null ? fields : changedFields(opened, fields)
+    const touched = Object.keys(edits).length > 0 || talk !== null
+    // 판을 연 사이 다른 분 예약이 됐으면 적은 메모 · 카톡 고른 것이 그분에게 붙지 않게 모든 칸을 보낸다(AC-20401.6)
+    const swapped = opened !== null && before !== null && !samePerson(opened, before)
+    const patch = swapped && touched ? fields : edits
     void run(async () => {
       if (editId !== null && Object.keys(patch).length === 0) {
         // 바꾼 칸이 없다: 예약은 쓰지 않고(목록도 그대로) 카톡 칸에서 고른 것만 저장한다(AC-20401.4)

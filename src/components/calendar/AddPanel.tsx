@@ -86,6 +86,11 @@ export function changedFields(opened: CalAppt, fields: AddFields): Partial<AddFi
   return Object.fromEntries(groups.flat().map((key) => [key, fields[key]]))
 }
 
+/** 두 모습이 같은 분의 예약인가(appt-keep AC-20401.6): 둘 다 차트번호가 있으면 차트번호, 아니면 이름(신환에게 차트번호가 생긴 것은 같은 분) */
+export function samePerson(a: Pick<CalAppt, 'name' | 'chart'>, b: Pick<CalAppt, 'name' | 'chart'>): boolean {
+  return a.chart !== null && b.chart !== null ? a.chart === b.chart : a.name.trim() === b.name.trim()
+}
+
 // ── 오른쪽 판 틀(예약 더하기·자세히·설정이 같이 쓴다, 시안 .drawer 460px) ──────────
 
 /** 오른쪽에서 나오는 판: 머리(제목·닫기) · 몸(스크롤) · 발(단추). Esc·바탕 누름은 닫기다. 폰은 전체 폭 */
