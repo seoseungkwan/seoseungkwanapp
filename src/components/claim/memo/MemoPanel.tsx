@@ -694,6 +694,9 @@ function Panel(props: MemoPanelProps) {
     onState: onBitState,
   })
 
+  const readBit = useRef(bit.read)
+  readBit.current = bit.read
+
   const locked = stage === 'wait' || stage === 'run'
   /** 입력 중이거나 입력을 시작하려는 중: 환자 칸 · 입력 방식을 잠근다 */
   const frozen = locked || preparing
@@ -753,6 +756,7 @@ function Panel(props: MemoPanelProps) {
         setStage('pick') // 결과 칸에서 눌렀어도 새 글이 보이는 곳으로
         setPhoneEdited(true)
         void refreshRef.current()
+        readBit.current() // 폰이 그새 비트에 넣은 글도 새로 읽는다: 여기서 고친 글이 그 글을 바꿔 넣을 수 있게. 읽는 동안은 [비트에 입력]을 누를 수 없다
         return
       }
       if (!begin.ok) {
