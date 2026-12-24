@@ -20,7 +20,8 @@ import { MemoPanel } from './MemoPanel'
 
 const db = vi.hoisted(() => ({ hospital: null as unknown, failSettings: false, reads: 0, gate: null as Promise<void> | null }))
 /** 메모 보기를 번호로 거절한다(Worker의 ok:false) */
-const memoAnswer = { fail: null as ErrorCode | null }
+type ScreenPhoneHost = NonNullable<Parameters<typeof ClaimScreen>[0]['always']>
+const memoAnswer = { fail: null as ErrorCode | null, /** 다음 입력 시작을 이 번호로 거절한다(차례로 하나씩) */ refuse: [] as string[] }
 
 /** 학습 저장 함수(claim-learn TASK-5)는 가짜다: 부른 값만 본다. 그 밖의 설정 읽기·쓰기는 진짜 함수가 아래 가짜 supabase를 쓴다 */
 const learnStore = vi.hoisted(() => ({ saveLearned: vi.fn(), revertLearned: vi.fn(), saveLearnEdit: vi.fn(), undoLearnEdit: vi.fn(), noteLearnDone: vi.fn(), dropLearnWaits: vi.fn(), saveDrugChoice: vi.fn(), applyStyleChange: vi.fn(), addLearnKinds: vi.fn() }))
@@ -83,6 +84,7 @@ function fakeWorker(screenView: ScreenView, claim: ClaimView = VIEW) {
       case 'memoView':
         return memoAnswer.fail ? { type: 'memoView', ask: m.ask, ok: false, code: memoAnswer.fail } : { type: 'memoView', ask: m.ask, ok: true, view: screenView(posted) }
       case 'buildInputBatch':
+        if (memoAnswer.refuse.length > 0) return { type: 'inputStart', run: m.run, ok: false, code: memoAnswer.refuse.shift()! }
         return { type: 'inputStart', run: m.run, ok: true, count: 2, askPc: !screenView(posted).noAsk || m.what === 'byHand' }
       default:
         return null
@@ -148,7 +150,7 @@ function bridge(over: { memos?: () => Promise<{ id: string; count: number }>; st
 const refusedStore = () => bridge({ store: (args) => (args.months ? Promise.reject(new BridgeError('E-BIT-HOSPITAL-MISMATCH')) : Promise.resolve({ id: 'copy', count: 1 })) })
 const memoCalls = (link: ReturnType<typeof bridge>) => link.stream.mock.calls.filter(([cmd]) => cmd === 'claim.memos').length
 
-async function toMemo(view: ScreenView | MemoScreenView = memoView(), link = bridge(), claim: ClaimView = VIEW, extra: { helperVersion?: string; onWorking?(working: boolean): void; reconnect?(): Promise<boolean> } = {}) {
+async function toMemo(view: ScreenView | MemoScreenView = memoView(), link = bridge(), claim: ClaimView = VIEW, extra: { helperVersion?: string; onWorking?(working: boolean): void; reconnect?(): Promise<boolean>; always?: ScreenPhoneHost } = {}) {
   const worker = fakeWorker(typeof view === 'function' ? view : () => view, claim)
   const channel = claimChannel(worker)
   const made = render(<ClaimScreen channel={channel} call={link.call as never} stream={link.stream as never} onProgress={link.onProgress as never} {...extra} />)
@@ -237,6 +239,7 @@ beforeEach(() => {
   db.reads = 0
   db.gate = null
   memoAnswer.fail = null
+  memoAnswer.refuse = []
   progress.fn = null
 })
 afterEach(() => {
@@ -1362,6 +1365,111 @@ describe('AC-018.2 저장하지 못한 글', () => {
     await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
     await user.click(await screen.findByRole('button', { name: '멈추기' }))
     expect(worker.of('loadStart').at(-1)).toMatchObject({ keepEdits: true })
+  })
+})
+
+describe('AC-19705.4 늘 연결이 켜진 PC의 [비트에 입력]', () => {
+  const PHONE_EDITED = '폰에서 고친 글이 있어 새로 불러왔어요. 확인하고 다시 눌러 주세요.'
+  const ALWAYS: ScreenPhoneHost = { host: { on: true, phase: 'up', say: null, age: null, code: null }, code: null, act: async () => undefined }
+  const stores = (worker: ReturnType<typeof fakeWorker>) => worker.of('loadPart').filter((m) => m.part === 'store').length
+  /** 입력을 시작하며 Worker에 간 것의 차례 */
+  const steps = (worker: ReturnType<typeof fakeWorker>, from: number) => worker.posted.slice(from).map((m) => m.type).filter((type) => type === 'inputPlan' || type === 'loadPart' || type === 'buildInputBatch')
+
+  it('AC-19705.4: 보내기 직전에 저장된 작업을 다시 읽는다. 달라진 것이 없으면 그대로 넣는다', async () => {
+    const { user, worker, link } = await toMemo(memoView(), bridge(), VIEW, { always: ALWAYS })
+    const from = worker.posted.length
+    const reads = link.stream.mock.calls.length
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(link.stream.mock.calls.slice(reads)).toEqual([['store.load', { months: ['2026-10'] }]])
+    expect(steps(worker, from)).toEqual(['inputPlan', 'loadPart', 'buildInputBatch'])
+    const [plan] = worker.of('inputPlan')
+    const [batch] = worker.of('buildInputBatch')
+    expect(batch).toMatchObject({ what: 'selection', planned: true })
+    expect(plan).toEqual({ type: 'inputPlan', what: batch.what, selection: batch.selection })
+    expect(screen.queryByText(PHONE_EDITED)).toBeNull()
+  })
+
+  it('AC-19705.4: 다시 읽는 동안 또 눌러도 한 번이다', async () => {
+    let open = () => {}
+    let held = false
+    const link = bridge({ store: async (args) => {
+      if (held && args.months) await new Promise<void>((resolve) => { open = resolve })
+      return { id: `store-${Math.random()}`, count: 1 }
+    } })
+    const { user, worker } = await toMemo(memoView(), link, VIEW, { always: ALWAYS })
+    held = true
+    fireEvent.click(inputButton())
+    await waitFor(() => expect(worker.of('inputPlan')).toHaveLength(1))
+    await user.click(inputButton())
+    fireEvent.click(inputButton())
+    expect(worker.of('buildInputBatch')).toHaveLength(0)
+    await act(async () => open())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(worker.of('inputPlan')).toHaveLength(1)
+    expect(worker.of('buildInputBatch')).toHaveLength(1)
+  })
+
+  it('AC-19705.4: 폰에서 고친 글이 있으면 아무도 넣지 않고 새 글을 보이며 알린다. 이 화면에서 전에 고친 글이 칸에 남아 새 글을 가리지 않는다. 다시 누르면 알림을 거두고 넣는다', async () => {
+    // 두 번째 store(달 칸)부터 폰에서 고친 글이다
+    let base = Number.POSITIVE_INFINITY
+    const view: ScreenView = (posted) => {
+      const count = posted.filter((m) => m.type === 'loadPart' && m.part === 'store').length
+      return count > base ? memoView({ targets: { ...memoView().targets, batch: [row('a', { text: '폰에서 고친 메모' }), row('b')] } }) : live(memoView())(posted)
+    }
+    const { user, worker } = await toMemo(view, bridge(), VIEW, { always: ALWAYS })
+    await openMemo(user)
+    const box = screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' })
+    fireEvent.change(box, { target: { value: '이 화면에서 고친 메모' } })
+    fireEvent.blur(box)
+    await waitFor(() => expect(worker.of('editMemo')).toHaveLength(1))
+    base = stores(worker)
+    memoAnswer.refuse = ['E-PHONE-CHANGED']
+    await user.click(inputButton())
+    const band = (await screen.findByText(PHONE_EDITED)).closest('[role="status"]')
+    expect(band).not.toBeNull()
+    expect(ourMemo()).toBe('폰에서 고친 메모')
+    expect(screen.queryByRole('status', { name: '입력 진행' })).toBeNull()
+    expect(screen.queryByText(/E-PHONE-CHANGED/)).toBeNull()
+    expect(inputButton().disabled).toBe(false)
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(screen.queryByText(PHONE_EDITED)).toBeNull()
+  })
+
+  it('AC-19705.4: 다시 읽지 못하면 넣지 않고 불러오기 오류와 [다시 불러오기]다', async () => {
+    let broken = false
+    const link = bridge({ store: () => (broken ? Promise.reject(new BridgeError('E-STORE-FAILED')) : Promise.resolve({ id: `store-${Math.random()}`, count: 1 })) })
+    const { user, worker } = await toMemo(memoView(), link, VIEW, { always: ALWAYS })
+    broken = true
+    await user.click(inputButton())
+    expect(await screen.findByText(/E-STORE-FAILED/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeTruthy()
+    expect(worker.of('buildInputBatch')).toHaveLength(0)
+    expect(inputButton().disabled).toBe(false)
+  })
+
+  it('AC-19705.4: [이어서 하기]도 같은 길이다. 달라졌으면 새 글이 보이는 메모 칸으로 돌아가 알린다', async () => {
+    const { user, worker } = await toMemo(memoView(), bridge(), VIEW, { always: ALWAYS })
+    await user.click(inputButton())
+    await done(worker, inputResult({ status: 'stopped', code: 'E-INPUT-STOPPED', left: 1 }))
+    memoAnswer.refuse = ['E-PHONE-CHANGED']
+    const from = worker.posted.length
+    await user.click(await screen.findByRole('button', { name: '이어서 하기' }))
+    expect(await screen.findByText(PHONE_EDITED)).toBeTruthy()
+    expect(steps(worker, from)).toEqual(['inputPlan', 'loadPart', 'buildInputBatch'])
+    expect(worker.of('buildInputBatch').at(-1)).toMatchObject({ what: 'resume', planned: true })
+    expect(rowNames()).toEqual(['가상환자a', '가상환자b'])
+  })
+
+  it('AC-19705.4: 늘 연결이 꺼져 있으면 지금처럼 바로 넣는다', async () => {
+    const { user, worker, link } = await toMemo(memoView(), bridge(), VIEW, { always: { ...ALWAYS, host: { ...ALWAYS.host, on: false, phase: 'off' } } })
+    const reads = link.stream.mock.calls.length
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(link.stream).toHaveBeenCalledTimes(reads)
+    expect(worker.of('inputPlan')).toHaveLength(0)
+    expect(worker.of('buildInputBatch')[0]).not.toHaveProperty('planned')
   })
 })
 

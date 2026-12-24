@@ -12,7 +12,7 @@ import {
   runClaimCheck,
   runClaimExcel,
   runClaimLoad,
-  reloadStore,
+  reloadStore, rereadStore,
   runMemoReload,
   sendMemoAutoOn,
   whileWorking,
@@ -830,6 +830,39 @@ describe('AC-19705.2 저장된 작업만 다시 읽기(specs/phone-always)', () 
   })
 })
 
+describe('AC-19705.4 저장된 작업을 다시 읽지 못한 번호(specs/phone-always)', () => {
+  const readied = () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const { stream, calls } = fakeStream(worker)
+    const load = channel.startLoad()
+    return { worker, channel, stream, calls, load }
+  }
+
+  it('AC-19705.4: 되면 null, 도우미 · Worker가 거절하면 그 번호다. 읽는 중에 도우미가 사라지면 멈춤 번호다', async () => {
+    const good = readied()
+    const ok = rereadStore(good.channel, good.stream, DAY)
+    good.calls[0].resolve('s1')
+    await tick()
+    good.worker.emit({ type: 'loadPart', part: 'store', id: 's1', load: good.load, ok: true })
+    await expect(ok).resolves.toBeNull()
+
+    for (const [code, shown] of [['E-STORE-BROKEN', 'E-STORE-BROKEN'], ['E-HELPER-MISSING', 'E-HELPER-STOPPED']]) {
+      const refused = readied()
+      const answer = rereadStore(refused.channel, refused.stream, DAY)
+      refused.calls[0].reject(code)
+      await expect(answer).resolves.toBe(shown)
+    }
+
+    const cut = readied()
+    const partial = rereadStore(cut.channel, cut.stream, DAY)
+    cut.calls[0].resolve('s1')
+    await tick()
+    cut.worker.emit({ type: 'loadPart', part: 'store', id: 's1', load: cut.load, ok: false, code: 'E-CLAIM-PARTIAL' })
+    await expect(partial).resolves.toBe('E-CLAIM-PARTIAL')
+  })
+})
+
 describe('AC-018.24·AC-016.7 비트 메모 다시 불러오기', () => {
   const readyChannel = () => {
     const worker = fakeWorker()
@@ -1105,6 +1138,25 @@ describe('AC-19112.5 · AC-19109.4 폰 이어 주기 길(specs/phone-memo design
     off()
     worker.emit({ type: 'inputPart', run: 3, from: 6, total: 7 })
     expect(parts).toHaveLength(2)
+  })
+
+  it('AC-19705.2 · AC-19705.4 묶음마다 다시 읽기(reread)와 견준 뒤 넣기(planned)를 실어 시키고, 다시 읽어 달라는 말(phoneRefresh)을 듣는다', () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const heard: number[] = []
+    const off = channel.onRefresh((run) => heard.push(run))
+    void channel.startInput(3, 'selection', SELECT, { phone: 'link-1', reread: true })
+    expect(worker.posted.at(-1)).toEqual({ type: 'buildInputBatch', run: 3, what: 'selection', selection: SELECT, phone: 'link-1', reread: true })
+    worker.emit({ type: 'phoneRefresh', run: 3 })
+    expect(heard).toEqual([3])
+    channel.tell({ type: 'phoneRefreshed', run: 3, ok: true })
+    expect(worker.posted.at(-1)).toEqual({ type: 'phoneRefreshed', run: 3, ok: true })
+    off()
+    worker.emit({ type: 'phoneRefresh', run: 3 })
+    expect(heard).toEqual([3])
+    channel.tell({ type: 'inputPlan', what: 'resume', selection: SELECT })
+    void channel.startInput(4, 'resume', SELECT, { planned: true })
+    expect(worker.posted.slice(-2)).toEqual([{ type: 'inputPlan', what: 'resume', selection: SELECT }, { type: 'buildInputBatch', run: 4, what: 'resume', selection: SELECT, planned: true }])
   })
 
   it('AC-19111.1 phoneStop은 답 없이 보낸다', () => {

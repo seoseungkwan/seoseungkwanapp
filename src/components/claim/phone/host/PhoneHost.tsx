@@ -101,6 +101,8 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
   // ── 시킨 일 ──
   const linkNow = useRef(link)
   linkNow.current = link
+  /** 이어 주는 쪽이 준비되기 전(병원 확인 · 화면 띄우기 · 짝 읽기)에 시킨 [폰 연결하기] 하나: 준비되면 한다(AC-19704.2 · AC-19706.2) */
+  const pairWaits = useRef(false)
   const talk = useRef<HostTalk | null>(null)
   const seatNow = useRef(seat)
   /** 앞 소식에 온 일이 끝난 뒤에 다음 일을 한다 */
@@ -108,12 +110,20 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
   const obey = useCallback(
     (orders: readonly HostOrder[]) =>
       runOrders(orders, {
-        pair: () => linkNow.current?.relay.connect(),
-        cancelPair: () => linkNow.current?.relay.cancel(),
+        pair: () => {
+          const now = linkNow.current
+          if (now && now.view.k !== 'none') return now.relay.connect()
+          pairWaits.current = true
+        },
+        cancelPair: () => {
+          pairWaits.current = false
+          return linkNow.current?.relay.cancel()
+        },
         unpair: (id) => linkNow.current?.relay.disconnect(id),
         stop: () => linkNow.current?.relay.stop(),
         /** 늘 연결 끄기: 이어 주기를 먼저 거두고(더 넣지 않게) 기기를 모두 끊은 뒤 이 자리만 로그아웃한다. 원장님이 평소 쓰는 크롬의 로그인은 그대로다 */
         async signOut() {
+          pairWaits.current = false
           setEnded('off')
           setLink(null)
           const { keys, server } = phoneParts()
@@ -123,6 +133,7 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
           await within(supabaseBrowser().auth.signOut({ scope: 'local' }), LEAVE_MS / 2)
         },
         close() {
+          pairWaits.current = false
           setEnded((now) => now ?? 'off')
           setLink(null)
           talk.current?.stop()
@@ -131,6 +142,12 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
       }),
     [call, ports],
   )
+
+  useEffect(() => {
+    if (!pairWaits.current || !link || link.view.k === 'none') return
+    pairWaits.current = false
+    void link.relay.connect()
+  }, [link])
 
   // ── 붙기: 창구에 붙으면 알리기 시작, 도우미가 연 것이 아니면 놓는다 ──
   const alone = useCallback(() => {
@@ -192,6 +209,7 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
     if (!hidden || door.k !== 'ok') return
     const { data } = supabaseBrowser().auth.onAuthStateChange((event) => {
       if (event !== 'SIGNED_OUT') return
+      pairWaits.current = false
       setEnded('out')
       setLink(null)
     })

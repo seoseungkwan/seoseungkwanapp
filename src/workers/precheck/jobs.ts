@@ -451,9 +451,13 @@ type InputEnd = { status: 'finished' | 'cancelled' | 'stopped'; code: string | n
 type InputRun = { run: number; ticket: number; items: InputItem[]; code: string | null; lines: InputResultLine[]; uncounted: number; placeholders: Map<string, { date: string | null; month: string }>; phone?: PhoneRun }
 /**
  * 폰 입력(specs/phone-memo design.md 4-3). queue는 아직 보내지 않은 사람(5명씩 앞에서 꺼낸다), of는 처음 승인해 넣기로 한 수(remote.of, 바뀐 사람을 빼도 그대로),
- * sent는 지금까지 보낸 수(다음 묶음의 remote.from), changed는 폰에서 본 뒤 PC에서 바뀌어 뺀 사람
+ * sent는 지금까지 보낸 수(다음 묶음의 remote.from), changed는 폰에서 본 뒤 PC에서 바뀌어 뺀 사람.
+ * reread는 늘 연결의 넣기다(specs/phone-always AC-19705.2): 둘째 묶음부터 보내기 앞에 저장된 작업을 다시 읽는다. wait = 그 답을 기다림(lost = 그사이 통로가 바뀜),
+ * learned = 묶음이 끝날 때마다 모은 지킨 학습(다시 읽으면 그 사람들이 완료라 끝에서는 셀 수 없다)
  */
-type PhoneRun = { span: PhoneSpan; queue: InputItem[]; of: number; sent: number; ends: InputEnd[]; stop: boolean; remote: { link: string; at: string; nonce: string; sig: string; all: string[] }; changed: string[] }
+type PhoneRun = { span: PhoneSpan; queue: InputItem[]; of: number; sent: number; ends: InputEnd[]; stop: boolean; remote: { link: string; at: string; nonce: string; sig: string; all: string[] }; changed: string[]; reread?: { wait: boolean; lost: boolean; learned: Learned } }
+/** 끝낸 메모에 쓰인(지킨) 학습과 반대 증거로 지울 후보 */
+type Learned = { used: string[]; drops: string[] }
 type BuiltBatch = { items: InputItem[]; code: string | null; placeholders: Map<string, { date: string | null; month: string }>; preLeft: { reason: LeftReason; row: { key: string; date: string; month: string; name: string; chart: string; text: string; inBit?: string } }[]; uncounted: number }
 
 /** 도우미 끝 JSON(helper InputOutcome.ToJson)을 읽는다. 모양이 틀리면 null: 결과를 지어내지 않는다(AC-018.21) */
@@ -494,6 +498,8 @@ export function createPrecheckJobs(deps: {
   toPort?(message: PrecheckToPort): void
   /** 오늘(한국 날짜, YYYY-MM-DD). 학습 90일 쉼(claim-memo-tune AC-9406.4)이 본다. 시험만 날을 박는다 */
   today?: () => string
+  /** store.save 한 번에 싣는 진료 수. 시험만 작게 준다 */
+  saveLimit?: number
   /** 지금 시각(ms). 저절로 맞추기 시간 재기(specs/memo-auto AC-10707.1 · .2)가 본다. 시험만 가짜 시계를 넣는다 */
   now?: () => number
 }) {
@@ -596,15 +602,19 @@ export function createPrecheckJobs(deps: {
   /** 저장해야 할 달과 그 달의 바뀐 차례. 답이 오면 그 차례까지 저장된 것이다 */
   const dirtyMonths = new Set<string>()
   const monthVersions = new Map<string, number>()
-  const savingMonths = new Map<number, { month: string; version: number }>()
+  const savingMonths = new Map<number, { month: string; version: number; /** 이 저장에 실은 진료. 없으면 달 전체다(옛 도우미) */ visits?: readonly string[] }>()
   /** 달마다 아직 저장 답을 못 받은 바뀐 진료: 내원번호 → 바뀐 차례(specs/phone-always AC-19705.1) */
   const dirtyVisits = new Map<string, Map<string, number>>()
+  /** 저장 답을 아직 못 받은 완료 표시 · 완료 풀림: 내원번호 → 달. 고친 글은 unsaved에 있다(AC-19705.4) */
+  const doneChanged = new Map<string, string>()
   /** 도우미가 진료마다 저장(visits)을 아는가. 화면이 알리고 새 통로에서 거짓으로 돌아간다(AC-19705.3) */
   let savesVisits = false
   let busySaves = 0
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
   let inputRun: InputRun | null = null
+  /** 화면에서 본 대로 보낼 것(inputPlan, specs/phone-always AC-19705.4) */
+  let seenPlan: string | null = null
   /** 폰 넣기를 준비하는(해시를 셈하는) 중: 다른 기기의 고치기가 끼면 고치기 전 글이 들어간다(AC-19120.5) */
   let phoneStarting = false
   /** 짝마다 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다. 다른 기기의 승인과 섞지 않는다(AC-19118.4) */
@@ -720,34 +730,44 @@ export function createPrecheckJobs(deps: {
     const visits = dirtyVisits.get(month) ?? new Map<string, number>()
     dirtyVisits.set(month, visits.set(visitKey, monthVersions.get(month) ?? 0))
   }
-  /** 그 차례까지 저장됐다: 그 뒤 또 바뀐 진료만 남긴다 */
-  function settleVisits(month: string, version: number) {
+  /** 실은 진료(sent, 없으면 모두)가 그 차례까지 저장됐다: 싣지 않았거나 그 뒤 또 바뀐 진료만 남긴다 */
+  function settleVisits(month: string, version: number, sent?: readonly string[]) {
     const visits = dirtyVisits.get(month) ?? new Map<string, number>()
-    for (const [key, at] of visits) {
-      if (at > version) continue
+    for (const key of sent ?? [...visits.keys()]) {
+      const at = visits.get(key)
+      if (at === undefined || at > version) continue
       visits.delete(key)
+      doneChanged.delete(key)
       unsaved.delete(key)
       extras.saved(key)
     }
     if (visits.size === 0) dirtyMonths.delete(month)
   }
-  /** store.save의 visits: 바뀐 진료만 고쳐 달라는 목록. 실을 수 없으면(옛 도우미 · 명령 표 한도 밖) 칸을 빼 달 전체를 바꾼다 */
-  function visitsOf(month: string): { visits?: string[] } {
-    const visits = savesVisits ? [...(dirtyVisits.get(month)?.keys() ?? [])] : []
-    return visits.length > 0 && visits.length <= MAX_SAVE_VISITS && visits.every((key) => key.length <= MAX_VISIT_KEY) ? { visits } : {}
-  }
+  /** 새 도우미에 실을 수 없는 진료(명령 표 한도보다 긴 번호)가 저장을 기다린다: 달 전체로 보내 다른 쪽 글을 덮지 않고, 저장하지 못했다고 알린다(AC-19705.6) */
+  const tooLong = (key: string) => savesVisits && key.length > MAX_VISIT_KEY
+  const cannotSave = () => [...dirtyVisits.values()].some((visits) => [...visits.keys()].some(tooLong))
+  const postSaveFailed = () => deps.post({ type: 'memoSave', ok: false, code: 'E-STORE-FAILED', blocked: storeBlocked })
 
   /**
    * 그 달의 store.save. 칸은 month·drafts·done뿐이다: settings·contact와 한 호출에 섞으면 파일 하나만 막혀도 호출 전체가 같은 번호로 거절된다.
    * 웹이 보내는 journal은 도우미가 저장하지 않으므로 보내지 않는다. store.load로 그 달을 받지 못했으면 보내지 않는다: 칸 전체를 바꾸므로 받지 못한 고친 메모를 덮는다(AC-018.17).
-   * 새 도우미에는 바뀐 진료 목록(visits)을 더해 그 진료만 바꾸게 한다: 청구 탭과 늘 연결이 같은 달을 함께 고쳐도 서로 덮지 않는다(specs/phone-always AC-19705.1)
+   * 새 도우미에는 바뀐 진료 목록(visits)을 더해 그 진료만 바꾸게 한다: 청구 탭과 늘 연결이 같은 달을 함께 고쳐도 서로 덮지 않는다(specs/phone-always AC-19705.1).
+   * 목록이 한도를 넘으면 앞에서부터 나눠 잇달아 보낸다. 새 도우미에는 어떤 때도 달 전체를 보내지 않는다(AC-19705.6)
    */
   function saveMonth(month: string) {
     const file = work.months.get(month)
     if (!deps.toPort || storeBlocked || !file) return
-    const ticket = nextTicket++
-    savingMonths.set(ticket, { month, version: monthVersions.get(month) ?? 0 })
-    deps.toPort({ type: 'send', ticket, cmd: 'store.save', payload: JSON.stringify({ month, drafts: Object.fromEntries(file.drafts), done: Object.fromEntries(file.done), ...visitsOf(month) }) })
+    const send = (visits?: readonly string[]) => {
+      const ticket = nextTicket++
+      savingMonths.set(ticket, { month, version: monthVersions.get(month) ?? 0, visits })
+      deps.toPort!({ type: 'send', ticket, cmd: 'store.save', payload: JSON.stringify({ month, drafts: Object.fromEntries(file.drafts), done: Object.fromEntries(file.done), visits }) })
+    }
+    if (!savesVisits) return send()
+    const changed = [...(dirtyVisits.get(month)?.keys() ?? [])]
+    const visits = changed.filter((key) => !tooLong(key))
+    const limit = deps.saveLimit ?? MAX_SAVE_VISITS
+    for (let from = 0; from < visits.length; from += limit) send(visits.slice(from, from + limit))
+    if (visits.length < changed.length) postSaveFailed()
   }
   function saveDirtyMonths() {
     for (const month of dirtyMonths) saveMonth(month)
@@ -758,6 +778,31 @@ export function createPrecheckJobs(deps: {
       saveTimer = null
       saveDirtyMonths()
     }, SAVE_AGAIN_MS)
+  }
+
+  /**
+   * 저장된 작업만 다시 읽었을 때(specs/phone-always AC-19705.4): 저장 답을 아직 못 받은 완료 표시와 완료 풀림(글을 고치지 않은 것)을 앞서 쥐고 있던 것에서 다시 얹는다.
+   * 새 [자료 불러오기]는 loadStart가 비워 지금과 같다
+   */
+  function keepDone(before: StoredWork) {
+    for (const [key, month] of doneChanged) {
+      const file = work.months.get(month)
+      const old = before.months.get(month)
+      const mark = old?.done.get(key)
+      if (!file || mark === undefined) continue
+      if (mark === false) {
+        releaseDone(key, month)
+        continue
+      }
+      work.done.add(key)
+      work.released.delete(key)
+      if (typeof mark === 'string') work.saved.set(key, work.saved.get(key) ?? mark)
+      file.done.set(key, mark)
+      const from = old?.done.get(recordKey(key))
+      if (typeof from !== 'string') continue
+      work.appendedFrom.set(key, from)
+      file.done.set(recordKey(key), from)
+    }
   }
 
   /** 받아 둔 칸에 남은 고친 글과 완료 풀림을 다시 얹는다(막힌 채 새 [자료 불러오기]를 해도 고친 메모가 남는다, AC-018.17·AC-2202.7) */
@@ -1251,7 +1296,8 @@ export function createPrecheckJobs(deps: {
     return visit && fields ? [{ visitKey: key, chart: visit.chart, name: visit.name, date: visit.date, extraOnly: true, ...fields }] : []
   }
 
-  function buildBatch(what: InputWhat, selection: InputSelection): BuiltBatch | null {
+  /** look이면 무엇을 보낼지 보기만 한다: [다시 하기] · [직접 확인했어요]가 고른 것을 바꾸지 않는다 */
+  function buildBatch(what: InputWhat, selection: InputSelection, look = false): BuiltBatch | null {
     if (!memoContext || !current || storeBlocked) return null
     const { visible } = memoContext
     const { rows, visitOf, views } = memoRows()
@@ -1278,12 +1324,12 @@ export function createPrecheckJobs(deps: {
     if (what === 'held') {
       const keys = targets.left.find((group) => group.reason === 'held')?.rows.map((row) => row.key) ?? []
       if (keys.length === 0) return null
-      for (const key of keys) held.delete(key)
+      if (!look) for (const key of keys) held.delete(key)
       return { items: plain(keys), code: targets.code, placeholders: none, preLeft: [], uncounted: 0 }
     }
     if (what === 'retry') {
       if (!lastInput || lastInput.retry.length === 0) return null
-      for (const key of lastInput.retry) held.delete(key)
+      if (!look) for (const key of lastInput.retry) held.delete(key)
       return { items: plain(lastInput.retry), code: lastInput.code, placeholders: none, preLeft: [], uncounted: 0 }
     }
     if (what === 'resume') {
@@ -1339,9 +1385,11 @@ export function createPrecheckJobs(deps: {
     const fill = () => String(++order).padStart(20, '0')
     const items: MemoItem[] = stuck.people.map((person) => {
       // 도우미는 replaces를 새 승인으로 본다: 남기면 손으로 다루던 메모가 바뀐다(AC-018.14·AC-037.6). 사본을 적지 못한 답 뒤에도 보내지 않게 [바꾸지 않기]로 적는다(AC-016.3). 붙이기도 푼다
-      approved.delete(person.key)
-      appended.delete(person.key)
-      declined.add(person.key)
+      if (!look) {
+        approved.delete(person.key)
+        appended.delete(person.key)
+        declined.add(person.key)
+      }
       const row = rowOf.get(person.key)
       const visit = visitOf.get(person.key)
       if (person.state === 'known' && row && visit) {
@@ -1417,6 +1465,7 @@ export function createPrecheckJobs(deps: {
             work.appendedFrom.set(key, from)
             work.months.get(visit.month)?.done.set(recordKey(key), from)
           }
+          doneChanged.set(key, visit.month)
           markVisit(visit.month, key)
         }
         if (!quiet) work.journal.set(key, 'done')
@@ -1479,7 +1528,8 @@ export function createPrecheckJobs(deps: {
     }
 
     viewsCache = null
-    saveDirtyMonths()
+    // 묶음 사이에 통로가 바뀐 늘 연결의 넣기는 새 도우미임을 다시 들은 뒤(storeVisits) 저장한다: 지금 보내면 달 전체라 다른 쪽 글을 덮는다(AC-19705.6)
+    if (!run.phone?.reread || savesVisits) saveDirtyMonths()
 
     // 첫 묶음 안내의 N(AC-018.22): replaces 없이 보냈는데 칸에 메모가 있던 사람, 곧 불러온 뒤에 메모가 생긴 사람뿐이다. 직접 확인 기록이 있으면 다시 눌러도 바뀌지 않아 세지 않는다(AC-037.6)
     const firstNoAsk = !wasNoAsk && end.noAsk
@@ -1540,9 +1590,16 @@ export function createPrecheckJobs(deps: {
     if (via !== 'hole' && learn && setup && shownMemo?.hasMemo && !shownMemo.typed) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, text, via === 'first')
   }
 
-  /** 화면의 buildInputBatch: 묶음 글자는 여기서 만들어 포트로 바로 보낸다(AC-004.11). 답은 inputStart 하나다 */
-  function startInput(runNumber: number, what: InputWhat, selection: InputSelection) {
+  /** 지금 누르면 보낼 것 그대로와 저마다 완료인지(AC-19705.4): 다시 읽기 앞뒤를 견준다 */
+  function planOf(what: InputWhat, selection: InputSelection): string {
+    const finished = finishedKeys()
+    return JSON.stringify((buildBatch(what, selection, true)?.items ?? []).map((item) => [item, finished.has(item.visitKey)]))
+  }
+
+  /** 화면의 buildInputBatch: 묶음 글자는 여기서 만들어 포트로 바로 보낸다(AC-004.11). 답은 inputStart 하나다. planned면 적어 둔 것(inputPlan)과 같을 때만 보낸다 */
+  function startInput(runNumber: number, what: InputWhat, selection: InputSelection, planned: boolean) {
     if (inputRun) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-BRIDGE-BUSY' })
+    if (planned && planOf(what, selection) !== seenPlan) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-PHONE-CHANGED' })
     const built = deps.toPort ? buildBatch(what, selection) : null
     if (!built || built.items.length === 0) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-HELPER-BAD-MESSAGE' })
     const ticket = nextTicket++
@@ -1569,16 +1626,24 @@ export function createPrecheckJobs(deps: {
     await completeInput(run, end)
   }
 
-  /** 끝 답 하나(폰이면 묶음 답을 합친 것)를 적고 화면에 알린다 */
-  async function completeInput(run: InputRun, end: InputEnd) {
-    inputRun = null
-    // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1).
-    // 반대 증거로 지울 후보도 같은 때에 모은다(AC-9416.1)
+  /**
+   * 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1).
+   * 반대 증거로 지울 후보도 같은 때에 모은다(AC-9416.1)
+   */
+  function learnedIn(run: InputRun, end: InputEnd): Learned {
     const sentText = new Map(run.items.flatMap((item) => (item.extraOnly ? [] : [[item.visitKey, item.memo] as const])))
     const extraOnly = new Set(run.items.flatMap((item) => (item.extraOnly ? [item.visitKey] : [])))
     const finished = end.results.filter((line) => line.result === '완료' && !extraOnly.has(line.visitKey))
-    const used = finished.flatMap((line) => keptNow(line.visitKey, sentText.get(line.visitKey)))
-    const drops = finished.flatMap((line) => counterNow(line.visitKey, sentText.get(line.visitKey)))
+    return {
+      used: finished.flatMap((line) => keptNow(line.visitKey, sentText.get(line.visitKey))),
+      drops: finished.flatMap((line) => counterNow(line.visitKey, sentText.get(line.visitKey))),
+    }
+  }
+
+  /** 끝 답 하나(폰이면 묶음 답을 합친 것)를 적고 화면에 알린다 */
+  async function completeInput(run: InputRun, end: InputEnd) {
+    inputRun = null
+    const { used, drops } = run.phone?.reread?.learned ?? learnedIn(run, end)
     const result = applyInputResults(end, run)
     postDayCounts()
     if (run.phone) phoneDone = await phoneDoneOf(run, run.phone, result)
@@ -1728,18 +1793,18 @@ export function createPrecheckJobs(deps: {
    * 폰 [넣기](AC-19109.3 · AC-19109.7): 승인 목록에 (id, c)가 그대로 있는 사람만. 그새 PC에서 바뀐 사람(c가 다름)과
    * 승인했는데 다시 만든 묶음에 없는 사람(메모를 지움 · 완료 · 확인 표시 등으로 넣을 수 없게 됨)은 까닭을 남기고 뺀다
    */
-  async function startPhoneInput(runNumber: number, link: string, selection: InputSelection) {
+  async function startPhoneInput(runNumber: number, link: string, selection: InputSelection, reread: boolean) {
     const refuse = (code: string) => deps.post({ type: 'inputStart', run: runNumber, ok: false, code })
     if (inputRun || phoneStarting) return refuse('E-BRIDGE-BUSY')
     phoneStarting = true
     try {
-      await beginPhoneInput(runNumber, link, selection, refuse)
+      await beginPhoneInput(runNumber, link, selection, reread, refuse)
     } finally {
       phoneStarting = false
     }
   }
 
-  async function beginPhoneInput(runNumber: number, link: string, selection: InputSelection, refuse: (code: string) => void) {
+  async function beginPhoneInput(runNumber: number, link: string, selection: InputSelection, reread: boolean, refuse: (code: string) => void) {
     const approval = phoneApprovals.get(link)
     phoneApprovals.delete(link)
     if (!approval || !isSelected(selection, approval.span) || !deps.toPort) return refuse('E-PHONE-SIGN')
@@ -1780,7 +1845,7 @@ export function createPrecheckJobs(deps: {
       }),
     ]
     const { at, nonce, sig, all } = approval
-    const phone: PhoneRun = { span: approval.span, queue: [...items], of: items.length, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map(({ key }) => key) }
+    const phone: PhoneRun = { span: approval.span, queue: [...items], of: items.length, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map(({ key }) => key), ...(reread ? { reread: { wait: false, lost: false, learned: { used: [], drops: [] } } } : {}) }
     const run: InputRun = { run: runNumber, ticket: -1, items, code: built.code, lines, uncounted: built.uncounted + made.dropped, placeholders: built.placeholders, phone }
     inputRun = run
     phoneDone = null
@@ -1792,12 +1857,13 @@ export function createPrecheckJobs(deps: {
 
   /**
    * 폰 묶음 하나의 답(AC-19109.4 · AC-19111.1 · AC-19111.3). 다 끝났고 번호가 없고 멈추지 않았으면 다음 묶음, 아니면 합쳐 한 번의 입력으로 적는다.
-   * 입력 기록 저장 실패(finished + E-STORE-FAILED)도 다음 묶음을 보내지 않는다
+   * 입력 기록 저장 실패(finished + E-STORE-FAILED)도 다음 묶음을 보내지 않는다.
+   * 첫 묶음이 한 명도 시작하지 못하고 비트가 바빴으면 폰에는 E-PHONE-BUSY다: 자동 승인이 켜진 채 다음 확인에 다시 보낸다(specs/phone-always AC-19705.5)
    */
   async function finishPhoneChunk(run: InputRun, phone: PhoneRun, answer: Rec, fail: (code: string) => void) {
     const unsent = () => phone.queue.length > 0
     const cut = (code: string) => {
-      if (phone.ends.length === 0) return fail(code)
+      if (phone.ends.length === 0) return fail(code === 'E-BRIDGE-BUSY' ? 'E-PHONE-BUSY' : code)
       return completeInput(run, mergeEnds([...phone.ends, cutEnd(phone, code)], false))
     }
     if (answer.ok !== true) return cut(typeof answer.code === 'string' ? answer.code : 'E-BRIDGE-REJECTED')
@@ -1807,8 +1873,31 @@ export function createPrecheckJobs(deps: {
     const end = assembled.ok ? readInputEnd(assembled.text) : null
     if (!end) return cut('E-CLAIM-PARTIAL')
     phone.ends.push(end)
-    if (end.status === 'finished' && end.code === null && !phone.stop && unsent()) return nextPhoneChunk(run, phone)
+    if (phone.reread) {
+      const { used, drops } = learnedIn(run, end)
+      phone.reread.learned.used.push(...used)
+      phone.reread.learned.drops.push(...drops)
+    }
+    if (end.status === 'finished' && end.code === null && !phone.stop && unsent()) {
+      if (!phone.reread) return nextPhoneChunk(run, phone)
+      phone.reread.wait = true
+      return deps.post({ type: 'phoneRefresh', run: run.run })
+    }
     return completeInput(run, mergeEnds(phone.ends, phone.stop && unsent(), unsent()))
+  }
+
+  /**
+   * 묶음 사이에 저장된 작업을 다시 읽었다(specs/phone-always AC-19705.2): 새 글과 승인을 견줘 다음 묶음을 보낸다.
+   * 읽지 못했거나 그사이 통로가 바뀌었으면 보내지 않고 앞 묶음까지로 멈춘다. [멈추기]가 먼저다
+   */
+  async function phoneReread(runNumber: number, ok: boolean) {
+    const run = inputRun
+    const phone = run?.phone
+    if (!run || run.run !== runNumber || !phone?.reread?.wait) return
+    phone.reread.wait = false
+    if (phone.stop) return completeInput(run, mergeEnds(phone.ends, true, true))
+    if (!ok || phone.reread.lost) return completeInput(run, mergeEnds([...phone.ends, cutEnd(phone, 'E-CLAIM-PARTIAL')], false))
+    return nextPhoneChunk(run, phone)
   }
 
   /** 폰 글 하나를 풀어(AC-19112.5) 고치기 · 승인 · 멈춤은 여기서 하고 화면에는 날짜 · 종류 · 수만 돌려준다 */
@@ -1834,7 +1923,7 @@ export function createPrecheckJobs(deps: {
         // PC가 그날(기간)을 다시 읽고 같은 글을 한 번 더 연다(AC-19118.5)
         if (!visitKey || !visit || !inRange(visit.date, range) || !memoContext || !inRange(range.from, memoContext.visible) || !inRange(range.to, memoContext.visible)) return refuse('E-PHONE-GONE')
         // 저장할 수 없으면 고치지 않는다: 고친 글이 이 화면 메모리에만 남는데 폰은 저장된 줄 안다(AC-018.17)
-        if (!deps.toPort || storeBlocked || !work.months.has(visit.month)) return refuse('E-STORE-FAILED')
+        if (!deps.toPort || storeBlocked || !work.months.has(visit.month) || tooLong(visitKey)) return refuse('E-STORE-FAILED')
         const first = nextTicket
         if (msg.memo !== undefined) editMemo(visitKey, msg.memo)
         for (const note of msg.notes ?? []) saveExtras(visitKey, extras.editNote(visitKey, note.code, note.text))
@@ -2164,8 +2253,9 @@ export function createPrecheckJobs(deps: {
           savingMonths.delete(m.ticket)
           if (m.ok === true) {
             busySaves = 0
-            settleVisits(saving.month, saving.version)
-            deps.post({ type: 'memoSave', ok: true })
+            settleVisits(saving.month, saving.version, saving.visits)
+            if (cannotSave()) postSaveFailed()
+            else deps.post({ type: 'memoSave', ok: true })
             settlePhoneEdits(m.ticket, null)
           } else {
             const code = typeof m.code === 'string' ? m.code : 'E-STORE-FAILED'
@@ -2173,7 +2263,8 @@ export function createPrecheckJobs(deps: {
             if (code === 'E-BRIDGE-BUSY') saveSoon()
             busySaves = code === 'E-BRIDGE-BUSY' ? busySaves + 1 : 0
             if (busySaves === 0 || busySaves > QUIET_SAVES) deps.post({ type: 'memoSave', ok: false, code, blocked: storeBlocked })
-            settlePhoneEdits(m.ticket, code === 'E-BRIDGE-BUSY' ? 'E-PHONE-BUSY' : code)
+            // 바빠서 못 한 저장도 원래 번호다: 고친 글이 여기 남아 곧 다시 저장되므로, 아무것도 저장하지 않은 E-PHONE-BUSY가 아니다(AC-19705.5)
+            settlePhoneEdits(m.ticket, code)
           }
           return
         }
@@ -2231,6 +2322,7 @@ export function createPrecheckJobs(deps: {
           lastInput = null
         }
         savingMonths.clear()
+        doneChanged.clear()
         dropPhoneEdits('E-STORE-FAILED') // 새로 불러오는 중이다: 저장 답은 오지 않는다. 고친 글은 PC에 남아 있어 E-PHONE-BUSY(저장 안 함)로 답하지 않는다(AC-19117.6)
         extras.reset(m.keepEdits === true)
         // 저장하지 못한 고친 메모는 메모리에만 있다. [자료 불러오기]·[멈추기]로 지우면 옛 글이 비트에 들어가고(AC-018.2) "고친 메모는 이 화면에 그대로 있어요"가 거짓이 된다(AC-018.17)
@@ -2305,8 +2397,10 @@ export function createPrecheckJobs(deps: {
           const stored = loadStore(assembled.text)
           if (stored.ok) {
             if (stored.value.work) {
+              const before = work
               work = stored.value.work
               storeBlocked = false // 달 칸이 읽혔다(AC-018.17)
+              keepDone(before)
               applyUnsaved()
               // 그 달을 읽었는데 기록이 쓰다 멈춤이 아니면 풀린 사람이다(떠나 있는 동안 끝났을 수 있다). 읽지 않은 달은 모른다
               lastUnconfirmed = lastUnconfirmed.filter((person) => !work.months.has(monthOf(person.date)) || isStuckState(work.journal.get(person.visitKey)))
@@ -2354,6 +2448,7 @@ export function createPrecheckJobs(deps: {
         work.saved.set(key, work.saved.get(key) ?? m.text)
         work.months.get(visit.month)?.done.set(key, m.text)
         copiedNow.add(key)
+        doneChanged.set(key, visit.month)
         viewsCache = null
         markVisit(visit.month, key)
         saveMonth(visit.month)
@@ -2366,6 +2461,7 @@ export function createPrecheckJobs(deps: {
         if (!visit || !finishedKeys().has(key)) return
         if (memoRows().rows.find((row) => row.key === key)?.compare === '같음') return
         releaseDone(key, visit.month)
+        doneChanged.set(key, visit.month)
         copiedNow.delete(key)
         viewsCache = null // 완료가 풀리면 학습을 다시 쓸 수 있다(claim-learn AC-9302.5)
         markVisit(visit.month, key)
@@ -2409,8 +2505,12 @@ export function createPrecheckJobs(deps: {
       } else if (m.type === 'storeBlock') {
         storeBlocked = true
       } else if (m.type === 'buildInputBatch' && isLoad(m.run) && isRecord(m.selection) && typeof m.what === 'string') {
-        if (typeof m.phone === 'string') await startPhoneInput(m.run, m.phone, m.selection as InputSelection)
-        else startInput(m.run, m.what as InputWhat, m.selection as InputSelection)
+        if (typeof m.phone === 'string') await startPhoneInput(m.run, m.phone, m.selection as InputSelection, m.reread === true)
+        else startInput(m.run, m.what as InputWhat, m.selection as InputSelection, m.planned === true)
+      } else if (m.type === 'inputPlan' && isRecord(m.selection) && typeof m.what === 'string') {
+        seenPlan = planOf(m.what as InputWhat, m.selection as InputSelection)
+      } else if (m.type === 'phoneRefreshed' && isLoad(m.run) && typeof m.ok === 'boolean') {
+        await phoneReread(m.run, m.ok)
       } else if (m.type === 'phoneOpen' && isLoad(m.ask) && isCryptoKey(m.key) && typeof m.link === 'string' && isSealed(m.sealed)) {
         await openPhone(m.ask, m.key, m.link, m.sealed)
       } else if (m.type === 'phoneSeal' && isLoad(m.ask) && isCryptoKey(m.key) && typeof m.link === 'string' && isRecord(m.what)) {
@@ -2435,7 +2535,8 @@ export function createPrecheckJobs(deps: {
     /**
      * 새 bridge-port를 받았다(design.md 6-1). 새 통로의 도우미는 새 프로세스라 묻지 않기가 꺼져 있다(AC-018.22).
      * 옛 통로로 보낸 것의 답은 오지 않는다: useBridge가 닫으면서 보낸 거절도 포트가 먼저 닫혀 닿지 않는다.
-     * 입력 묶음은 잊는다(도우미는 끝까지 하고 결과를 작업 저장에 남긴다, AC-003.7·AC-017.9). 저장 답을 못 받은 달은 저장 안 됨으로 남아 다시 보낸다
+     * 입력 묶음은 잊는다(도우미는 끝까지 하고 결과를 작업 저장에 남긴다, AC-003.7·AC-017.9). 저장 답을 못 받은 달은 저장 안 됨으로 남아 다시 보낸다.
+     * 묶음 사이에 저장된 작업을 다시 읽던 늘 연결의 넣기는 보낸 묶음이 없다: 그 답(phoneRefreshed)이 오면 앞 묶음까지로 끝낸다(AC-19705.2)
      */
     portChanged(): void {
       noAsk = false
@@ -2445,7 +2546,9 @@ export function createPrecheckJobs(deps: {
       saveTimer = null
       extras.off()
       viewsCache = null
-      inputRun = null
+      const between = inputRun?.phone?.reread
+      if (between?.wait) between.lost = true
+      else inputRun = null
       phoneApprovals.clear()
       savingCopies.clear()
       savingMonths.clear()

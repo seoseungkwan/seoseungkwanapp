@@ -142,6 +142,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
   const holds = new Map<string, Promise<void>>()
   let inputBusy = false
   const parts = new Set<(part: Extract<PrecheckToScreen, { type: 'inputPart' }>) => void>()
+  const refreshAsks = new Set<(run: number) => void>()
   const told: unknown[] = []
   let inputs: { run: number; started: (m: Extract<PrecheckToScreen, { type: 'inputStart' }>) => void; finished: (m: Extract<PrecheckToScreen, { type: 'inputDone' }>) => void; selection: unknown; options: unknown }[] = []
   let ask = 0
@@ -178,6 +179,10 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
       parts.add(fn)
       return () => void parts.delete(fn)
     },
+    onRefresh: vi.fn((fn: (run: number) => void) => {
+      refreshAsks.add(fn)
+      return () => void refreshAsks.delete(fn)
+    }),
     tell: vi.fn((message: unknown) => void told.push(message)),
     keptMemo: () => null,
     keepMemo: vi.fn(),
@@ -275,6 +280,9 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     },
     setTabPolled: (next: PollReply) => void otherPolls.set(TAB, next),
     setPolled: (next: Partial<PollReply>) => (polled = { ...polled, ...next }),
+    /** Worker가 다음 묶음 앞에 저장된 작업을 다시 읽어 달라고 한다 */
+    askRefresh: (run: number) => refreshAsks.forEach((fn) => fn(run)),
+    refreshAsks,
     part: (from: number, total: number) => parts.forEach((fn) => fn({ type: 'inputPart', run: inputs.at(-1)!.run, from, total })),
     progress: (done: number, total: number) => progress.forEach((fn) => fn({ id: 'run-1', done, total })),
   }
@@ -1535,6 +1543,40 @@ describe('AC-19702 · AC-19705.2 늘 연결로 도는 이어 주기', () => {
     await h.phoneSays({ k: 'input', day: DAY, count: 5 })
     expect(h.inputs).toHaveLength(0)
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'error', code: 'E-CLAIM-PARTIAL', about: 'input' })
+  })
+
+  it('AC-19705.2: 넣는 중에 Worker가 묶음 사이마다 부르면 저장된 작업을 다시 읽고 됐는지 답한다. 읽지 못하면 아니라고 답한다', async () => {
+    const h = await always()
+    await h.phoneSays({ k: 'input', day: DAY, count: 7 })
+    const { run, options } = h.inputs[0]
+    expect(options).toEqual({ phone: LINK, reread: true })
+    h.inputs[0].started({ type: 'inputStart', run, ok: true, count: 7, askPc: false })
+    await flush()
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+    h.askRefresh(run + 1) // 다른 입력
+    await flush()
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+    h.askRefresh(run)
+    await flush()
+    expect(h.refresh).toHaveBeenCalledTimes(2)
+    h.refresh.mockResolvedValueOnce(false)
+    h.askRefresh(run)
+    await flush()
+    h.refresh.mockRejectedValueOnce(new Error('끊김'))
+    h.askRefresh(run)
+    await flush()
+    expect(h.told).toEqual([true, false, false].map((ok) => ({ type: 'phoneRefreshed', run, ok })))
+    h.inputs[0].finished({ type: 'inputDone', run, ok: false, code: 'E-CLAIM-PARTIAL' })
+    await flush()
+    expect(h.refreshAsks.size).toBe(0)
+  })
+
+  it('AC-19705.2: 청구 탭이 도는 이어 주기는 묶음 사이에 다시 읽지 않는다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'input', day: DAY, count: 7 })
+    expect(h.inputs[0].options).toEqual({ phone: LINK })
+    expect(h.channel.onRefresh).not.toHaveBeenCalled()
   })
 
   it('AC-19705.2: 그날을 방금 비트에서 다시 읽었으면 저장된 작업을 또 읽지 않는다', async () => {

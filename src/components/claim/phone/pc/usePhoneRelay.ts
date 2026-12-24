@@ -46,7 +46,7 @@ export type RelayDeps = {
   /** 시계 하나를 만든다(가려진 탭에서도 덜 늦는 Worker 시계, tickClient) */
   makeTicks(): TickSource
   call: UseBridge['call']
-  channel: Pick<ClaimChannel, 'ask' | 'nextAsk' | 'nextRun' | 'startInput' | 'onPart' | 'tell' | 'keptMemo' | 'keepMemo' | 'inputBusy' | 'setInputBusy'>
+  channel: Pick<ClaimChannel, 'ask' | 'nextAsk' | 'nextRun' | 'startInput' | 'onPart' | 'onRefresh' | 'tell' | 'keptMemo' | 'keepMemo' | 'inputBusy' | 'setInputBusy'>
   /** 도우미 진행(지금 묶음 안에서 넣은 수) */
   onProgress?(fn: (progress: Progress) => void): () => void
   /** PC에서 사람이 청구 탭을 쓰는 중인가(입력 · 불러오기 · 비트 메모 읽기 중, AC-19107.1) */
@@ -460,7 +460,14 @@ export function createPhoneRelay(deps: RelayDeps) {
       progress(part.from, true)
     })
     const offProgress = deps.onProgress?.(({ done }) => progress(current.from + done))
-    const { started, finished } = deps.channel.startInput(number, 'selection', spanSelection(span), { phone: link })
+    // 늘 연결은 둘째 묶음부터도 보내기 직전에 저장된 작업을 다시 읽는다(AC-19705.2): 넣는 동안 청구 탭에서 고친 사람을 Worker가 뺀다
+    const offRefresh = deps.always
+      ? deps.channel.onRefresh((asked) => {
+          if (asked !== number) return
+          void Promise.resolve(deps.refresh?.()).then((ok) => ok === true, () => false).then((ok) => deps.channel.tell({ type: 'phoneRefreshed', run: number, ok }))
+        })
+      : null
+    const { started, finished } = deps.channel.startInput(number, 'selection', spanSelection(span), { phone: link, ...(deps.always ? { reread: true as const } : {}) })
     draw()
     try {
       const start = await started
@@ -477,6 +484,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       }
     } finally {
       offPart()
+      offRefresh?.()
       offProgress?.()
       deps.channel.setInputBusy(false)
       entering = false

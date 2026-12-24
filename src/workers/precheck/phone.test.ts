@@ -44,7 +44,7 @@ const chartLine = (key: string, text: string) => (data: MonthData) => {
 
 type Jobs = ReturnType<typeof createPrecheckJobs>
 type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; runs: number; ids: number; acked: Set<number> }
-type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void; /** 비트에 있는 메모: 내원번호 → 글 */ bit?: Record<string, string>; /** 불러온 기간. 없으면 DAY 하루 */ period?: typeof RANGE }
+type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void; /** 비트에 있는 메모: 내원번호 → 글 */ bit?: Record<string, string>; /** 불러온 기간. 없으면 DAY 하루 */ period?: typeof RANGE; settings?: CheckSettings }
 
 let pcKey: CryptoKey
 let phoneKey: CryptoKey
@@ -76,7 +76,7 @@ async function loadInto(made: Made, load: number, options: Options, start: { kee
   await tell(made, { type: 'loadPart', part: 'memos', id: `memos${load}`, load })
   await stream(made.jobs, `store${load}`, storeJson(options.store ?? {}))
   await tell(made, { type: 'loadPart', part: 'store', id: `store${load}`, load })
-  await tell(made, { type: 'check', check: load, load, visible: options.period ?? RANGE, settings: SETTINGS })
+  await tell(made, { type: 'check', check: load, load, visible: options.period ?? RANGE, settings: options.settings ?? SETTINGS })
 }
 /** 아직 아무것도 불러오지 않은 PC */
 function blank(): Made {
@@ -389,6 +389,28 @@ describe('AC-19108.2 폰에서 고치기', { timeout: 60_000 }, () => {
     await listOf(made)
     const answer = await phoneEdit(made, { k: 'edit', day: DAY, id: await itemId(keys[0]), memo: '폰에서 고친 글' }, { ok: false, code: 'E-STORE-FAILED' })
     expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-STORE-FAILED' } })
+  })
+
+  it('AC-19705.5 다른 쪽이 작업 파일을 쥐어 저장하지 못하면 원래 번호 E-BRIDGE-BUSY다: 고친 글이 PC에 남아, 아무것도 저장하지 않은 E-PHONE-BUSY와 가른다', async () => {
+    const { made, keys } = await readyWith(2)
+    await listOf(made)
+    const answer = await phoneEdit(made, { k: 'edit', day: DAY, id: await itemId(keys[0]), memo: '폰에서 고친 글' }, { ok: false, code: 'E-BRIDGE-BUSY' })
+    expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-BRIDGE-BUSY' } })
+    expect((await viewOf(made)).targets.batch.find((row) => row.key === keys[0])?.text).toBe('폰에서 고친 글')
+  })
+
+  it('AC-19705.6 진료 번호가 너무 길어 새 도우미에 저장할 수 없는 사람은 고치지 않고 E-STORE-FAILED', async () => {
+    const long = 'm'.repeat(65)
+    const first = (await readyWith(1)).keys[0]
+    const month = (data: MonthData) => { for (const row of [...data.s83, ...data.s83d, ...data.s47]) if (row['내원번호'] === first) row['내원번호'] = long }
+    const made = await ready({ month })
+    await tell(made, { type: 'storeVisits', on: true })
+    const list = await listOf(made)
+    const id = await itemId(long)
+    const memo = list.items.find((item) => item.id === id)!.memo
+    expect(await phoneSays(made, { k: 'edit', day: DAY, id, memo: '폰에서 고친 글' })).toMatchObject({ cmd: { k: 'edit', ok: false, code: 'E-STORE-FAILED' } })
+    expect((await viewOf(made)).targets.batch.find((row) => row.key === long)?.text).toBe(memo)
+    expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(false)
   })
 
   it('AC-19108.2 고친 것이 없으면(글이 그대로) 저장 없이 바로 성공이다', async () => {
@@ -752,6 +774,141 @@ describe('AC-19111 멈추기', { timeout: 60_000 }, () => {
     await answer(made, inputs(made)[0].ticket, doneOf(inputs(made)[0].payload.items))
     await made.jobs.fromPort({ type: 'sent', ticket: inputs(made)[1].ticket, ok: false, code: 'E-BRIDGE-DISCONNECTED' })
     expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-BRIDGE-DISCONNECTED', entered: 5 })
+  })
+})
+
+describe('AC-19705.5 비트를 다른 쪽이 쓰는 중에 온 폰 [넣기]', { timeout: 60_000 }, () => {
+  it('AC-19705.5 첫 묶음이 한 명도 시작하지 못했으면 E-PHONE-BUSY다(자동 승인이 켜진 채 다음 확인에 다시 보낸다)', async () => {
+    const { made } = await readyWith(7)
+    await phoneSays(made, approve((await listOf(made)).items))
+    const run = await pressPhone(made)
+    await made.jobs.fromPort({ type: 'sent', ticket: inputs(made)[0].ticket, ok: false, code: 'E-BRIDGE-BUSY' })
+    expect(made.posts.filter((m) => m.type === 'inputDone')).toEqual([{ type: 'inputDone', run, ok: false, code: 'E-PHONE-BUSY' }])
+    expect(inputs(made)).toHaveLength(1)
+  })
+
+  it('AC-19705.5 둘째 묶음부터의 바쁨은 지금처럼 멈춘 것으로 합친다', async () => {
+    const { made } = await readyWith(7)
+    await phoneSays(made, approve((await listOf(made)).items))
+    await pressPhone(made)
+    await answer(made, inputs(made)[0].ticket, doneOf(inputs(made)[0].payload.items))
+    await made.jobs.fromPort({ type: 'sent', ticket: inputs(made)[1].ticket, ok: false, code: 'E-BRIDGE-BUSY' })
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-BRIDGE-BUSY', entered: 5, left: 2 })
+  })
+})
+
+describe('AC-19705.2 늘 연결의 폰 넣기: 묶음마다 보내기 직전에 저장된 작업을 다시 읽는다', { timeout: 60_000 }, () => {
+  const asks = (made: Made) => made.posts.filter((m) => m.type === 'phoneRefresh')
+  /** 7명을 승인해 첫 묶음 5명을 넣은 뒤, 다시 읽어 달라고 한 데까지 */
+  async function between() {
+    const { made, keys } = await readyWith(7)
+    await tell(made, { type: 'storeVisits', on: true })
+    await phoneSays(made, approve((await listOf(made)).items))
+    const run = ++made.runs
+    await tell(made, { type: 'buildInputBatch', run, what: 'selection', selection: SELECT, phone: LINK, reread: true })
+    const [first] = inputs(made)
+    const sent = first.payload.items.map((item) => item.visitKey)
+    const rest = keys.filter((key) => !sent.includes(key))
+    // 앞 묶음이 도는 동안 온 답은 세지 않는다
+    await tell(made, { type: 'phoneRefreshed', run, ok: true })
+    expect(inputs(made)).toHaveLength(1)
+    await answer(made, first.ticket, doneOf(first.payload.items))
+    return { made, run, sent, rest }
+  }
+  /** 화면이 도우미 파일을 다시 읽어 넘긴다. 앞 묶음 사람은 도우미가 이미 기록에 적었다 */
+  async function reread(made: Made, sent: string[], work: Partial<StoreMonthJson> = {}) {
+    const done = Object.fromEntries((await viewOf(made)).targets.left.find((group) => group.reason === 'done')!.rows.map((row) => [row.key, true as const]))
+    await stream(made.jobs, 'again', storeJson({ done, journal: Object.fromEntries(sent.map((key) => [key, 'done'])), ...work }))
+    await tell(made, { type: 'loadPart', part: 'store', id: 'again', load: 1 })
+  }
+
+  it('AC-19705.2 둘째 묶음은 다시 읽은 뒤에 보내고, 그새 청구 탭에서 고친 사람은 빼고 까닭을 남긴다', async () => {
+    const { made, run, sent, rest } = await between()
+    expect(asks(made)).toEqual([{ type: 'phoneRefresh', run }])
+    expect(inputs(made)).toHaveLength(1)
+    await reread(made, sent, { drafts: { [rest[0]]: '청구 탭에서 고친 글' } })
+    await tell(made, { type: 'phoneRefreshed', run, ok: true })
+    const second = inputs(made)[1]
+    expect(second.payload.items.map((item) => item.visitKey)).toEqual([rest[1]])
+    expect(second.payload.remote).toMatchObject({ from: 5, of: 6 })
+    await answer(made, second.ticket, doneOf(second.payload.items))
+    expect(asks(made)).toHaveLength(1)
+    const result = lastDone(made)
+    expect(result).toMatchObject({ status: 'finished', entered: 6, left: 0 })
+    expect(result.skipped.find((line) => line.key === rest[0])?.reason).toBe('폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요')
+    expect(result.done.map((line) => line.key).sort()).toEqual([...sent, rest[1]].sort())
+  })
+
+  it('AC-19705.2 다시 읽지 못하면 그 묶음을 보내지 않고 앞 묶음까지로 멈춘다', async () => {
+    const { made, run } = await between()
+    await tell(made, { type: 'phoneRefreshed', run, ok: false })
+    expect(inputs(made)).toHaveLength(1)
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-CLAIM-PARTIAL', entered: 5, left: 2 })
+    expect(await pcSays(made, { k: 'done' })).toMatchObject({ k: 'done', entered: 5, stopped: true, code: 'E-CLAIM-PARTIAL', left: 2 })
+  })
+
+  it.each([true, false])('AC-19705.2 · AC-19111.1 다시 읽는 사이 [멈추기]가 오면 멈춘 것이다(읽기 %s)', async (ok) => {
+    const { made, run } = await between()
+    await tell(made, { type: 'phoneStop' })
+    await tell(made, { type: 'phoneRefreshed', run, ok })
+    expect(inputs(made)).toHaveLength(1)
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-PHONE-STOPPED', entered: 5, left: 2 })
+  })
+
+  it('AC-19705.2 · AC-19705.6 다시 읽는 사이 통로가 바뀌면 더 보내지 않고 앞 묶음까지로 끝낸다. 넣은 표시는 새 도우미임을 다시 들은 뒤에 그 진료만 저장한다', async () => {
+    const { made, run, sent } = await between()
+    made.jobs.portChanged()
+    await tell(made, { type: 'phoneRefreshed', run, ok: true })
+    expect(inputs(made)).toHaveLength(1)
+    expect(lastDone(made)).toMatchObject({ status: 'stopped', code: 'E-CLAIM-PARTIAL', entered: 5, left: 2 })
+    expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(false)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await tell(made, { type: 'storeVisits', on: true })
+      await vi.advanceTimersByTimeAsync(3000)
+    } finally {
+      vi.useRealTimers()
+    }
+    const saves = made.sent.filter((m) => m.cmd === 'store.save').map((m) => JSON.parse(m.payload) as { visits?: string[] })
+    expect(saves.map((save) => save.visits?.toSorted())).toEqual([sent.toSorted()])
+    // 다음 넣기를 막지 않는다
+    await phoneSays(made, approve((await listOf(made)).items))
+    await pressPhone(made)
+    expect(inputs(made)).toHaveLength(2)
+  })
+
+  it('AC-19705.2 · AC-9407.1 다시 읽어 앞 묶음 사람이 완료로 바뀌어도, 그 사람들이 쓴 학습은 끝난 것으로 알린다', async () => {
+    const learned = { id: 'l0000a001', name: 'LA358 · 허리', kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (가상)', after: '', when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] }, on: true, left: 3, made: '2026-11-01' }
+    const settings = { ...SETTINGS, phrases: { ...ourClinicPhrases(), learned: [learned] } } as CheckSettings
+    const batch = (await viewOf(await ready())).targets.batch.map((row) => row.key)
+    const USED = 'm41'
+    const rest = batch.filter((key) => key !== USED)
+    const others = [...rest.slice(0, 2), ...rest.slice(-4)]
+    const done = Object.fromEntries(batch.filter((key) => key !== USED && !others.includes(key)).map((key) => [key, true as const]))
+    const made = await ready({ settings, store: { done } })
+    const items = (await listOf(made)).items
+    await phoneSays(made, approve(items))
+    const run = ++made.runs
+    await tell(made, { type: 'buildInputBatch', run, what: 'selection', selection: SELECT, phone: LINK, reread: true })
+    const [first] = inputs(made)
+    const sent = first.payload.items.map((item) => item.visitKey)
+    // 학습이 쓰인 사람은 첫 묶음에 있어야 한다(아니면 이 시험이 아무것도 보지 않는다)
+    if (!sent.includes(USED)) throw new Error('학습이 쓰인 사람이 첫 묶음에 없다')
+    await answer(made, first.ticket, doneOf(first.payload.items))
+    await reread(made, sent)
+    await tell(made, { type: 'phoneRefreshed', run, ok: true })
+    const second = inputs(made)[1]
+    await answer(made, second.ticket, second.payload.items.map((item) => ({ visitKey: item.visitKey, result: '건너뜀', reason: '가상 까닭' })))
+    expect(made.posts.filter((m) => m.type === 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [learned.id] }])
+  })
+
+  it('AC-19705.2 청구 탭으로 이은 폰은 지금처럼 다시 읽지 않고 이어서 보낸다', async () => {
+    const { made } = await readyWith(7)
+    await phoneSays(made, approve((await listOf(made)).items))
+    await pressPhone(made)
+    await answer(made, inputs(made)[0].ticket, doneOf(inputs(made)[0].payload.items))
+    expect(asks(made)).toEqual([])
+    expect(inputs(made)).toHaveLength(2)
   })
 })
 

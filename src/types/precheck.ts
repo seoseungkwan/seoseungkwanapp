@@ -620,8 +620,15 @@ export type PrecheckFromScreen =
   /** 넣을 상병을 고르거나 뺀다(AC-18503.1 · AC-18503.2). 답은 memoSave다 */
   | { type: 'dxPick'; visitKey: string; code: string; on: boolean }
   | { type: 'storeBlock' }
-  /** phone이면 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo design.md 4-3). what은 'selection'뿐이다 */
-  | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection; /** 넣기를 시킨 폰 짝 id(AC-19118.4) */ phone?: string }
+  /**
+   * 늘 연결이 켜진 PC의 [비트에 입력] 앞(specs/phone-always AC-19705.4): 지금 누르면 보낼 것을 적어 둔다. 답은 없다.
+   * 화면은 저장된 작업(store)을 다시 읽은 뒤 planned로 시키고, 그새 달라졌으면 inputStart가 E-PHONE-CHANGED다
+   */
+  | { type: 'inputPlan'; what: InputWhat; selection: InputSelection }
+  /** phone이면 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo design.md 4-3). what은 'selection'뿐이다. reread(늘 연결)면 둘째 묶음부터 보내기 앞에 phoneRefresh로 저장된 작업을 다시 읽게 한다 */
+  | { type: 'buildInputBatch'; run: number; what: InputWhat; selection: InputSelection; /** 넣기를 시킨 폰 짝 id(AC-19118.4) */ phone?: string; reread?: true; /** 적어 둔 것(inputPlan)과 같을 때만 넣는다 */ planned?: true }
+  /** phoneRefresh의 답(specs/phone-always AC-19705.2): 저장된 작업을 다시 읽어 loadPart까지 끝났나 */
+  | { type: 'phoneRefreshed'; run: number; ok: boolean }
   /** 폰 글 하나를 푼다(specs/phone-memo design.md 4-1). 답 phoneOpen에는 날짜 · 종류 · 수만 있다 */
   | { type: 'phoneOpen'; ask: number; key: CryptoKey; link: string; sealed: PhoneSealed }
   /** 폰에 보낼 글을 잠근다. 목록 · 진행 · 끝은 Worker가 채운다. 답은 phoneSeal 하나다 */
@@ -682,6 +689,8 @@ export type PrecheckToScreen =
   | { type: 'inputDone'; run: number; ok: false; code: string }
   /** 폰 입력 묶음 하나를 보냈다: 진행 숫자는 from + 도우미 진행(done)이다 */
   | { type: 'inputPart'; run: number; from: number; total: number }
+  /** 늘 연결의 폰 입력(reread): 다음 묶음을 보내기 앞에 저장된 작업을 다시 읽어 달라. 화면은 phoneRefreshed로 답한다(specs/phone-always AC-19705.2) */
+  | { type: 'phoneRefresh'; run: number }
   | { type: 'phoneOpen'; ask: number; ok: true; cmd: PhoneCmd }
   | { type: 'phoneOpen'; ask: number; ok: false; code: string }
   | { type: 'phoneSeal'; ask: number; ok: true; sealed: PhoneSealed }
