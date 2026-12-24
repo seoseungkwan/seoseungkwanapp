@@ -352,6 +352,58 @@ describe('AC-19702.1 · AC-19704.2 도는 중', () => {
     expect(link.relay.stop).toHaveBeenCalledTimes(1)
   })
 
+  describe('이어 주는 쪽이 준비되기 전에 온 [폰 연결하기]', () => {
+    const NOT_YET: RelayView = { k: 'none' }
+    const order = async (...list: HostOrder[]) => {
+      orders = list
+      await settle(2000)
+    }
+
+    it('AC-19704.2 · AC-19706.2: 병원 확인 · 화면 띄우기 · 짝 읽기 앞에 시킨 [폰 연결하기]는 들고 있다가, 준비되면 한 번 한다', async () => {
+      check = { registered: false, institutionCode: null, steps: [] }
+      await open()
+      expect(screen.queryByText('청구 화면')).toBeNull()
+      await order({ k: 'pair' })
+      check = { registered: true, institutionCode: '12345678', steps: [{ name: 'find', ok: true }, { name: 'db', ok: true }, { name: 'registration', ok: true }] }
+      await settle(30_000)
+      await settled()
+      const link = await show({ view: NOT_YET })
+      expect(link.relay.connect).not.toHaveBeenCalled()
+      await act(async () => screenProps().onPhone({ ...link, view: { k: 'off', code: null } }))
+      expect(link.relay.connect).toHaveBeenCalledTimes(1)
+      await act(async () => screenProps().onPhone({ ...link, view: { k: 'wait' } }))
+      await act(async () => screenProps().onPhone({ ...link, view: ON }))
+      await settle(10_000)
+      expect(link.relay.connect).toHaveBeenCalledTimes(1)
+    })
+
+    it('AC-19704.2: 준비되기 전에 [취소]를 누르면 버린다', async () => {
+      await open()
+      const link = await show({ view: NOT_YET })
+      await order({ k: 'pair' }, { k: 'cancelPair' })
+      await act(async () => screenProps().onPhone({ ...link, view: { k: 'off', code: null } }))
+      await settle(5000)
+      expect(link.relay.connect).not.toHaveBeenCalled()
+    })
+
+    it.each<[string, () => Promise<void>]>([
+      ['늘 연결 끄기', () => order({ k: 'pair' }, { k: 'signOut' })],
+      ['닫기', () => order({ k: 'pair' }, { k: 'close' })],
+      ['로그인이 풀림', async () => {
+        await order({ k: 'pair' })
+        await act(async () => mocks.authChange?.('SIGNED_OUT'))
+      }],
+    ])('AC-19704.2 · AC-19701.5: 준비되기 전에 %s가 오면 버린다', async (_, leave) => {
+      await open()
+      const link = await show({ view: NOT_YET })
+      const { onPhone } = screenProps()
+      await leave()
+      await act(async () => onPhone({ ...link, view: { k: 'off', code: null } }))
+      await settle(5000)
+      expect(link.relay.connect).not.toHaveBeenCalled()
+    })
+  })
+
   it('AC-19704.2: 앞에 시킨 일이 끝나야 다음 소식에 온 일을 한다. 끝나지 않는 일이 있어도 10초 뒤에는 다음 일을 한다', async () => {
     await open()
     const link = await show()

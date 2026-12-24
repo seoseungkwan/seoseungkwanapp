@@ -2141,10 +2141,10 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
 
   type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; runs: number }
   const OCTOBER = { from: '2026-10-01', to: '2026-10-31' }
-  async function ready(options: { bit?: MemoRowRaw[]; store?: Partial<StoreMonthJson>; settings?: CheckSettings; visible?: { from: string; to: string }; month?: string } = {}): Promise<Made> {
+  async function ready(options: { bit?: MemoRowRaw[]; store?: Partial<StoreMonthJson>; settings?: CheckSettings; visible?: { from: string; to: string }; month?: string; /** store.save 한 번에 싣는 진료 수 */ saveLimit?: number } = {}): Promise<Made> {
     const posts: PrecheckToScreen[] = []
     const sent: PrecheckToPort[] = []
-    const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m) })
+    const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m), ...(options.saveLimit ? { saveLimit: options.saveLimit } : {}) })
     await loadInto(jobs, 'month', options.month ?? MEMO_MONTH, 1)
     await stream(jobs, 'memos', memosJson(options.bit ?? []))
     await jobs.fromScreen({ type: 'loadPart', part: 'memos', id: 'memos', load: 1 } satisfies PrecheckFromScreen)
@@ -2631,6 +2631,135 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
       await know(made, false)
       await edit(made, B.key, '셋째 글')
       expect(saves(made).at(-1)).not.toHaveProperty('visits')
+    })
+
+    it('AC-19705.6: 바뀐 진료가 한도를 넘으면 앞에서부터 나눠 보내고, 저장됐다고 답한 것만 푼다. 달 전체는 보내지 않는다', async () => {
+      const made = await ready({ saveLimit: 2 })
+      await know(made)
+      for (const visit of [A, B, C]) {
+        await edit(made, visit.key, `고친 글 ${visit.key}`)
+        for (const { ticket } of saves(made)) await failed(made, ticket)
+      }
+      made.sent.length = 0
+      made.posts.length = 0
+      await made.jobs.fromScreen({ type: 'memoSaveRetry' } satisfies PrecheckFromScreen)
+      expect(saves(made).map((m) => m.visits)).toEqual([[A.key, B.key], [C.key]])
+      await saved(made, saves(made)[0].ticket)
+      const view = await viewOf(made)
+      expect([A, B, C].map((visit) => rowOf(view, visit.key).unsaved)).toEqual([false, false, true])
+      await saved(made, saves(made)[1].ticket)
+      expect(rowOf(await viewOf(made), C.key).unsaved).toBe(false)
+    })
+
+    it('AC-19705.6: 진료 번호가 너무 길어 실을 수 없는 진료는 저장하지 못했다고 알린다. 다른 진료는 그대로 저장하고, 달 전체로 덮지 않는다', async () => {
+      const long = 'm'.repeat(65)
+      const told = () => made.posts.filter((m) => m.type === 'memoSave')
+      const made = await ready({ month: MEMO_MONTH.replaceAll(`"${A.key}"`, `"${long}"`) })
+      await know(made)
+      await edit(made, long, '긴 번호의 글')
+      expect(saves(made)).toEqual([])
+      expect(told()).toEqual([{ type: 'memoSave', ok: false, code: 'E-STORE-FAILED', blocked: false }])
+      await edit(made, B.key, '둘째 글')
+      expect(saves(made).map((m) => m.visits)).toEqual([[B.key]])
+      await saved(made, saves(made)[0].ticket)
+      expect(told().at(-1)).toEqual({ type: 'memoSave', ok: false, code: 'E-STORE-FAILED', blocked: false })
+      const view = await viewOf(made)
+      expect(rowOf(view, B.key).unsaved).toBe(false)
+      expect(rowOf(view, long)).toMatchObject({ text: '긴 번호의 글', unsaved: true })
+      // 옛 도우미는 지금처럼 달 전체다(AC-19705.3)
+      await know(made, false)
+      await made.jobs.fromScreen({ type: 'memoSaveRetry' } satisfies PrecheckFromScreen)
+      expect(saves(made).at(-1)).not.toHaveProperty('visits')
+    })
+  })
+
+  describe('AC-19705.4 늘 연결이 켜진 PC의 [비트에 입력]: 보던 글과 다시 읽은 글을 견준다', () => {
+    type What = Extract<PrecheckFromScreen, { type: 'buildInputBatch' }>['what']
+    /** 화면이 하는 차례: 지금 보낼 것을 적어 두게 하고(inputPlan) → 저장된 작업을 다시 읽고 → planned로 누른다 */
+    const pressFresh = async (made: Made, store: Partial<StoreMonthJson>, what: What = 'selection') => {
+      const run = ++made.runs
+      made.sent.length = 0
+      await made.jobs.fromScreen({ type: 'inputPlan', what, selection: SELECT } satisfies PrecheckFromScreen)
+      await stream(made.jobs, `again${run}`, storeJson(store))
+      await made.jobs.fromScreen({ type: 'loadPart', part: 'store', id: `again${run}`, load: 1 } satisfies PrecheckFromScreen)
+      await made.jobs.fromScreen({ type: 'buildInputBatch', run, what, selection: SELECT, planned: true } satisfies PrecheckFromScreen)
+      const send = sends(made, 'bit.input').at(-1)
+      return { ticket: send?.ticket ?? -1, items: send ? (JSON.parse(send.payload) as { items: Item[] }).items : null }
+    }
+    const start = (made: Made) => made.posts.filter((m) => m.type === 'inputStart').at(-1)
+    /** A·B·C만 남긴 달의 완료 표시 */
+    const doneBut = async () => {
+      const others = batchKeys(await viewOf(await ready())).filter((key) => ![A.key, B.key, C.key].includes(key))
+      return Object.fromEntries(others.map((key) => [key, true as const]))
+    }
+
+    it('AC-19705.4: 보던 글과 같으면 지금처럼 바로 넣는다. 넣지 않을 사람의 글이 바뀐 것은 막지 않는다', async () => {
+      const done = await doneBut()
+      const made = await ready({ store: { done } })
+      const { items } = await pressFresh(made, { done, drafts: { [Object.keys(done)[0]]: '이미 넣은 사람의 글' } })
+      expect(items?.map((item) => item.visitKey)).toEqual([A.key, B.key, C.key])
+      expect(start(made)).toMatchObject({ ok: true, count: 3 })
+    })
+
+    it.each<[string, (done: Record<string, true>) => Partial<StoreMonthJson>]>([
+      ['글이 바뀜', (done) => ({ done, drafts: { [B.key]: '폰에서 고친 글' } })],
+      ['완료로 바뀜', (done) => ({ done: { ...done, [B.key]: '폰에서 넣은 글' }, journal: { [B.key]: 'done' } })],
+      ['넣을 사람이 늘어남', (done) => ({ done: Object.fromEntries(Object.entries(done).slice(1)) as Record<string, true> })],
+    ])('AC-19705.4: 넣으려던 사람이 달라졌으면(%s) 아무도 넣지 않고 E-PHONE-CHANGED다. 새 글을 보고 다시 누르면 넣는다', async (_, change) => {
+      const done = await doneBut()
+      const made = await ready({ store: { done } })
+      const store = change(done)
+      expect((await pressFresh(made, store)).items).toBeNull()
+      expect(start(made)).toMatchObject({ ok: false, code: 'E-PHONE-CHANGED' })
+      const batch = (await viewOf(made)).targets.batch
+      const again = await pressFresh(made, store)
+      expect(again.items?.map(({ visitKey, memo }) => [visitKey, memo])).toEqual(batch.map((row) => [row.key, row.text]))
+    })
+
+    it('AC-19705.4: [이어서 하기]의 사람이 그새 폰에서 완료됐어도 아무도 넣지 않는다', async () => {
+      const done = await doneBut()
+      const made = await ready({ store: { done } })
+      const { ticket } = await pressFresh(made, { done })
+      await finish(made, ticket, { status: 'stopped', code: 'E-INPUT-STOPPED', results: [line(A, '완료', '입력')] })
+      const text = rowOf(await viewOf(made), B.key).text
+      expect((await pressFresh(made, { done: { ...done, [A.key]: true, [B.key]: text }, journal: { [A.key]: 'done', [B.key]: 'done' } }, 'resume')).items).toBeNull()
+      expect(start(made)).toMatchObject({ ok: false, code: 'E-PHONE-CHANGED' })
+    })
+
+    it('AC-19705.4: 특정내역 · 상병이 달라져도 넣지 않는다', async () => {
+      const done = await doneBut()
+      // 의료급여 · 비트 특정내역 줄까지 읽어 온 달이라야 두 칸이 있다
+      const made = await ready({ month: JSON.stringify({ ...JSON.parse(MEMO_MONTH), medicaid: [], lineNotes: [] }), store: { done } })
+      await made.jobs.fromScreen({ type: 'noteCodes', on: true, codes: [] } satisfies PrecheckFromScreen)
+      const store = { done, drafts: { [` dx:${B.key}`]: 'M5456' } }
+      expect((await pressFresh(made, store)).items).toBeNull()
+      expect(start(made)).toMatchObject({ ok: false, code: 'E-PHONE-CHANGED' })
+      expect((await pressFresh(made, store)).items?.find((item) => item.visitKey === B.key)).toMatchObject({ dx: ['M5456'] })
+    })
+
+    it('AC-19705.4: 저장 답을 아직 못 받은 이 화면의 글 · 복사로 한 완료는 폰에서 고친 것이 아니다', async () => {
+      const done = await doneBut()
+      const made = await ready({ store: { done } })
+      await made.jobs.fromScreen({ type: 'storeVisits', on: true } satisfies PrecheckFromScreen)
+      await made.jobs.fromScreen({ type: 'editMemo', visitKey: A.key, text: '이 화면에서 고친 글' } satisfies PrecheckFromScreen)
+      const copied = rowOf(await viewOf(made), C.key).text
+      await made.jobs.fromScreen({ type: 'memoCopied', visitKey: C.key, text: copied } satisfies PrecheckFromScreen)
+      // 완료 풀기도 같다: 파일에는 아직 완료다
+      const undone = Object.keys(done)[0]
+      await made.jobs.fromScreen({ type: 'memoUndone', visitKey: undone } satisfies PrecheckFromScreen)
+      const { items } = await pressFresh(made, { done })
+      expect(items?.map((item) => item.visitKey).toSorted()).toEqual([A.key, B.key, undone].toSorted())
+      expect(items?.find((item) => item.visitKey === A.key)?.memo).toBe('이 화면에서 고친 글')
+      expect(rowOf(await viewOf(made), C.key)).toMatchObject({ text: copied, done: true })
+    })
+
+    it('AC-19705.4: 견주기만으로는 고른 것이 바뀌지 않는다([직접 확인했어요]를 막은 뒤에도 그 사람이 [바꾸지 않기]가 되지 않는다)', async () => {
+      const done = await doneBut()
+      const made = await ready({ bit: [memoRow(A, '다른 메모')], store: { done, journal: { [A.key]: 'writing' } } })
+      expect((await pressFresh(made, { done }, 'byHand')).items).toBeNull() // 그새 풀렸다
+      expect(start(made)).toMatchObject({ ok: false, code: 'E-PHONE-CHANGED' })
+      const { items } = await pressFresh(made, { done })
+      expect(items?.map((item) => item.visitKey)).toEqual([A.key, B.key, C.key])
     })
   })
 

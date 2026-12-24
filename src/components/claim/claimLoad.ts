@@ -75,12 +75,14 @@ export type ClaimChannel = {
   nextAsk(): number
   /** 물음을 보내고 그 번호의 답을 기다린다 */
   ask<A extends Answer>(message: Asked): Promise<A>
-  /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone(넣기를 시킨 짝 id)이면 그 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo) */
-  startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: string }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
-  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick·storeVisits) */
-  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' | 'storeVisits' }>): void
+  /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone(넣기를 시킨 짝 id)이면 그 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo). reread · planned는 늘 연결(specs/phone-always AC-19705.2 · .4) */
+  startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: string; reread?: true; planned?: true }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
+  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick·storeVisits·inputPlan·phoneRefreshed) */
+  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' | 'storeVisits' | 'inputPlan' | 'phoneRefreshed' }>): void
   /** 폰 입력 묶음마다(inputPart)를 듣는다 */
   onPart(fn: (part: InputPart) => void): () => void
+  /** 폰 입력의 다음 묶음 앞에 저장된 작업을 다시 읽어 달라는 말(phoneRefresh)을 듣는다. 다 읽으면 tell로 phoneRefreshed를 보낸다 */
+  onRefresh(fn: (run: number) => void): () => void
   /** 저장 결과(memoSave)를 듣는다 */
   onSave(fn: (answer: MemoSaveAnswer) => void): () => void
   /** 입력 중인가. 입력하는 동안 떠나면 결과가 오지 않으므로 맡긴 결과를 버린다(AC-013.6) */
@@ -114,6 +116,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
   let busy = false
   const saveListeners = new Set<(answer: MemoSaveAnswer) => void>()
   const partListeners = new Set<(part: InputPart) => void>()
+  const refreshListeners = new Set<(run: number) => void>()
   /** Worker가 시작하지 못했거나 죽었다. 이 뒤의 물음에는 답이 오지 않는다 */
   let dead = false
   const waiting = new Map<string, (answer: Answer) => void>()
@@ -127,6 +130,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     }
     if (data.type === 'inputPart') {
       for (const fn of [...partListeners]) fn(data)
+      return
+    }
+    if (data.type === 'phoneRefresh') {
+      for (const fn of [...refreshListeners]) fn(data.run)
       return
     }
     const key = answerKey(data)
@@ -193,7 +200,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
         })
       const started = wait<Extract<PrecheckToScreen, { type: 'inputStart' }>>(`inputStart:${number}`)
       const finished = wait<Extract<PrecheckToScreen, { type: 'inputDone' }>>(`inputDone:${number}`)
-      if (!dead) worker.postMessage({ type: 'buildInputBatch', run: number, what, selection, ...(options?.phone ? { phone: options.phone } : {}) } satisfies PrecheckFromScreen, [])
+      if (!dead) worker.postMessage({ type: 'buildInputBatch', run: number, what, selection, ...options } satisfies PrecheckFromScreen, [])
       return { started, finished }
     },
     tell(message) {
@@ -206,6 +213,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     onPart(fn) {
       partListeners.add(fn)
       return () => void partListeners.delete(fn)
+    },
+    onRefresh(fn) {
+      refreshListeners.add(fn)
+      return () => void refreshListeners.delete(fn)
     },
     inputBusy: () => busy,
     setInputBusy(next) {
@@ -385,16 +396,21 @@ export async function pressClaimLoad(
  * 저장 답을 못 받은 고친 글은 Worker가 다시 얹는다. 읽지 못했거나 그새 새로 불러왔으면 거짓이다
  */
 export async function reloadStore(channel: ClaimChannel, stream: ClaimStream, visible: DateRange): Promise<boolean> {
+  return (await rereadStore(channel, stream, visible)) === null
+}
+/** reloadStore와 같고, 되면 null, 아니면 화면에 보일 번호다(AC-19705.4) */
+export async function rereadStore(channel: ClaimChannel, stream: ClaimStream, visible: DateRange): Promise<string | null> {
   const load = channel.lastLoad()
-  if (load === null) return false
+  if (load === null) return 'E-CLAIM-PARTIAL'
   let id: string
   try {
     ;({ id } = await stream('store.load', { months: monthsIn(visible) }))
-  } catch {
-    return false
+  } catch (error) {
+    return whileWorking(codeOf(error))
   }
   const answer = await channel.ask<Extract<Answer, { type: 'loadPart' }>>({ type: 'loadPart', part: 'store', id, load })
-  return answer.ok && channel.lastLoad() === load
+  if (!answer.ok) return answer.code
+  return channel.lastLoad() === load ? null : 'E-CLAIM-PARTIAL'
 }
 
 export type MemoReloadResult = { status: 'ok' } | { status: 'failed'; code: string } | { status: 'replaced' }

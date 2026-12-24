@@ -16,7 +16,7 @@ import { isBlankTyped, sameTyped } from '@/lib/precheck/memoCompare'
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
-import { runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer, type NotePreviewAnswer } from '../claimLoad'
+import { rereadStore, runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer, type NotePreviewAnswer } from '../claimLoad'
 import { BitMemoCard } from '../rows/BitMemoCard'
 import { ExtraBoxes, hasExtra } from '../rows/ExtraBoxes'
 import { FirstLearn, type FirstUseBand } from '../rows/FirstLearn'
@@ -67,6 +67,8 @@ const WAIT_NOTE = '[취소]를 누르거나 창을 닫거나 5분이 지나면 �
 /** 메모 표가 없어져 끝은 '환자 목록에 보여요.'다(AC-3107.1) */
 const LEAVE_NOTE = '다른 탭으로 옮겨도 입력은 PC에서 계속돼요. 결과는 끝난 뒤 [자료 불러오기]를 누르면 환자 목록에 보여요.'
 const BAND = 'flex flex-col gap-1 rounded-control bg-warning-soft px-4 py-3'
+/** 늘 연결의 이어 주는 쪽이 받은 폰 글이 화면과 달라 넣지 않았다(specs/phone-always AC-19705.4) */
+const PHONE_EDITED = '폰에서 고친 글이 있어 새로 불러왔어요. 확인하고 다시 눌러 주세요.'
 /** 저절로 학습 띠(notes '저절로 학습'): 파란 띠 · '이번만'은 회색 · 개인정보 줄은 노란 덧붙임 */
 const LEARN_BLUE = 'flex flex-wrap items-center gap-2 rounded-control bg-accent-soft px-3 py-1.5 text-small text-ink'
 /** 학습 창 [저장] 뒤 알림(시안 ?s=errors의 band ok): 초록 성공 */
@@ -110,6 +112,8 @@ export type MemoPanelProps = {
   onStoreStuck(): void
   /** [비트에 입력] 직전에 서버 설정을 다시 읽는다(design.md 6-5). 바뀌었으면 false이고 띠가 뜬다 */
   checkFresh(): Promise<boolean>
+  /** 늘 연결이 켜져 있다(specs/phone-always AC-19705.4): [비트에 입력] 직전에 저장된 작업을 다시 읽어, 화면에서 보던 글과 달라졌으면 넣지 않는다 */
+  phoneAlways?: boolean
   onLoadRange(range: DateRange): void
   onReload(): void
   onStage?(stage: InputStage): void
@@ -433,7 +437,7 @@ export function MemoPanel(props: MemoPanelProps) {
 }
 
 function Panel(props: MemoPanelProps) {
-  const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
+  const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, phoneAlways = false, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
   const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false, onHeadline, noteCodes, hiddenRules = NO_RULES } = props
   /** 체험판(specs/demo AC-14005.2): [비트에 입력]은 보이지만 눌리지 않는다. 진짜 화면에서는 늘 거짓이다 */
   const demo = useDemo()
@@ -450,7 +454,10 @@ function Panel(props: MemoPanelProps) {
   const [result, setResult] = useState<InputResultView | null>(kept.current?.result ?? null)
   const [progress, setProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 })
   const [notice, setNotice] = useState(false)
+  const [phoneEdited, setPhoneEdited] = useState(false)
   const [inputError, setInputError] = useState<string | null>(null)
+  /** 입력 오류가 저장된 작업을 다시 읽지 못한 것이다: 어느 번호든 [다시 불러오기]를 함께 보인다 */
+  const [unread, setUnread] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [dialog, setDialog] = useState(false)
   const [flash, setFlash] = useState(0)
@@ -710,23 +717,44 @@ function Panel(props: MemoPanelProps) {
       starting.current = true
       setPreparing(true)
       setNotice(false)
+      setPhoneEdited(false)
       setInputError(null)
+      setUnread(false)
       setDialog(false)
       setEditing(null)
       drafts.flushAll()
       const fresh = await checkFresh()
+      let failed: string | null = null
+      if (phoneAlways && fresh && mounted.current) {
+        // 폰은 이어 주는 쪽의 Worker로 고친다: 화면에서 보던 것을 Worker가 적어 두게 하고 도우미 파일을 다시 읽는다. 달라졌으면 startInput이 E-PHONE-CHANGED다
+        tellCodesRef.current()
+        channel.tell({ type: 'inputPlan', what, selection: selectionRef.current })
+        failed = await rereadStore(channel, stream, visible)
+      }
       starting.current = false
-      if (mounted.current && !fresh) setPreparing(false)
+      if (mounted.current && (!fresh || failed !== null)) setPreparing(false)
       if (!fresh) return // 설정이 바뀌었다: 띠가 뜨고 [다시 점검] 전까지 보내지 않는다(design.md 6-5)
       if (!mounted.current) return
+      if (failed !== null) {
+        setUnread(true)
+        setInputError(failed)
+        return
+      }
       tellCodesRef.current()
       const run = channel.nextAsk()
       channel.setInputBusy(true) // 보내는 순간부터다: 그 사이 떠나도 맡긴 결과를 버려야 한다(AC-013.6)
-      const { started, finished } = channel.startInput(run, what, selectionRef.current)
+      const { started, finished } = channel.startInput(run, what, selectionRef.current, phoneAlways ? { planned: true } : undefined)
       const begin = await started
       if (!begin.ok) channel.setInputBusy(false)
       if (!mounted.current) return
       setPreparing(false)
+      if (!begin.ok && begin.code === 'E-PHONE-CHANGED') {
+        resetSettled() // 전에 여기서 고친 글이 칸에 남아 폰에서 고친 글을 가리지 않게
+        setStage('pick') // 결과 칸에서 눌렀어도 새 글이 보이는 곳으로
+        setPhoneEdited(true)
+        void refreshRef.current()
+        return
+      }
       if (!begin.ok) {
         setInputError(whileWorking(begin.code))
         return
@@ -754,7 +782,7 @@ function Panel(props: MemoPanelProps) {
       keepMemo(end.result)
       setStage('result')
     },
-    [channel, checkFresh, demo, drafts, keepMemo],
+    [channel, checkFresh, demo, drafts, keepMemo, phoneAlways, resetSettled, stream, visible],
   )
 
   // ── 두 칸 보기: 목록 묶음과 고른 사람(AC-3101.5·AC-3101.6·AC-3101.8). 묶음·차례는 Worker가 정했고 memoSplit이 펼친다
@@ -1122,6 +1150,11 @@ function Panel(props: MemoPanelProps) {
           <span className="text-small text-ink-2">[비트에 입력]을 누르면 아래 목록 그대로 들어가요. [바꾸지 않기]를 누른 사람과 확인 표시가 남은 메모는 넣지 않아요. 끄려면 청구 창을 닫았다가 다시 여세요.</span>
         </div>
       )}
+      {phoneEdited && (
+        <div role="status" className={BAND}>
+          <span className="text-small text-ink">{PHONE_EDITED}</span>
+        </div>
+      )}
       {notice && (
         <div role="status" className="flex flex-col gap-1 rounded-control border border-line bg-surface px-4 py-3">
           <b className="text-small font-semibold text-ink">입력하지 않았어요</b>
@@ -1132,7 +1165,7 @@ function Panel(props: MemoPanelProps) {
         <div className="flex flex-col items-start gap-2">
           <ClaimError code={shownError} />
           <div className="flex flex-wrap items-center gap-2">
-            {(shownError === 'E-CLAIM-PARTIAL' || shownError === HELPER_STOPPED) && (
+            {(shownError === 'E-CLAIM-PARTIAL' || shownError === HELPER_STOPPED || unread) && (
               <button type="button" className={ds.button.primarySmall} onClick={onReload}>
                 다시 불러오기
               </button>

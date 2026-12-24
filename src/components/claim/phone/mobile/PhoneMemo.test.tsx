@@ -1630,7 +1630,7 @@ describe('REQ-19117 태블릿 두 칸', () => {
     expect(approvals(p)).toHaveLength(0)
   })
 
-  it.each(['E-STORE-FAILED', 'E-PHONE-NEED-PC', 'E-CLAIM-PARTIAL', 'E-PHONE-TOO-BIG'])('AC-19117.6 저장에 %s로 답이 온 글을 되돌리면 PC에 남았을 수 있어, 자동 승인을 끄고 다시 불러오게 한다', async (code) => {
+  it.each(['E-STORE-FAILED', 'E-BRIDGE-BUSY', 'E-PHONE-NEED-PC', 'E-CLAIM-PARTIAL', 'E-PHONE-TOO-BIG'])('AC-19117.6 · AC-19705.5 저장에 %s로 답이 온 글을 되돌리면 PC에 남았을 수 있어, 자동 승인을 끄고 다시 불러오게 한다', async (code) => {
     device(1280, 800)
     const p = await autoHome()
     await later(p, FIVE)
@@ -2320,6 +2320,27 @@ describe('AC-19706.1 웹앱을 닫아도 이어 주는 PC(always)의 답 없음 
     expect(alert.getByText(new RegExp(LOOK.replaceAll('.', '\\.')))).toBeTruthy()
     expect(alert.getByText(/고친 글은 이 화면에 그대로 있어요\./)).toBeTruthy()
     expect(screen.getByRole('alert').textContent).not.toContain('청구 탭')
+  })
+})
+
+describe('AC-19706.5 늘 연결로 이어진 폰의 넣은 결과 아래 글', () => {
+  const LEFT = '확인 필요한 사람은 PC 청구 탭에 아직 안 넣은 사람으로 남아요.'
+  const RESULT = '확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.'
+  const END: PcSay = { k: 'done', entered: 1, stopped: false, code: null, left: 0, lines: [{ id: kim.id, name: kim.name, date: DAY, reason: '차트를 열지 못함 · PC에서 확인' }] }
+
+  it('AC-19706.5 이어 주는 쪽이 넣은 결과는 PC 입력 결과에 없으므로, 아직 안 넣은 사람으로 남는다고 한다', async () => {
+    const p = await running()
+    await p.reply({ ...state(), always: true } as PcSay)
+    await p.reply(END)
+    expect(exact(LEFT)).toBeTruthy()
+    expect(screen.queryByText(RESULT)).toBeNull()
+  })
+
+  it('AC-19706.5 청구 탭으로 이은 폰은 지금 글 그대로다', async () => {
+    const p = await running()
+    await p.reply(END)
+    expect(exact(RESULT)).toBeTruthy()
+    expect(screen.queryByText(LEFT)).toBeNull()
   })
 })
 

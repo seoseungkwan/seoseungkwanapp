@@ -491,7 +491,8 @@ function Content({ view, session }: Screen) {
           <div className="flex flex-col gap-2">
             {lines.map((line) => <PhoneDoneRow key={line.id} line={line} />)}
           </div>
-          <p className={phoneUi.note}>확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.</p>
+          {/* 이어 주는 쪽이 넣은 결과는 PC 청구 탭의 입력 결과에 없다(specs/phone-always AC-19706.5) */}
+          <p className={phoneUi.note}>{view.always ? '확인 필요한 사람은 PC 청구 탭에 아직 안 넣은 사람으로 남아요.' : '확인 필요한 사람은 PC 청구 탭의 입력 결과에도 그대로 남아요.'}</p>
           <div className={phoneUi.dock}>
             <AutoRow view={view} session={session} />
             <button type="button" className={phoneUi.primary} onClick={session.home}>다른 날 넣기</button>

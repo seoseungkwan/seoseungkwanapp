@@ -1092,6 +1092,7 @@ export function ClaimScreen({
           storeStuck={storeStuck}
           onStoreStuck={onStoreStuck}
           checkFresh={checkFresh}
+          phoneAlways={alwaysOn}
           onLoadRange={(range) => {
             setPeriod(range)
             void load(range, 'memo')
