@@ -3,7 +3,7 @@ import { isYmd } from '@/lib/analytics/dates'
 import { readFill, readLink, readMonths, readStatus } from '@/lib/gsheet/reply'
 import { readCatalog, readCode, readImport, readPing } from '@/lib/gsheet/settingsReply'
 import { readLink as readRevisitLink, readPing as readRevisitPing, readStatus as readRevisitStatus } from '@/lib/revisit/reply'
-import type { BitCheckStepName, CallCommand, CommandName, HostSay, PatientCommand, PatientSendCommand, Reply } from '@/types/bridge'
+import type { BitCheckStepName, CallCommand, CommandName, HostSay, PatientCommand, PatientSendCommand, PhoneCommand, Reply } from '@/types/bridge'
 import { isClosingCodes, isClosingDay, isErpFillStarted, isErpFillState, isErpFillStopped, isErpOpened, isFoundCodes } from './closingResult'
 import commands from './commands.json'
 import { isRevenueDays } from './revenueResult'
@@ -223,15 +223,11 @@ export function checkResult(cmd: CallCommand, data: unknown): boolean {
     case 'erp.fillStop':
       return isErpFillStopped(data)
     case 'phone.pair':
-      return exactKeys(data, ['paired']) && isBool(data.paired)
     case 'phone.off':
-      return exactKeys(data, ['ok']) && data.ok === true
     case 'phone.links':
-      return isPhoneLinks(data)
     case 'phone.host':
-      return isPhoneHost(data)
     case 'phone.hostSay':
-      return exactKeys(data, ['window', 'do']) && isBool(data.window) && Array.isArray(data.do) && data.do.length <= MAX_PHONE_LINKS && data.do.every(isHostOrder)
+      return isPhoneReply(cmd, data)
     case 'bit.listPeriod':
       return isListPeriod(data)
   }
@@ -247,6 +243,22 @@ const isUtcTime = (x: unknown): boolean => typeof x === 'string' && UTC_TIME.tes
 const isLinkId = (x: unknown): boolean => typeof x === 'string' && PHONE_LINK_ID.test(x)
 /** 짝 줄의 세 칸 */
 const isLinkRow = (x: Rec): boolean => isLinkId(x.link) && typeof x.label === 'string' && x.label.length >= 1 && x.label.length <= 20 && isUtcTime(x.pairedAt)
+
+/** 폰 짝 · 늘 연결의 답(비트 도우미와 의사랑 도우미가 같다) */
+export function isPhoneReply(cmd: PhoneCommand, data: Rec): boolean {
+  switch (cmd) {
+    case 'phone.pair':
+      return exactKeys(data, ['paired']) && isBool(data.paired)
+    case 'phone.off':
+      return exactKeys(data, ['ok']) && data.ok === true
+    case 'phone.links':
+      return isPhoneLinks(data)
+    case 'phone.host':
+      return isPhoneHost(data)
+    case 'phone.hostSay':
+      return exactKeys(data, ['window', 'do']) && isBool(data.window) && Array.isArray(data.do) && data.do.length <= MAX_PHONE_LINKS && data.do.every(isHostOrder)
+  }
+}
 
 function isPhoneLinks(data: Rec): boolean {
   const links = data.links

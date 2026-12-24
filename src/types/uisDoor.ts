@@ -1,4 +1,7 @@
+import type { ArgsOf, ErpFillState, PhoneCommand, ResultOf } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
+import type { ErpWhy } from '@/types/erp'
+import type { ErpPull, ErpWarn } from '@/types/phoneMemo'
 import type { ErpUisCodesFile } from '@/types/uisPull'
 
 // 의사랑 도우미 창구의 말(spec uis-helper design.md 2절). 명령 표는 lib/bridge/uisCommands.json(C# 트레이와 같은 파일을 읽음).
@@ -25,6 +28,10 @@ export type UisCommandName =
   | 'uis.erp.auto'
   | 'uis.erp.codes'
   | 'uis.erp.codes.save'
+  | PhoneCommand
+  | UisPhoneCommand
+/** 폰이 시킨 ERP 마감(spec phone-erp-uis design.md 2절): 도우미가 연 이어 주는 쪽만 쓴다 */
+export type UisPhoneCommand = 'uis.phone.nums' | 'uis.phone.state' | 'uis.phone.sheet' | 'uis.phone.drop' | 'uis.phone.stop' | 'uis.phone.fill'
 
 /** 의사랑 통계 보고서: 일일수입통계 · 기간별처방통계 · 내원일별환자현황 · 예약환자통계 */
 export type UisReport = 'income' | 'rx' | 'visits' | 'rsv'
@@ -59,7 +66,15 @@ export type UisArgs = {
   'uis.erp.auto': UisErpAuto
   'uis.erp.codes': Record<string, never>
   'uis.erp.codes.save': { codes: ErpUisCodesFile }
-}
+  /** hospital = 쪽지에 적을 병원 이름(1~60자) */
+  'uis.phone.nums': { hospital: string } & DateRange
+  'uis.phone.state': Record<string, never>
+  'uis.phone.sheet': { id: string }
+  'uis.phone.drop': { id: string }
+  'uis.phone.stop': { id: string }
+  /** h = 도우미가 만든 쪽지 글의 SHA-256. 숫자는 싣지 않는다(AC-20005.5) */
+  'uis.phone.fill': { h: string; link: string; at: string; nonce: string; sig: string }
+} & { [C in PhoneCommand]: ArgsOf<C> }
 
 /** 환자 자료가 아닌 명령의 답 */
 export type UisReplies = {
@@ -80,7 +95,32 @@ export type UisReplies = {
   'uis.erp.window': Record<string, never>
   'uis.erp.auto': Record<string, never>
   'uis.erp.codes': { codes: ErpUisCodesFile | null }
+  'uis.phone.nums': { id: string }
+  'uis.phone.state': UisPhoneState
+  'uis.phone.sheet': UisPhoneSheet
+  'uis.phone.drop': Record<string, never>
+  'uis.phone.stop': Record<string, never>
+  'uis.phone.fill': { started: true }
+} & { [C in PhoneCommand]: ResultOf<C> }
+
+// ── 폰이 시킨 ERP 마감(집계와 번호뿐) ─────────────────────────────────────
+
+type UisPhoneSpan = { id: string; from: string; to: string }
+export type UisPhoneState = {
+  v: 1
+  /** 짝 병원 값의 앞 20자. 폰 서명 글의 병원 자리 */
+  institution: string
+  /** 코드 설정이 있나 */
+  setup: boolean
+  pull: ErpPull | null
+  /** 받아 두고 아직 채우거나 치우지 않은 것(3시간). at = 받은 때(ms) */
+  sheet: (UisPhoneSpan & { at: number }) | null
+  /** 마지막 받기가 못 끝난 까닭. 다음 받기가 시작하면 지운다 */
+  fail: (UisPhoneSpan & { at: number; code: string }) | null
+  fill: ErpFillState
 }
+/** job = 폰이 그리고 서명할 쪽지(FillJob) 글, whys = 날 × 칸 비운 까닭 */
+export type UisPhoneSheet = UisPhoneSpan & { at: number; job: string; whys: (ErpWhy | null)[][]; warns: ErpWarn[] }
 
 // ── 환자 자료 답(Worker 안에서만) ─────────────────────────────────────────
 

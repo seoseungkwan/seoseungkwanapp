@@ -1,8 +1,10 @@
 // 의사랑 도우미 창구의 말 검사(spec uis-helper design.md 2절) [환자 자료 구역]. 명령 표는 uisCommands.json, 답 모양은 types/uisDoor.ts.
 // 환자 자료 조각(data)은 글자인지만 보고 풀지 않는다. 화면으로 가는 답은 여기 적은 칸만 있는 것만 받는다(모르는 칸이 하나라도 있으면 거절)
 import { isYmd } from '@/lib/analytics/dates'
+import { isErpSpan, readErpJob, readErpPull, readErpSheet } from '@/lib/phoneMemo/messages'
 import type { UisCommandName, UisReplies, UisState } from '@/types/uisDoor'
-import { isErrorCode, isRecord } from './protocol'
+import { isErpFillState } from './closingResult'
+import { isErrorCode, isPhoneReply, isRecord } from './protocol'
 import commands from './uisCommands.json'
 
 type Entry = { patient: boolean; send?: boolean }
@@ -113,6 +115,25 @@ function isState(x: unknown): x is UisState {
 const isStoreItem = (x: unknown): boolean =>
   only(x, ['name', 'bytes', 'at']) && typeof x.name === 'string' && STORE_NAME.test(x.name) && isInt(x.bytes, 0, Number.MAX_SAFE_INTEGER) && isText(x.at, 40)
 
+// 폰이 시킨 ERP 마감(spec phone-erp-uis design.md 2절): 집계 · 날짜 · 번호뿐이다
+const INSTITUTION = /^[0-9a-f]{20}$/
+const isMs = (x: unknown) => isInt(x, 1, Number.MAX_SAFE_INTEGER)
+const isPhoneSpan = (x: Rec): boolean => typeof x.id === 'string' && PULL_ID.test(x.id) && isErpSpan(x.from, x.to) && isMs(x.at)
+
+const isPhoneState = (x: unknown): boolean =>
+  only(x, ['v', 'institution', 'setup', 'pull', 'sheet', 'fail', 'fill']) &&
+  x.v === 1 &&
+  typeof x.institution === 'string' &&
+  INSTITUTION.test(x.institution) &&
+  isBool(x.setup) &&
+  (x.pull === null || readErpPull(x.pull) !== null) &&
+  (x.sheet === null || (only(x.sheet, ['id', 'from', 'to', 'at']) && isPhoneSpan(x.sheet))) &&
+  (x.fail === null || (only(x.fail, ['id', 'from', 'to', 'at', 'code']) && isPhoneSpan(x.fail) && isErrorCode(x.fail.code))) &&
+  isErpFillState(x.fill)
+
+const isPhoneSheet = (x: unknown): boolean =>
+  only(x, ['id', 'from', 'to', 'at', 'job', 'whys', 'warns']) && isPhoneSpan(x) && readErpSheet(x) !== null && readErpJob(x.job)?.source === 'uisarang'
+
 /** 숫자 · 상태 명령의 답이 정해 둔 모양인가 */
 export function checkUisReply(cmd: UisCallCommand, x: unknown): boolean {
   switch (cmd) {
@@ -128,7 +149,20 @@ export function checkUisReply(cmd: UisCallCommand, x: unknown): boolean {
     case 'uis.store.list':
       return only(x, ['items']) && Array.isArray(x.items) && x.items.length <= 1000 && x.items.every(isStoreItem)
     case 'uis.erp.fill':
+    case 'uis.phone.fill':
       return only(x, ['started']) && x.started === true
+    case 'uis.phone.nums':
+      return only(x, ['id']) && typeof x.id === 'string' && PULL_ID.test(x.id)
+    case 'uis.phone.state':
+      return isPhoneState(x)
+    case 'uis.phone.sheet':
+      return isPhoneSheet(x)
+    case 'phone.pair':
+    case 'phone.off':
+    case 'phone.links':
+    case 'phone.host':
+    case 'phone.hostSay':
+      return isRecord(x) && isPhoneReply(cmd, x)
     case 'uis.erp.codes':
       // 속 모양은 받는 쪽(lib/erp/settings)이 읽을 때 본다
       return only(x, ['codes']) && (x.codes === null || isRecord(x.codes))

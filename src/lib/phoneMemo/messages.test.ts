@@ -268,3 +268,60 @@ describe('AC-19402.4 PC → 폰 ERP 글 모양', () => {
     expect([...ERP_REPORT_WHY]).toEqual([...REPORT_WHY])
   })
 })
+
+// 의사랑 병원의 폰 ERP(specs/phone-erp-uis design.md 4절): 도우미가 만든 쪽지 · 받는 걸음 · 받아 둔 숫자
+const UIS_ID = 'c'.repeat(32)
+const UIS_JOB = { ...JOB, source: 'uisarang' }
+const UIS_NUMS = { ...NUMS, job: JSON.stringify(UIS_JOB), whys: [[null, null], [null, 'none']], notes: [], uis: { id: UIS_ID, at: 1766400000000 } }
+const PULL = { id: UIS_ID, from: '2026-12-20', to: '2026-12-21', i: 1, of: 2, day: '2026-12-20', step: 'income' }
+const UIS_STATE = { k: 'erpState', institution: 'a'.repeat(20), hospital: '샘플정형외과의원', code: null, run: null, end: null }
+
+describe('REQ-20004 · 20005 의사랑 폰 ERP 글 모양', () => {
+  it.each([
+    [{ k: 'erpNums', from: '2026-12-20', to: '2026-12-21', kept: true }],
+    [{ k: 'erpDrop', id: UIS_ID }],
+    [{ k: 'erpStop', id: UIS_ID }],
+  ])('AC-20004.5 폰 → PC %j을 그대로 읽는다', (value) => {
+    expect(readPhoneAsk(value)).toEqual(value)
+  })
+
+  it.each([
+    [{ k: 'erpNums', from: '2026-12-20', to: '2026-12-21', kept: false }],
+    [{ k: 'erpDrop' }],
+    [{ k: 'erpDrop', id: '' }],
+    [{ k: 'erpDrop', id: UIS_ID, now: true }],
+  ])('AC-20004.5 틀린 폰 글 %j는 null이다', (value) => {
+    expect(readPhoneAsk(value)).toBeNull()
+  })
+
+  it.each([
+    [{ ...UIS_STATE, uis: { pull: null, ready: null } }],
+    [{ ...UIS_STATE, uis: { pull: PULL, ready: null } }],
+    [{ ...UIS_STATE, uis: { pull: null, ready: { id: UIS_ID, from: '2026-12-20', to: '2026-12-21' } } }],
+    [{ k: 'erpPull', pull: PULL }],
+    [{ k: 'erpPull', pull: { ...PULL, step: 'wait' } }],
+    [UIS_NUMS],
+  ])('AC-20004.2 · AC-20005.2 PC → 폰 %#번째 모양을 그대로 읽는다', (value) => {
+    expect(readPcSay(value)).toEqual(value)
+  })
+
+  it.each([
+    ['상태의 모르는 칸', { ...UIS_STATE, uis: { pull: null, ready: null, name: '김민수' } }],
+    ['상태의 빠진 칸', { ...UIS_STATE, uis: { pull: null } }],
+    ['모르는 걸음', { k: 'erpPull', pull: { ...PULL, step: 'patients' } }],
+    ['0일째', { k: 'erpPull', pull: { ...PULL, i: 0 } }],
+    ['모두보다 큰 날', { k: 'erpPull', pull: { ...PULL, i: 3 } }],
+    ['기간 밖 날', { k: 'erpPull', pull: { ...PULL, day: '2026-12-22' } }],
+    ['32일', { k: 'erpPull', pull: { ...PULL, from: '2026-11-30', to: '2026-12-31' } }],
+    ['이름표가 붙은 비트 쪽지', { ...UIS_NUMS, job: JSON.stringify(JOB) }],
+    ['받은 때 없음', { ...UIS_NUMS, uis: { id: UIS_ID } }],
+    ['다른 종류의 쪽지', { ...UIS_NUMS, job: JSON.stringify({ ...JOB, source: 'excel' }) }],
+  ])('AC-20004.2 · AC-20005.2 틀린 모양(%s)은 null이다', (_, value) => {
+    expect(readPcSay(value)).toBeNull()
+  })
+
+  it('AC-20007.2 비트 병원의 글은 지금 모양 그대로다: uis 칸이 생기지 않는다', () => {
+    expect(Object.keys(readPcSay({ ...UIS_STATE, institution: '12345678' })!)).not.toContain('uis')
+    expect(Object.keys(readPcSay(NUMS)!)).not.toContain('uis')
+  })
+})

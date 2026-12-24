@@ -23,6 +23,8 @@ export type UisDoor = {
   version(): string | null
   call<C extends UisCallCommand>(cmd: C, args: UisArgs[C]): Promise<UisReplies[C]>
   saveCodes(codes: ErpUisCodesFile): Promise<{ saved: true }>
+  /** 병원 확인(clinic: null로 연 통로만): 이 PC와 짝인 병원이면 끝나고, 아니면 번호로 거절된다. 통로는 그대로다. 다시 붙으면 다시 불러야 한다 */
+  pair(clinic: string): Promise<void>
   /** Worker에 포트를 하나 준다({type:'uis-port'}). 돌려준 함수로 뗀다 */
   attach(worker: UisWorkerLike): () => void
   close(): void
@@ -79,9 +81,10 @@ function startState(direct: DirectPermission | null, allowPrompt: boolean): UisD
 export function connectUis(deps: {
   /**
    * 병원 짝 값(uisDoor.ts uisPairOf). 조용한 쪽은 로그인이 없어 병원을 모르므로 함수를 준다(AC-18118.2):
-   * hello 뒤 도우미에서 올리기 열쇠를 받아 넘기면 짝 값(모르면 null)을 준다. 열쇠가 없거나 null이면 other-clinic으로 끝난다
+   * hello 뒤 도우미에서 올리기 열쇠를 받아 넘기면 짝 값(모르면 null)을 준다. 열쇠가 없거나 null이면 other-clinic으로 끝난다.
+   * null = 폰을 이어 주는 쪽(spec phone-erp-uis design.md 5절): hello만 하고 ready이고, 로그인을 안 뒤 pair로 병원을 확인한다
    */
-  clinic: string | ((key: string) => Promise<string | null>)
+  clinic: string | ((key: string) => Promise<string | null>) | null
   /** 크롬 허용 상태. 물을 길이 없는 브라우저면 null(붙지 않는다) */
   direct: DirectPermission | null
   /** 크롬이 허용을 묻게 해도 되나(사용자가 단추를 눌렀을 때만 참, AC-18107.4) */
@@ -168,19 +171,24 @@ export function connectUis(deps: {
     post('uis.pair', { clinic }, {
       result(data) {
         if (!isUisPaired(data)) return false
-        wasReady = true
-        tries = 0
-        busyTries = 0
-        setState('ready')
+        linked()
         return true
       },
       fail: shakeFailed,
     })
   }
 
+  function linked() {
+    wasReady = true
+    tries = 0
+    busyTries = 0
+    setState('ready')
+  }
+
   /** 짝 값을 알아 와 짝짓기. 답을 기다리는 사이 통로가 바뀌었으면 그만둔다 */
   function identify() {
     const { clinic } = deps
+    if (clinic === null) return linked()
     if (typeof clinic === 'string') return pair(clinic)
     const mine = socket
     post('uis.key', { key: 'read' }, {
@@ -357,6 +365,7 @@ export function connectUis(deps: {
       if (uisReplyKind(cmd) !== 'call' || !isRecord(args)) return Promise.reject(new BridgeError(REJECTED))
       return request(cmd, args, (data) => checkUisReply(cmd, data))
     },
+    pair: (clinic) => (deps.clinic === null ? request('uis.pair', { clinic }, isUisPaired).then(() => undefined) : Promise.reject(new BridgeError(REJECTED))),
     saveCodes: (codes) => request('uis.erp.codes.save', { payload: JSON.stringify({ codes }) }, isUisSaved),
     attach(worker) {
       const channel = new MessageChannel()

@@ -7,7 +7,7 @@ import { readFillJob, type FillJob } from '@/lib/erp/fillJob'
 import { cleanDxCode, isNoteCode } from '@/lib/precheck/extras'
 import type { ChartLine, ExtraNote, ExtraPick, VisitDxLine, VisitExtra } from '@/types/precheck'
 import type { ErpWhy } from '@/types/erp'
-import { ERP_REPORT_STATUS, ERP_REPORT_WHY, ERP_STEPS, type ErpEnd, type ErpReport, type ErpRun, type ErpWarn, type PcSay, type PhoneAbout, type PhoneAsk, type PhoneCounts, type PhoneDoneLine, type PhoneItem, type PhoneNoteEdit, type PhoneOld, type PhonePeriod, type PhonePickEdit, type PhoneRx, type PhoneSpan } from '@/types/phoneMemo'
+import { ERP_PULL_STEPS, ERP_REPORT_STATUS, ERP_REPORT_WHY, ERP_STEPS, type ErpEnd, type ErpPull, type ErpReport, type ErpRun, type ErpWarn, type PcSay, type PhoneAbout, type PhoneAsk, type PhoneCounts, type PhoneDoneLine, type PhoneItem, type PhoneNoteEdit, type PhoneOld, type PhonePeriod, type PhonePickEdit, type PhoneRx, type PhoneSpan } from '@/types/phoneMemo'
 
 /** 한 목록 사람 수 · 승인 목록 수 한도(도우미 명령 표 remote.all과 같다) */
 export const MAX_ITEMS = 500
@@ -98,8 +98,10 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
       return onlyKeys(x, ['k']) ? { k: 'erp' } : null
     case 'erpStop':
       return onlyKeys(x, ['k', 'id']) && isJobId(x.id) ? { k: 'erpStop', id: x.id } : null
+    case 'erpDrop':
+      return onlyKeys(x, ['k', 'id']) && isJobId(x.id) ? { k: 'erpDrop', id: x.id } : null
     case 'erpNums':
-      return onlyKeys(x, ['k', 'from', 'to']) && isErpSpan(x.from, x.to) ? { k: 'erpNums', from: x.from as string, to: x.to as string } : null
+      return onlyKeys(x, ['k', 'from', 'to', 'kept']) && isErpSpan(x.from, x.to) && (x.kept === undefined || x.kept === true) ? { k: 'erpNums', from: x.from as string, to: x.to as string, ...(x.kept ? { kept: true as const } : {}) } : null
     case 'erpFill':
       return onlyKeys(x, ['k', 'h', 'at', 'nonce', 'sig']) && isId(x.h) && typeof x.at === 'string' && AT.test(x.at) && typeof x.nonce === 'string' && NONCE.test(x.nonce) && typeof x.sig === 'string' && SIG.test(x.sig)
         ? { k: 'erpFill', h: x.h, at: x.at, nonce: x.nonce, sig: x.sig }
@@ -191,7 +193,24 @@ export function readErpEnd(x: unknown): ErpEnd | null {
   return { id: x.id, at: x.at, from: x.from as string, to: x.to as string, days: x.days, blank: x.blank, report }
 }
 
-/** 폰이 그리고 서명할 쪽지 글: 비트 쪽지 · 31일까지. 아니면 null */
+/** 의사랑에서 받는 중 하나. 도우미 답(uis.phone.state)을 볼 때도 쓴다 */
+export function readErpPull(x: unknown): ErpPull | null {
+  if (!isObj(x) || !onlyKeys(x, ['id', 'from', 'to', 'i', 'of', 'day', 'step']) || !isJobId(x.id) || !isErpSpan(x.from, x.to) || !oneOf(ERP_PULL_STEPS, x.step)) return null
+  if (!isCount(x.i) || !isCount(x.of) || x.i < 1 || x.i > x.of || x.of > MAX_ERP_DAYS || !isDay(x.day) || x.day < (x.from as string) || x.day > (x.to as string)) return null
+  return { id: x.id, from: x.from as string, to: x.to as string, i: x.i, of: x.of, day: x.day, step: x.step }
+}
+
+type UisNow = NonNullable<Extract<PcSay, { k: 'erpState' }>['uis']>
+function uisNow(x: unknown): UisNow | null {
+  if (!isObj(x) || !onlyKeys(x, ['pull', 'ready'])) return null
+  const pull = x.pull === null ? null : readErpPull(x.pull)
+  if (x.pull !== null && pull === null) return null
+  if (x.ready === null) return { pull, ready: null }
+  const ready = x.ready
+  return isObj(ready) && onlyKeys(ready, ['id', 'from', 'to']) && isJobId(ready.id) && isErpSpan(ready.from, ready.to) ? { pull, ready: { id: ready.id, from: ready.from as string, to: ready.to as string } } : null
+}
+
+/** 폰이 그리고 서명할 쪽지 글: 비트나 의사랑 쪽지 · 31일까지. 아니면 null */
 export function readErpJob(text: unknown): FillJob | null {
   if (!isText(text, MAX_ERP_JOB)) return null
   let raw: unknown
@@ -201,13 +220,15 @@ export function readErpJob(text: unknown): FillJob | null {
     return null
   }
   const job = readFillJob(raw)
-  return job && job.source === 'bit' && isErpSpan(job.days[0].date, job.days[job.days.length - 1].date) ? job : null
+  return job && isErpSpan(job.days[0].date, job.days[job.days.length - 1].date) ? job : null
 }
 
 const ERP_WHYS: readonly ErpWhy[] = ['unpicked', 'unknown', 'missing', 'none', 'direct']
 
-function erpNums(x: Obj): PcSay | null {
-  if (!onlyKeys(x, ['k', 'from', 'to', 'job', 'whys', 'warns', 'notes']) || !isErpSpan(x.from, x.to)) return null
+export type ErpSheet = { from: string; to: string; job: string; whys: (ErpWhy | null)[][]; warns: ErpWarn[] }
+/** 기간 · 쪽지 글 · 비운 까닭 · 확인할 것이 서로 맞는가. 의사랑 도우미 답(uis.phone.sheet)을 볼 때도 쓴다 */
+export function readErpSheet(x: Record<string, unknown>): ErpSheet | null {
+  if (!isErpSpan(x.from, x.to)) return null
   const [from, to] = [x.from as string, x.to as string]
   const job = readErpJob(x.job)
   if (!job || job.days.some(({ date }) => date < from || date > to) || !Array.isArray(x.whys) || x.whys.length !== job.days.length) return null
@@ -220,8 +241,18 @@ function erpNums(x: Obj): PcSay | null {
   }
   const dates = new Set(job.days.map((day) => day.date))
   const warns = list(x.warns, (w): ErpWarn | null => (isObj(w) && onlyKeys(w, ['date', 'text']) && typeof w.date === 'string' && dates.has(w.date) && isText(w.text, 500) ? { date: w.date, text: w.text } : null))
+  return warns && { from, to, job: x.job as string, whys, warns }
+}
+
+function erpNums(x: Obj): PcSay | null {
+  if (!onlyKeys(x, ['k', 'from', 'to', 'job', 'whys', 'warns', 'notes', 'uis'])) return null
+  const { uis } = x
+  if (uis !== undefined && !(isObj(uis) && onlyKeys(uis, ['id', 'at']) && isJobId(uis.id) && isMs(uis.at))) return null
+  const sheet = readErpSheet(x)
+  // 의사랑 쪽지에는 받기 이름표가 늘 붙고, 비트 쪽지에는 붙지 않는다
+  if (sheet && (readErpJob(sheet.job)?.source === 'uisarang') !== (uis !== undefined)) return null
   const notes = list(x.notes, (note) => (isText(note, 500) ? note : null), 50)
-  return warns && notes && { k: 'erpNums', from, to, job: x.job as string, whys, warns, notes }
+  return sheet && notes && { k: 'erpNums', ...sheet, notes, ...(uis === undefined ? {} : { uis: { id: uis.id as string, at: uis.at as number } }) }
 }
 
 export function readPcSay(x: unknown): PcSay | null {
@@ -259,11 +290,17 @@ export function readPcSay(x: unknown): PcSay | null {
     case 'bye':
       return onlyKeys(x, ['k', 'always']) && x.always === true ? { k: 'bye', always: true } : null
     case 'erpState': {
-      if (!onlyKeys(x, ['k', 'institution', 'hospital', 'code', 'run', 'end']) || !isText(x.institution, 20) || !isText(x.hospital, 60) || !(x.code === null || isPhoneCode(x.code))) return null
+      if (!onlyKeys(x, ['k', 'institution', 'hospital', 'code', 'run', 'end', 'uis']) || !isText(x.institution, 20) || !isText(x.hospital, 60) || !(x.code === null || isPhoneCode(x.code))) return null
       const run = x.run === null ? null : readErpRun(x.run)
       const end = x.end === null ? null : readErpEnd(x.end)
       if ((x.run !== null && run === null) || (x.end !== null && end === null)) return null
-      return { k: 'erpState', institution: x.institution, hospital: x.hospital, code: x.code, run, end }
+      const uis = x.uis === undefined ? undefined : uisNow(x.uis)
+      if (uis === null) return null
+      return { k: 'erpState', institution: x.institution, hospital: x.hospital, code: x.code, run, end, ...(uis ? { uis } : {}) }
+    }
+    case 'erpPull': {
+      const pull = onlyKeys(x, ['k', 'pull']) ? readErpPull(x.pull) : null
+      return pull && { k: 'erpPull', pull }
     }
     case 'erpNums':
       return erpNums(x)

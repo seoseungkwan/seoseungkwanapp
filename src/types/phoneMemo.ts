@@ -74,6 +74,11 @@ export type ErpReport = {
 }
 /** 끝. at = 끝난 때(ms), blank = 채울 날들의 빈칸 수, report null = 결과 모름(ERP 창이 닫힘 등) */
 export type ErpEnd = { id: string; at: number; from: string; to: string; days: number; blank: number; report: ErpReport | null }
+/** 의사랑 병원: 도우미가 숫자를 받는 걸음(specs/phone-erp-uis). wait = 직원이 PC를 쓰는 중이라 기다림, 나머지는 받는 차례(매출 · 치료와 처방 · 환자 수 · 예약) */
+export const ERP_PULL_STEPS = ['wait', 'income', 'rx', 'visits', 'rsv'] as const
+export type ErpPullStep = (typeof ERP_PULL_STEPS)[number]
+/** 의사랑에서 받는 중 하나. id = 받기의 이름표, i = 몇째 날(1부터) / of = 모두, day = 지금 날 */
+export type ErpPull = { id: string; from: string; to: string; i: number; of: number; day: string; step: ErpPullStep }
 /** 확인할 것 하나 */
 export type ErpWarn = { date: string; text: string }
 
@@ -87,9 +92,12 @@ export type PhoneAsk =
   | { k: 'stop' }
   /** ERP 마감: 지금 상태 · 숫자(31일까지) · 채우고 저장(h = 본 쪽지 글의 SHA-256) · 멈추기(id = 화면에 보이는 채우기) */
   | { k: 'erp' }
-  | { k: 'erpNums'; from: string; to: string }
+  /** kept = 의사랑 도우미가 받아 둔 것을 달라(새로 받지 않음, specs/phone-erp-uis AC-20004.5) */
+  | { k: 'erpNums'; from: string; to: string; kept?: true }
   | { k: 'erpFill'; h: string; at: string; nonce: string; sig: string }
   | { k: 'erpStop'; id: string }
+  /** 받아 둔 의사랑 숫자를 치운다: 다시 띄우지 않는다(AC-20004.5) */
+  | { k: 'erpDrop'; id: string }
 
 /** 오류가 난 일 */
 export type PhoneAbout = 'list' | 'edit' | 'input' | 'state' | 'erp' | 'erpNums' | 'erpFill' | 'erpStop'
@@ -106,8 +114,9 @@ export type PcSay =
   /** 늘 연결을 켜서 이 짝을 끊는다(specs/phone-always AC-19706.2): 폰은 다시 연결을 권하는 글을 보인다. 이 글을 모르는 옛 폰 화면은 지금의 끊김이 된다 */
   | { k: 'bye'; always: true }
   /** code = 지금 못 쓰는 까닭 번호(코드 설정 없음 · 옛 도우미), run = 채우는 중, end = 마지막 결과 */
-  | { k: 'erpState'; institution: string; hospital: string; code: string | null; run: ErpRun | null; end: ErpEnd | null }
+  | { k: 'erpState'; institution: string; hospital: string; code: string | null; run: ErpRun | null; end: ErpEnd | null; /** 의사랑 병원만: 받는 중 · 받아 두고 아직 채우거나 치우지 않은 숫자 */ uis?: { pull: ErpPull | null; ready: { id: string; from: string; to: string } | null } }
   /** from ~ to = 부른 기간(넣을 값이 없는 날은 쪽지에 없다), job = 쪽지(FillJob) JSON 글: 폰은 이 글을 그리고 이 글에 서명한다. whys = 날 × 칸, 비운 까닭 */
-  | { k: 'erpNums'; from: string; to: string; job: string; whys: (ErpWhy | null)[][]; warns: ErpWarn[]; notes: string[] }
+  | { k: 'erpNums'; from: string; to: string; job: string; whys: (ErpWhy | null)[][]; warns: ErpWarn[]; notes: string[]; /** 의사랑 병원만: 받기의 이름표 · 받은 때(ms) */ uis?: { id: string; at: number } }
+  | { k: 'erpPull'; pull: ErpPull }
   | { k: 'erpRun'; run: ErpRun }
   | { k: 'erpEnd'; end: ErpEnd }

@@ -132,6 +132,8 @@ export type ErrorCode =
   | 'E-PHONE-LINK' | 'E-PHONE-NO-PC' | 'E-PHONE-BUSY' | 'E-PHONE-NEED-PC' | 'E-PHONE-SIGN' | 'E-PHONE-NOT-PAIRED' | 'E-PHONE-STOPPED' | 'E-PHONE-TOO-BIG' | 'E-PHONE-BAD' | 'E-PHONE-CHANGED' | 'E-PHONE-AWAY' | 'E-PHONE-RECHECK' | 'E-PHONE-GONE' | 'E-PHONE-HOST' | 'E-BIT-LIST-WINDOW'
   // 폰으로 ERP 마감일지 채우기(specs/phone-erp design.md 8절): 코드 설정 없음 · 옛 도우미 · 답 없는 옛 화면 · 이미 채우는 중 · ERP 창 못 엶 · 옛 숫자 · 서명 · 결과 모름 + 도우미 앞 판이 연 창
   | 'E-PHONE-ERP-SETUP' | 'E-PHONE-ERP-NAME' | 'E-PHONE-ERP-HELPER' | 'E-PHONE-ERP-OLD' | 'E-PHONE-ERP-BUSY' | 'E-PHONE-ERP-OPEN' | 'E-PHONE-ERP-CHANGED' | 'E-PHONE-ERP-SIGN' | 'E-PHONE-ERP-LOST' | 'E-ERP-WINDOW'
+  // 의사랑 병원의 폰 ERP(specs/phone-erp-uis): 청구메모는 못 함 · 도우미가 다른 일 중 · PC 잠김 · PC를 계속 씀 + 비트용 글을 의사랑 PC 말로 바꾼 다섯(기다리는 PC 없음 · 답 없음 · 결과 모름 · ERP 창 못 엶 · 못 풂)
+  | 'E-PHONE-UIS' | 'E-PHONE-UIS-BUSY' | 'E-PHONE-UIS-LOCKED' | 'E-PHONE-UIS-IDLE' | 'E-PHONE-UIS-NO-PC' | 'E-PHONE-UIS-OLD' | 'E-PHONE-UIS-LOST' | 'E-PHONE-UIS-OPEN' | 'E-PHONE-UIS-BAD'
   // 카톡알림(specs/kakao-alimtalk design.md 7절): 도우미 · 솔라피 거절 열(열쇠 없음 · 열쇠 · 돈 · 발신번호 · 인터넷 · 그 밖 · 하루 10건 · 같은 줄 · 카톡 못 보냄 · 쓸 수 없는 문구) + 화면 읽기 · 저장
   | 'E-KAKAO-NOKEY' | 'E-KAKAO-KEY' | 'E-KAKAO-MONEY' | 'E-KAKAO-SENDER' | 'E-KAKAO-NET' | 'E-KAKAO-FAILED' | 'E-KAKAO-LIMIT' | 'E-KAKAO-AGAIN'
   | 'E-KAKAO-READ' | 'E-KAKAO-SAVE' | 'E-KAKAO-TALK' | 'E-KAKAO-TEMPLATE'

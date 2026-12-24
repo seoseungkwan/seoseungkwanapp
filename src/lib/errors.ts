@@ -1155,6 +1155,43 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '끝까지 채웠는지 확인하지 못했어요',
     fix: '비트 PC의 ERP 창이 닫혔거나 답이 없어요. ERP에서 그날 마감일지를 열어 저장됐는지 확인해 주세요.',
   },
+  // 의사랑 병원의 폰 ERP(specs/phone-erp-uis design.md 5 · 6절)
+  'E-PHONE-UIS': {
+    what: '의사랑 의원은 폰으로 ERP 마감일지만 채울 수 있어요',
+    fix: '전체 › ERP 마감을 열어 주세요.',
+  },
+  'E-PHONE-UIS-BUSY': {
+    what: '의사랑 PC의 도우미가 다른 일을 하는 중이에요',
+    fix: '자료 불러오기나 ERP 채우기가 끝난 뒤 다시 불러와 주세요.',
+  },
+  'E-PHONE-UIS-LOCKED': {
+    what: '의사랑 PC 화면이 잠겨 있어 숫자를 받지 못했어요',
+    fix: '그 PC의 잠금을 풀고 다시 불러와 주세요. 화면이 잠겨 있으면 의사랑 통계를 누를 수 없어요.',
+  },
+  'E-PHONE-UIS-IDLE': {
+    what: '30분을 기다렸는데 직원이 의사랑 PC를 계속 쓰고 있어요',
+    fix: 'PC를 안 쓰는 때에 다시 불러와 주세요.',
+  },
+  'E-PHONE-UIS-NO-PC': {
+    what: '연결을 기다리는 PC가 없어요',
+    fix: '의사랑 PC의 ERP 마감 › 마감하기에서 [폰 연결하기]를 먼저 누르고 10분 안에 [이 폰 연결]을 눌러 주세요.',
+  },
+  'E-PHONE-UIS-OLD': {
+    what: '의사랑 PC가 이 일에 답하지 않아요',
+    fix: '그 PC와 의사랑 도우미가 켜져 있는지 보고 다시 해 주세요. 계속되면 의사랑 도우미를 껐다 켜 주세요.',
+  },
+  'E-PHONE-UIS-LOST': {
+    what: '끝까지 채웠는지 확인하지 못했어요',
+    fix: '의사랑 PC의 ERP 창이 닫혔거나 답이 없어요. ERP에서 그날 마감일지를 열어 저장됐는지 확인해 주세요.',
+  },
+  'E-PHONE-UIS-OPEN': {
+    what: '의사랑 PC에서 ERP 창을 열지 못했어요',
+    fix: '그 PC에 열려 있는 ERP 창을 닫고 다시 해 주세요. 계속되면 그 PC에 크롬이나 엣지가 깔려 있는지 확인해 주세요.',
+  },
+  'E-PHONE-UIS-BAD': {
+    what: 'PC와 주고받은 글을 풀지 못했어요',
+    fix: '폰 화면을 새로 열어 주세요. 그래도 안 되면 폰 연결을 끊고 의사랑 PC 옆에서 다시 지어 주세요.',
+  },
   'E-ERP-WINDOW': {
     what: '도우미가 새 판으로 바뀌기 전에 연 ERP 창이 있어요',
     fix: '그 ERP 창을 닫고 다시 해 주세요.',

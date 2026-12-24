@@ -91,6 +91,67 @@
       "patient": false,
       "send": true,
       "args": { "payload": { "type": "payload", "fields": { "codes": { "type": "json", "of": "object" } } } }
+    },
+    "phone.pair": {
+      "patient": false,
+      "confirm": true,
+      "args": {
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+        "pcKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "phoneKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "signKey": { "type": "string", "min": 88, "max": 88, "pattern": "^B[A-Za-z0-9+/]{86}=$" },
+        "pcNonce": { "type": "string", "min": 24, "max": 24, "pattern": "^[A-Za-z0-9+/]{22}==$" },
+        "label": { "type": "string", "min": 1, "max": 20 }
+      }
+    },
+    "phone.off": {
+      "patient": false,
+      "args": {
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }
+      }
+    },
+    "phone.links": {
+      "patient": false,
+      "args": {}
+    },
+    "phone.host": {
+      "patient": false,
+      "args": {
+        "do": { "type": "enum", "values": ["state", "on", "login", "cancelLogin", "close", "pair", "cancelPair", "unpair", "stop"] },
+        "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "optional": true }
+      }
+    },
+    "phone.hostSay": {
+      "patient": false,
+      "args": {
+        "login": { "type": "enum", "values": ["ok", "needed"] },
+        "say": { "type": "json", "of": "object" }
+      }
+    },
+    "uis.phone.nums": {
+      "patient": false,
+      "maxDays": 31,
+      "args": { "from": { "type": "date" }, "to": { "type": "date" }, "hospital": { "type": "string", "min": 1, "max": 60 } }
+    },
+    "uis.phone.state": {
+      "patient": false,
+      "args": {}
+    },
+    "uis.phone.sheet": {
+      "patient": false,
+      "args": { "id": { "type": "string", "min": 32, "max": 32, "pattern": "^[0-9a-f]{32}$" } }
+    },
+    "uis.phone.drop": {
+      "patient": false,
+      "args": { "id": { "type": "string", "min": 32, "max": 32, "pattern": "^[0-9a-f]{32}$" } }
+    },
+    "uis.phone.stop": {
+      "patient": false,
+      "args": { "id": { "type": "string", "min": 1, "max": 64 } }
+    },
+    "uis.phone.fill": {
+      "patient": false,
+      "args": { "h": { "type": "string", "min": 64, "max": 64, "pattern": "^[0-9a-f]{64}$" }, "link": { "type": "string", "min": 36, "max": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }, "at": { "type": "string", "min": 1, "max": 16, "pattern": "^[0-9]{1,16}$" }, "nonce": { "type": "string", "min": 24, "max": 24, "pattern": "^[A-Za-z0-9+/]{22}==$" }, "sig": { "type": "string", "min": 88, "max": 88, "pattern": "^[A-Za-z0-9+/]{86}==$" } }
     }
   }
 }

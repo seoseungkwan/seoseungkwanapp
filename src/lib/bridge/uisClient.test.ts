@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answerBy, installFakeHelper, type HelperEnvelope, type HelperReplies, type HelperScript } from '@/lib/helperLink/fakeHelper.test.data'
-import type { UisState } from '@/types/uisDoor'
+import type { UisArgs, UisState } from '@/types/uisDoor'
 import { uisErrorOf } from './uisError'
 import { connectUis, type UisDoor } from './uisClient'
 import { UIS_HELPER_URL } from './uisUrl'
@@ -403,5 +403,38 @@ describe('오류 번호 줄이기', () => {
     ['이상한 글', 'E-UIS-PULL'],
   ])('AC-18107.1: %s → %s', (from, to) => {
     expect(uisErrorOf(from)).toBe(to)
+  })
+})
+
+describe('REQ-20002 폰을 이어 주는 쪽의 통로(clinic: null)', () => {
+  const HOST = { window: false, do: [] }
+  const SAY: UisArgs['phone.hostSay'] = { login: 'needed', say: { v: 1, devices: [], wait: false, adding: false, run: null, erp: null, working: false, code: null } }
+
+  it('AC-20002.3: 병원을 모르는 채 hello만 하고 ready다. 로그인 소식은 짝 앞에도 보낸다', async () => {
+    const { helper, door } = open(table({ 'phone.hostSay': ok(HOST) }), { clinic: null })
+    await settle()
+    expect(door.state()).toBe('ready')
+    expect(helper.cmds()).toEqual(['hello'])
+    await expect(door.call('phone.hostSay', SAY)).resolves.toEqual(HOST)
+  })
+
+  it('AC-20002.3: pair가 병원 확인이다. 다른 병원이면 번호로 끝나고 통로는 그대로라 까닭을 알릴 수 있다', async () => {
+    const { helper, door } = open(table({ 'uis.pair': bad('E-UIS-OTHER-CLINIC'), 'phone.hostSay': ok(HOST) }), { clinic: null })
+    await settle()
+    await expect(door.pair(CLINIC)).rejects.toMatchObject({ code: 'E-UIS-OTHER-CLINIC' })
+    expect(door.state()).toBe('ready')
+    await expect(door.call('phone.hostSay', SAY)).resolves.toEqual(HOST)
+    helper.script(table())
+    await expect(door.pair(CLINIC)).resolves.toBeUndefined()
+    expect(helper.last().sent.filter((e) => e.cmd === 'uis.pair').map((e) => e.args)).toEqual([{ clinic: CLINIC }, { clinic: CLINIC }])
+  })
+
+  it('AC-20002.1: 끊기면 스스로 다시 붙는다(짝은 부르는 쪽이 다시 맺는다)', async () => {
+    const { helper, door } = open(table(), { clinic: null })
+    await settle()
+    helper.last().drop()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(door.state()).toBe('ready')
+    expect(helper.last().sent.map((e) => e.cmd)).toEqual(['hello'])
   })
 })

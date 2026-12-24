@@ -32,6 +32,17 @@ const NAMES: Record<UisCommandName, true> = {
   'uis.erp.auto': true,
   'uis.erp.codes': true,
   'uis.erp.codes.save': true,
+  'phone.pair': true,
+  'phone.off': true,
+  'phone.links': true,
+  'phone.host': true,
+  'phone.hostSay': true,
+  'uis.phone.nums': true,
+  'uis.phone.state': true,
+  'uis.phone.sheet': true,
+  'uis.phone.drop': true,
+  'uis.phone.stop': true,
+  'uis.phone.fill': true,
 }
 
 describe('의사랑 도우미 창구 표', () => {
@@ -46,10 +57,10 @@ describe('의사랑 도우미 창구 표', () => {
     expect({ ...uis, directUrl: '', commands: {} }).toEqual({ ...bit, directUrl: '', commands: {} })
   })
 
-  it('AC-18101.1: 명령 이름은 타입과 같고 비트 명령이 없다', () => {
+  it('AC-18101.1: 명령 이름은 타입과 같고, 비트 표와 같은 이름은 인사와 폰 짝 · 늘 연결뿐이다(AC-20001.3)', () => {
     expect(Object.keys(uis.commands).sort()).toEqual(Object.keys(NAMES).sort())
     const shared = Object.keys(uis.commands).filter((name) => Object.hasOwn(bit.commands, name))
-    expect(shared).toEqual(['hello'])
+    expect(shared.sort()).toEqual(['hello', 'phone.host', 'phone.hostSay', 'phone.links', 'phone.off', 'phone.pair'])
   })
 
   it('AC-18107.3: 환자 자료가 오가는 명령은 표에 patient로 적혀 있다', () => {
