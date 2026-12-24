@@ -28,6 +28,8 @@ const SHOWN: Readonly<Record<string, ErrorCode>> = {
   'E-AUTO-BUSY': BUSY,
   'E-AUTO-LOCKED': 'E-PHONE-UIS-LOCKED',
   'E-AUTO-NOT-IDLE': 'E-PHONE-UIS-IDLE',
+  'E-AUTO-NO-VALUES': 'E-PHONE-UIS-NONE',
+  'E-AUTO-CANCELLED': 'E-PHONE-UIS-STOPPED',
   'E-PHONE-SIGN': 'E-PHONE-ERP-SIGN',
   'E-BRIDGE-BUSY': BUSY,
   'E-ERP-BUSY': BUSY,
@@ -38,7 +40,13 @@ const SHOWN: Readonly<Record<string, ErrorCode>> = {
 }
 /** 도우미가 거절한 것이 아니라 답을 못 받은 것. 그 글은 비트 · 크롬 확장 이야기라 폰에는 '의사랑 PC가 답하지 않아요'로 보인다 */
 const NO_ANSWER = /^E-(BRIDGE-(?!BUSY$)|HELPER-)/
-const shownOf = (code: string): ErrorCode => SHOWN[code] ?? (NO_ANSWER.test(code) ? 'E-PHONE-UIS-OLD' : uisErrorOf(code))
+function shownOf(code: string): ErrorCode {
+  if (SHOWN[code]) return SHOWN[code]
+  if (NO_ANSWER.test(code)) return 'E-PHONE-UIS-OLD'
+  // 웹이 모르는 번호의 글(E-UIS-PULL)은 PC의 [자료 불러오기]를 누르라고 한다
+  const known = uisErrorOf(code)
+  return known === 'E-UIS-PULL' ? 'E-PHONE-UIS-PULL' : known
+}
 /** 번호만 남기고 원래 오류 글은 버린다 */
 function codeOf(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code

@@ -3,9 +3,11 @@ import { HOSPITAL, sayOf } from '@/components/erp/phone/phone.test.data'
 import type { ErpCmd, ErpPlace } from '@/components/claim/phone/pc/erpRelay'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { sampleDay } from '@/lib/erp/erp.test.data'
+import { ERRORS } from '@/lib/errors'
 import { ErpStorageError } from '@/lib/storage/erpSettings'
 import { sha256Hex } from '@/lib/phoneMemo/crypto'
 import { readPcSay } from '@/lib/phoneMemo/messages'
+import type { ErrorCode } from '@/types/errors'
 import type { ErpEnd, ErpPull, ErpRun } from '@/types/phoneMemo'
 import type { PhoneSealWhat } from '@/types/precheck'
 import type { UisPhoneSheet, UisPhoneState } from '@/types/uisDoor'
@@ -206,6 +208,21 @@ describe('숫자 받기(erpNums)', () => {
     await t.fire()
     expect(t.last()).toEqual(failed(shown, 'erpNums'))
     expect(t.relay.busy()).toBe(false)
+  })
+
+  it.each([
+    ['E-AUTO-NO-VALUES', 'E-PHONE-UIS-NONE'],
+    ['E-AUTO-CANCELLED', 'E-PHONE-UIS-STOPPED'],
+    ['E-AUTO-UIS-FORMAT', 'E-PHONE-UIS-PULL'],
+    ['E-AUTO-UIS-WRONG-DAY', 'E-PHONE-UIS-PULL'],
+    ['E-AUTO-PIPE-BAD', 'E-PHONE-UIS-PULL'],
+  ])('AC-20004.7: 웹이 모르는 번호 %s은 [자료 불러오기]가 아니라 폰에서 할 일을 말하는 %s로 알린다', async (code, shown) => {
+    const t = setup()
+    await t.ask()
+    t.set({ fail: { ...READY, code } })
+    await t.fire()
+    expect(t.last()).toEqual(failed(shown, 'erpNums'))
+    expect(ERRORS[shown as ErrorCode]?.fix).not.toContain('자료 불러오기')
   })
 
   it('AC-20004.6: 앞에 남은 다른 받기의 실패 · 쪽지는 이번 받기의 것이 아니다. 도우미가 다시 켜져 받기가 사라졌으면 답 없음이다', async () => {

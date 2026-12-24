@@ -1192,6 +1192,18 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: 'PC와 주고받은 글을 풀지 못했어요',
     fix: '폰 화면을 새로 열어 주세요. 그래도 안 되면 연결을 끊고 의사랑 PC 옆에서 폰을 다시 연결해 주세요.',
   },
+  'E-PHONE-UIS-NONE': {
+    what: '그 날짜에는 채울 숫자가 없어요',
+    fix: '의사랑에 그날 진료 기록이 있는지 보고, 다른 날을 골라 다시 불러와 주세요.',
+  },
+  'E-PHONE-UIS-STOPPED': {
+    what: '의사랑 PC에서 [멈추기]를 눌러 멈췄어요',
+    fix: '이어서 하려면 숫자를 다시 불러와 주세요.',
+  },
+  'E-PHONE-UIS-PULL': {
+    what: '의사랑에서 숫자를 받지 못했어요',
+    fix: '그 PC에 의사랑 통계가 켜져 있는지 보고 숫자를 다시 불러와 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+  },
   'E-ERP-WINDOW': {
     what: '도우미가 새 판으로 바뀌기 전에 연 ERP 창이 있어요',
     fix: '그 ERP 창을 닫고 다시 해 주세요.',
