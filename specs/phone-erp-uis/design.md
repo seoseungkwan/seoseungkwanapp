@@ -66,5 +66,10 @@ type UisPhoneSheet = { id; from; to; at; job: string; whys: (ErpWhy|null)[][]; w
 - 상태에 `uis.pull`이 있으면 받는 화면, `uis.ready`가 있으면 `erpNums {kept: true}`로 받아 와 숫자 화면. 숫자 화면의 [다른 날 고르기] · 채우기 끝에 `erpDrop`
 - 화면이 스스로 만드는 번호는 의사랑 것으로 바꿔 보인다: `E-PHONE-NO-PC` → `E-PHONE-UIS-NO-PC`, `E-PHONE-ERP-OLD` → `E-PHONE-UIS-OLD`, `E-PHONE-ERP-LOST` → `E-PHONE-UIS-LOST`, `E-PHONE-ERP-OPEN` → `E-PHONE-UIS-OPEN`, `E-PHONE-BAD` → `E-PHONE-UIS-BAD`
 
+## 6-1. 폰 한 대 · 여러 병원 (`src/lib/phoneLink/`)
+- 폰 짝 줄도 PC 짝처럼 여럿 둔다: 첫 줄은 지금 자리 `phone`(앞 판의 짝이 그대로 읽히고 앞 판으로 되돌려도 열림), 더 지은 짝은 `phone:<짝 id>`. IndexedDB 상자 판은 올리지 않는다
+- 어느 짝이 이 병원 것인지는 서버가 가른다: `phone_links`는 RLS로 내 병원 줄만 보인다. `checkPair('phone')`은 폰 짝마다 서버 줄을 읽어 `on`인 것을 주고, `off`는 지우고, 안 보이는 것(다른 병원 · 관리자 보는 중)은 그대로 둔다
+- `joinPhone`은 서버 줄이 보이는(= 이 병원의) 앞 짝만 끊고 지운다. 폰 짝을 읽고 지우는 함수는 짝 id를 받는다
+
 ## 7. 판과 배포 차례
 도우미 1.2.0 판을 먼저 내고(태그 `uis-helper-v1.2.0`), 알림 파일 · 웹을 함께 배포한다. 1.1.0 도우미에는 새 명령이 없어 카드가 안내 글만 보인다. SQL은 없다.

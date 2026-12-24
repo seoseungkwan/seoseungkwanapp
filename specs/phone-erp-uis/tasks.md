@@ -37,3 +37,9 @@
 - Files: helper/ErpAuto.props, helper/tests/**, helper/install-erp-auto/**, src/lib/bridge/**, public/uis-helper-update/latest.json, src/**/*.test.ts, src/**/*.test.tsx, docs/**
 - Tests: helper/tests/uis-helper-update.dotnet.test.ts, helper/tests/erp-auto-core.dotnet.test.ts
 - TDD: required
+
+## TASK-6: 폰 한 대에 병원마다 짝
+- REQ: REQ-20008 (AC-20008.1~.4)
+- Files: src/lib/phoneLink/**, src/components/claim/phone/mobile/**, src/components/erp/phone/**, docs/**, CLAUDE.md
+- Tests: src/lib/phoneLink/keys.test.ts, src/lib/phoneLink/pair.test.ts, src/components/erp/phone/uisSession.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx
+- TDD: required
