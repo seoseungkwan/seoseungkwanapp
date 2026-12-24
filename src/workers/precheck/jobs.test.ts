@@ -2491,6 +2491,149 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
     })
   })
 
+  describe('AC-19705 진료마다 저장: 늘 연결을 아는 도우미에는 바뀐 진료만 고쳐 달라고 적어 보낸다', () => {
+    const edit = (made: Made, key: string, text: string) => made.jobs.fromScreen({ type: 'editMemo', visitKey: key, text } satisfies PrecheckFromScreen)
+    const know = (made: Made, on = true) => made.jobs.fromScreen({ type: 'storeVisits', on } satisfies PrecheckFromScreen)
+    const saves = (made: Made) => sends(made, 'store.save').map((m) => ({ ticket: m.ticket, ...(JSON.parse(m.payload) as { month?: string; drafts?: Record<string, string>; done?: Record<string, string | boolean>; visits?: string[] }) })).filter((m) => m.month !== undefined)
+    const saved = (made: Made, ticket: number) => made.jobs.fromPort({ type: 'sent', ticket, ok: true })
+    const failed = (made: Made, ticket: number) => made.jobs.fromPort({ type: 'sent', ticket, ok: false, code: 'E-STORE-FAILED' })
+
+    it('AC-19705.1: 고친 진료의 내원번호를 visits로 싣는다. 이미 저장된 진료는 다음 저장에 싣지 않는다(다른 쪽이 고친 것을 덮지 않게)', async () => {
+      const made = await ready({ store: { drafts: { other: '파일에 있던 글' } } })
+      await know(made)
+      await edit(made, A.key, '고친 글')
+      const [first] = saves(made)
+      expect(first).toMatchObject({ month: '2026-10', drafts: { other: '파일에 있던 글', [A.key]: '고친 글' }, visits: [A.key] })
+      await saved(made, first.ticket)
+      await edit(made, B.key, '둘째 글')
+      expect(saves(made).at(-1)!.visits).toEqual([B.key])
+    })
+
+    it('AC-19705.1: 답을 못 받았거나 실패한 진료는 다음 저장에도 싣고, 답이 온 진료만 뺀다', async () => {
+      const made = await ready()
+      await know(made)
+      await edit(made, A.key, '고친 글')
+      await edit(made, B.key, '둘째 글')
+      const [first, second] = saves(made)
+      expect(second.visits!.toSorted()).toEqual([A.key, B.key].toSorted())
+      await saved(made, first.ticket) // A까지 저장됐다. B의 답은 아직이다
+      await failed(made, second.ticket)
+      made.sent.length = 0
+      await made.jobs.fromScreen({ type: 'memoSaveRetry' } satisfies PrecheckFromScreen)
+      expect(saves(made).map((m) => m.visits)).toEqual([[B.key]])
+      expect(rowOf(await viewOf(made), A.key).unsaved).toBe(false)
+      expect(rowOf(await viewOf(made), B.key).unsaved).toBe(true)
+    })
+
+    it('AC-19705.1: 비트에 넣어 완료한 진료도 싣는다', async () => {
+      const made = await ready()
+      await know(made)
+      const { ticket } = await press(made)
+      made.sent.length = 0
+      await finish(made, ticket, { status: 'finished', results: [line(A, '완료', '입력'), line(B, '완료', '입력')] })
+      expect(saves(made).at(-1)!.visits!.toSorted()).toEqual([A.key, B.key].toSorted())
+    })
+
+    it('AC-19705.1: 저장하지 못한 채 다시 불러와도 고친 진료만 싣는다', async () => {
+      const made = await ready()
+      await know(made)
+      await edit(made, A.key, '고친 글')
+      await failed(made, saves(made)[0].ticket)
+      made.sent.length = 0
+      await made.jobs.fromScreen({ type: 'loadStart', load: 2, keepEdits: true } satisfies PrecheckFromScreen)
+      await stream(made.jobs, 'm2', MEMO_MONTH)
+      await made.jobs.fromScreen({ type: 'month', id: 'm2', load: 2 } satisfies PrecheckFromScreen)
+      await stream(made.jobs, 's2', storeJson({ drafts: { [B.key]: '다른 쪽이 고친 글' } }))
+      await made.jobs.fromScreen({ type: 'loadPart', part: 'store', id: 's2', load: 2 } satisfies PrecheckFromScreen)
+      await made.jobs.fromScreen({ type: 'check', check: 2, load: 2, visible: DAY, settings: SETTINGS } satisfies PrecheckFromScreen)
+      expect(saves(made)).toEqual([expect.objectContaining({ drafts: { [A.key]: '고친 글', [B.key]: '다른 쪽이 고친 글' }, visits: [A.key] })])
+    })
+
+    it('AC-19705.2: 점검이 끝난 뒤 저장된 작업만 다시 읽으면(store) 다른 쪽이 고친 글이 보이고, 저장 못 한 내 글은 남는다', async () => {
+      const made = await ready()
+      await know(made)
+      await edit(made, A.key, '내가 고친 글')
+      await failed(made, saves(made)[0].ticket)
+      await stream(made.jobs, 'again', storeJson({ drafts: { [B.key]: '다른 쪽이 고친 글' } }))
+      await made.jobs.fromScreen({ type: 'loadPart', part: 'store', id: 'again', load: 1 } satisfies PrecheckFromScreen)
+      expect(made.posts.at(-1)).toMatchObject({ type: 'loadPart', part: 'store', ok: true })
+      const view = await viewOf(made)
+      expect(rowOf(view, A.key).text).toBe('내가 고친 글')
+      expect(rowOf(view, B.key).text).toBe('다른 쪽이 고친 글')
+    })
+
+    describe('폰이 비트에 넣는 동안의 저장(E-BRIDGE-BUSY)', () => {
+      beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+      afterEach(() => void vi.useRealTimers())
+      const busy = (made: Made, ticket: number) => made.jobs.fromPort({ type: 'sent', ticket, ok: false, code: 'E-BRIDGE-BUSY' })
+      const told = (made: Made) => made.posts.filter((m) => m.type === 'memoSave')
+
+      it('AC-19705.1: 도우미가 바빠 저장하지 못한 글은 누르지 않아도 잠시 뒤 다시 저장한다. 그사이 고친 글도 함께 간다', async () => {
+        const made = await ready()
+        await know(made)
+        await edit(made, A.key, '고친 글')
+        await busy(made, saves(made)[0].ticket)
+        expect(rowOf(await viewOf(made), A.key).unsaved).toBe(true)
+        expect(told(made)).toEqual([]) // 잠깐은 조용히 다시 해 본다
+        await edit(made, B.key, '둘째 글')
+        await busy(made, saves(made)[1].ticket)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(saves(made)).toHaveLength(3)
+        expect(saves(made)[2]).toMatchObject({ drafts: { [A.key]: '고친 글', [B.key]: '둘째 글' }, visits: expect.arrayContaining([A.key, B.key]) })
+        await saved(made, saves(made)[2].ticket)
+        expect(told(made)).toEqual([{ type: 'memoSave', ok: true }])
+        expect((await viewOf(made)).table.some((row) => row.unsaved)).toBe(false)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(saves(made)).toHaveLength(3)
+      })
+
+      it('AC-19705.1: 오래 바쁘면 알리되 저장될 때까지 계속 다시 한다. 다른 번호의 실패는 지금처럼 바로 알리고 [다시 저장]을 기다린다', async () => {
+        const made = await ready()
+        await know(made)
+        await edit(made, A.key, '고친 글')
+        for (let n = 0; n < 8; n++) {
+          await busy(made, saves(made).at(-1)!.ticket)
+          await vi.advanceTimersByTimeAsync(3000)
+          expect(saves(made)).toHaveLength(n + 2)
+        }
+        expect(told(made).at(-1)).toEqual({ type: 'memoSave', ok: false, code: 'E-BRIDGE-BUSY', blocked: false })
+        await failed(made, saves(made).at(-1)!.ticket)
+        expect(told(made).at(-1)).toMatchObject({ ok: false, code: 'E-STORE-FAILED' })
+        const count = saves(made).length
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(saves(made)).toHaveLength(count)
+      })
+
+      it('AC-19705.1 · AC-19705.3: 통로가 바뀌면 새 도우미임을 다시 들은 뒤에 저장한다(그 전에 달 전체를 보내 다른 쪽 글을 덮지 않는다)', async () => {
+        const made = await ready()
+        await know(made)
+        await edit(made, A.key, '고친 글')
+        await busy(made, saves(made)[0].ticket)
+        made.jobs.portChanged()
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(saves(made)).toHaveLength(1)
+        await know(made)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(saves(made).at(-1)).toMatchObject({ drafts: { [A.key]: '고친 글' }, visits: [A.key] })
+        expect(saves(made)).toHaveLength(2)
+      })
+    })
+
+    it('AC-19705.3: 새 도우미라고 알리지 않았거나 통로가 바뀌면 지금처럼 visits 없이 달 전체를 보낸다', async () => {
+      const made = await ready()
+      await edit(made, A.key, '고친 글')
+      expect(Object.keys(JSON.parse(sends(made, 'store.save')[0].payload)).sort()).toEqual(['done', 'drafts', 'month'])
+      await know(made)
+      made.jobs.portChanged()
+      await edit(made, B.key, '둘째 글')
+      expect(saves(made).at(-1)).not.toHaveProperty('visits')
+      await know(made)
+      await know(made, false)
+      await edit(made, B.key, '셋째 글')
+      expect(saves(made).at(-1)).not.toHaveProperty('visits')
+    })
+  })
+
   describe('AC-018.2 저장하지 못한 고친 메모를 잃지 않는다', () => {
     const edit = (made: Made, key: string, text: string) => made.jobs.fromScreen({ type: 'editMemo', visitKey: key, text } satisfies PrecheckFromScreen)
     const reloadMonth = async (made: Made, load: number, keepEdits: boolean, store: Partial<StoreMonthJson> | null) => {

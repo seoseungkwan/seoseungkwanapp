@@ -1347,6 +1347,21 @@ export const EXCEL_FAILED: ErrorInfo = {
   fix: '점검 결과는 화면에 그대로 있어요. [엑셀 내려받기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
 }
 
+/**
+ * 늘 연결(specs/phone-always AC-19706.1)을 켠 PC가 답이 없을 때: 번호는 그대로이고 고치는 법만 다르다(청구 탭을 열어 두지 않아도 되기 때문)
+ */
+export const ALWAYS_LOOK = '비트 PC가 켜져 있고 윈도우에 로그인돼 있는지 봐 주세요.'
+export const ALWAYS_AWAY: Partial<Record<KnownErrorCode, ErrorInfo>> = {
+  'E-PHONE-NO-PC': {
+    what: ERRORS['E-PHONE-NO-PC'].what,
+    fix: `${ALWAYS_LOOK} 그래도 안 되면 PC의 '폰으로 넣기' 카드에서 연결하기를 누르고 10분 안에 다시 눌러 주세요.`,
+  },
+  'E-PHONE-AWAY': {
+    what: ERRORS['E-PHONE-AWAY'].what,
+    fix: `고친 글은 이 화면에 그대로 있어요. ${ALWAYS_LOOK} 그다음 [저장]을 눌러 주세요. 앞서 누른 [저장]은 됐을 수도 있어요.`,
+  },
+}
+
 export function errorInfo(code: KnownErrorCode): ErrorInfo {
   return ERRORS[code]
 }

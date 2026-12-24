@@ -22,7 +22,7 @@ import type { DateRange } from '@/types/dates'
 import type { CheckSettings, ClaimView, PrecheckFromScreen } from '@/types/precheck'
 import type { SamPair } from '@/types/sam'
 import { ClaimError, ExcelError, SetupLink } from './ClaimError'
-import { pressClaimLoad, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
+import { pressClaimLoad, reloadStore, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
 import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays } from './dateList'
 import { DateStep, type CloseState, type DatesState, type LoadingStep } from './DateStep'
 import { STEP_LABELS, type ClaimHeadline, type FlowStep } from './flow'
@@ -33,8 +33,10 @@ import { StoreBlockedCard } from './memo/StoreBlockedCard'
 import { useNoteCodes } from './memo/useNoteCodes'
 import { OwnDxAdded } from './OwnDxAdded'
 import { OwnDxPanel } from './OwnDxPanel'
+import { AlwaysAsk, HostButton, HostCard } from './phone/pc/HostCard'
 import { PcPhoneButton, PcPhoneCard } from './phone/pc/PcPhoneCard'
-import { usePhoneRelay, type RelayDeps } from './phone/pc/usePhoneRelay'
+import type { PhoneAlways } from './phone/pc/usePhoneHost'
+import { usePhoneRelay, type PhoneRelay, type RelayDeps, type RelayView } from './phone/pc/usePhoneRelay'
 import { ResultStep } from './ResultStep'
 import type { OwnDxStart, RxNames } from './rows/OwnDxForm'
 import { SettingsChangedBanner } from './SettingsChangedBanner'
@@ -152,8 +154,10 @@ const WARN_BAND = 'rounded-control bg-warning-soft px-4 py-3 text-small text-ink
 
 /** 청구 안 나눔 오른쪽 날짜 고르기 단추에 줄 것(ui-mockb AC-17207.1) */
 export type DatePick = { label: string; open(): void }
-/** 폰으로 넣기(specs/phone-memo)의 짝 열쇠 · 서버 · 시계를 만든다. 주지 않으면(체험판 · 시험) 폰 카드가 없다 */
-export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks' | 'readErp'>
+/** 폰으로 넣기(specs/phone-memo)의 짝 열쇠 · 서버 · 시계를 만든다. 주지 않으면(체험판 · 시험) 폰 카드가 없다. always · heard는 늘 연결의 이어 주는 쪽만 준다 */
+export type PhoneParts = () => Pick<RelayDeps, 'keys' | 'server' | 'makeTicks' | 'readErp' | 'always' | 'heard'>
+/** 늘 연결의 이어 주는 쪽(specs/phone-always)에 알리는 것: 이어 주기와 그 모습 · 일하는 중 · 환자 자료를 들고 있음 */
+export type PhoneLink = { relay: PhoneRelay; view: RelayView; working: boolean; loaded: boolean }
 /** 이 탭의 누름 · 키가 이만큼 안이면 사람이 쓰는 중이다(AC-19107.1) */
 const PHONE_BUSY_MS = 2 * 60_000
 /** 폰이 부른 불러오기가 화면에 그려지기를 기다려 보는 수(25ms씩) */
@@ -251,6 +255,8 @@ export function ClaimScreen({
   reconnect,
   settingsTick = 0,
   phone,
+  always,
+  onPhone,
   onPhoneButton,
 }: {
   channel: ClaimChannel
@@ -272,6 +278,10 @@ export function ClaimScreen({
   settingsTick?: number
   /** 폰으로 넣기 부품(design.md 4-4). 있을 때만 날짜 칸 오른쪽에 카드가 있다 */
   phone?: PhoneParts
+  /** 늘 연결(specs/phone-always AC-19704.1): 도우미가 알린 상태와 시키기. 켜져 있으면 phone 없이 이 모습만 그리고, 꺼져 있으면 카드에 [늘 연결 켜기]가 붙는다. 없으면 늘 연결을 쓸 수 없다 */
+  always?: Pick<Extract<PhoneAlways, { k: 'known' }>, 'host' | 'code' | 'act'>
+  /** 이어 주기의 모습이 바뀔 때마다(specs/phone-always design.md 5절). 늘 연결의 이어 주는 쪽만 듣는다 */
+  onPhone?(link: PhoneLink): void
   /** 결과 · 메모 칸에서 청구 안 나눔 오른쪽에 둘 작은 단추 "폰". 날짜 칸이거나 카드가 없으면 null */
   onPhoneButton?(button: ReactNode | null): void
 }) {
@@ -441,6 +451,10 @@ export function ClaimScreen({
             for (let n = 0; n === 0 || (n < PHONE_DRAW_TRIES && busy.current); n++) await new Promise<void>((done) => setTimeout(done, n && 25))
             return inLoaded(phoneResult.current?.visible, day, to)
           },
+          refresh: async () => {
+            const visible = phoneResult.current?.visible
+            return visible !== undefined && reloadStore(channel, stream, visible)
+          },
         })
       : null,
   )
@@ -458,13 +472,24 @@ export function ClaimScreen({
       window.removeEventListener('keydown', mark, true)
     }
   }, [phoneRelay])
+  const alwaysOn = always?.host.on === true
   const [phoneClock, setPhoneClock] = useState(() => Date.now())
   useEffect(() => {
-    if (phoneView.k !== 'on') return
+    if (phoneView.k !== 'on' && !alwaysOn) return
+    setPhoneClock(Date.now())
     const timer = window.setInterval(() => setPhoneClock(Date.now()), PHONE_CLOCK_MS)
     return () => window.clearInterval(timer)
-  }, [phoneView.k])
+  }, [phoneView.k, alwaysOn])
   const [phoneOpen, setPhoneOpen] = useState(false)
+  /** [늘 연결 켜기]: 청구 탭의 짝을 모두 끊은 뒤 켠다(specs/phone-always AC-19704.5) */
+  const [turningOn, setTurningOn] = useState(false)
+  async function turnOn() {
+    if (!always || !phoneRelay || turningOn) return
+    setTurningOn(true)
+    const cut = await phoneRelay.leaveAll()
+    if (cut !== null) await always.act('on', undefined, cut)
+    setTurningOn(false)
+  }
   // 폰이 시킨 입력 중(phoneRunning): PC 청구 화면도 입력 중처럼 막는다(불러오기 · 완료 표시 · 단계 옮기기, 일하는 중)
   busy.current = run.kind === 'loading' || memoStage === 'wait' || memoStage === 'run' || phoneRunning
   // 일하는 중을 위로 알린다(AC-9315.1). 화면이 사라지면 거둔다
@@ -473,6 +498,10 @@ export function ClaimScreen({
     onWorking?.(working)
   }, [onWorking, working])
   useEffect(() => () => onWorking?.(false), [onWorking])
+  const loaded = result !== null
+  useEffect(() => {
+    if (phoneRelay) onPhone?.({ relay: phoneRelay, view: phoneView, working, loaded })
+  }, [onPhone, phoneRelay, phoneView, working, loaded])
 
   const loadDates = useCallback(async () => {
     const ask = ++datesAsk.current
@@ -853,10 +882,12 @@ export function ClaimScreen({
   }, [onDatePick, pickLabel])
   useEffect(() => () => onDatePick?.(null), [onDatePick])
   // 결과 · 메모 칸의 작은 단추 "폰"(design.md 4-4 · 시안과 다른 점 1). 날짜 칸으로 돌아오면 떠 있는 카드를 닫는다
-  const phoneButton = !verifying && !onDates && phoneView.k !== 'none'
+  const phoneButton = !verifying && !onDates && (alwaysOn || phoneView.k !== 'none')
+  const hostShown = alwaysOn ? always.host : null
   useEffect(() => {
-    onPhoneButton?.(phoneButton ? <PcPhoneButton view={phoneView} onOpen={() => setPhoneOpen(true)} /> : null)
-  }, [onPhoneButton, phoneButton, phoneView])
+    const onOpen = () => setPhoneOpen(true)
+    onPhoneButton?.(!phoneButton ? null : hostShown ? <HostButton host={hostShown} onOpen={onOpen} /> : <PcPhoneButton view={phoneView} onOpen={onOpen} />)
+  }, [onPhoneButton, phoneButton, phoneView, hostShown])
   useEffect(() => () => onPhoneButton?.(null), [onPhoneButton])
   useEffect(() => {
     if (onDates) setPhoneOpen(false)
@@ -897,7 +928,11 @@ export function ClaimScreen({
   const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rxNames={view?.rxNames ?? NO_NAMES} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
   const steps = <Flow current={current} hasResult={result !== null} onPage={setPage} locked={phoneRunning} />
-  const phoneCard = phoneRelay && phoneView.k !== 'none' && (
+  const phoneCard = alwaysOn ? (
+    <div data-phone-card>
+      <HostCard host={always.host} now={phoneClock} code={always.code} onDo={(what, link) => void always.act(what, link)} />
+    </div>
+  ) : phoneRelay && phoneView.k !== 'none' && (
     <div data-phone-card>
       <PcPhoneCard
         view={phoneView}
@@ -906,7 +941,9 @@ export function ClaimScreen({
         onCancel={() => void phoneRelay.cancel()}
         onDisconnect={(link) => void phoneRelay.disconnect(link)}
         onStop={() => phoneRelay.stop()}
-      />
+      >
+        {always && <AlwaysAsk disabled={turningOn || phoneRunning || (phoneView.k === 'on' && (phoneView.run !== null || phoneView.erp !== undefined))} code={always.code ?? always.host.code} onOn={() => void turnOn()} />}
+      </PcPhoneCard>
     </div>
   )
 

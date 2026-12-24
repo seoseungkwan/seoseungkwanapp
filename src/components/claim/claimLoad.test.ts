@@ -12,6 +12,7 @@ import {
   runClaimCheck,
   runClaimExcel,
   runClaimLoad,
+  reloadStore,
   runMemoReload,
   sendMemoAutoOn,
   whileWorking,
@@ -775,6 +776,57 @@ describe('openClaimChannel: 확장이 있는 PC 크롬에서만 Worker를 만든
     vi.stubGlobal('chrome', undefined)
     vi.stubGlobal('Worker', undefined)
     expect(open({ reachable: true })).toBeNull()
+  })
+})
+
+describe('AC-19705.2 저장된 작업만 다시 읽기(specs/phone-always)', () => {
+  const readied = () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const { stream, calls } = fakeStream(worker)
+    const load = channel.startLoad()
+    worker.posted.length = 0
+    return { worker, channel, stream, calls, load }
+  }
+
+  it('AC-19705.2: 불러온 기간이 든 달의 store.load만 읽어 같은 불러오기 번호로 Worker에 넘긴다', async () => {
+    const { worker, channel, stream, calls, load } = readied()
+    const result = reloadStore(channel, stream, { from: '2026-09-30', to: '2026-10-28' })
+    expect(calls.map(({ cmd, args }) => ({ cmd, args }))).toEqual([{ cmd: 'store.load', args: { months: ['2026-09', '2026-10'] } }])
+    calls[0].resolve('s1')
+    await tick()
+    expect(worker.posted).toEqual([{ type: 'loadPart', part: 'store', id: 's1', load }])
+    worker.emit({ type: 'loadPart', part: 'store', id: 's1', load, ok: true })
+    await expect(result).resolves.toBe(true)
+  })
+
+  it('AC-19705.2: 아직 불러온 적이 없거나, 도우미 · Worker가 거절하거나, 그새 새로 불러오면 거짓이다', async () => {
+    const { channel: empty, stream: unused, calls: none } = (() => {
+      const worker = fakeWorker()
+      return { channel: claimChannel(worker), ...fakeStream(worker) }
+    })()
+    await expect(reloadStore(empty, unused, DAY)).resolves.toBe(false)
+    expect(none).toHaveLength(0)
+
+    const first = readied()
+    const refused = reloadStore(first.channel, first.stream, DAY)
+    first.calls[0].reject('E-STORE-BROKEN')
+    await expect(refused).resolves.toBe(false)
+
+    const second = readied()
+    const bad = reloadStore(second.channel, second.stream, DAY)
+    second.calls[0].resolve('s1')
+    await tick()
+    second.worker.emit({ type: 'loadPart', part: 'store', id: 's1', load: second.load, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+    await expect(bad).resolves.toBe(false)
+
+    const third = readied()
+    const late = reloadStore(third.channel, third.stream, DAY)
+    third.calls[0].resolve('s1')
+    await tick()
+    third.channel.startLoad()
+    third.worker.emit({ type: 'loadPart', part: 'store', id: 's1', load: third.load, ok: true })
+    await expect(late).resolves.toBe(false)
   })
 })
 

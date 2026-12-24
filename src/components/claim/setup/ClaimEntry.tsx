@@ -7,16 +7,12 @@ import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useDemo } from '@/components/demo/useDemo'
-import { readErpPlace } from '@/components/erp/phone/erpPc'
 import { useReadOnly, ViewWritable } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { Accent, PageHeadline } from '@/components/ui/PageHeadline'
 import { compareVersions } from '@/lib/bridge/handshake'
-import { PHONE_HELPER } from '@/lib/bridge/versions'
+import { PHONE_ALWAYS_HELPER, PHONE_HELPER } from '@/lib/bridge/versions'
 import { canReachHelper, chromeRuntime, helperLinkKind } from '@/lib/helperLink/connect'
-import { createPhoneKeys } from '@/lib/phoneLink/keys'
-import { createPhoneServer } from '@/lib/phoneLink/server'
-import { createTicker } from '@/workers/tickClient'
 import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
 import { claimHead, ClaimNav } from '../ClaimNav'
@@ -25,7 +21,11 @@ import { STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
 import { PhoneMemo } from '../phone/mobile/PhoneMemo'
+import { endOldPairs } from '../phone/pc/farewell'
+import { phoneParts } from '../phone/pc/parts'
+import { usePhoneHost } from '../phone/pc/usePhoneHost'
 import { useBridge } from '../useBridge'
+import { useStoreVisits } from '../useStoreVisits'
 import { BusyCard, claimSetupHref, type ClaimWhy } from './SetupAlert'
 
 // /claim 입구 (precheck REQ-006·REQ-013, ui-90 REQ-413, design.md '청구 (TASK-10)', 시안 docs/mockups/ui-90/app/gen.py claim_body·BUSY).
@@ -67,12 +67,13 @@ function titleOf(headline: ClaimHeadline | null) {
   }
 }
 
-/** PC 청구 탭의 폰 카드 부품(specs/phone-memo design.md 4-4): 짝 열쇠는 이 브라우저 IndexedDB, 서버는 RPC, 시계는 Worker */
-const phoneParts: PhoneParts = () => ({ keys: createPhoneKeys(), server: createPhoneServer(), makeTicks: () => createTicker(), readErp: readErpPlace })
 /** 폰 카드는 도우미가 PHONE_HELPER 이상이고 관리자가 다른 의원을 보는 중이 아닐 때만(AC-19115.2 · AC-19113.3) */
 // 체험판에는 폰 짝이 없다(체험 도우미는 phone.* 명령을 모르고 체험 자료에 phone_links가 없다, AC-19113.4)
 const phonePartsFor = (helperVersion: string | undefined, readOnly: boolean, demo: boolean): PhoneParts | undefined =>
   !readOnly && !demo && helperVersion !== undefined && compareVersions(helperVersion, PHONE_HELPER) >= 0 ? phoneParts : undefined
+
+/** 늘 연결을 아는 도우미인가(specs/phone-always AC-19701.7) */
+const knowsAlways = (helperVersion: string | undefined) => helperVersion !== undefined && compareVersions(helperVersion, PHONE_ALWAYS_HELPER) >= 0
 
 const frameClass = claimHead
 /** 연결을 확인하는 동안의 한 줄(AC-9313.2) */
@@ -224,6 +225,7 @@ function NoHelperFrame({ onSaved, pinned }: { onSaved?: () => void; pinned?: boo
 
 function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   const { state, hello, helloError, retry, call, stream, onProgress } = useBridge({ worker: channel?.worker })
+  useStoreVisits(channel, state, hello?.helperVersion)
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
   const [headline, setHeadline] = useState<ClaimHeadline | null>(null)
@@ -237,6 +239,24 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
   const [settingsTick, setSettingsTick] = useState(0)
   // hello가 오류 번호로 끝나 연결 중에 멈췄어도 비트 PC 연결로(거기서 번호와 [다시 확인]을 보인다)
   const toSetup = TO_SETUP.has(state) || (state === 'connecting' && helloError !== null)
+
+  // 폰 카드 · 늘 연결은 마지막으로 안 도우미 판으로 정한다: 도우미가 멈춰 hello가 비는 사이에 이어 주기를 버렸다 다시 만들지 않는다
+  const [seenVersion, setSeenVersion] = useState(hello?.helperVersion)
+  if (hello && hello.helperVersion !== seenVersion) setSeenVersion(hello.helperVersion)
+  const relayParts = phonePartsFor(seenVersion, readOnly, demo)
+  /** 늘 연결(specs/phone-always AC-19704.1). 켜져 있거나 아직 모르면 청구 탭은 이어 주기를 돌리지 않는다: 같은 폰 글을 두 곳이 읽지 않게 */
+  const always = usePhoneHost({ call, ready: state === 'ready', offered: relayParts !== undefined && knowsAlways(seenVersion) })
+  const alwaysOn = always.k === 'known' && always.host.on
+  // 켜진 뒤 이 브라우저에 남은 청구 탭 짝(폰이 마지막 글을 아직 안 읽음)을 정리한다. 켜져 있을 때만: 꺼져 있으면 이어 주기가 제 짝을 본다
+  useEffect(() => {
+    if (!alwaysOn || !relayParts) return
+    let live = true
+    const { keys, server } = relayParts()
+    void endOldPairs({ keys, server, alive: () => live }).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [alwaysOn, relayParts])
 
   /** 청구 화면이 알린 '일하는 중'(AC-9315.1) */
   const [working, setWorking] = useState(false)
@@ -327,7 +347,8 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             nav={navOf}
             reconnect={reconnect}
             settingsTick={settingsTick}
-            phone={phonePartsFor(hello?.helperVersion, readOnly, demo)}
+            phone={always.k === 'asking' || alwaysOn ? undefined : relayParts}
+            always={always.k === 'known' ? always : undefined}
             onPhoneButton={setPhoneButton}
           />
         ) : (

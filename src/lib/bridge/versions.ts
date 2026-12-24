@@ -138,6 +138,11 @@ export const PHONE_ERP_HELPER = '0.33.0'
  * 이보다 낮으면 폰은 지금처럼 PC 비트 내원내역 창에 든 날만 고른다(AC-19603.2). 명령 이름 · 칸은 그대로다
  */
 export const BIT_OPEN_HELPER = '0.34.0'
+/**
+ * 늘 연결(phone.host · phone.hostSay, spec phone-always)과 진료마다 저장(store.save의 visits)을 아는 도우미. 이보다 낮으면 청구 탭에 [늘 연결 켜기]가 없고
+ * (AC-19701.7) 저장은 지금처럼 달 전체를 보낸다(AC-19705.3). 크롬 확장 0.6.0은 두 명령을 모르므로 바로 잇기(창구)로 이어진 PC에서만 쓴다
+ */
+export const PHONE_ALWAYS_HELPER = '0.34.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

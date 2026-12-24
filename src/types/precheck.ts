@@ -392,11 +392,12 @@ export type ClaimView = Omit<CheckView, 'visits'> & {
 export type InputSelection = { mode: 'code' | 'date'; from: string; to: string; typed: string; chip: string; kind: 'day' | 'range'; day: string; rangeFrom: string; rangeTo: string }
 /** 폰에 보낼 글(specs/phone-memo design.md 3절). 목록 · 진행 · 끝은 Worker가 채운다 */
 export type PhoneSealWhat =
-  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true }
+  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true; always?: true }
   | ({ k: 'list' } & PhoneSpan)
   | { k: 'error'; code: string; about: PhoneAbout }
   | { k: 'run'; done: number }
   | { k: 'done' }
+  | Extract<PcSay, { k: 'bye' }>
   /** ERP 마감(specs/phone-erp): 화면이 만든 집계 글을 그대로 잠근다 */
   | Extract<PcSay, { k: 'erpState' | 'erpNums' | 'erpRun' | 'erpEnd' }>
 /**
@@ -599,6 +600,8 @@ export type PrecheckFromScreen =
   | { type: 'editMemo'; visitKey: string; text: string; via?: 'hole' | 'first' }
   | { type: 'memoApprove'; visitKey: string; approved: boolean | 'append' }
   | { type: 'memoSaveRetry' }
+  /** 도우미가 진료마다 저장(store.save의 visits)을 안다(specs/phone-always REQ-19705). 새 통로에서는 다시 알려야 한다. 답은 없다 */
+  | { type: 'storeVisits'; on: boolean }
   /** 우리 메모를 클립보드에 복사했다: 그 글이 지금 우리 메모와 같으면 완료로 둔다(AC-3104.1) */
   | { type: 'memoCopied'; visitKey: string; text: string }
   /** [완료 풀기]: 완료 표시로 된 완료를 푼다(AC-3104.2) */

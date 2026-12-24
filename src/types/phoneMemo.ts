@@ -96,13 +96,15 @@ export type PhoneAbout = 'list' | 'edit' | 'input' | 'state' | 'erp' | 'erpNums'
 
 /** PC → 폰 */
 export type PcSay =
-  /** opens = 도우미가 비트를 저절로 열고 날짜를 맞춘다(specs/bit-open): 폰은 내원내역 기간과 상관없이 날을 고른다 */
-  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true }
+  /** opens = 도우미가 비트를 저절로 열고 날짜를 맞춘다(specs/bit-open): 폰은 내원내역 기간과 상관없이 날을 고른다. always = 늘 연결(specs/phone-always): 웹앱이 닫혀 있어도 답한다 */
+  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true; always?: true }
   | ({ k: 'list'; items: PhoneItem[]; counts: PhoneCounts } & PhoneSpan)
   | { k: 'run'; order: string[]; done: number; total: number }
   /** code = 멈춘 까닭 번호(E-PHONE-NEED-PC · E-STORE-FAILED 등, 없으면 null), left = 넣지 못하고 남은 사람 수(AC-19109.7) */
   | { k: 'done'; entered: number; lines: PhoneDoneLine[]; stopped: boolean; code: string | null; left: number }
   | { k: 'error'; code: string; about: PhoneAbout }
+  /** 늘 연결을 켜서 이 짝을 끊는다(specs/phone-always AC-19706.2): 폰은 다시 연결을 권하는 글을 보인다. 이 글을 모르는 옛 폰 화면은 지금의 끊김이 된다 */
+  | { k: 'bye'; always: true }
   /** code = 지금 못 쓰는 까닭 번호(코드 설정 없음 · 옛 도우미), run = 채우는 중, end = 마지막 결과 */
   | { k: 'erpState'; institution: string; hospital: string; code: string | null; run: ErpRun | null; end: ErpEnd | null }
   /** from ~ to = 부른 기간(넣을 값이 없는 날은 쪽지에 없다), job = 쪽지(FillJob) JSON 글: 폰은 이 글을 그리고 이 글에 서명한다. whys = 날 × 칸, 비운 까닭 */

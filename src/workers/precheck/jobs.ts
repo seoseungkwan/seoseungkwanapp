@@ -99,6 +99,13 @@ const recordKey = (visitKey: string) => APPEND_RECORD + visitKey
  */
 const HAND_RECORD = ' hand:'
 const handKey = (visitKey: string) => HAND_RECORD + visitKey
+/** store.save visits의 한도(lib/bridge/commands.json) */
+const MAX_SAVE_VISITS = 10_000
+const MAX_VISIT_KEY = 64
+/** 다른 쪽(폰 넣기)이 작업 파일을 쥐고 있어(E-BRIDGE-BUSY) 저장하지 못하면 이만큼 뒤 스스로 다시 저장한다(specs/phone-always AC-19705.1) */
+const SAVE_AGAIN_MS = 3000
+/** 이만큼은 알리지 않고 다시 해 본다(도우미가 저마다 5초까지 기다렸다 답한다: 40초쯤) */
+const QUIET_SAVES = 5
 /** 붙이기가 끝난 줄의 이유(helper InputRunner.Appended) */
 const APPENDED_REASON = '붙임(기존 메모 뒤에)'
 /**
@@ -590,6 +597,12 @@ export function createPrecheckJobs(deps: {
   const dirtyMonths = new Set<string>()
   const monthVersions = new Map<string, number>()
   const savingMonths = new Map<number, { month: string; version: number }>()
+  /** 달마다 아직 저장 답을 못 받은 바뀐 진료: 내원번호 → 바뀐 차례(specs/phone-always AC-19705.1) */
+  const dirtyVisits = new Map<string, Map<string, number>>()
+  /** 도우미가 진료마다 저장(visits)을 아는가. 화면이 알리고 새 통로에서 거짓으로 돌아간다(AC-19705.3) */
+  let savesVisits = false
+  let busySaves = 0
+  let saveTimer: ReturnType<typeof setTimeout> | null = null
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
   let inputRun: InputRun | null = null
   /** 폰 넣기를 준비하는(해시를 셈하는) 중: 다른 기기의 고치기가 끼면 고치기 전 글이 들어간다(AC-19120.5) */
@@ -617,9 +630,9 @@ export function createPrecheckJobs(deps: {
   /** 청구메모와 함께 넣을 특정내역 · 상병(specs/dx-input). 메모 완료 · 고친 글 · 입력 기록과 섞이지 않는다 */
   const extras = createExtras({ month: () => current, view: () => lastCheck?.view ?? null, store: (month) => extraStoreOf(work.extras, month), file: (month) => work.months.get(month), isStuck: (key) => isStuckNow(key), memo: memoOf })
   /** 특정내역 · 상병이 바뀐 달을 저장한다 */
-  const saveExtras = (month: string | null) => {
+  const saveExtras = (visitKey: string, month: string | null) => {
     if (month === null) return
-    markMonth(month)
+    markVisit(month, visitKey)
     saveMonth(month)
   }
 
@@ -696,25 +709,55 @@ export function createPrecheckJobs(deps: {
 
   // ── 달 칸 저장(AC-018.2·AC-018.17) ──
 
-  /** 고친·완료한 글이 바뀐 달을 적어 둔다 */
-  function markMonth(month: string) {
+  /** 고친·완료한 글이 바뀐 진료와 그 달을 적어 둔다 */
+  function markVisit(month: string, visitKey: string) {
     monthVersions.set(month, (monthVersions.get(month) ?? 0) + 1)
+    keepDirty(month, visitKey)
+  }
+  /** 저장해야 할 진료로 둔다(차례는 그대로) */
+  function keepDirty(month: string, visitKey: string) {
     dirtyMonths.add(month)
+    const visits = dirtyVisits.get(month) ?? new Map<string, number>()
+    dirtyVisits.set(month, visits.set(visitKey, monthVersions.get(month) ?? 0))
+  }
+  /** 그 차례까지 저장됐다: 그 뒤 또 바뀐 진료만 남긴다 */
+  function settleVisits(month: string, version: number) {
+    const visits = dirtyVisits.get(month) ?? new Map<string, number>()
+    for (const [key, at] of visits) {
+      if (at > version) continue
+      visits.delete(key)
+      unsaved.delete(key)
+      extras.saved(key)
+    }
+    if (visits.size === 0) dirtyMonths.delete(month)
+  }
+  /** store.save의 visits: 바뀐 진료만 고쳐 달라는 목록. 실을 수 없으면(옛 도우미 · 명령 표 한도 밖) 칸을 빼 달 전체를 바꾼다 */
+  function visitsOf(month: string): { visits?: string[] } {
+    const visits = savesVisits ? [...(dirtyVisits.get(month)?.keys() ?? [])] : []
+    return visits.length > 0 && visits.length <= MAX_SAVE_VISITS && visits.every((key) => key.length <= MAX_VISIT_KEY) ? { visits } : {}
   }
 
   /**
    * 그 달의 store.save. 칸은 month·drafts·done뿐이다: settings·contact와 한 호출에 섞으면 파일 하나만 막혀도 호출 전체가 같은 번호로 거절된다.
-   * 웹이 보내는 journal은 도우미가 저장하지 않으므로 보내지 않는다. store.load로 그 달을 받지 못했으면 보내지 않는다: 칸 전체를 바꾸므로 받지 못한 고친 메모를 덮는다(AC-018.17)
+   * 웹이 보내는 journal은 도우미가 저장하지 않으므로 보내지 않는다. store.load로 그 달을 받지 못했으면 보내지 않는다: 칸 전체를 바꾸므로 받지 못한 고친 메모를 덮는다(AC-018.17).
+   * 새 도우미에는 바뀐 진료 목록(visits)을 더해 그 진료만 바꾸게 한다: 청구 탭과 늘 연결이 같은 달을 함께 고쳐도 서로 덮지 않는다(specs/phone-always AC-19705.1)
    */
   function saveMonth(month: string) {
     const file = work.months.get(month)
     if (!deps.toPort || storeBlocked || !file) return
     const ticket = nextTicket++
     savingMonths.set(ticket, { month, version: monthVersions.get(month) ?? 0 })
-    deps.toPort({ type: 'send', ticket, cmd: 'store.save', payload: JSON.stringify({ month, drafts: Object.fromEntries(file.drafts), done: Object.fromEntries(file.done) }) })
+    deps.toPort({ type: 'send', ticket, cmd: 'store.save', payload: JSON.stringify({ month, drafts: Object.fromEntries(file.drafts), done: Object.fromEntries(file.done), ...visitsOf(month) }) })
   }
   function saveDirtyMonths() {
     for (const month of dirtyMonths) saveMonth(month)
+  }
+  /** 잠시 뒤 남은 달을 다시 저장한다 */
+  function saveSoon() {
+    saveTimer ??= setTimeout(() => {
+      saveTimer = null
+      saveDirtyMonths()
+    }, SAVE_AGAIN_MS)
   }
 
   /** 받아 둔 칸에 남은 고친 글과 완료 풀림을 다시 얹는다(막힌 채 새 [자료 불러오기]를 해도 고친 메모가 남는다, AC-018.17·AC-2202.7) */
@@ -722,9 +765,9 @@ export function createPrecheckJobs(deps: {
     for (const [key, { text, month, release, hand }] of unsaved) {
       putDraft(key, month, text, hand === true)
       if (release) releaseDone(key, month)
-      dirtyMonths.add(month)
+      keepDirty(month, key)
     }
-    for (const month of extras.apply()) dirtyMonths.add(month)
+    for (const { month, visitKey } of extras.apply()) keepDirty(month, visitKey)
     viewsCache = null
   }
 
@@ -974,7 +1017,7 @@ export function createPrecheckJobs(deps: {
     if (!work.appendedFrom.delete(key)) return
     for (const [month, file] of work.months) {
       if (!file.done.delete(recordKey(key))) continue
-      markMonth(month)
+      markVisit(month, key)
       if (save) saveMonth(month)
     }
   }
@@ -1341,7 +1384,7 @@ export function createPrecheckJobs(deps: {
       const sent = sentOf.get(key)
       if (line.extras && visit && sent) {
         const month = extras.record(visit, sent, line.extras) // 넣음 · 이미 있음만 끝난 것으로 적는다(AC-18509.3)
-        if (month !== null) markMonth(month)
+        if (month !== null) markVisit(month, key)
       }
       if (extraKeys.has(key)) {
         if (line.result === '건너뜀' && reasonKind(line.reason) === 'manual') foundByPc.add(key)
@@ -1374,7 +1417,7 @@ export function createPrecheckJobs(deps: {
             work.appendedFrom.set(key, from)
             work.months.get(visit.month)?.done.set(recordKey(key), from)
           }
-          markMonth(visit.month)
+          markVisit(visit.month, key)
         }
         if (!quiet) work.journal.set(key, 'done')
       } else if (byHand && (line.result === '건너뜀' || notDone)) {
@@ -1794,8 +1837,8 @@ export function createPrecheckJobs(deps: {
         if (!deps.toPort || storeBlocked || !work.months.has(visit.month)) return refuse('E-STORE-FAILED')
         const first = nextTicket
         if (msg.memo !== undefined) editMemo(visitKey, msg.memo)
-        for (const note of msg.notes ?? []) saveExtras(extras.editNote(visitKey, note.code, note.text))
-        for (const pick of msg.picks ?? []) saveExtras(extras.pickDx(visitKey, pick.code, pick.on))
+        for (const note of msg.notes ?? []) saveExtras(visitKey, extras.editNote(visitKey, note.code, note.text))
+        for (const pick of msg.picks ?? []) saveExtras(visitKey, extras.pickDx(visitKey, pick.code, pick.on))
         const tickets = new Set([...savingMonths.keys()].filter((ticket) => ticket >= first))
         if (tickets.size === 0) return answer({ k: 'edit', ...span, ok: true }) // 바뀐 것이 없다
         phoneEdits.set(ask, { span, tickets, code: null })
@@ -1914,7 +1957,7 @@ export function createPrecheckJobs(deps: {
     putDraft(visit.key, visit.month, text, hand)
     unsaved.set(visit.key, { text, month: visit.month, ...(release ? { release: true as const } : {}), ...(hand ? { hand: true as const } : {}) })
     viewsCache = null
-    markMonth(visit.month)
+    markVisit(visit.month, visit.key)
     saveMonth(visit.month)
     // 직접 쓴 글이 생기거나 없어지면 그날 메모 필요 수가 바뀐다(memo-write-own AC-19202.1)
     if (before && typedNow(visit.key) !== (before.typed === true)) postDayCounts()
@@ -2120,18 +2163,17 @@ export function createPrecheckJobs(deps: {
         if (saving) {
           savingMonths.delete(m.ticket)
           if (m.ok === true) {
-            if (saving.version === (monthVersions.get(saving.month) ?? 0)) {
-              dirtyMonths.delete(saving.month)
-              for (const [key, edit] of unsaved) if (edit.month === saving.month) unsaved.delete(key)
-              extras.saved(saving.month)
-            }
+            busySaves = 0
+            settleVisits(saving.month, saving.version)
             deps.post({ type: 'memoSave', ok: true })
             settlePhoneEdits(m.ticket, null)
           } else {
             const code = typeof m.code === 'string' ? m.code : 'E-STORE-FAILED'
             if (code === 'E-BIT-HOSPITAL-MISMATCH') storeBlocked = true
-            deps.post({ type: 'memoSave', ok: false, code, blocked: storeBlocked })
-            settlePhoneEdits(m.ticket, code)
+            if (code === 'E-BRIDGE-BUSY') saveSoon()
+            busySaves = code === 'E-BRIDGE-BUSY' ? busySaves + 1 : 0
+            if (busySaves === 0 || busySaves > QUIET_SAVES) deps.post({ type: 'memoSave', ok: false, code, blocked: storeBlocked })
+            settlePhoneEdits(m.ticket, code === 'E-BRIDGE-BUSY' ? 'E-PHONE-BUSY' : code)
           }
           return
         }
@@ -2197,6 +2239,7 @@ export function createPrecheckJobs(deps: {
         } else {
           unsaved = new Map()
           dirtyMonths.clear()
+          dirtyVisits.clear()
           storeBlocked = false
           lastUnconfirmed = []
         }
@@ -2272,6 +2315,10 @@ export function createPrecheckJobs(deps: {
           }
           answer(stored)
         }
+      } else if (m.type === 'storeVisits' && typeof m.on === 'boolean') {
+        savesVisits = m.on
+        // 통로가 바뀌기 전에 저장하지 못한 글이 남아 있으면 이어서 저장한다
+        if (savesVisits && dirtyMonths.size > 0) saveSoon()
       } else if (m.type === 'memoAutoOn' && typeof m.on === 'boolean') {
         autoOn = m.on // 답은 없다. 다음 고침부터 본다(AC-10707.3)
       } else if ((m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') && isLoad(m.ask) && isLoad(m.load)) {
@@ -2308,7 +2355,7 @@ export function createPrecheckJobs(deps: {
         work.months.get(visit.month)?.done.set(key, m.text)
         copiedNow.add(key)
         viewsCache = null
-        markMonth(visit.month)
+        markVisit(visit.month, key)
         saveMonth(visit.month)
         postDayCounts()
         postLearnUsed(used, drops)
@@ -2321,7 +2368,7 @@ export function createPrecheckJobs(deps: {
         releaseDone(key, visit.month)
         copiedNow.delete(key)
         viewsCache = null // 완료가 풀리면 학습을 다시 쓸 수 있다(claim-learn AC-9302.5)
-        markMonth(visit.month)
+        markVisit(visit.month, key)
         saveMonth(visit.month)
       } else if (m.type === 'memoApprove' && typeof m.visitKey === 'string') {
         // [이 메모로 바꾸기]·[바꾸지 않기]는 붙임 기록을 지운다(AC-6611.3). 줄을 만들기 전에 지워 그 뒤의 비교(다름)로 고른 것을 친다
@@ -2348,15 +2395,15 @@ export function createPrecheckJobs(deps: {
       } else if (m.type === 'noteCodes' && typeof m.on === 'boolean') {
         extras.set({ on: m.on, codes: m.codes, hide: m.hide }) // 답은 없다. 다음 memoView · 묶음부터 쓴다(specs/dx-input AC-18501.5)
       } else if (m.type === 'noteEdit' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.text === 'string') {
-        saveExtras(extras.editNote(m.visitKey, m.code, m.text))
+        saveExtras(m.visitKey, extras.editNote(m.visitKey, m.code, m.text))
       } else if (m.type === 'noteRemake' && typeof m.visitKey === 'string' && typeof m.code === 'string') {
-        saveExtras(extras.remake(m.visitKey, m.code))
+        saveExtras(m.visitKey, extras.remake(m.visitKey, m.code))
       } else if (m.type === 'notePreview' && isLoad(m.ask)) {
         const [row] = readNoteCodes([{ code: m.code, name: m.name, tpl: m.tpl }])
         const shown = row?.tpl ? extras.preview(typeof m.visitKey === 'string' ? m.visitKey : null, { ...row, tpl: row.tpl }) : ({ who: 'none', text: '' } as const)
         deps.post({ type: 'notePreview', ask: m.ask, ...shown })
       } else if (m.type === 'dxPick' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.on === 'boolean') {
-        saveExtras(extras.pickDx(m.visitKey, m.code, m.on))
+        saveExtras(m.visitKey, extras.pickDx(m.visitKey, m.code, m.on))
       } else if (m.type === 'memoSaveRetry') {
         saveDirtyMonths()
       } else if (m.type === 'storeBlock') {
@@ -2392,6 +2439,10 @@ export function createPrecheckJobs(deps: {
      */
     portChanged(): void {
       noAsk = false
+      savesVisits = false
+      // 새 도우미임을 다시 듣기 전에는 스스로 저장하지 않는다: 달 전체를 보내 다른 쪽이 고친 글을 덮는다
+      if (saveTimer !== null) clearTimeout(saveTimer)
+      saveTimer = null
       extras.off()
       viewsCache = null
       inputRun = null

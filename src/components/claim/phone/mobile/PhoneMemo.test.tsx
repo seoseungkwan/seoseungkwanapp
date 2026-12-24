@@ -134,13 +134,14 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
     const msg = sealed('pc-' + id)
     msgs.push({ id, ...msg })
     client.open.mockResolvedValueOnce(structuredClone(say))
+    const key = (await keys.load('phone'))?.key // 마지막 글(bye)을 받으면 열쇠를 지운다
     await tick(elapsed)
-    expect(client.open).toHaveBeenLastCalledWith((await keys.load('phone'))?.key, LINK, expect.objectContaining(msg))
+    expect(client.open).toHaveBeenLastCalledWith(key, LINK, expect.objectContaining(msg))
   }
   async function sent(ask: PhoneAsk) {
     await waitFor(() => expect(client.seal.mock.calls.at(-1)?.[2]).toStrictEqual(ask))
     const last = client.seal.mock.calls.at(-1)!
-    expect(last[0]).toBe((await keys.load('phone'))?.key)
+    expect(last[0]).toBe(((await keys.load('phone')) ?? record)?.key)
     expect(last[1]).toBe(LINK)
     const locked = await client.seal.mock.results.at(-1)!.value
     await waitFor(() => expect(server.send).toHaveBeenLastCalledWith(LINK, 'phone', locked))
@@ -2277,5 +2278,106 @@ describe('REQ-19121 처방코드로 고르기', () => {
     click('지우기')
     expect(name()).toBe('이가영 12/22')
     expect(people()).toEqual(['김민수', '박서진', '이가영'])
+  })
+})
+
+// ── 늘 연결(specs/phone-always REQ-19706, 시안 ⑥) ─────────────
+describe('AC-19706.1 웹앱을 닫아도 이어 주는 PC(always)의 답 없음 글', () => {
+  const ALWAYS = { ...state(), always: true } as PcSay
+  const LOOK = '비트 PC가 켜져 있고 윈도우에 로그인돼 있는지 봐 주세요.'
+
+  it('AC-19706.1 always를 받은 폰의 ⑧은 청구 탭 대신 PC가 켜져 있는지 보라고 한다', async () => {
+    const p = await home()
+    await p.reply(ALWAYS)
+    await p.tick(AWAY_MS + 1)
+    expect(exact('비트 PC가 2분째 답이 없어요')).toBeTruthy()
+    expect(exact(LOOK)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('청구 탭')
+    // 늘 연결을 끈 PC가 다시 답하면(always 없음) 지금 글로 돌아간다
+    await p.reply(state())
+    await p.tick(AWAY_MS + 1)
+    expect(document.body.textContent).toContain('PC의 청구 탭이 닫혔거나')
+  })
+
+  it('AC-19706.1 폰 화면을 닫은 사이 온 상태 글에 always가 있었으면 다시 열어 답이 없을 때도 같다', async () => {
+    const p = await phone(true, { auto: 0, old: [ALWAYS] })
+    await p.tick()
+    await p.tick(AWAY_MS + 1)
+    expect(exact(LOOK)).toBeTruthy()
+  })
+
+  it('AC-19706.1 고치는 중에 끊긴 카드(E-PHONE-AWAY)도 같은 안내다. 쓰던 글이 남아 있다는 말은 그대로다', async () => {
+    const p = await phone(true)
+    await p.reply(ALWAYS)
+    click('12월 22일 메모 불러오기')
+    await p.sent({ k: 'list', day: DAY })
+    await p.reply(list([kim]))
+    fireEvent.click(exact(kim.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '고치는 중' } })
+    await p.tick(AWAY_MS + 1)
+    const alert = within(screen.getByRole('alert'))
+    expect(alert.getByText('오류 번호 E-PHONE-AWAY')).toBeTruthy()
+    expect(alert.getByText(new RegExp(LOOK.replaceAll('.', '\\.')))).toBeTruthy()
+    expect(alert.getByText(/고친 글은 이 화면에 그대로 있어요\./)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).not.toContain('청구 탭')
+  })
+})
+
+describe('AC-19706.2 늘 연결을 켜서 끊긴 폰(시안 ⑥)', () => {
+  const BYE = { k: 'bye', always: true } as PcSay
+  afterEach(() => void vi.unstubAllGlobals())
+  const only = () => [...document.querySelectorAll('section > *')].map((node) => node.textContent)
+  const SIX = (name: string) => [
+    `이 ${name}을 한 번만 다시 연결해 주세요.`,
+    'PC에서 늘 연결을 켰어요. 다시 연결하면 그 뒤로는 PC에서 웹앱을 열어 두지 않아도 돼요.',
+    `1비트 PC 앞에서 아래 [이 ${name} 연결]을 누르세요.2폰과 PC에 같은 숫자 6개가 나오면, PC에 뜬 창에서 [연결]을 누르세요.`,
+    `이 ${name} 연결`,
+  ]
+
+  it('AC-19706.2 열어 둔 폰이 마지막 글(bye)을 받으면 짝과 열쇠를 지우고 시안 ⑥이다', async () => {
+    const p = await home()
+    await p.reply(BYE)
+    await screen.findByRole('button', { name: '이 폰 연결' })
+    expect(only()).toEqual(SIX('폰'))
+    expect(document.querySelector('h1 em')?.textContent).toBe('한 번만')
+    await waitFor(() => expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK))
+    expect(await p.keys.load('phone')).toBeNull()
+  })
+
+  it('AC-19706.2 닫아 둔 폰도 열면 남아 있던 bye를 읽고 시안 ⑥이다', async () => {
+    await phone(true, { auto: 0, old: [state(), BYE] })
+    await screen.findByRole('button', { name: '이 폰 연결' })
+    expect(only()).toEqual(SIX('폰'))
+  })
+
+  it('AC-19706.2 태블릿이면 제목 · 단추가 태블릿이다', async () => {
+    vi.stubGlobal('screen', { width: 1280, height: 800 })
+    await phone(true, { auto: 0, old: [BYE] })
+    await screen.findByRole('button', { name: '이 태블릿 연결' })
+    expect(only()).toEqual(SIX('태블릿'))
+  })
+
+  it('AC-19706.1 · AC-19706.2 다시 연결할 때 기다리는 PC가 없으면 켜져 있는지 보라고 하고 시안 ⑥에 머문다. 이어지면 평소 화면이다', async () => {
+    const p = await home()
+    await p.reply(BYE)
+    p.server.findWaiting.mockResolvedValueOnce(null)
+    fireEvent.click(await screen.findByRole('button', { name: '이 폰 연결' }))
+    const alert = within(await screen.findByRole('alert'))
+    expect(alert.getByText('오류 번호 E-PHONE-NO-PC')).toBeTruthy()
+    expect(alert.getByText(/^비트 PC가 켜져 있고 윈도우에 로그인돼 있는지 봐 주세요\./)).toBeTruthy()
+    expect(screen.getByText(/다시 연결해 주세요\.$/)).toBeTruthy()
+    Object.assign(p.row, { state: 'wait', pcKey: null, pcNonce: null })
+    click('이 폰 연결')
+    await waitFor(() => expect(p.server.join).toHaveBeenCalledTimes(1))
+    Object.assign(p.row, { pcKey: p.pc.pcKey, pcNonce: p.pc.pcNonce })
+    await p.tick()
+    await screen.findByText('PC 화면의 숫자와 같은지 보세요')
+    Object.assign(p.row, { state: 'on', pairedAt: new Date(p.now()).toISOString() })
+    await p.tick()
+    await p.sent(ASK)
+    expect(screen.getByText('어느 날 메모를 넣을까요?')).toBeTruthy()
+    // 새 짝을 끊으면 처음 화면(①)이다
+    fireEvent.click(await screen.findByRole('button', { name: '이 폰 연결 끊기' }))
+    expect(await screen.findByText('폰으로 청구메모 넣기')).toBeTruthy()
   })
 })
