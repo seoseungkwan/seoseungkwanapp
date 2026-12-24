@@ -5,7 +5,7 @@ namespace Precheck.Windows.Tests.Input;
 /// 표는 진짜(C1 FlexGrid)처럼 접근성으로 줄 · 칸을 내주고, 상병 첫 글자 뒤 자동 완성 창이 0.3초 초점을 가져갔다 돌려준다.
 /// 한 일은 record.extras 파일에 한 줄씩 적는다. mode 뒤 낱말: no-item(메뉴에 특정내역 없음) · other-code(다른 처방의 창) · old-note(글이 이미 있음) ·
 /// covered(처방 표를 다른 창이 가림) · off-left(메뉴가 화면 왼쪽 밖으로 나감) · slow-menu(메뉴가 늦게 닫힘) · dur(저장 뒤 모르는 창) · other-kind(구분이 다른 것으로 열림) · add-asks([추가] 뒤 모르는 창) · no-name(상병명칭이 안 채워짐) · steal(치는 사이 초점을 메모 칸이 가져감).
-/// new-bit(2026-12-23 비트 새 판의 특정내역 창) · not-loaded(새 판: 있던 글이 안 올라온 채 열림) · row-elsewhere(새 판: 올라온 글과 고른 줄이 다름) · odd-label(새 판: 단추 글이 추가 · 수정이 아님).
+/// new-bit(2026-12-23 비트 새 판의 특정내역 창) · not-loaded(새 판: 있던 글이 안 올라온 채 열림) · row-elsewhere(새 판: 올라온 글과 고른 줄이 다름) · odd-label(새 판: 단추 글이 추가 · 수정이 아님) · list-pops(목록을 누르는 사이 모르는 창이 옆에 뜸).
 /// </summary>
 internal static class FakeChart
 {
@@ -224,6 +224,7 @@ static class FakeChartParts
             if (Has(mode, ""no-pick"")) return;
             list.Pick(at, 1);
             box.Text = list.Cells[at, 1] ?? """";
+            if (Has(mode, ""list-pops"")) Pop(form);
         };
         modify.Click += delegate { FakeChartLog.Write(""modify "" + list.Row + "" "" + box.Text.Replace(""\r\n"", ""|"")); };
         add.Click += delegate { if (Has(mode, ""add-asks"")) { FakeChartLog.Write(""asked""); MessageBox.Show(form, ""?"", ""?""); return; } FakeChartLog.Write(""note "" + code + "" "" + box.Text.Replace(""\r\n"", ""|"")); box.Text = """"; };
@@ -232,6 +233,13 @@ static class FakeChartParts
         form.Controls.AddRange(new Control[] { kind, tabs, add, modify, remove, close, list });
         form.Shown += delegate { box.Focus(); };
         form.ShowDialog(main);
+    }
+
+    // 막지 않고 옆에 뜨는 모르는 창
+    static void Pop(Form owner)
+    {
+        FakeChartLog.Write(""popped"");
+        new Form { Name = ""fNotice"", Text = ""?"", Width = 200, Height = 150, StartPosition = FormStartPosition.Manual, Left = 790, Top = 60 }.Show(owner);
     }
 
     // 2026-12-24 비트 새 판의 특정내역 창: 구분은 목록(머리글 줄이 섞임)과 읽기 칸, 단추 하나의 글이 추가 · 수정으로 바뀌고, 아래 목록은 두 번 눌러야 올라온다
@@ -285,7 +293,7 @@ static class FakeChartParts
         }
         show();
         list.MouseClick += delegate(object sender, MouseEventArgs e) { var at = (e.Y - FakeGrid.Head) / FakeGrid.High; FakeChartLog.Write(""list "" + at); if (!Has(mode, ""no-pick"")) list.Pick(at, 1); };
-        list.MouseDoubleClick += delegate(object sender, MouseEventArgs e) { var at = (e.Y - FakeGrid.Head) / FakeGrid.High; FakeChartLog.Write(""open "" + at); if (!Has(mode, ""no-pick"")) load(at); };
+        list.MouseDoubleClick += delegate(object sender, MouseEventArgs e) { var at = (e.Y - FakeGrid.Head) / FakeGrid.High; FakeChartLog.Write(""open "" + at); if (!Has(mode, ""no-pick"")) load(at); if (Has(mode, ""list-pops"")) Pop(form); };
         add.Click += delegate
         {
             if (Has(mode, ""add-asks"")) { FakeChartLog.Write(""asked""); MessageBox.Show(form, ""?"", ""?""); return; }

@@ -132,6 +132,8 @@ public class ChartExtrasTests
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", existing, Same);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal) || line.StartsWith("modify", StringComparison.Ordinal) || line == "delete");
+        // 새 판에서 글이 이미 올라와 있으면 단추 글이 이상해도 목록은 건드리지 않는다
+        if (mode.Contains("odd-label")) Assert.DoesNotContain(rig.Log(), line => line.StartsWith("list", StringComparison.Ordinal) || line.StartsWith("open", StringComparison.Ordinal));
         Assert.False(rig.Extras.NoteWindowOpen());
     }
 
@@ -219,6 +221,18 @@ public class ChartExtrasTests
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, () => ++asked == 1);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal));
+    }
+
+    [Theory(DisplayName = "AC-18507.4 목록에서 줄을 고르는 사이 모르는 창이 뜨면 글을 쓰지도 누르지도 않고 멈춘다(전 판 · 새 판)")]
+    [InlineData("extras+listed+list-pops")]
+    [InlineData("extras+new-bit+listed+not-loaded+list-pops")]
+    public void UnknownWindowWhilePicking(string mode)
+    {
+        using var rig = new Rig(mode);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", "old", Same);
+        Assert.True(step.Kind == ExtraStepKind.Stop, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.Contains("popped", rig.Log());
+        Assert.DoesNotContain(rig.Log(), line => line == "close" || line.StartsWith("modify", StringComparison.Ordinal) || line.StartsWith("note", StringComparison.Ordinal));
     }
 
     [Theory(DisplayName = "AC-18507.4 [추가] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]

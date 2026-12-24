@@ -53,6 +53,9 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
   it('AC-18507.2 그 처방의 JX999 빈 창(바꾸는 때는 있던 글이 뜬 창)일 때만 쓰고, 쓴 글을 다시 읽어 같을 때만 [추가]나 [수정] · [종료]를 누른다', () => {
     const fill = body(extras(), 'private ExtraStep FillNote(', 'private bool CloseNote(')
     inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', '!picked()', '!Pressable()', 'ClickPart(window, enter)', 'CloseNote(')
+    // 목록 · 구분을 만지는 사이 뜬 창이 있으면 쓰기 전에도, 누르기 전에도 멈춘다. 두 번 누르기는 누를 때마다 자리를 다시 본다
+    inOrder(fill, 'opened = Windows()', 'PickOldNote(', 'if (Popped()) return ExtraStep.Stop(Unknown)', 'ReplaceText(', 'before = Windows()', 'if (Popped()) return ExtraStep.Stop(Unknown)', 'ClickPart(window, enter)')
+    expect(keys()).toMatch(/DoubleClick\(IntPtr owner, int x, int y\) => LeftClick\(owner, x, y\) && LeftClick\(owner, x, y\);/)
     expect(fill).toMatch(/enter = parts\[existing == null \? AddButton : layout\.Modify\]/)
     expect(fill).toMatch(/Pressable\(\) => layout\.CanPress\(ScreenInput\.TextOf\(enter\), existing != null\)/)
     expect(extras()).toMatch(/AddButton = "btnAdd"/)

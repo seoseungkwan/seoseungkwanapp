@@ -20,7 +20,8 @@ public sealed class NoteLayout
     public static readonly NoteLayout Single = new NoteLayout("txtHelp", "lstRefCod", "btnAdd", single: true);
 
     private static readonly NoteLayout[] All = { Split, Single };
-    private static readonly string[] Common = { "tabpLin", "txtLinCmt", "btnAdd", "btnClose" };
+    private static readonly string[] Common = { "tabpLin", "txtLinCmt", "btnClose" };
+    private const string Add = "btnAdd";
     private const string List = "ctgPrtInf";
 
     private readonly bool single;
@@ -45,9 +46,9 @@ public sealed class NoteLayout
     /// <summary>단추 하나가 [추가] · [수정]을 겸하는 새 판인가.</summary>
     public bool OneButton => single;
 
-    /// <summary>쓰는 칸. 바꾸는 때는 [수정]과 아래 목록도 있어야 한다.</summary>
+    /// <summary>쓰는 칸. 새로 넣는 때는 [추가], 바꾸는 때는 [수정]과 아래 목록이 있어야 한다.</summary>
     public IReadOnlyList<string> Parts(bool replacing) =>
-        Common.Concat(new[] { Kind, Kinds }).Concat(replacing ? new[] { Modify, List } : new string[0]).Distinct(StringComparer.Ordinal).ToList();
+        Common.Concat(new[] { Kind, Kinds }).Concat(replacing ? new[] { Modify, List } : new[] { Add }).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>창에 보이는 칸 이름으로 모양을 가른다. 쓰는 칸이 모두 하나씩 있고 다른 모양의 칸이 없어야 한다.</summary>
     public static NoteLayout? Of(IReadOnlyList<string> visible, bool replacing)

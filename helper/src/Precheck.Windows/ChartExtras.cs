@@ -108,6 +108,8 @@ internal sealed class ChartExtras : IChartExtras
     private const uint CbGetLbText = 0x0148;
     private const uint CbGetLbTextLen = 0x0149;
     private const uint CbSetCurSel = 0x014E;
+    private const int GwlStyle = -16;
+    private const int WsCaption = 0x00C00000;
     private const uint LbSetCurSel = 0x0186;
     private const uint LbGetText = 0x0189;
     private const uint LbGetTextLen = 0x018A;
@@ -212,12 +214,17 @@ internal sealed class ChartExtras : IChartExtras
         bool Before() => existing == null ? Empty() : SameNote(ScreenInput.TextOf(box), existing);
         // 새 판은 단추 하나가 [추가] · [수정]을 겸한다: 넣을 때 [수정]이면 다른 글을 덮고, 바꿀 때 [추가]면 한 줄 더 생긴다
         bool Pressable() => layout.CanPress(ScreenInput.TextOf(enter), existing != null);
+        // 목록 · 구분을 만지는 사이 새로 뜬 창. 말풍선처럼 제목 줄이 없는 것은 묻는 창이 아니다(창을 막는 것이면 ClickPart가 누르지 않는다)
+        var opened = Windows();
+        bool Popped() => Windows().Any(other => !opened.Contains(other) && OnScreen(other) && HasCaption(other));
         if (!Wait(NoteReadyWaitMs, ForThis)) return Leave(OtherNoteWindow);
         // 바꾸는 때는 고칠 글이 [수정]을 누를 때까지 그대로여야 한다: 전 판 비트는 골라진 줄을, 새 판은 글 칸에 올라온 것을 고친다
-        var picked = existing == null ? () => true : PickOldNote(parts[NoteList], code, existing, layout.OneButton ? () => ForThis() && Plain() && Before() && Pressable() : null);
+        var picked = existing == null ? () => true : PickOldNote(parts[NoteList], code, existing, layout.OneButton ? () => ForThis() && Plain() && Before() : null);
+        if (Popped()) return ExtraStep.Stop(Unknown);
         if (picked == null) return Leave(OldNoteLost);
         if (!Wait(KindWaitMs, Plain) && (existing != null || !PickPlainKind(parts[layout.Kinds], layout) || !Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
         if (!Wait(KindWaitMs, () => Before() && Pressable())) return Leave(existing == null ? NoteBoxFull : OldNoteLost);
+        if (Popped()) return ExtraStep.Stop(Unknown);
 
         ReplaceText(box, ChartRules.ToWin(text));
         if (!MemoCompare.Matches(ScreenInput.TextOf(box), text))
@@ -225,9 +232,9 @@ internal sealed class ChartExtras : IChartExtras
             ReplaceText(box, existing == null ? "" : ChartRules.ToWin(existing));
             return Before() ? Leave(NoteRefused) : ExtraStep.Stop(NoteBroken);
         }
-        if (!samePatient() || !ForThis() || !Plain() || !picked() || !Pressable()) return ExtraStep.Stop(NoteBroken);
-
         var before = Windows();
+        if (Popped()) return ExtraStep.Stop(Unknown);
+        if (!samePatient() || !ForThis() || !Plain() || !picked() || !Pressable()) return ExtraStep.Stop(NoteBroken);
         if (!ClickPart(window, enter)) return ExtraStep.Stop(NoteBroken);
         // 들어가면 칸이 비워질 수 있다. 안 비워져도 넣은 뒤 DB로 확인하므로 [종료]까지 간다. 그사이 묻는 창이 뜨면 누르지 않고 멈춘다
         Wait(AddedWaitMs, () => ScreenInput.TextOf(box) == "" || Stranger(before) != IntPtr.Zero);
@@ -243,7 +250,7 @@ internal sealed class ChartExtras : IChartExtras
     /// 창 아래 목록에서 그 처방코드이고 글이 existing과 같은 줄 하나를 눌러 고른다(2026-12-22 실제 비트: 목록에는 그날 특정내역이 처방 구분 없이 다 있고,
     /// 이 처방의 글은 열 때 글 칸에 올라와 있다). 돌려주는 것은 '그 줄이 아직 골라져 있나'. 같은 줄이 없거나 둘이거나 골라지지 않으면 null: 다른 처방의 글을 고칠 수 있다.
     /// </summary>
-    /// <param name="loaded">새 판에서 그 글이 글 칸에 올라와 [수정]할 수 있나. 전 판이면 null. 새 판은 고른 줄과 고칠 글이 다를 수 있어 줄이 아니라 이것을 본다.</param>
+    /// <param name="loaded">새 판에서 그 글이 글 칸에 올라와 있나. 전 판이면 null. 새 판은 고른 줄과 고칠 글이 다를 수 있어 줄이 아니라 이것을 본다.</param>
     private static Func<bool>? PickOldNote(IntPtr list, string code, string existing, Func<bool>? loaded)
     {
         GridColumn? notes = null;
@@ -705,6 +712,8 @@ internal sealed class ChartExtras : IChartExtras
     /// <summary>비트가 화면 밖에 숨겨 두는 도움 창은 사람이 볼 수 없다.</summary>
     private static bool OnScreen(IntPtr window) => MonitorFromWindow(window, 0) != IntPtr.Zero;
 
+    private static bool HasCaption(IntPtr window) => (GetWindowLong(window, GwlStyle) & WsCaption) == WsCaption;
+
     private static bool IsDialog(IntPtr window) => string.Equals(ScreenInput.ClassOf(window), DialogClass, StringComparison.Ordinal);
 
     private bool IsAutoComplete(IntPtr window)
@@ -747,6 +756,9 @@ internal sealed class ChartExtras : IChartExtras
     }
 
     // ── Win32 ──────────────────────────────────────────────
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
 
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumProc callback, IntPtr lParam);

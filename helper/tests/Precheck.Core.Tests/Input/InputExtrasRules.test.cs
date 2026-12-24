@@ -149,7 +149,12 @@ public class InputExtrasRuleTests
             foreach (var part in NoteLayout.Split.Parts(replacing)) Assert.Null(NoteLayout.Of(SplitWindow.Where(name => name != part).ToList(), replacing));
             foreach (var part in NoteLayout.Single.Parts(replacing)) Assert.Null(NoteLayout.Of(SingleWindow.Where(name => name != part).ToList(), replacing));
         }
-        // 전 판에 새로 넣는 때는 전처럼 [수정]과 목록이 없어도 된다
+        // 전 판은 전처럼 바꿀 때 [추가]가, 새로 넣을 때 [수정]과 목록이 없어도 된다
+        Assert.Same(NoteLayout.Split, NoteLayout.Of(SplitWindow.Where(name => name != "btnAdd").ToList(), true));
+        Assert.Equal(new[] { "btnClose", "btnModify", "cbxRefCod", "ctgPrtInf", "tabpLin", "txtLinCmt" }, NoteLayout.Split.Parts(true).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(new[] { "btnAdd", "btnClose", "cbxRefCod", "tabpLin", "txtLinCmt" }, NoteLayout.Split.Parts(false).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(new[] { "btnAdd", "btnClose", "ctgPrtInf", "lstRefCod", "tabpLin", "txtHelp", "txtLinCmt" }, NoteLayout.Single.Parts(true).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(new[] { "btnAdd", "btnClose", "lstRefCod", "tabpLin", "txtHelp", "txtLinCmt" }, NoteLayout.Single.Parts(false).OrderBy(name => name, StringComparer.Ordinal));
         Assert.Same(NoteLayout.Split, NoteLayout.Of(SplitWindow.Where(name => name != "btnModify" && name != "ctgPrtInf").ToList(), false));
         Assert.Equal(("cbxRefCod", "cbxRefCod", "btnModify"), (NoteLayout.Split.Kind, NoteLayout.Split.Kinds, NoteLayout.Split.Modify));
         Assert.Equal(("txtHelp", "lstRefCod", "btnAdd"), (NoteLayout.Single.Kind, NoteLayout.Single.Kinds, NoteLayout.Single.Modify));
