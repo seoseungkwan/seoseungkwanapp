@@ -5,7 +5,7 @@ namespace Precheck.Windows.Tests.Input;
 /// 표는 진짜(C1 FlexGrid)처럼 접근성으로 줄 · 칸을 내주고, 상병 첫 글자 뒤 자동 완성 창이 0.3초 초점을 가져갔다 돌려준다.
 /// 한 일은 record.extras 파일에 한 줄씩 적는다. mode 뒤 낱말: no-item(메뉴에 특정내역 없음) · other-code(다른 처방의 창) · old-note(글이 이미 있음) ·
 /// covered(처방 표를 다른 창이 가림) · off-left(메뉴가 화면 왼쪽 밖으로 나감) · slow-menu(메뉴가 늦게 닫힘) · dur(저장 뒤 모르는 창) · other-kind(구분이 다른 것으로 열림) · add-asks([추가] 뒤 모르는 창) · no-name(상병명칭이 안 채워짐) · steal(치는 사이 초점을 메모 칸이 가져감).
-/// new-bit(2026-12-23 비트 새 판의 특정내역 창) · not-loaded(새 판: 있던 글이 안 올라온 채 열림) · row-elsewhere(새 판: 올라온 글과 고른 줄이 다름) · odd-label(새 판: 단추 글이 추가 · 수정이 아님) · list-pops(목록을 누르는 사이 모르는 창이 옆에 뜸).
+/// new-bit(2026-12-23 비트 새 판의 특정내역 창) · not-loaded(새 판: 있던 글이 안 올라온 채 열림) · row-elsewhere(새 판: 올라온 글과 고른 줄이 다름) · odd-label(새 판: 단추 글이 추가 · 수정이 아님) · list-pops(목록을 누르는 사이 모르는 창이 옆에 뜸) · kind-pops(구분을 고를 때 뜸) · mixed(전 판과 새 판의 칸이 섞임).
 /// </summary>
 internal static class FakeChart
 {
@@ -281,7 +281,7 @@ static class FakeChartParts
         };
         kinds.SelectedIndex = Has(mode, ""other-kind"") ? 3 : 1;
         help.Text = kinds.SelectedIndex == 1 ? ""JX999  "" + words[27] : ""JB002  x"";
-        kinds.SelectedIndexChanged += delegate { FakeChartLog.Write(""kind "" + kinds.SelectedIndex); help.Text = kinds.SelectedIndex == 1 ? ""JX999  "" + words[27] : ""JB002  x""; };
+        kinds.SelectedIndexChanged += delegate { FakeChartLog.Write(""kind "" + kinds.SelectedIndex); if (Has(mode, ""kind-pops"")) Pop(form); help.Text = kinds.SelectedIndex == 1 ? ""JX999  "" + words[27] : ""JB002  x""; };
         if (Has(mode, ""old-note"")) box.Text = ""old"";
         if (Has(mode, ""listed""))
         {
@@ -307,6 +307,7 @@ static class FakeChartParts
         remove.Click += delegate { FakeChartLog.Write(""delete""); };
         close.Click += delegate { FakeChartLog.Write(""close""); form.Close(); };
         form.Controls.AddRange(new Control[] { codes, card, clear, remove, add, close, list });
+        if (Has(mode, ""mixed"")) form.Controls.Add(new Button { Name = ""btnModify"", Text = ""modify"", Left = 180, Top = 270, Width = 80 });
         form.Shown += delegate { box.Focus(); };
         form.ShowDialog(main);
     }

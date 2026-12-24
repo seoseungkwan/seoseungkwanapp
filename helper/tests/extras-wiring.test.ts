@@ -55,6 +55,9 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     inOrder(fill, 'samePatient()', 'NoteWindowRules.IsFor(', 'NoteWindowRules.IsPlainNote(', 'ReplaceText(', 'MemoCompare.Matches(', 'samePatient()', '!picked()', '!Pressable()', 'ClickPart(window, enter)', 'CloseNote(')
     // 목록 · 구분을 만지는 사이 뜬 창이 있으면 쓰기 전에도, 누르기 전에도 멈춘다. 두 번 누르기는 누를 때마다 자리를 다시 본다
     inOrder(fill, 'opened = Windows()', 'PickOldNote(', 'if (Popped()) return ExtraStep.Stop(Unknown)', 'ReplaceText(', 'before = Windows()', 'if (Popped()) return ExtraStep.Stop(Unknown)', 'ClickPart(window, enter)')
+    // 그런 창이 떠 있으면 [닫기]도 누르지 않는다
+    expect(fill).toMatch(/ExtraStep Leave\(string reason\) => Popped\(\) \? ExtraStep\.Stop\(Unknown\) : CloseNote\(/)
+    expect(body(extras(), 'private static Func<bool>? PickOldNote(', 'private static bool PickPlainKind(')).toMatch(/DoubleClick\([\s\S]*loaded\(\) && Picked\(\)\) \? Picked : null/)
     expect(keys()).toMatch(/DoubleClick\(IntPtr owner, int x, int y\) => LeftClick\(owner, x, y\) && LeftClick\(owner, x, y\);/)
     expect(fill).toMatch(/enter = parts\[existing == null \? AddButton : layout\.Modify\]/)
     expect(fill).toMatch(/Pressable\(\) => layout\.CanPress\(ScreenInput\.TextOf\(enter\), existing != null\)/)
@@ -66,7 +69,7 @@ describe('특정내역 · 상병 화면 부품 (글자)', () => {
     expect(extras()).not.toMatch(/btnDelete|btnDelCur|btnClear|btnComment/)
     // 목록에서 고칠 줄은 처방코드와 글이 모두 같은 줄 하나뿐일 때만 누른다: 그날 다른 처방의 특정내역도 같은 목록에 있다
     const pick = body(extras(), 'private static Func<bool>? PickOldNote(', 'private static bool PickPlainKind(')
-    inOrder(pick, 'GridColumn.Read(', 'GridPick.SameCode(', 'SameNote(', 'rows.Count != 1', 'ScreenInput.DoubleClick(', 'ScreenInput.LeftClick(', 'IsSelected(')
+    inOrder(pick, 'GridColumn.Read(', 'GridPick.SameCode(', 'SameNote(', 'rows.Count != 1', 'IsSelected(', 'ScreenInput.DoubleClick(', 'ScreenInput.LeftClick(', 'Wait(KindWaitMs, Picked) ? Picked : null')
   })
 
   it('AC-18508.1 상병은 마지막 글 다음 빈 줄에만 치고, 초점 · 편집 칸을 확인한 뒤에만 Enter를 누른다', () => {

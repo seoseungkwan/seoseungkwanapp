@@ -98,7 +98,7 @@ describe('REQ-18305 잰 숫자 (글자)', () => {
     expect(log).toMatch(/private static readonly object Gate = new object\(\);/)
     expect(log).toContain('lock (Gate)')
     for (const file of ['InputParts.cs', 'InputCommands.cs']) {
-      expect(code('Precheck.Helper', 'Commands', file)).toMatch(/logCounts: new DiagnosticLog\(\)\.WriteCounts\)/)
+      expect(code('Precheck.Helper', 'Commands', file)).toMatch(/logCounts: new DiagnosticLog\(\)\.WriteCounts[,)]/)
     }
   })
 })

@@ -460,7 +460,7 @@ public class PhoneCommandsTests
         Assert.Equal("{\"from\":null,\"to\":null,\"idle\":null}", ListPeriod(rig).GetRawText());
     }
 
-    [Fact(DisplayName = "AC-19105.3 AC-19603.1 비트 내원내역 창이 없으면 오류가 아니라 from · to가 null이다(0.34.1부터)")]
+    [Fact(DisplayName = "AC-19105.3 AC-19603.1 비트 내원내역 창이 없으면 오류가 아니라 from · to가 null이다(0.34.0부터)")]
     public void ListPeriodNoWindow()
     {
         using var rig = new WiringRig();

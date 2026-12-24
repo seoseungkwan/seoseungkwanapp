@@ -235,6 +235,17 @@ public class ChartExtrasTests
         Assert.DoesNotContain(rig.Log(), line => line == "close" || line.StartsWith("modify", StringComparison.Ordinal) || line.StartsWith("note", StringComparison.Ordinal));
     }
 
+    [Theory(DisplayName = "AC-18507.4 AC-18507.5 새 판에서 구분을 고르는 사이 모르는 창이 뜨거나, 두 판의 칸이 섞인 창이면 [닫기]도 누르지 않고 멈춘다")]
+    [InlineData("extras+new-bit+other-kind+kind-pops")]
+    [InlineData("extras+new-bit+mixed")]
+    public void UnknownNoteWindow(string mode)
+    {
+        using var rig = new Rig(mode);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
+        Assert.True(step.Kind == ExtraStepKind.Stop, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.DoesNotContain(rig.Log(), line => line == "close" || line.StartsWith("note", StringComparison.Ordinal));
+    }
+
     [Theory(DisplayName = "AC-18507.4 [추가] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]
     [InlineData("extras+add-asks")]
     [InlineData("extras+new-bit+add-asks")]
