@@ -12,5 +12,5 @@ export const sameSpan = (a: PhoneSpan, b: PhoneSpan) => a.day === b.day && a.to 
 export const spanSelection = ({ day, to }: PhoneSpan): InputSelection => ({ mode: 'date', from: day, to: to ?? day, typed: '', chip: '', kind: to === undefined ? 'day' : 'range', day, rangeFrom: day, rangeTo: to ?? day })
 
 /** 고르기가 바로 그날(기간)인가 */
-export const isSelected = ({ kind, day, rangeFrom, rangeTo }: InputSelection, span: PhoneSpan) =>
-  span.to === undefined ? kind === 'day' && day === span.day : kind === 'range' && rangeFrom === span.day && rangeTo === span.to
+export const isSelected = ({ mode, kind, day, rangeFrom, rangeTo }: InputSelection, span: PhoneSpan) =>
+  mode === 'date' && (span.to === undefined ? kind === 'day' && day === span.day : kind === 'range' && rangeFrom === span.day && rangeTo === span.to)

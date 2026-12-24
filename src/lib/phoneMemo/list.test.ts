@@ -31,8 +31,13 @@ describe('AC-19107.6 폰 목록 한 사람', () => {
 
   it('AC-19107.2 AC-19121.8 처방내역은 코드 · 짧은 이름(없으면 이름) · 수량 · 급여로, 상병은 코드 · 이름 · 주부로, 메모 · 날짜 · 차트 줄과 함께 싣는다', async () => {
     const [item] = await phoneItems([ROW])
-    expect(item).toMatchObject({ rx: [{ code: 'SZ084', name: '충격파', qty: 1, benefit: false }, { code: 'MM010', name: '표층열치료', qty: null, benefit: true }], dx: ROW.dx, memo: ROW.send.memo, date: '2026-12-22', chart: ROW.chart, only: false, today: false, manual: false })
+    expect(item).toMatchObject({ rx: [{ code: 'SZ084', name: '충격파', proc: true, qty: 1, benefit: false }, { code: 'MM010', name: '표층열치료', proc: true, qty: null, benefit: true }], dx: ROW.dx, memo: ROW.send.memo, date: '2026-12-22', chart: ROW.chart, only: false, today: false, manual: false })
     expect(item.extra).toEqual(ROW.extra)
+  })
+
+  it('AC-19121.8 시술이 아닌 처방에는 시술 칸이 없다', async () => {
+    const [item] = await phoneItems([{ ...ROW, rx: [{ ...ROW.rx[0], kind: 'drug' }, { ...ROW.rx[1], kind: 'other' }] }])
+    expect(item.rx.map((line) => 'proc' in line)).toEqual([false, false])
   })
 
   it('AC-19107.3 규칙 경고가 있으면 꺼진 채로, 없으면 켜진 채로 싣는다', async () => {

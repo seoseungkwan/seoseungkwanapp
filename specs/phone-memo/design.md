@@ -175,7 +175,7 @@
 | E-PHONE-NOT-PAIRED | 이 PC 도우미에 폰 연결이 없어요 | 폰 연결을 끊고 PC 옆에서 다시 지어 주세요. |
 | E-PHONE-STOPPED | 폰에서 [멈추기]를 눌러 멈췄어요 | 남은 사람은 다시 [넣기]를 누르거나 PC 청구 탭에서 [이어서 하기]를 눌러 주세요. |
 | E-PHONE-TOO-BIG | 그날 메모가 너무 많아 폰으로 보내지 못했어요 | PC 청구 탭에서 넣어 주세요. |
-| E-PHONE-BAD | PC와 주고받은 글을 풀지 못했어요 | 폰 연결을 끊고 PC 옆에서 다시 지어 주세요. |
+| E-PHONE-BAD | PC와 주고받은 글을 풀지 못했어요 | 폰 화면과 PC 청구 탭을 새로 열어 주세요. 그래도 안 되면 폰 연결을 끊고 PC 옆에서 다시 지어 주세요. |
 | E-PHONE-CHANGED | 폰에서 본 뒤 PC에서 메모가 바뀌어 넣지 않았어요 | 폰에서 다시 불러와 확인한 뒤 [넣기]를 눌러 주세요. |
 | E-PHONE-AWAY | PC가 답이 없어요 | 고친 글은 이 화면에 그대로 있어요. PC의 청구 탭이 열려 있는지 보고 [저장]을 눌러 주세요. 앞서 누른 [저장]은 됐을 수도 있어요. |
 | E-PHONE-RECHECK | 자동 승인을 껐어요 | 앞서 고친 글이 PC에 저장됐는지 알 수 없어요. 그날 메모를 다시 불러와 확인한 뒤 자동 승인을 켜 주세요. |
@@ -259,8 +259,8 @@
 
 ## 6차: 날짜별 · 처방코드별 (REQ-19120 · REQ-19121, 시안 pick.html)
 - 웹만 고친다. 도우미 `RemoteApprovals`는 날을 보지 않고 서명 · 때 · 목록만 본다. SQL · 도우미 새 판 없음.
-- 글 모양(messages.ts): `PhoneAsk` list · edit · input과 `PcSay` list에 선택 칸 `to`를 더한다(없으면 하루, 하루일 때는 싣지 않는다 — 옛 화면과도 하루는 그대로 통한다). `PhoneCmd` · `PhoneSealWhat` list · edit · input도 같다. 기간 검사는 `isListSpan(day, to)` 하나다: 날짜 둘 · 시작 < 끝 · `MAX_LIST_DAYS`(35, 시험이 명령 표 claim.month maxDays와 견준다). `PhoneRx`에 선택 칸 `code`.
+- 글 모양(messages.ts): `PhoneAsk` list · edit · input과 `PcSay` list에 선택 칸 `to`를 더한다(없으면 하루, 하루일 때는 싣지 않는다). 글은 모르는 칸이 있으면 버리므로 옛 폰 화면은 처방코드가 실린 새 PC 목록을 읽지 못하고(E-PHONE-BAD), 옛 PC 화면은 새 폰의 기간 글에 답하지 못한다(2분 뒤 ⑧): 배포 뒤 PC 청구 탭과 폰 · 태블릿 화면을 한 번씩 새로 연다. `PhoneCmd` · `PhoneSealWhat` list · edit · input도 같다. 기간 검사는 `isListSpan(day, to)` 하나다: 날짜 둘 · 시작 < 끝 · `MAX_LIST_DAYS`(35, 시험이 명령 표 claim.month maxDays와 견준다). `PhoneRx`에 선택 칸 `code` · `proc`(시술). 저절로 부르는 글(`auto`)에는 `to`가 없다.
 - 고르기: `daySelection(day)`에 `to`를 받아 하루면 `kind:'day'`, 기간이면 `kind:'range'`(rangeFrom · rangeTo). `inputTargets`는 이미 기간을 안다. `phoneBatch` · `phoneList` · 승인 기록 · `PhoneRun`은 기간(`day` · `to`)을 들고, 안에 드는지는 한 함수로 본다.
 - 이어 주기(usePhoneRelay): `has` · `load`가 (day, to)를 받는다. 저절로 부른 날(autoDay)은 하루뿐이다.
-- 화면: 거르기(칩 · 글)는 MemoList 안 상태다. 셈은 `lib/phoneMemo/codes.ts`(순수 함수: 코드 모으기 · 사람 거르기)에 두고 폰 · 태블릿이 함께 쓴다. 코드 칸 모양은 `rows/PhoneCodes.tsx` 하나다. 거르는 동안 `session.hold(true)`로 자동을 멈춘다.
-- session: `requestedDay`는 기간을 함께 견준다. `autoSend`는 `to`가 있는 목록이면 아무것도 하지 않는다. `autoCheck`의 '오늘 목록'도 `to`가 없을 때만이다.
+- 화면: 거르기(칩 · 글)는 MemoList 안 상태다. 셈은 `lib/phoneMemo/codes.ts`(순수 함수: 코드 모으기 · 사람 거르기)에 두고 폰 · 태블릿이 함께 쓴다. 코드 칸 모양은 `rows/PhoneCodes.tsx` 하나다. 거르는 동안 `session.filter(true)`로 자동을 멈춘다.
+- session: `requestedDay`는 기간을 함께 견준다. `autoSend`는 기간 고르기에서 부른 목록(`byRange`, 시작 = 끝인 하루도)이면 아무것도 하지 않는다. `autoCheck`의 '오늘 목록'도 `byRange`가 아닐 때만이다.

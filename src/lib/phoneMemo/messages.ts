@@ -74,7 +74,7 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
       return onlyKeys(x, ['k', 'q']) && x.q === 'state' ? { k: 'ask', q: 'state' } : null
     case 'list': {
       const days = span(x)
-      return days && onlyKeys(x, ['k', 'day', 'to', 'auto']) && (x.auto === undefined || x.auto === true) ? { k: 'list', ...days, ...(x.auto ? { auto: true as const } : {}) } : null
+      return days && onlyKeys(x, ['k', 'day', 'to', 'auto']) && (x.auto === undefined || (x.auto === true && days.to === undefined)) ? { k: 'list', ...days, ...(x.auto ? { auto: true as const } : {}) } : null
     }
     case 'edit': {
       const days = span(x)
@@ -135,7 +135,7 @@ function visitExtra(x: unknown): VisitExtra | null {
 }
 
 const rxLine = (x: unknown): PhoneRx | null =>
-  isObj(x) && onlyKeys(x, ['code', 'name', 'qty', 'benefit']) && (x.code === undefined || isText(x.code, ITEM_LIMITS.rxCode)) && isText(x.name, ITEM_LIMITS.rxName) && (x.qty === null || Number.isFinite(x.qty)) && typeof x.benefit === 'boolean' ? { ...(x.code === undefined ? {} : { code: x.code }), name: x.name, qty: x.qty as number | null, benefit: x.benefit } : null
+  isObj(x) && onlyKeys(x, ['code', 'proc', 'name', 'qty', 'benefit']) && (x.code === undefined || isText(x.code, ITEM_LIMITS.rxCode)) && (x.proc === undefined || x.proc === true) && isText(x.name, ITEM_LIMITS.rxName) && (x.qty === null || Number.isFinite(x.qty)) && typeof x.benefit === 'boolean' ? { ...(x.code === undefined ? {} : { code: x.code }), ...(x.proc ? { proc: true as const } : {}), name: x.name, qty: x.qty as number | null, benefit: x.benefit } : null
 const DX_MAINS: readonly unknown[] = [true, false, 'x', null]
 const dxLine = (x: unknown): VisitDxLine | null =>
   isObj(x) && onlyKeys(x, ['c', 'n', 'm']) && isText(x.c, ITEM_LIMITS.dxCode) && isText(x.n, ITEM_LIMITS.dxName) && DX_MAINS.includes(x.m) ? { c: x.c, n: x.n, m: x.m as VisitDxLine['m'] } : null

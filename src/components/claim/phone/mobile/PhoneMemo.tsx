@@ -178,7 +178,7 @@ function Home({ view, session }: Screen) {
       <div className={phoneUi.dock}>
         <AutoRow view={view} session={session} />
         <button type="button" className={phoneUi.primary} disabled={!ready || !view.info?.ready || !!view.waiting}
-          onClick={() => session.send({ k: 'list', ...span })}>{day && span.to !== '' && spanText(span)} 메모 불러오기</button>
+          onClick={() => session.send({ k: 'list', ...span }, ranged)}>{day && span.to !== '' && spanText(span)} 메모 불러오기</button>
         <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
       </div>
     </>
@@ -318,7 +318,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   )
   const insertButton = (
     <button type="button" className={phoneUi.primary} disabled={!going.length || !institution || !!view.waiting}
-      onClick={() => view.auto && !filtering && !span.to ? insert() : setConfirm(true)}>{filtering && `${found.picked?.code ?? filter.typed.trim()} `}{going.length}명 비트에 넣기</button>
+      onClick={() => view.auto && !filtering && !page.byRange ? insert() : setConfirm(true)}>{filtering && `${found.picked?.code ?? filter.typed.trim()} `}{going.length}명 비트에 넣기</button>
   )
   const codes = items.some((item) => item.rx.length > 0) && (
     <PhoneCodes wide={split} total={items.length} typed={filter.typed} found={found}

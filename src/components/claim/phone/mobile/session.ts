@@ -28,7 +28,8 @@ type Page =
   /** empty = 부른 날(기간)에 넣을 메모가 없었다 */
   | { kind: 'home'; empty?: PhoneSpan }
   | { kind: 'away' }
-  | { kind: 'list'; list: Say<'list'>; id: number }
+  /** byRange = 기간 고르기에서 부른 목록(시작 = 끝인 하루도): 저절로 넣거나 부르지 않는다(AC-19120.6) */
+  | { kind: 'list'; list: Say<'list'>; id: number; byRange: boolean }
   | { kind: 'run'; run: Say<'run'>; name?: string }
   | { kind: 'done'; result: Say<'done'> }
 
@@ -88,6 +89,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let current: PhoneOn | null = null
   let names = new Map<string, string>()
   let requested: PhoneSpan | null = null
+  /** 마지막에 부른 목록을 기간 고르기에서 불렀나. 그 목록을 고친 뒤 온 목록에도 이어진다 */
+  let byRange = false
   let firstAsk: number | null = null
   let lastSeen: string | null = null
   let resume: Say<'run'> | null = null
@@ -148,6 +151,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     current = null
     joining = null
     requested = null
+    byRange = false
     lastSeen = null
     firstAsk = null
     names.clear()
@@ -169,7 +173,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   }
 
   // 승인 글은 반드시 Worker에서 만들고 그 밖의 요청도 잠긴 답만 서버에 건넨다.
-  async function send(request: Request) {
+  async function send(request: Request, ranged = false) {
     const record = current
     if (!record || closed) return
     if (view.waiting && !(request.k === 'ask' && view.waiting === 'state')) return
@@ -179,6 +183,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     if (request.k === 'input' && !institution) return
     const byAuto = request.k === 'input' && view.auto
     if (request.k === 'list' || request.k === 'edit') requested = spanOf(request)
+    if (request.k === 'list') byRange = ranged
     if (request.k === 'input') {
       ended = false
       batch = view.auto ? request.items.map(({ id, c }) => `${id}:${c}`) : []
@@ -263,7 +268,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
 
   /** 보고 있는 목록에서 처음 켜져 나온(경고 없는) 사람 가운데 손으로 끄지 않았고 아직 보내지 않은 사람을 확인 창 없이 보낸다. 기간 목록은 보고 직접 누른다(AC-19120.6) */
   function autoSend() {
-    if (!view.auto || view.waiting || view.page.kind !== 'list' || view.page.list.to) return
+    if (!view.auto || view.waiting || view.page.kind !== 'list' || view.page.byRange) return
     if (filtering) {
       owed = true
       return
@@ -284,7 +289,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       if (time - statedAt >= AUTO_MS) void send(ask)
     }
     if (page.kind === 'away') return stalled ? askAgain() : undefined
-    if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today && !page.list.to)) return
+    if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today && !page.byRange)) return
     if (!info?.ready || !info.period || today < info.period.from || today > info.period.to) return askAgain()
     if (checkedAt !== null && time - checkedAt < AUTO_MS) return
     checkedAt = time
@@ -364,7 +369,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         settle()
         names = new Map(say.items.map((item) => [item.id, item.name]))
         // 빈 목록에서도 다른 날을 고를 수 있도록 날짜 칸에 안내를 남긴다.
-        const page: Page = say.items.length ? { kind: 'list', list: say, id } : { kind: 'home', empty: spanOf(say) }
+        const page: Page = say.items.length ? { kind: 'list', list: say, id, byRange } : { kind: 'home', empty: spanOf(say) }
         update({ page, waiting: null, error: null })
         autoSend()
         break

@@ -43,6 +43,23 @@ describe('REQ-19121 처방코드로 거르기', () => {
     expect(picked.on).toBe(true)
   })
 
+  it('AC-19121.1 시술 코드가 먼저이고, 그 안에서 사람이 많은 차례다', () => {
+    const visit = rx('AA254', '재진진찰료')
+    const list = [{ id: 'a', rx: [visit, { ...block, proc: true as const }] }, { id: 'b', rx: [visit, { ...heat, proc: true as const }] }, { id: 'c', rx: [visit, { ...heat, proc: true as const }] }]
+    expect(pickByCode(list, none).codes.map(({ code, count }) => [code, count])).toEqual([['MM015', 2], ['LA358', 1], ['AA254', 3]])
+  })
+
+  it('AC-19121.1 대소문자만 다른 코드는 하나로 세고, 칩의 수는 눌러서 보이는 사람 수와 같다', () => {
+    const list = [{ id: 'a', rx: [block] }, { id: 'b', rx: [rx('la358', '신경차단술 양측')] }, { id: 'c', rx: [heat] }]
+    expect(pickByCode(list, none).codes.map(({ code, count }) => [code, count])).toEqual([['LA358', 2], ['MM015', 1]])
+    // 이름이 한 사람만 맞아도 칩을 누르면 그 코드가 있는 사람이 모두 보인다
+    const typed = pickByCode(list, { code: null, typed: '양측' })
+    expect(typed.codes).toEqual([{ code: 'LA358', name: '신경차단술 양측', count: 2 }])
+    expect(ids(typed.shown)).toBe('b')
+    expect(typed.picked).toBeNull()
+    expect(ids(pickByCode(list, { code: 'LA358', typed: '양측' }).shown)).toBe('ab')
+  })
+
   it('AC-19121.2 빈칸만 적은 것은 거르기가 아니다', () => {
     expect(pickByCode(people, { code: null, typed: '  ' })).toMatchObject({ on: false, shown: people })
   })

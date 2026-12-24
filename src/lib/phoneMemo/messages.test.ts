@@ -110,6 +110,11 @@ describe('REQ-19120 기간 글 모양', () => {
     expect(readPcSay({ k: 'list', ...span, items: [], counts: { go: 0, check: 0, done: 0 } })).toBeNull()
   })
 
+  it('AC-19120.6 저절로 부르는 글에는 기간을 실을 수 없다', () => {
+    expect(readPhoneAsk({ k: 'list', day: SPAN.day, auto: true })).toEqual({ k: 'list', day: SPAN.day, auto: true })
+    expect(readPhoneAsk({ k: 'list', ...SPAN, auto: true })).toBeNull()
+  })
+
   it('AC-19120.2 AC-19120.3 35일까지이고, 한도는 불러오기 명령(claim.month)과 같다', () => {
     expect(isListSpan('2026-12-14', '2027-01-17')).toBe(true)
     expect(isListSpan('2026-12-14', '2027-01-18')).toBe(false)
@@ -122,8 +127,9 @@ describe('AC-19121.8 처방코드 칸', () => {
 
   it('AC-19121.8 처방 줄에 코드가 있으면 읽고, 없는 옛 PC의 줄도 받는다. 글이 아니거나 길면 받지 않는다', () => {
     const line = { name: '충격파', qty: 1, benefit: false }
-    for (const rx of [{ code: 'SZ084', ...line }, line]) expect(readPcSay(listWith(rx))).toEqual(listWith(rx))
+    for (const rx of [{ code: 'SZ084', ...line }, { code: 'SZ084', ...line, proc: true }, line]) expect(readPcSay(listWith(rx))).toEqual(listWith(rx))
     for (const code of [84, 'x'.repeat(21)]) expect(readPcSay(listWith({ code, ...line }))).toBeNull()
+    expect(readPcSay(listWith({ ...line, proc: false }))).toBeNull()
   })
 })
 

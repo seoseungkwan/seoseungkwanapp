@@ -17,7 +17,7 @@ export type PhonePeriod = { from: string; to: string }
 export type PhoneSpan = { day: string; to?: string }
 
 /** 처방내역 한 줄: 짧은 이름 · 총투여량(못 읽으면 null) · 급여. 처방코드는 옛 PC 목록에는 없다(AC-19121.8) */
-export type PhoneRx = Pick<RxRow, 'name' | 'qty' | 'benefit'> & { code?: string }
+export type PhoneRx = Pick<RxRow, 'name' | 'qty' | 'benefit'> & { code?: string; /** 시술 코드(칩 차례가 먼저) */ proc?: true }
 /** 비트에 있는 메모(AC-19107.7): 지우고 바꿀 글(replace) 또는 그 뒤에 붙일 글(append) */
 export type PhoneOld = { how: 'replace' | 'append'; text: string }
 /** 폰 목록 한 사람. id는 내원 열쇠의 SHA-256(차트번호가 보이지 않음), c는 넣을 내용의 해시(design.md 2-4), name은 이름 전체(ADR-106 2차) */

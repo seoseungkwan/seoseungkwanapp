@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { CheckSettings, ClaimMemosJson, InputSelection, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson } from '@/types/precheck'
 import type { PcSay, PhoneAsk, PhoneItem, PhoneSealed } from '@/types/phoneMemo'
 import { sayOf } from '@/components/erp/phone/phone.test.data'
@@ -13,7 +13,7 @@ import { createPrecheckJobs } from './jobs'
 import { loadTables } from './tables'
 import { dxKey } from '@/lib/precheck/extras'
 import type { PhoneSource } from '@/lib/phoneMemo/list'
-import { privateSource } from './phone'
+import { privateSource, safeCodes } from './phone'
 
 // 폰으로 청구메모 넣기(specs/phone-memo design.md 4-1 · 4-3): PC Worker가 폰 글을 풀고, 목록을 잠가 주고, 폰이 승인한 사람만 5명씩 넣는다.
 // 자료는 저장소의 가짜 달이고 글 · 코드는 지어낸 값이다
@@ -216,7 +216,7 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
       const item = list.items.find((it) => it.id === createHash('sha256').update(key).digest('hex'))!
       expect(item.c).toBe(await contentHash({ only: false, memo: row.text, notes: [], dx: [] }))
       expect(item.name).toBe(row.name)
-      expect(item.rx).toEqual(row.rxRows.map((rx) => ({ code: rx.code, name: rx.short || rx.name, qty: rx.qty, benefit: rx.benefit })))
+      expect(item.rx).toEqual(row.rxRows.map((rx) => ({ code: rx.code, ...(rx.kind === 'proc' ? { proc: true } : {}), name: rx.short || rx.name, qty: rx.qty, benefit: rx.benefit })))
       expect(item.rx.length).toBeGreaterThan(0)
       expect(item.dx).toEqual((row.dxLines ?? []).map(({ c, n, m }) => ({ c, n, m })))
       expect('old' in item).toBe(false)
@@ -305,6 +305,22 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
     const old = (text: string) => source({ send: { only: false, memo: '메모', notes: [], dx: [], replaces: text } })
     // 짧은 차트번호(4 · 5자)는 숫자가 따로 떨어져 있을 때만
     for (const [text, chart, hit] of [['차트 12345 참고', '12345', true], ['차트 012345', '12345', true], ['112345 단위', '12345', false], ['차트900001번', '900001', true], ['차트 1234', '001234', true]] as const) expect(privateSource(old(text), chart), text).toBe(hit)
+  })
+
+  it('AC-19121.8 처방코드에 전화 모양이나 그 사람 차트번호가 있으면 코드만 빼고, 다른 코드는 그대로 둔다', () => {
+    const rx = (code: string) => ({ kind: 'drug' as const, code, name: '가상 약', short: '', qty: 1, benefit: true })
+    const codes = (list: string[], chart: string) => safeCodes(list.map(rx), chart).map((row) => row.code)
+    expect(codes(['LA358', '900001', '01012345678', '642100570', '053200890'], '900001')).toEqual(['LA358', '', '', '642100570', '053200890'])
+    expect(codes(['053200890', '642100570'], '053200890')).toEqual(['', '642100570'])
+    expect(safeCodes([rx('900001')], '900001')).toEqual([{ ...rx('900001'), code: '' }])
+  })
+
+  it('AC-19121.8 차트번호가 처방코드 칸에 든 줄은 목록에 코드 없이 간다', async () => {
+    const { made } = await readyWith(3, { month: (data) => { const row = data.s47.find((r) => r['차트번호'] === '900001' && r['처방일자'] === '20261012')!; data.s47.push({ ...row, 처방코드: '900001', 처방명칭: '가상 처방', 급여구분: '비급여' }) } })
+    const list = await listOf(made)
+    expect(list.items).toHaveLength(3)
+    expect(list.items[0].rx.filter((line) => !line.code).map((line) => line.name)).toEqual(['가상 처방'])
+    expect(JSON.stringify(list)).not.toContain('900001')
   })
 
   it('AC-19107.3 규칙 경고가 있는 사람은 꺼진 채로 경고 글과 함께 온다', async () => {
@@ -412,6 +428,41 @@ describe('AC-19108.2 폰에서 고치기', { timeout: 60_000 }, () => {
     const answer = await phoneSays(made, { k: 'edit', day: DAY, id, memo: '넣는 중에 고친 글' })
     expect(answer).toMatchObject({ ok: true, cmd: { k: 'edit', day: DAY, ok: false, code: 'E-PHONE-BUSY' } })
     expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(false)
+  })
+})
+
+describe('AC-19120.5 넣기를 준비하는 동안', { timeout: 60_000 }, () => {
+  it('AC-19120.5 묶음을 셈하는 사이 다른 기기가 고치면 E-PHONE-BUSY이고, 끝나면 다시 고칠 수 있다', async () => {
+    const { made, keys } = await readyWith(2)
+    const list = await listOf(made)
+    const id = await itemId(keys[0])
+    const edit = await seal(phoneKey, LINK, 'phone', { k: 'edit', day: DAY, id, memo: '다른 기기가 고친 글' })
+    await phoneSays(made, approve(list.items))
+    let go = () => {}
+    const gate = new Promise<void>((resolve) => { go = resolve })
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    const slow = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (...args) => {
+      await gate
+      return digest(...args)
+    })
+    const pressing = pressPhone(made)
+    try {
+      expect(await phoneSays(made, {}, edit)).toMatchObject({ cmd: { k: 'edit', ok: false, code: 'E-PHONE-BUSY' } })
+    } finally {
+      go()
+      await pressing
+      slow.mockRestore()
+    }
+    expect(inputs(made)[0].payload.items.map((item) => item.visitKey)).toEqual(keys)
+    expect(made.sent.some((m) => m.cmd === 'store.save')).toBe(false)
+  })
+
+  it('AC-19120.5 넣기를 시작하지 못했으면 잠금이 풀려 고칠 수 있다', async () => {
+    const { made, keys } = await readyWith(2)
+    await listOf(made)
+    await pressPhone(made) // 승인이 없다
+    expect(made.posts.find((m) => m.type === 'inputStart')).toMatchObject({ ok: false, code: 'E-PHONE-SIGN' })
+    expect(await phoneEdit(made, { k: 'edit', day: DAY, id: await itemId(keys[0]), memo: '고친 글' })).toMatchObject({ cmd: { k: 'edit', ok: true } })
   })
 })
 
@@ -894,6 +945,7 @@ describe('REQ-19120 기간으로 부르기', { timeout: 120_000 }, () => {
   it.each([
     ['하루 고르기', SELECT],
     ['끝이 다른 기간', { ...PICK, to: '2026-10-19', rangeTo: '2026-10-19' }],
+    ['코드로 고르기(남은 기간 칸은 같음)', { ...PICK, mode: 'code', typed: 'LA358' }],
     ['시작이 다른 기간', { ...PICK, from: '2026-10-06', day: '2026-10-06', rangeFrom: '2026-10-06' }],
   ] as [string, InputSelection][])('AC-19120.5 승인한 기간과 넣으려는 고르기가 다르면(%s) E-PHONE-SIGN이다', async (_, selection) => {
     const { made } = await spanWith(oneADay)

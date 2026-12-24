@@ -45,7 +45,7 @@ export async function phoneItem(row: PhoneSource): Promise<PhoneItem> {
     c: await contentHash({ ...row.send, memo }),
     name: cut(row.name.trim(), ITEM_LIMITS.name),
     date: row.date,
-    rx: row.rx.slice(0, ITEM_LIMITS.rx).map((line) => ({ ...(line.code ? { code: cut(line.code, ITEM_LIMITS.rxCode) } : {}), name: cut(line.short || line.name, ITEM_LIMITS.rxName), qty: line.qty, benefit: line.benefit })),
+    rx: row.rx.slice(0, ITEM_LIMITS.rx).map((line) => ({ ...(line.code ? { code: cut(line.code, ITEM_LIMITS.rxCode) } : {}), ...(line.kind === 'proc' ? { proc: true as const } : {}), name: cut(line.short || line.name, ITEM_LIMITS.rxName), qty: line.qty, benefit: line.benefit })),
     dx: row.dx.slice(0, ITEM_LIMITS.dx).map((line) => ({ c: cut(line.c, ITEM_LIMITS.dxCode), n: cut(line.n, ITEM_LIMITS.dxName), m: line.m })),
     ...(seen === undefined ? {} : { old: { how: row.send.replaces === undefined ? 'append' as const : 'replace' as const, text: cut(seen, ITEM_LIMITS.text) } }),
     memo,

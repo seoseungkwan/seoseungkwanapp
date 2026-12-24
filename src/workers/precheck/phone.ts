@@ -7,7 +7,7 @@ import { reasonKind } from '@/lib/precheck/inputTargets'
 import { personalTest } from '@/lib/precheck/memo/learn'
 import { pairOf, type HashItem } from '@/lib/phoneMemo/crypto'
 import type { PhoneSource } from '@/lib/phoneMemo/list'
-import type { ExtraResult, InputResultLine } from '@/types/precheck'
+import type { ExtraResult, InputResultLine, RxRow } from '@/types/precheck'
 
 /** 폰에서 본 뒤 PC에서 바뀐 사람의 결과 까닭(design.md 10절) */
 export const PHONE_CHANGED = '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요'
@@ -47,6 +47,17 @@ export function privateSource(source: PhoneSource, chart: string): boolean {
     ...source.warns,
   ]
   return texts.some((text) => text !== '' && (isPrivateText(text) || hit(text)))
+}
+
+/**
+ * 처방코드에 전화 모양이나 그 사람 차트번호가 있으면 코드만 뺀다(AC-19121.8). 코드가 우연히 걸려도
+ * 그 사람을 목록에서 빼지 않게 privateSource와 따로 본다: 그 줄은 이름으로 거른다
+ */
+export function safeCodes(rows: readonly RxRow[], chart: string): RxRow[] {
+  const hit = chartTest(chart)
+  // 9자리 숫자는 약 보험코드다: 0으로 시작하면 지역 번호 모양과 겹쳐, 차트번호와 같을 때만 뺀다
+  const bad = (code: string) => (/^\d{9}$/.test(code) ? Number(code) === Number(chart) : isPrivateText(code) || hit(code))
+  return rows.map((row) => (bad(row.code) ? { ...row, code: '' } : row))
 }
 
 /** 특정내역 · 상병을 넣지 못한 것(PC 입력 결과 InputResultRows와 같은 말) */

@@ -32,7 +32,7 @@ import { CHUNK, mergeEnds } from '@/lib/phoneMemo/merge'
 import { isPhoneCode, MAX_ITEMS, readPcSay, readPhoneAsk, readPhoneItem } from '@/lib/phoneMemo/messages'
 import { isSelected, spanOf, spanSelection } from '@/lib/phoneMemo/span'
 import type { PcSay, PhoneSealed, PhoneSpan } from '@/types/phoneMemo'
-import { pairOfItem, PHONE_CHANGED, phoneReason, privateSource } from './phone'
+import { pairOfItem, PHONE_CHANGED, phoneReason, privateSource, safeCodes } from './phone'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
 // 통로 포트: chunk·end·abort → assemble로 모은다. sent → 설정 사본·달 칸 저장·입력 묶음의 답. 화면: loadStart(번호 load로 새 불러오기 시작, 옛 달을 버림) · month(그 불러오기의 id를 점검용 모양으로) · loadPart(claim.memos·store.load의 id를 받아 둠) · memoReloadStart(비트 메모 다시 불러오기 번호 run) · ruleList(설정 화면용 규칙 목록) · check(점검) · excel(엑셀 바이트) · memoView·editMemo·memoApprove·memoSaveRetry·storeBlock·buildInputBatch·inputExcel(메모 칸, TASK-18) · memoCopied·memoUndone(복사로 완료·완료 풀기, REQ-3104). 화면이 지킬 약속은 types/precheck.ts.
@@ -592,6 +592,8 @@ export function createPrecheckJobs(deps: {
   const savingMonths = new Map<number, { month: string; version: number }>()
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
   let inputRun: InputRun | null = null
+  /** 폰 넣기를 준비하는(해시를 셈하는) 중: 다른 기기의 고치기가 끼면 고치기 전 글이 들어간다(AC-19120.5) */
+  let phoneStarting = false
   /** 짝마다 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다. 다른 기기의 승인과 섞지 않는다(AC-19118.4) */
   const phoneApprovals = new Map<string, { span: PhoneSpan; at: string; nonce: string; sig: string; all: string[] }>()
   /** 짝마다 마지막 목록의 id → 내원 열쇠. 고치기는 그 기기가 받은 목록에 있던 사람만(AC-19118.5) */
@@ -1591,7 +1593,7 @@ export function createPrecheckJobs(deps: {
       const row = rowOf.get(item.visitKey)
       const visit = visitOf.get(item.visitKey)
       if (!row || !visit) continue
-      const source: PhoneSource = { visitKey: item.visitKey, name: visit.name, date: visit.date, rx: row.rxRows, dx: row.dxLines ?? [], send: { only: item.extraOnly === true, memo: item.extraOnly ? '' : item.memo, notes: item.notes ?? [], dx: item.dx ?? [], ...(item.extraOnly ? {} : { replaces: item.replaces, appends: item.appends }) }, warns: warnsOf.get(item.visitKey) ?? [], ...(row.extra ? { extra: row.extra } : {}), today: compareYmd(visit.date, today()) >= 0, manual: row.sameDay > 1 || row.foundByPc, chart: [...row.chartLines] }
+      const source: PhoneSource = { visitKey: item.visitKey, name: visit.name, date: visit.date, rx: safeCodes(row.rxRows, visit.chart), dx: row.dxLines ?? [], send: { only: item.extraOnly === true, memo: item.extraOnly ? '' : item.memo, notes: item.notes ?? [], dx: item.dx ?? [], ...(item.extraOnly ? {} : { replaces: item.replaces, appends: item.appends }) }, warns: warnsOf.get(item.visitKey) ?? [], ...(row.extra ? { extra: row.extra } : {}), today: compareYmd(visit.date, today()) >= 0, manual: row.sameDay > 1 || row.foundByPc, chart: [...row.chartLines] }
       if (privateSource(source, visit.chart)) check += 1
       else sources.push(source)
     }
@@ -1685,7 +1687,16 @@ export function createPrecheckJobs(deps: {
    */
   async function startPhoneInput(runNumber: number, link: string, selection: InputSelection) {
     const refuse = (code: string) => deps.post({ type: 'inputStart', run: runNumber, ok: false, code })
-    if (inputRun) return refuse('E-BRIDGE-BUSY')
+    if (inputRun || phoneStarting) return refuse('E-BRIDGE-BUSY')
+    phoneStarting = true
+    try {
+      await beginPhoneInput(runNumber, link, selection, refuse)
+    } finally {
+      phoneStarting = false
+    }
+  }
+
+  async function beginPhoneInput(runNumber: number, link: string, selection: InputSelection, refuse: (code: string) => void) {
     const approval = phoneApprovals.get(link)
     phoneApprovals.delete(link)
     if (!approval || !isSelected(selection, approval.span) || !deps.toPort) return refuse('E-PHONE-SIGN')
@@ -1773,7 +1784,7 @@ export function createPrecheckJobs(deps: {
         const range = rangeOf(msg)
         const refuse = (code: string) => answer({ k: 'edit', ...span, ok: false, code })
         // 넣는 중에는 고치지 않는다: 보내는 글이 폰이 승인한 글과 어긋난다
-        if (inputRun) return refuse('E-PHONE-BUSY')
+        if (inputRun || phoneStarting) return refuse('E-PHONE-BUSY')
         const visitKey = phoneIds.get(link)?.get(msg.id)
         const visit = visitKey ? current?.visits.find((row) => row.key === visitKey) : undefined
         // 비트 자료는 불러온 기간보다 넓게 읽어 둔다: 기간 밖의 날은 저장해도 새 목록을 못 보내 "못 했다"가 되므로 저장하지 않는다.
