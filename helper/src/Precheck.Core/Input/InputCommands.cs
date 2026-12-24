@@ -83,7 +83,7 @@ public sealed class InputServices
 
 /// <summary>
 /// bit.input 처리기: 묶음 검사(받은 그대로) → 잠금 → 등록 확인·내원 수 → 입력 기록 열기 → 달 파일 검사·쓰다 멈춘 사람 검사 → 빼기(InputBatch)
-/// → InputRunner(지문 → PC 확인 창 → [확인] 뒤 차례는 InputRunner.RunConfirmed) → 결과 기록 → 조각으로 답. 남는 사람도 풀 사람도 없으면 창 없이 finished다(AC-035.8).
+/// → InputRunner(비트와 내원내역 열기 → 지문 → PC 확인 창 → [확인] 뒤 차례는 InputRunner.RunConfirmed) → 결과 기록 → 조각으로 답. 남는 사람도 풀 사람도 없으면 창 없이 finished다(AC-035.8).
 /// 묻지 않기(AC-037.4)는 services.NoAsk에 있고 웹 메시지에서 읽지 않는다. 끝 JSON에 상태를 싣는다.
 /// 진행은 progress 숫자만. 결과는 끝에 JSON 하나를 조각으로(AC-017.6). 보낼 곳이 닫혔으면 보내기 실패는 무시하고 멈춤으로 다룬다(AC-017.9).
 /// 칸 ID 목록은 error 봉투에 실을 수 없어(번호만, AC-001.6) E-BIT-UI-CHANGED도 stopped 조각으로 답한다.
@@ -106,8 +106,8 @@ public static class InputCommands
     }
 
     /// <summary>
-    /// 잠금 → 등록 확인 → 비트 화면 → 내원내역 기간. 창이 하나도 없으면 E-BIT-LIST-WINDOW, 창이 여럿이거나 날짜를 못 읽으면 from · to가 null이다.
-    /// idle은 그 PC를 쓰지 않은 초다(폰 자동 승인이 비트를 쓰는 사람을 막지 않게, AC-19116.6). 아무도 열지 않고 칸에 쓰지 않는다(읽기만).
+    /// 잠금 → 등록 확인 → 비트 화면 → 내원내역 기간. 비트가 꺼져 있거나 창이 없거나 여럿이거나 날짜를 못 읽으면 from · to가 null이다(bit-open AC-19603.1).
+    /// idle은 그 PC를 쓰지 않은 초다(폰 자동 승인이 비트를 쓰는 사람을 막지 않게, AC-19116.6). 비트를 켜거나 누르지 않고, 아무도 열지 않고, 칸에 쓰지 않는다(읽기만).
     /// </summary>
     private static object ListPeriod(InputServices services)
     {
@@ -119,7 +119,6 @@ public static class InputCommands
         }
         using var ui = services.OpenUi(registration.InstallPath);
         var filter = ui.ReadListFilter();
-        if (filter.WindowMissing) throw new HelperException(InputErrors.ListWindow);
         var ok = filter.Error == null && FieldSpec.TryParseDate(filter.From, out _) && FieldSpec.TryParseDate(filter.To, out _)
             && string.CompareOrdinal(filter.From, filter.To) <= 0;
         return new { from = ok ? filter.From : null, to = ok ? filter.To : null, idle = services.IdleSeconds() };
@@ -172,8 +171,9 @@ public static class InputCommands
             var more = remote != null && remote.From + items.Count < remote.Of;
             // 확인 창이 꼭 필요한 묶음은 폰에서 넣지 않는다: 비트 화면도 진행 창도 열지 않는다(AC-19110.5)
             var stop = batch.Stop ?? (remote != null && batch.MustAsk ? NeedPc() : null);
-            outcome = (stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services, remote, more))
-                .WithLines(RemoteVisits.Lines(items, unmatched)).TellExtras(items);
+            outcome = stop ?? RunPrepared(batch, registration, journal, request.Id, sink, services, remote, more);
+            // 비트를 열지 못했으면 아무도 시작하지 않은 것이라 결과 줄이 하나도 없다(bit-open AC-19601.4)
+            if (outcome.Code != InputErrors.Open) outcome = outcome.WithLines(RemoteVisits.Lines(items, unmatched)).TellExtras(items);
 
             if (outcome.Results.Count > 0)
             {

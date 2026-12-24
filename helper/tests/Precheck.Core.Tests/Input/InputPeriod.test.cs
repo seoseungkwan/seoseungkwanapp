@@ -330,12 +330,12 @@ public class InputPeriodTests
         Assert.Equal(InputStatus.Finished, rig.Run(new[] { On(1, "2026-12-22") }).Status);
     }
 
-    [Fact(DisplayName = "AC-19101.2 이미 다 담고 있으면 더 넓어도 건드리지 않는다")]
-    public void WideEnoughIsLeftAlone()
+    [Fact(DisplayName = "AC-19101.2 이미 묶음 기간 그대로면 건드리지 않는다")]
+    public void SamePeriodIsLeftAlone()
     {
         var rig = new RunnerRig();
-        rig.Ui.Filter = Period("2026-12-01", "2026-12-31");
-        Assert.Equal(InputStatus.Finished, rig.Run(new[] { On(1, "2026-12-22") }).Status);
+        rig.Ui.Filter = Period("2026-12-21", "2026-12-22");
+        Assert.Equal(InputStatus.Finished, rig.Run(new[] { On(1, "2026-12-22"), On(2, "2026-12-21") }).Status);
         Assert.Empty(rig.Ui.Periods);
     }
 
@@ -434,14 +434,173 @@ public class InputPeriodTests
 
     // ── PC 확인 창 글 ───────────────────────────────────────
 
-    [Fact(DisplayName = "AC-19102.1 확인 창의 주의 첫 줄은 창만 띄워 두면 날짜를 저절로 맞춘다고 한다")]
+    [Fact(DisplayName = "AC-19102.1 AC-19604.1 확인 창의 주의 첫 줄은 날짜를 저절로 맞춘다고 하고 처방코드 · 상병 칸 글이 이어진다")]
     public void PromptSaysDatesAreSet()
     {
         var rig = new RunnerRig();
         rig.Run(new[] { On(1, "2026-12-21"), On(2, "2026-12-22") });
-        Assert.Contains("· 비트 내원내역 창을 띄워 두세요. 날짜가 다르면 12/21~12/22로 저절로 맞춥니다. 처방코드·상병 검색칸은 비워 두세요.\r\n", rig.Confirm.Shown.Single().Text, StringComparison.Ordinal);
+        Assert.Contains("주의\r\n· 비트 내원내역 날짜를 12/21~12/22로 저절로 맞춥니다. 처방코드·상병 검색칸은 비워 두세요.\r\n", rig.Confirm.Shown.Single().Text, StringComparison.Ordinal);
         var coded = new RunnerRig();
         coded.Run(new[] { On(1, "2026-12-21") }, "LA358");
-        Assert.Contains("· 비트 내원내역 창을 띄워 두세요. 날짜가 다르면 12/21로 저절로 맞춥니다. 처방코드 칸은 비우거나 LA358로 맞추고, 상병 검색칸은 비워 두세요.\r\n", coded.Confirm.Shown.Single().Text, StringComparison.Ordinal);
+        Assert.Contains("주의\r\n· 비트 내원내역 날짜를 12/21로 저절로 맞춥니다. 처방코드 칸은 비우거나 LA358로 맞추고, 상병 검색칸은 비워 두세요.\r\n", coded.Confirm.Shown.Single().Text, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>
+/// 고른 날짜가 비트에 그대로 보이게 맞추기와 [검색] 기다리기(bit-open REQ-19602 · REQ-19604). 비트 화면은 가짜이고 환자는 모두 지어낸 값이다.
+/// [기간] · [검색]을 누르는 부분은 Precheck.Windows.Tests의 BitWindows.test.cs가 가짜 비트로 본다.
+/// </summary>
+public class BitOpenPeriodTests
+{
+    private const string First = "2026-12-21";
+    private const string Last = "2026-12-22";
+
+    private sealed class Clock : IWaitClock
+    {
+        public long NowMs { get; private set; }
+
+        public void Sleep(int ms) => NowMs += ms;
+    }
+
+    private static ListFilter Period(string? from, string? to, string code = "", string? error = null) => new ListFilter(from, to, code, false, error);
+
+    private static readonly InputItem[] Batch = { Sample.Item(1, date: Last), Sample.Item(2, date: First) };
+
+    // ── AC-19602.3 ──────────────────────────────────────────
+
+    [Theory(DisplayName = "AC-19602.3 PC 묶음은 기간이 다르면 더 넓어도 묶음 기간으로 맞추고, 같으면 건드리지 않는다. 폰 묶음은 다 담고 있으면 그대로 둔다")]
+    [InlineData(First, Last, false, false)]
+    [InlineData("2026-12-01", "2026-12-31", true, false)]
+    [InlineData(First, "2026-12-23", true, false)]
+    [InlineData("2026-12-20", Last, true, false)]
+    [InlineData(Last, Last, true, true)]
+    [InlineData("2026-12-23", First, true, true)]
+    public void PeriodToSet(string from, string to, bool pc, bool phone)
+    {
+        var wanted = ((string, string)?)(First, Last);
+        Assert.Equal(pc ? wanted : null, ChartRules.PeriodToSet(Period(from, to), Batch, holdingIsEnough: false));
+        Assert.Equal(phone ? wanted : null, ChartRules.PeriodToSet(Period(from, to), Batch, holdingIsEnough: true));
+    }
+
+    [Fact(DisplayName = "AC-19602.3 기간을 못 읽었거나 넣을 사람이 없으면 맞추지 않는다")]
+    public void NothingToSet()
+    {
+        foreach (var phone in new[] { false, true })
+        {
+            Assert.Null(ChartRules.PeriodToSet(Period(null, null, error: "가짜 까닭"), Batch, phone));
+            Assert.Null(ChartRules.PeriodToSet(Period("2026-12-01", "2026-12-31"), new InputItem[0], phone));
+        }
+    }
+
+    [Fact(DisplayName = "AC-19602.3 PC [비트에 입력]은 넓은 기간을 묶음 기간으로 한 번 맞춘 뒤 넣는다")]
+    public void PcNarrows()
+    {
+        var rig = new RunnerRig();
+        rig.Ui.Filter = Period("2026-12-01", "2026-12-31");
+        var outcome = rig.Run(Batch);
+        Assert.Equal(InputStatus.Finished, outcome.Status);
+        Assert.Equal(new[] { (First, Last) }, rig.Ui.Periods);
+        Assert.True(rig.Ui.Pace!.Covers(First, Last));
+        Assert.True(rig.Ui.Calls.IndexOf("set-period") < rig.Ui.Calls.IndexOf("open"));
+    }
+
+    [Fact(DisplayName = "AC-19602.3 폰 묶음은 다 담고 있으면 날짜를 건드리지 않고, 담지 않을 때만 맞춘다")]
+    public void PhoneKeepsAWidePeriod()
+    {
+        using (var rig = new Precheck.Core.Tests.Phone.RemoteRig())
+        {
+            rig.Input.Ui.Filter = Period("2026-10-01", "2026-10-31");
+            var items = Precheck.Core.Tests.Phone.RemoteRig.People(2);
+            var result = WiringRig.Result(rig.Send(rig.Approve(items), 0, 2, items));
+            Assert.Equal("finished", result.GetProperty("status").GetString());
+            Assert.Empty(rig.Input.Ui.Periods);
+        }
+        using (var rig = new Precheck.Core.Tests.Phone.RemoteRig())
+        {
+            rig.Input.Ui.Filter = Period("2026-11-01", "2026-11-30");
+            rig.Input.Ui.SetPeriod = (from, to) =>
+            {
+                rig.Input.Ui.Filter = Period(from, to);
+                return null;
+            };
+            var items = Precheck.Core.Tests.Phone.RemoteRig.People(2);
+            var result = WiringRig.Result(rig.Send(rig.Approve(items), 0, 2, items));
+            Assert.Equal("finished", result.GetProperty("status").GetString());
+            Assert.Equal(new[] { (Sample.Date, Sample.Date) }, rig.Input.Ui.Periods);
+        }
+    }
+
+    [Theory(DisplayName = "AC-19602.3 날짜 칸이 잠겨 있고 목록 제목이 다른 날이면(2026-12-24 실제 비트: 칸은 오늘, 제목은 앞날) 칸이 묶음 기간과 같아 보여도 PC · 폰 모두 맞춘다")]
+    [InlineData("2026-12-15     내원내역 - 81 명", true, true)]
+    [InlineData("2026-12-21 ~ 2026-12-24     내원내역 - 300 명", true, true)]
+    [InlineData("2026-12-24     내원내역 - 81 명", true, false)]
+    [InlineData("2026-12-15     내원내역 - 81 명", false, false)]
+    [InlineData("내원내역", true, false)]
+    public void LockedCellsMayNotBeThePeriod(string title, bool locked, bool set)
+    {
+        var filter = ChartRules.ListPeriod("2026-12-24", "2026-12-24", title, locked);
+        Assert.Equal(("2026-12-24", "2026-12-24", (string?)null, set), (filter.From, filter.To, filter.Error, filter.Elsewhere));
+        var today = new[] { Sample.Item(1, date: "2026-12-24") };
+        var wanted = set ? ((string, string)?)("2026-12-24", "2026-12-24") : null;
+        Assert.Equal(wanted, ChartRules.PeriodToSet(filter, today, holdingIsEnough: false));
+        Assert.Equal(wanted, ChartRules.PeriodToSet(filter, today, holdingIsEnough: true));
+    }
+
+    // ── AC-19602.2 [검색] 뒤 제목 ───────────────────────────
+
+    private static bool WaitFor(Func<long, string?> title, Clock clock, string from = First, string to = Last, Func<bool>? stop = null) =>
+        SearchWait.ForPeriod(() => title(clock.NowMs), clock, from, to, 20000, stop ?? (() => false));
+
+    [Fact(DisplayName = "AC-19602.2 [검색]을 누른 뒤 제목의 기간이 맞춘 기간과 같아지면 끝낸다. 하루짜리 제목은 날짜 하나든 둘이든 된다")]
+    public void WaitsForTheTitle()
+    {
+        var clock = new Clock();
+        Assert.True(WaitFor(now => now < 300 ? "2026-12-15     내원내역 - 81 명" : "2026-12-21 ~ 2026-12-22     내원내역 - 165 명", clock));
+        Assert.InRange(clock.NowMs, 300, 1200);
+        Assert.True(WaitFor(_ => "2026-12-21     내원내역 - 84 명", new Clock(), First, First));
+        Assert.True(WaitFor(_ => "2026-12-21 ~ 2026-12-21     내원내역 - 84 명", new Clock(), First, First));
+    }
+
+    [Fact(DisplayName = "AC-19602.2 제목이 안 바뀌거나, 답이 없거나, 멎지 않으면 20초까지 기다린 뒤 아니라고 한다")]
+    public void TitleNeverMatches()
+    {
+        foreach (var title in new Func<long, string?>[] { _ => "2026-12-15     내원내역 - 81 명", _ => null, _ => "내원내역", now => "2026-12-21 ~ 2026-12-22     내원내역 - " + now + " 명" })
+        {
+            var clock = new Clock();
+            Assert.False(WaitFor(title, clock));
+            Assert.InRange(clock.NowMs, 20000, 20200);
+        }
+    }
+
+    [Fact(DisplayName = "AC-19602.2 기다리는 동안 멈추면 바로 끝낸다")]
+    public void StopEndsTheWait()
+    {
+        var clock = new Clock();
+        Assert.False(WaitFor(_ => "내원내역", clock, stop: () => clock.NowMs >= 1000));
+        Assert.InRange(clock.NowMs, 1000, 1200);
+    }
+
+    // ── AC-19602.4 ──────────────────────────────────────────
+
+    [Fact(DisplayName = "AC-19602.4 날짜를 맞춰도 처방코드 · 제외 칸은 그대로이고 지금 검사로 멈춘다")]
+    public void OtherFiltersStay()
+    {
+        var rig = new RunnerRig();
+        rig.Ui.Filter = Period("2026-12-01", "2026-12-31", code: "LA358");
+        var outcome = rig.Run(Batch);
+        Assert.Equal("U차트 내원내역의 처방코드 칸(LA358)을 비워 주세요.", outcome.Reason);
+        Assert.Equal("LA358", rig.Ui.Filter.Code);
+        Assert.Equal(0, rig.Ui.Opens);
+    }
+
+    // ── AC-19604.1 ──────────────────────────────────────────
+
+    [Fact(DisplayName = "AC-19604.1 PC 확인 창의 주의 첫 줄은 '비트 내원내역 날짜를 {기간}로 저절로 맞춥니다.'이고 창을 띄워 두라고 하지 않는다")]
+    public void PromptSaysItOpensByItself()
+    {
+        var text = InputPrompt.Build(Batch, Sample.Registration);
+        Assert.Contains("\r\n주의\r\n· 비트 내원내역 날짜를 12/21~12/22로 저절로 맞춥니다. 처방코드·상병 검색칸은 비워 두세요.\r\n", text, StringComparison.Ordinal);
+        Assert.Contains("\r\n주의\r\n· 비트 내원내역 날짜를 12/21~12/22로 저절로 맞춥니다. 처방코드 칸은 비우거나 LA358로 맞추고, 상병 검색칸은 비워 두세요.\r\n", InputPrompt.Build(Batch, Sample.Registration, code: "LA358"), StringComparison.Ordinal);
+        Assert.DoesNotContain("띄워 두세요", text, StringComparison.Ordinal);
     }
 }

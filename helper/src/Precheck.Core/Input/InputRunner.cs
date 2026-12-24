@@ -9,7 +9,7 @@ namespace Precheck.Core.Input;
 
 /// <summary>
 /// 묶음 하나를 끝까지 돈다. 원본 mx999_v22.html runAutoRange·autoOne 고리와 vendor/range_bridge ApplyRange 차례를 도우미로 옮겼다.
-/// 지문 → 묶음 검사 → PC 확인 창(묻지 않기가 켜져 있으면 물을 일이 있는 묶음만) → 해시 저장 → 입력 기록 읽기 → 풀 사람 기록 → 내원내역 기간 확인 → 사람마다(열기 → 검사 → 메모 다시 읽기 → 쓰기 → 다시 읽기 → 검사 → 저장 → 다시 읽기).
+/// 비트와 내원내역 열기(bit-open) → 지문 → 묶음 검사 → PC 확인 창(묻지 않기가 켜져 있으면 물을 일이 있는 묶음만) → 해시 저장 → 입력 기록 읽기 → 풀 사람 기록 → 내원내역 기간 확인 → 사람마다(열기 → 검사 → 메모 다시 읽기 → 쓰기 → 다시 읽기 → 검사 → 저장 → 다시 읽기).
 /// 사람 하나의 안전한 자리는 '쓰기 전'과 '저장 뒤 다시 읽기까지'다(AC-017.9). 뜻밖의 일이면 짐작하지 않고 멈춘다.
 /// 다른 메모는 사람이 승인했거나(item.Replaces) 묶음을 시작할 때 묻지 않기가 켜져 있을 때만 바꾼다(design.md 19-6 표). 바꾸는 사람은 원래 메모가 디스크에 남은 뒤에야 writing을 남기고 칸에 쓴다(AC-037.1).
 /// 뒤에 붙이기(item.Appends, clinic-profile AC-6611.2)는 사람이 고른 진료에만, 칸 글이 그 글일 때만 '앞 글.TrimEnd() + 줄바꿈 + 우리 메모'를 같은 쓰기 길로 넣는다. 묻지 않기로는 붙이지 않는다.
@@ -116,6 +116,13 @@ public sealed class InputRunner
 
         if (remote && batch.MustAsk) return InputCommands.NeedPc();
 
+        // 비트가 꺼져 있거나 내원내역이 없으면 사람 대신 연다. 여는 곳은 여기뿐이다(bit-open REQ-19601). 넣을 사람이 없으면(풀 사람만) 열지 않는다
+        // 못 열었으면 아무것도 하지 않은 것이라 기록도 결과 줄도 없다
+        if (items.Count > 0 && ui.OpenVisits(stopRequested) is string closed)
+        {
+            return stopRequested() ? NotConfirmed(batch) : new InputOutcome(InputStatus.Stopped, InputErrors.Open, closed, null, null);
+        }
+
         // 묶음을 시작할 때의 값이다: 이 묶음의 창에서 막 켠 체크는 다음 묶음부터 친다(AC-037.6). 폰 묶음은 늘 꺼진 것으로 본다
         var noAskOn = !remote && noAsk != null && noAsk.IsOn;
 
@@ -135,7 +142,7 @@ public sealed class InputRunner
             if (ticked) noAsk?.TurnOn();
         }
 
-        return RunConfirmed(batch, noAskOn);
+        return RunConfirmed(batch, noAskOn, remote);
     }
 
     /// <summary>[확인]을 받지 못함: 아무것도 하지 않은 것이라 기록도 결과도 없다(AC-017.2). 확인할 수 없는 기록을 묻던 창이면 cancelled가 아니라 stopped다(AC-035.9).</summary>
@@ -148,7 +155,7 @@ public sealed class InputRunner
     /// [확인] 뒤의 차례는 여기 한 곳에서 정한다(AC-035.8·AC-035.9): 해시 저장 → 입력 기록 읽기 → 풀 사람 Mark → 내원내역 칸 확인 → 사람마다.
     /// 앞의 둘에서 막히면 아무 기록도 남기지 않는다. Mark가 읽기보다 먼저면 읽지 못한 묶음도 풀려 AC-035.5의 '그대로'에 어긋난다.
     /// </summary>
-    private InputOutcome RunConfirmed(InputBatch batch, bool noAskOn)
+    private InputOutcome RunConfirmed(InputBatch batch, bool noAskOn, bool remote)
     {
         var items = batch.Remaining;
 
@@ -179,7 +186,7 @@ public sealed class InputRunner
         };
 
         var results = new List<InputResult>(items.Count);
-        stop = stop ?? CheckListPeriod(items, batch.Code) ?? CheckNoteWindow(items);
+        stop = stop ?? CheckListPeriod(items, batch.Code, remote) ?? CheckNoteWindow(items);
         var failureRun = 0;
         string? failedChart = null;
 
@@ -337,14 +344,14 @@ public sealed class InputRunner
         return null;
     }
 
-    private BatchStop? CheckListPeriod(IReadOnlyList<InputItem> items, string? code)
+    private BatchStop? CheckListPeriod(IReadOnlyList<InputItem> items, string? code, bool remote)
     {
         try
         {
             var filter = ui.ReadListFilter();
-            // 날짜가 묶음을 다 담지 않으면 사람 대신 한 번 맞추고 다시 읽는다(input-period REQ-19101). [확인] 뒤, 첫 사람 앞인 여기뿐이다
+            // 날짜가 묶음 기간과 다르면(폰 묶음은 다 담지 않을 때만) 사람 대신 한 번 맞추고 다시 읽는다(input-period REQ-19101, bit-open AC-19602.3). [확인] 뒤, 첫 사람 앞인 여기뿐이다
             string? unset = null;
-            if (ChartRules.PeriodToSet(filter, items) is (string first, string last))
+            if (ChartRules.PeriodToSet(filter, items, holdingIsEnough: remote) is (string first, string last))
             {
                 unset = ui.SetListPeriod(first, last, stopRequested);
                 if (unset != null && stopRequested()) return new BatchStop(InputErrors.Stopped, null);

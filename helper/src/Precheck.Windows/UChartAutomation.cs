@@ -17,7 +17,7 @@ namespace Precheck.Windows;
 
 /// <summary>
 /// 비트 화면 자동 입력의 윈도우 부분. 원본 vendor/range_bridge의 UChartAutomation·RangeAutomation을 옮겼다(기간 입력 다리. 하루 입력도 이 길로 된다).
-/// 내원내역 날짜는 묶음을 다 담지 않을 때만 첫 사람 앞에서 한 번 맞춘다(SetListPeriod, input-period REQ-19101. 원본은 바꾸지 않았다). 차트번호로 검색된 줄을 위에서부터 열어 환자와 진료일(dtpWorkDate)이 맞는 줄에서 멈춘다.
+/// 비트가 꺼져 있거나 내원내역이 없으면 넣기 전에 연다(OpenVisits, bit-open REQ-19601). 내원내역 날짜는 묶음 기간과 다르면 첫 사람 앞에서 한 번 맞추고 [검색]을 누른다(SetListPeriod, input-period REQ-19101 · bit-open REQ-19602. 원본은 바꾸지 않았다). 차트번호로 검색된 줄을 위에서부터 열어 환자와 진료일(dtpWorkDate)이 맞는 줄에서 멈춘다.
 /// 원본 판단 규칙·문구는 Core ChartRules·VisitOpener·InputRunner에 있고 여기는 Win32·FlaUI만 한다.
 /// 원본과 다른 점:
 /// · 저장 안 한 처방 창: 원본 ConfirmUnsavedPrescription은 열기를 기다릴 때만 [확인]을 눌렀다. 우리는 사람 시작·쓰기 직전에도 누르고(자리마다 3번까지), 쓰다 멈춘 사람은 누르지 않는다(AC-017.12).
@@ -168,7 +168,9 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
         }
     }
 
-    // ── 지문 ──────────────────────────────────────────────
+    // ── 열기 · 지문 ────────────────────────────────────────
+
+    public string? OpenVisits(Func<bool> stop) => VisitsOpener.Open(new BitWindows(target), clock, stop);
 
     public FingerprintResult CheckFingerprint()
     {
@@ -198,7 +200,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
         }
     }
 
-    private static List<nint> TopWindows(HashSet<uint> pids, string titleHint)
+    internal static List<nint> TopWindows(HashSet<uint> pids, string titleHint)
     {
         var found = new List<nint>();
         if (pids.Count == 0) return found;
@@ -403,18 +405,13 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
 
     // ── 내원내역 ───────────────────────────────────────────
 
-    private nint FindListWindow(out string? error) => FindListWindow(out error, out _);
-
-    /// <param name="missing">창이 하나도 없다(여럿인 것과 가른다, spec phone-memo AC-19105.3).</param>
-    private nint FindListWindow(out string? error, out bool missing)
+    private nint FindListWindow(out string? error)
     {
         error = null;
-        missing = false;
         var lists = TopWindows(target.ProcessIds(), UiFingerprint.VisitsWindow);
         if (lists.Count == 0)
         {
             error = "U차트 내원내역 창이 열려 있지 않습니다";
-            missing = true;
             return IntPtr.Zero;
         }
         if (lists.Count > 1)
@@ -425,13 +422,14 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
         return lists[0];
     }
 
-    /// <summary>원본 ReadListFilter: 조회 기간(dtpFrom ~ dtpTo, 못 읽으면 창 제목)과 처방코드 칸(txtOdrCod). 읽기만 한다.</summary>
+    /// <summary>원본 ReadListFilter: 조회 기간(dtpFrom ~ dtpTo, 못 읽으면 창 제목)과 처방코드 칸(txtOdrCod). 읽기만 한다. 칸이 잠겨 있고 목록이 다른 날이면 그 표시(Elsewhere)도 한다.</summary>
     public ListFilter ReadListFilter()
     {
-        var list = FindListWindow(out var error, out var missing);
-        if (list == IntPtr.Zero) return new ListFilter(null, null, null, null, error, windowMissing: missing);
+        var list = FindListWindow(out var error);
+        if (list == IntPtr.Zero) return new ListFilter(null, null, null, null, error);
         var found = FindAllByIds(list, "dtpFrom", "dtpTo", "txtOdrCod", "chkOdrExcept");
-        var period = ChartRules.ListPeriod(TextOfFirst(found["dtpFrom"]), TextOfFirst(found["dtpTo"]), GetText(list));
+        var locked = found["dtpFrom"].Take(1).Concat(found["dtpTo"].Take(1)).Any(box => !IsWindowEnabled(box));
+        var period = ChartRules.ListPeriod(TextOfFirst(found["dtpFrom"]), TextOfFirst(found["dtpTo"]), GetText(list), locked);
         if (period.Error != null) return period;
         var codeBox = found["txtOdrCod"];
         var exceptBox = found["chkOdrExcept"];
@@ -440,61 +438,89 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
             period.To,
             codeBox.Count == 0 ? null : GetText(codeBox[0]).Trim(),
             exceptBox.Count == 0 ? (bool?)null : IsChecked(exceptBox[0]),
-            null);
+            null,
+            period.Elsewhere);
     }
 
     private const string DatesLocked = "내원내역의 날짜 칸이 잠겨 있습니다";
     private const string OtherWindow = "비트에 다른 창이 떠 있습니다. 그 창을 닫고 다시 눌러 주세요";
+    private const string ListMinimized = "내원내역 창이 최소화되어 있습니다";
+    private const string ListBusy = "비트가 내원내역 목록을 아직 읽고 있습니다";
+
+    /// <summary>날짜 맞추기의 한도(bit-open 설계 2절): 모두 합쳐 50초, 그 가운데 [기간] 뒤 칸이 풀리기 3초 · 날짜 칸 30초 · [검색] 뒤 제목 20초.</summary>
+    private const int PeriodMs = 50000;
+    private const int UnlockMs = 3000;
+    private const int TypeMs = 30000;
+    private const int SearchedMs = 20000;
 
     /// <summary>
-    /// 내원내역의 시작 · 끝 날짜 칸을 맞춘다(input-period AC-19101.6). 맞췄으면 null, 못 맞췄으면 까닭. 넣는 차례는 Core PeriodTyper에 있다.
-    /// 키는 그 칸 창에만 보내는 말이다: 마우스 · 전체 키보드 · 초점을 쓰지 않고, 비트에 다른 창이 뜨면 그 창을 누르지 않고 멈춘다.
-    /// DTM_SETSYSTEMTIME은 비트 메모리에 자리를 잡아야 하고 비트가 바뀐 줄 몰라서 쓰지 않는다. 모두 합쳐 30초까지만 한다.
+    /// 내원내역의 시작 · 끝 날짜 칸을 맞추고 [검색]을 누른다(input-period AC-19101.6, bit-open REQ-19602): 잠겨 있으면 [기간] → 두 칸 → 검색 종류 '차트번호' · 검색 칸 비우기 → [검색] → 창 제목.
+    /// 맞췄으면 null, 못 맞췄으면 까닭. 날짜를 넣는 차례는 Core PeriodTyper에 있다.
+    /// 키와 누르기는 그 칸 창에만 보내는 말이다: 마우스 · 전체 키보드 · 초점을 쓰지 않고, 비트에 다른 창이 뜨면 그 창을 누르지 않고 멈춘다.
+    /// DTM_SETSYSTEMTIME은 비트 메모리에 자리를 잡아야 하고 비트가 바뀐 줄 몰라서 쓰지 않는다. 날짜만 바꿔서는 목록이 그대로라(2026-12-24) [검색]까지 누른다.
     /// </summary>
     public string? SetListPeriod(string from, string to, Func<bool> stop)
     {
         var list = FindListWindow(out var error);
         if (list == IntPtr.Zero) return error;
-        if (IsIconic(list)) return "내원내역 창이 최소화되어 있습니다";
-        if (!IsWindowEnabled(list)) return OtherWindow;
+        var until = clock.NowMs + PeriodMs;
+        // 키 · 단추마다 앞서 본다: 까닭이 있으면 그 뒤로 아무것도 보내지 않는다
+        string? Blocked() =>
+            stop() ? "날짜를 맞추다 멈췄습니다"
+            : IsIconic(list) ? ListMinimized
+            : !IsWindowEnabled(list) ? OtherWindow
+            : clock.NowMs >= until ? ListBusy
+            : null;
+        if (Blocked() is string early) return early;
 
-        var found = FindAllByIds(list, "dtpFrom", "dtpTo");
+        var found = FindAllByIds(list, "dtpFrom", "dtpTo", "chk_period", "cbSch", "txtSch", "btnSch");
         // 여럿이면 ReadListFilter가 읽는 칸(첫 칸)과 화면에 보이는 칸이 다를 수 있다: 고르지 않고 멈춘다
         if (found["dtpFrom"].Count != 1 || found["dtpTo"].Count != 1) return "내원내역 창에서 날짜 칸을 찾지 못했습니다";
         var start = found["dtpFrom"][0];
         var end = found["dtpTo"][0];
         if (!IsDatePicker(start) || !IsDatePicker(end)) return "내원내역의 날짜 칸이 아는 모양이 아닙니다";
-        if (!IsWindowEnabled(start) || !IsWindowEnabled(end)) return DatesLocked;
+        var mode = Pick(found["cbSch"]);
+        var box = Pick(found["txtSch"]);
+        var search = Pick(found["btnSch"]);
+        // 날짜만 바꾸고 [검색]을 못 누르면 칸과 목록이 어긋난다: 셋이 다 있을 때만 시작한다
+        if (mode == IntPtr.Zero || box == IntPtr.Zero || search == IntPtr.Zero) return "내원내역 창에서 검색 칸을 찾지 못했습니다";
 
-        var until = clock.NowMs + 30000;
-        bool Ready(nint box) => !stop() && clock.NowMs < until && IsWindowEnabled(list) && IsWindowEnabled(box) && !IsIconic(list);
+        bool Unlocked() => IsWindowEnabled(start) && IsWindowEnabled(end);
+        if (!Unlocked())
+        {
+            // [당일] · [당월] 같은 단추를 골라 두면 날짜 칸이 잠겨 있고, [기간]을 누르면 바로 풀린다(AC-19602.1)
+            if (found["chk_period"].Count != 1) return DatesLocked;
+            var period = found["chk_period"][0];
+            // 칸을 찾는 동안 멈췄을 수 있다
+            if (Blocked() is string finding) return finding;
+            if (!IsWindowEnabled(period) || !PressOnce(period)) return DatesLocked;
+            var unlockBy = clock.NowMs + UnlockMs;
+            while (!Unlocked() && Blocked() == null && clock.NowMs < unlockBy) clock.Sleep(50);
+            if (Blocked() is string opening) return opening;
+            if (!Unlocked()) return DatesLocked;
+        }
+
+        var typeBy = clock.NowMs + TypeMs;
+        bool Ready(nint cell) => Blocked() == null && clock.NowMs < typeBy && IsWindowEnabled(cell);
         var done = PeriodTyper.SetPeriod(new DateCell(start, () => Ready(start)), new DateCell(end, () => Ready(end)), from, to, clock);
-        var settled = done && WaitListTitle(list);
-        if (!IsWindowEnabled(list)) return OtherWindow;
-        if (!IsWindowEnabled(start) || !IsWindowEnabled(end)) return DatesLocked;
+        if (Blocked() is string typing) return typing;
+        if (!Unlocked()) return DatesLocked;
         if (!done) return "내원내역의 날짜 칸에 날짜가 들어가지 않았습니다";
-        return settled ? null : "비트가 내원내역 목록을 아직 읽고 있습니다";
+
+        // 목록이 바뀐다: 앞 사람을 찾은 목록을 다시 쓰지 않는다
+        lastSearch = null;
+        var modeFailure = EnsureChartMode(mode);
+        if (modeFailure != null) return modeFailure;
+        if (Blocked() is string choosing) return choosing;
+        if (!SetSearchText(box, "")) return "내원내역 검색 칸을 비우지 못했습니다";
+        if (Blocked() is string clearing) return clearing;
+        if (!IsWindowEnabled(search) || !PressOnce(search)) return "내원내역 검색 버튼을 누르지 못했습니다";
+        var listed = SearchWait.ForPeriod(() => TryGetText(list), clock, from, to, SearchedMs, stop);
+        if (!IsWindowEnabled(list)) return OtherWindow;
+        return listed ? null : ListBusy;
     }
 
     private static bool IsDatePicker(nint h) => GetCls(h).IndexOf("SysDateTimePick32", StringComparison.Ordinal) >= 0;
-
-    /// <summary>날짜를 바꾸면 비트가 목록을 다시 읽을 수 있다: 창 제목(기간 · 사람 수)이 0.3초 그대로일 때까지 10초까지 기다린다. 끝내 안 멎거나 답이 없으면 false.</summary>
-    private bool WaitListTitle(nint list)
-    {
-        var until = clock.NowMs + 10000;
-        var shown = TryGetText(list);
-        var since = clock.NowMs;
-        while (shown == null || clock.NowMs - since < 300)
-        {
-            if (clock.NowMs >= until) return false;
-            clock.Sleep(50);
-            var now = TryGetText(list);
-            if (now != null && string.Equals(now, shown, StringComparison.Ordinal)) continue;
-            shown = now;
-            since = clock.NowMs;
-        }
-        return true;
-    }
 
     /// <summary>날짜 칸 창 하나. 키마다 보내도 되는지(ready) 먼저 보고, 10초 안에 답이 없으면 false다.</summary>
     private sealed class DateCell : IDateCell
@@ -633,9 +659,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
         {
             // 중간에 실패하면 다음 사람이 옛 목록을 쓰지 않게 먼저 잊는다
             lastSearch = null;
-            SendMessageTimeoutStr(searchBox, WM_SETTEXT, IntPtr.Zero, digits, SMTO_ABORTIFHUNG, 1000u, out _);
-            Thread.Sleep(100);
-            if (GetText(searchBox).Trim() != digits) return ChartOpenResult.Failed("내원내역 검색칸에 차트번호를 넣지 못했습니다.");
+            if (!SetSearchText(searchBox, digits)) return ChartOpenResult.Failed("내원내역 검색칸에 차트번호를 넣지 못했습니다.");
 
             var countBefore = GetText(list);
             if (!ClickButton(searchButton)) return ChartOpenResult.Failed("내원내역 검색 버튼을 누르지 못했습니다.");
@@ -681,6 +705,14 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
                 // 마우스를 되돌리지 못해도 입력 결과와 상관없다
             }
         }
+    }
+
+    /// <summary>내원내역 검색 칸(txtSch) 글을 바꾸고 다시 읽어 본다. 칸에 글을 통째로 넣는 곳은 여기뿐이다.</summary>
+    private static bool SetSearchText(nint searchBox, string text)
+    {
+        SendMessageTimeoutStr(searchBox, WM_SETTEXT, IntPtr.Zero, text, SMTO_ABORTIFHUNG, 1000u, out _);
+        Thread.Sleep(100);
+        return TryGetText(searchBox)?.Trim() == text;
     }
 
     /// <summary>원본: 검색 종류가 '차트번호'가 아니면 콤보 항목을 차례로 골라 맞춘다(30개까지). 못 맞추면 원래대로 두고 원본 문구.</summary>
@@ -815,8 +847,11 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
         {
             // 원본처럼 아래 메시지로 넘어간다
         }
-        return PostMessage(h, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+        return PressOnce(h);
     }
+
+    /// <summary>단추에 누르라는 말을 한 번 보낸다. 답은 기다리지 않는다. [기간] · [검색]은 이것만 쓴다: UIA Invoke가 한도를 넘기면 눌렸는지 몰라 두 번 누르게 된다(bit-open 설계 2절).</summary>
+    private static bool PressOnce(nint button) => PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
 
     // ── Win32 ──────────────────────────────────────────────
 

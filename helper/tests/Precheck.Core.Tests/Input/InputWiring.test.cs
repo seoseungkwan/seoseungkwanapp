@@ -386,13 +386,22 @@ public class InputWiringVisitCountTests
     {
         using var rig = new WiringRig();
         var disposedAtConfirm = -1;
-        rig.Confirm.Behavior = _ => { disposedAtConfirm = rig.Bit.Session.Disposed; return true; };
+        var openedAtConfirm = -1;
+        // [확인] 뒤에는 맞춘 기간(bit-open AC-19602.3)의 줄 수를 같은 SQL로 한 번 더 읽으므로(memo-input-speed AC-18301.1) 창이 뜬 때까지만 센다
+        var before = rig.Bit.Session.Calls.ToList();
+        rig.Confirm.Behavior = _ =>
+        {
+            disposedAtConfirm = rig.Bit.Session.Disposed;
+            openedAtConfirm = rig.Bit.Connector.Opened.Count;
+            before = rig.Bit.Session.Calls.ToList();
+            return true;
+        };
 
         rig.Run(Sample.Item(1, date: "2026-10-29"), Sample.Item(2, date: "2026-10-27"));
 
-        Assert.Single(rig.Bit.Connector.Opened);
+        Assert.Equal(1, openedAtConfirm);
         Assert.Equal(1, disposedAtConfirm);
-        var call = Assert.Single(rig.Bit.Session.Calls, entry => entry.Sql == Sql.InputVisitCountSql);
+        var call = Assert.Single(before, entry => entry.Sql == Sql.InputVisitCountSql);
         Assert.Equal("202610270000", call.Args["@from"]);
         Assert.Equal("202610300000", call.Args["@to"]);
         Assert.Equal(2, call.Args.Count);

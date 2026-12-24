@@ -133,7 +133,7 @@ public class InputPeriodTests
         Assert.Equal("2026-12-21~2026-12-23", SeenBy(bit));
     }
 
-    [Fact(DisplayName = "AC-19101.6 날짜를 바꾼 뒤 목록 제목이 10초 동안 멎지 않으면 넣기를 시작하지 않는다")]
+    [Fact(DisplayName = "AC-19101.6 [검색]을 누른 뒤 목록 제목이 20초 동안 멎지 않으면 넣기를 시작하지 않는다(bit-open AC-19602.2)")]
     public void BusyListStops()
     {
         using var bit = FakeBit.Start("dates-busy", from: "2026-12-23", to: "2026-12-23");

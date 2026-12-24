@@ -171,7 +171,20 @@ internal sealed class FakeChartUi : IChartUi
         return Filter;
     }
 
-    /// <summary>날짜 칸 맞추기(input-period AC-19101.1). 비우면 맞추지 못하는 화면이다. 답이 null이면 맞춘 것.</summary>
+    /// <summary>비트와 내원내역 열기(bit-open AC-19601.4). 비우면 이미 다 떠 있는 화면이다. 답은 열지 못한 까닭.</summary>
+    public Func<Func<bool>, string?>? VisitsClosed { get; set; }
+
+    public int VisitsOpened => Calls.Count(call => call == "open-visits");
+
+    public string? OpenVisits(Func<bool> stop)
+    {
+        Note("open-visits");
+        return VisitsClosed?.Invoke(stop);
+    }
+
+    /// <summary>
+    /// 날짜 칸 맞추기(input-period AC-19101.1). 답이 null이면 맞춘 것. 비우면, 이미 그 기간을 담고 있던 화면은 그 기간으로 좁혀지고(bit-open AC-19602.3) 담지 않은 화면은 맞추지 못한다.
+    /// </summary>
     public Func<string, string, string?>? SetPeriod { get; set; }
 
     /// <summary>맞추라고 받은 기간들.</summary>
@@ -181,7 +194,10 @@ internal sealed class FakeChartUi : IChartUi
     {
         Note("set-period");
         Periods.Add((from, to));
-        return SetPeriod == null ? "가짜 까닭" : SetPeriod(from, to);
+        if (SetPeriod != null) return SetPeriod(from, to);
+        if (string.CompareOrdinal(Filter.From, from) > 0 || string.CompareOrdinal(Filter.To, to) < 0) return "가짜 까닭";
+        Filter = new ListFilter(from, to, Filter.Code, Filter.CodeExcept, null);
+        return null;
     }
 
     public string? ReadMemo()

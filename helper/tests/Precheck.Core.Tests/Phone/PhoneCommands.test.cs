@@ -460,14 +460,12 @@ public class PhoneCommandsTests
         Assert.Equal("{\"from\":null,\"to\":null,\"idle\":null}", ListPeriod(rig).GetRawText());
     }
 
-    [Fact(DisplayName = "AC-19105.3 비트 내원내역 창이 없으면 E-BIT-LIST-WINDOW다")]
+    [Fact(DisplayName = "AC-19105.3 AC-19603.1 비트 내원내역 창이 없으면 오류가 아니라 from · to가 null이다(0.34.0부터)")]
     public void ListPeriodNoWindow()
     {
         using var rig = new WiringRig();
-        rig.Ui.Filter = new ListFilter(null, null, null, null, "U차트 내원내역 창이 열려 있지 않습니다", windowMissing: true);
-        Assert.True(rig.Ui.Filter.WindowMissing);
-        Assert.Equal("E-BIT-LIST-WINDOW", InputErrors.ListWindow);
-        Assert.Equal("E-BIT-LIST-WINDOW", ListPeriodError(rig));
+        rig.Ui.Filter = new ListFilter(null, null, null, null, "U차트 내원내역 창이 열려 있지 않습니다");
+        Assert.Equal("{\"from\":null,\"to\":null,\"idle\":null}", ListPeriod(rig).GetRawText());
     }
 
     [Fact(DisplayName = "AC-19105.3 등록한 병원이 없으면 비트 화면을 잡지 않고 E-BIT-NOT-REGISTERED, 다른 입력이 잠금을 쥐면 E-BRIDGE-BUSY다")]

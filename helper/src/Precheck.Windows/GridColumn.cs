@@ -167,7 +167,7 @@ internal sealed class GridColumn
     /// <summary>칸 글. 못 읽은 칸을 빈 칸으로 보면 그 위에 덮어쓸 수 있어 예외를 그대로 둔다.</summary>
     private static string ValueOf(IAccessible item) => item.get_accValue(0) ?? "";
 
-    private static IEnumerable<object> ChildrenInChunks(IAccessible parent)
+    internal static IEnumerable<object> ChildrenInChunks(IAccessible parent)
     {
         var total = parent.accChildCount;
         for (var start = 0; start < total; start += ChunkSize)
