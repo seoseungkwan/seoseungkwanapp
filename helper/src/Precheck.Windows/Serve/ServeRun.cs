@@ -21,6 +21,9 @@ public sealed class ServeRunParts
     /// <summary>창구를 연 뒤 한 번(새 판 확인·바꾸기를 붙이는 자리, TASK-9).</summary>
     public Action<DirectServer>? Started { get; set; }
 
+    /// <summary>창구를 닫은 뒤, 하나만 잠금을 놓기 앞에 한 번: 도우미가 켠 전용 브라우저를 닫는다(spec phone-always AC-19703.5). 새 도우미가 같은 자리로 켠다.</summary>
+    public Action? Stopping { get; set; }
+
     /// <summary>다시 켜기 한도(RestartBudget.TryTake).</summary>
     public Func<bool> TakeRestart { get; set; } = () => false;
 
@@ -33,7 +36,7 @@ public sealed class ServeRunParts
 
 /// <summary>
 /// 창구 모드 한 번의 일생(design.md 4.2): 콘솔이면 숨겨 다시 켜고 끝 → 하나만 잠금(못 잡으면 끝, AC-10802.2) → 시작 프로그램·호스트 등록 고치기
-/// (AC-10802.3) → 창구 열기 → 세션이 뜻밖의 예외로 죽을 때까지 기다림 → 창구 닫기 → 잠금 놓기 → 한도(한 시간 3번) 안이면 창 없는 새 도우미 켜기 → 끝.
+/// (AC-10802.3) → 창구 열기 → 세션이 뜻밖의 예외로 죽을 때까지 기다림 → 창구 닫기 → 전용 브라우저 닫기 → 잠금 놓기 → 한도(한 시간 3번) 안이면 창 없는 새 도우미 켜기 → 끝.
 /// 잠금을 놓은 뒤에 켜야 새 도우미가 '하나 더'로 바로 끝나지 않는다. 창구를 먼저 닫아야 새 도우미가 번호를 잡는다.
 /// </summary>
 public static class ServeRun
@@ -71,6 +74,7 @@ public static class ServeRun
 
             server.Dispose();
             server = null;
+            parts.Stopping?.Invoke();
             held.Dispose();
             held = null;
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 
 namespace Precheck.Helper;
@@ -33,7 +34,12 @@ internal sealed class DiagnosticLog
         }
     }
 
-    public void Write(string? cmd, string? code) => Append(now => LogLine.Format(now, cmd, code));
+    public void Write(string? cmd, string? code)
+    {
+        // 이어 주는 쪽과 카드가 2 · 3초마다 부르는 두 명령은 잘된 줄을 남기지 않는다(기록이 그것으로만 찬다). 오류는 남긴다(phone-always)
+        if (code == null && (cmd == PhoneHostCommands.HostName || cmd == PhoneHostCommands.SayName)) return;
+        Append(now => LogLine.Format(now, cmd, code));
+    }
 
     /// <summary>claim.month가 멈춘 단계까지 한 줄(claim-code-chars AC-10202.1). 단계는 LogLine이 정해 둔 낱말로만 쓴다.</summary>
     public void WriteStep(string? cmd, string? code, string? step) => Append(now => LogLine.Format(now, cmd, code, step));

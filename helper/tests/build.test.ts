@@ -625,9 +625,9 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
     expect(table.commands['contact.targets'].args.kind.values).toContain('lastvisit')
   })
 
-  it('AC-11315.1 도우미가 싣는 명령 표(commands.json)의 contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 kakao.* 명령 이름은 없다(명령 36개(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수))', () => {
+  it('AC-11315.1 도우미가 싣는 명령 표(commands.json)의 contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 kakao.* 명령 이름은 없다(명령 38개(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋 · 늘 연결 둘을 더한 수))', () => {
     const table = JSON.parse(read(COMMANDS)) as { commands: Record<string, { args: Record<string, unknown> }> }
-    expect(Object.keys(table.commands)).toHaveLength(36)
+    expect(Object.keys(table.commands)).toHaveLength(38)
     expect(Object.keys(table.commands).filter((c) => c.startsWith('kakao'))).toEqual([])
     const args = table.commands['contact.targets'].args
     expect((args.kind as { values: string[] }).values).toContain('kakao')

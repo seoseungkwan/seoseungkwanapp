@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using Precheck.Core.Input;
+using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 using Precheck.Helper.Commands;
 using Precheck.Windows;
@@ -18,6 +19,7 @@ namespace Precheck.Helper.Serve;
 /// 새 판(AC-10808.1·AC-10810, UpdateLoop): 창구를 연 뒤 알아보기 시계를 켜고, 창구 hello 뒤 뒤에서 알아본다. 하나만 잠금은 바꾸기가 놓았다
 /// 다시 잡을 수 있게 칸(ServeLockSlot)에 담아 넘긴다.
 /// 조용한 올리기(spec quiet-upload, QuietLoop): 창구를 연 뒤 시계를 켠다. 웹앱을 안 열어도 하루 몇 번 스스로 숫자를 올린다.
+/// 폰 · 태블릿 늘 연결(spec phone-always, PhoneHostLoop): 창구를 열기 앞에 폰 자리를 가리게 하고, 연 뒤에 전용 브라우저를 켜며, 도우미가 끝날 때 먼저 닫는다.
 /// </summary>
 internal static class ServeHost
 {
@@ -44,12 +46,15 @@ internal static class ServeHost
                 StartServer = crashed =>
                 {
                     var server = new DirectServer(table, signal => NewSession(table, signal, log, updates.OnHello), log.Write, crashed, sameUser: LoopbackPeer.SameUser);
+                    PhoneHostLoop.Attach(server, table, log);
                     server.Start();
                     QuietLoop.Start(server, table, log);
+                    PhoneHostLoop.Start();
                     return server;
                 },
                 // 새 판 알아보기 · 바꾸기(창구 · 하나만 잠금 칸 · --after-update/--ready)
                 Started = updates.Start,
+                Stopping = PhoneHostLoop.Stop,
                 TakeRestart = () => new RestartBudget(Path.Combine(HelperServices.DataDirectory(), RestartBudget.FileName), () => DateTime.UtcNow).TryTake(),
                 StartReplacement = () => HiddenStart.StartServe(exe),
                 Log = log.Write,
@@ -70,6 +75,7 @@ internal static class ServeHost
     {
         var dispatcher = Program.NewDispatcher(table, log, HelloMode.Direct, onHello, signal);
         ServeInputCommands.Register(dispatcher, signal, BrowserWindow.ForDesktop(), log.Write);
+        PhoneHostCommands.Register(dispatcher, PhoneHostLoop.Host, signal.PhoneSeat);
         return dispatcher;
     }
 

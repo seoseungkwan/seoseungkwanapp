@@ -93,8 +93,10 @@ public sealed partial class WorkStore
     /// drafts·done은 보낸 값으로 칸 전체를 바꾼다. journal·journalDates는 도우미가 가진 기록이라 진료(visitKey)마다 합친다: 보낸 진료만 바꾸고 다른 기록은 남는다.
     /// originals도 진료마다 합치고(보낸 진료는 목록째 바꾼다), 값이 없으면 칸을 쓰지 않는다. 웹이 보낸 값은 여기로 오지 않는다(StoreCommands·명령 표).
     /// journalDates는 값이 없으면 칸을 쓰지 않는다. sunap은 drafts처럼 보낸 값으로 칸 전체를 바꾸고, 보낸 적도 저장된 적도 없으면 칸을 쓰지 않는다.
+    /// visits가 있으면 보낸 drafts·done에서 그 진료만 바꾼다(WorkStoreVisits.cs, phone-always AC-19705.1). 없으면 칸 전체다(AC-19705.3).
     /// </summary>
-    public void SaveMonth(string month, JsonElement? drafts, JsonElement? done, JsonElement? journal, JsonElement? journalDates = null, JsonElement? originals = null, JsonElement? sunap = null)
+    public void SaveMonth(string month, JsonElement? drafts, JsonElement? done, JsonElement? journal, JsonElement? journalDates = null, JsonElement? originals = null, JsonElement? sunap = null,
+        IReadOnlyCollection<string>? visits = null)
     {
         var path = MonthPath(month);
         RequireObject(drafts);
@@ -103,13 +105,19 @@ public sealed partial class WorkStore
         RequireObject(journalDates);
         RequireObject(originals);
         RequireObject(sunap);
+        var only = visits == null ? null : new HashSet<string>(visits, StringComparer.Ordinal);
         Guarded(() =>
         {
             var stored = ReadStored(path);
+            void WriteSent(Utf8JsonWriter writer, string name, JsonElement? sent)
+            {
+                if (only != null && sent.HasValue) WriteVisitField(writer, name, Field(stored, name), sent.Value, only);
+                else WriteField(writer, name, sent ?? Field(stored, name));
+            }
             Write(path, writer =>
             {
-                WriteField(writer, DraftsField, drafts ?? Field(stored, DraftsField));
-                WriteField(writer, DoneField, done ?? Field(stored, DoneField));
+                WriteSent(writer, DraftsField, drafts);
+                WriteSent(writer, DoneField, done);
                 writer.WriteStartObject(JournalField);
                 WriteJournalEntries(writer, Field(stored, JournalField), journal);
                 writer.WriteEndObject();
@@ -614,6 +622,12 @@ public sealed partial class WorkStore
         return name;
     }
 
+    /// <summary>
+    /// 이 도우미 안에서 작업 파일 일은 한 번에 하나(phone-always AC-19703.4): 창구에 자리가 둘이라 청구 탭과 이어 주는 쪽이 같은 달 파일을 한꺼번에 읽고 쓴다.
+    /// 잠금 없는 읽기(LoadWithoutRepair)가 파일을 쥔 사이의 바꿔치기는 실패한다. 다른 프로세스와의 순서는 지금처럼 WorkLock이 맞춘다(늘 WorkLock 다음에 잡는다).
+    /// </summary>
+    private static readonly object FileGate = new object();
+
     private static void Guarded(Action action) => Guarded<object?>(() =>
     {
         action();
@@ -625,7 +639,7 @@ public sealed partial class WorkStore
     {
         try
         {
-            return action();
+            lock (FileGate) return action();
         }
         catch (IOException)
         {

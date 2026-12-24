@@ -18,25 +18,64 @@ namespace Precheck.Core.Claim;
 /// </summary>
 public sealed class StatsLogin
 {
+    private readonly object gate = new object();
+    private readonly StatsLogin? share;
     private VendorUser? user;
     private string? installPath;
+
+    /// <param name="share">
+    /// 새로 한 로그인을 나눠 줄 곳. 창구의 사람 연결은 폰을 이어 주는 쪽의 기억을 준다(spec phone-always AC-19702.1): 그 쪽은 스스로 자주 다시 열리는데,
+    /// 연결마다 새로 기억하면 그때마다 아무도 없는 PC에 비트 로그인 창이 뜬다. 메모리에만 있고 도우미가 끝나면 사라진다.
+    /// </param>
+    public StatsLogin(StatsLogin? share = null) => this.share = share;
 
     /// <summary>기억한 로그인, 없으면 비트 로그인 창. 취소하면 E-BIT-EXPORT-FAILED.</summary>
     public VendorUser Ensure(IVendorLogin login, string install)
     {
         if (login == null) throw new ArgumentNullException(nameof(login));
-        if (user != null && string.Equals(installPath, install, StringComparison.OrdinalIgnoreCase)) return user;
-        Forget();
+        lock (gate)
+        {
+            if (user != null && string.Equals(installPath, install, StringComparison.OrdinalIgnoreCase)) return user;
+            user = null;
+            installPath = null;
+        }
+        // 창이 떠 있는 동안 잠그지 않는다
         var fresh = login.Login(install) ?? throw new BitException(BitErrors.ExportFailed);
-        user = fresh;
-        installPath = install;
+        Remember(fresh, install);
+        share?.Remember(fresh, install);
         return fresh;
     }
 
+    /// <summary>못 쓰는 로그인(통계 권한 없음 등)을 잊는다. 나눠 준 곳도 그 로그인이면 잊는다.</summary>
     public void Forget()
     {
-        user = null;
-        installPath = null;
+        VendorUser? forgotten;
+        lock (gate)
+        {
+            forgotten = user;
+            user = null;
+            installPath = null;
+        }
+        if (forgotten != null) share?.ForgetIf(forgotten);
+    }
+
+    private void Remember(VendorUser fresh, string install)
+    {
+        lock (gate)
+        {
+            user = fresh;
+            installPath = install;
+        }
+    }
+
+    private void ForgetIf(VendorUser forgotten)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(user, forgotten)) return;
+            user = null;
+            installPath = null;
+        }
     }
 }
 

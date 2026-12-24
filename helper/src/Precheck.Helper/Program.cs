@@ -48,6 +48,8 @@ internal static class Program
         ErpCommands.Register(dispatcher, ErpHelperServices.Create());
         SamCommands.Register(dispatcher, SamFolder.Roots);
         PhoneCommands.Register(dispatcher, PhoneHelperServices.Create(signal));
+        // 늘 연결은 창구 모드에만 있다(ServeHost가 진짜 것으로 바꿔 넣는다): 여기서는 두 명령을 거절한다(phone-always AC-19704.3)
+        PhoneHostCommands.Register(dispatcher, null, null);
         ErpFillCommands.Register(dispatcher, ErpHelperServices.CreateFiller(), PhoneHelperServices.Approvals, HelperServices.RegisteredInstitution);
         return dispatcher;
     }

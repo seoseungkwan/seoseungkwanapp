@@ -33,6 +33,15 @@ public sealed class UpdateApplyParts
     /// <summary>일 잠금(Local\SeoseungkwanPrecheckHelper.Work)을 기다리지 않고 잡는다. 못 잡으면 null. 같은 스레드에서 놓는다.</summary>
     public Func<IDisposable?> TryWorkLock { get; set; } = () => null;
 
+    /// <summary>
+    /// 폰을 이어 주는 전용 브라우저를 닫고 끝날 때까지 기다린다(spec phone-always AC-19703.5): 새 도우미가 같은 자리로 켜므로 먼저 끝나 있어야 한다.
+    /// 하던 일이 있거나 안 닫히면 false(바꾸지 않는다). 없는 쪽은 늘 true다.
+    /// </summary>
+    public Func<bool> PauseHost { get; set; } = () => true;
+
+    /// <summary>PauseHost로 닫은 것을 다시 켜게 한다(바꾸지 않았거나 되돌린 뒤).</summary>
+    public Action ResumeHost { get; set; } = () => { };
+
     /// <summary>창구 닫기(새 연결을 받지 않음, DirectServer.Stop).</summary>
     public Action StopListening { get; set; } = () => { };
 
@@ -62,7 +71,7 @@ public sealed class UpdateApplyParts
 /// 검사를 지난 새 판으로 바꾸기(spec helper-direct AC-10810.1~.4, design.md 7.3):
 /// 1. 붙은 웹 연결이 없고 일 잠금을 바로 잡을 수 있을 때만(아니면 Busy). 일 잠금은 끝날 때까지 쥔다.
 /// 2. 받은 파일을 <c>&lt;설치 폴더&gt;\update\&lt;판&gt;\</c>에 푼다.
-/// 3. 창구를 닫는다(그 사이 연결이 붙었으면 다시 열고 Busy).
+/// 3. 폰을 이어 주는 전용 브라우저를 닫고(일하는 중이면 Busy) 창구를 닫는다(그 사이 연결이 붙었으면 다시 열고 Busy).
 /// 4. 하나만 잠금을 놓고, 바뀔 파일마다 <c>X</c> → <c>X.old</c>(돌아가는 exe · dll도 이름 바꾸기는 된다), 푼 새 파일을 <c>X</c>로 복사.
 /// 5. 새 도우미를 창 없이 <c>--serve --after-update &lt;옛 판&gt; --ready &lt;이벤트&gt;</c>로 켠다.
 /// 6. 30초 안에 준비됨이면 Ready(옛 도우미가 끝나고, 새 도우미가 1분 뒤 *.old · update\를 지운다).
@@ -142,11 +151,17 @@ public sealed class UpdateApplier
 
         using (ready)
         {
-            // 3. 창구 닫기. 그 사이 붙은 연결이 있으면 바꾸지 않는다
+            // 3. 폰을 이어 주는 브라우저 닫기 → 창구 닫기. 그 사이 붙은 연결이 있으면 바꾸지 않는다
+            if (!parts.PauseHost())
+            {
+                RemoveStaging();
+                return ApplyOutcome.Busy;
+            }
             parts.StopListening();
             if (parts.HasActiveSession())
             {
                 parts.StartListening();
+                parts.ResumeHost();
                 RemoveStaging();
                 return ApplyOutcome.Busy;
             }
@@ -211,6 +226,7 @@ public sealed class UpdateApplier
             }
             if (!restored) Log(UpdateRunErrors.Rollback);
             parts.StartListening();
+            parts.ResumeHost();
             return ApplyOutcome.RolledBack;
         }
     }

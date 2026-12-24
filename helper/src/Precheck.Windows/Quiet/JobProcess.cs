@@ -11,6 +11,7 @@ namespace Precheck.Windows.Quiet;
 /// </summary>
 public sealed class JobProcess : IQuietBrowser
 {
+    private const int BasicAccountingInformation = 1;
     private const int ExtendedLimitInformation = 9;
     private const uint KillOnJobClose = 0x00002000;
     private const uint ProcessQueryLimitedInformation = 0x1000;
@@ -43,6 +44,28 @@ public sealed class JobProcess : IQuietBrowser
         finally
         {
             if (process == null) CloseHandle(job);
+        }
+    }
+
+    /// <summary>묶음에 남은 프로그램이 하나도 없나(맨 앞 것이 끝나도 딸린 것이 잠깐 더 산다). 놓은 묶음은 비었다.</summary>
+    public bool IsEmpty
+    {
+        get
+        {
+            lock (gate)
+            {
+                return job == IntPtr.Zero
+                    || (QueryInformationJobObject(job, BasicAccountingInformation, out var counts, Marshal.SizeOf(typeof(BasicAccounting)), IntPtr.Zero) && counts.ActiveProcesses == 0);
+            }
+        }
+    }
+
+    /// <summary>묶음의 것을 모두 끝낸다. 손잡이는 놓지 않아 끝났는지 볼 수 있다. 우리가 켠 것 밖은 건드리지 않는다.</summary>
+    public void Kill()
+    {
+        lock (gate)
+        {
+            if (job != IntPtr.Zero) TerminateJobObject(job, 1);
         }
     }
 
@@ -96,6 +119,19 @@ public sealed class JobProcess : IQuietBrowser
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct BasicAccounting
+    {
+        public long TotalUserTime;
+        public long TotalKernelTime;
+        public long ThisPeriodTotalUserTime;
+        public long ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount;
+        public uint TotalProcesses;
+        public uint ActiveProcesses;
+        public uint TotalTerminatedProcesses;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct IoCounters
     {
         public ulong ReadOperationCount;
@@ -123,6 +159,14 @@ public sealed class JobProcess : IQuietBrowser
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimits info, int length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out BasicAccounting info, int length, IntPtr returned);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

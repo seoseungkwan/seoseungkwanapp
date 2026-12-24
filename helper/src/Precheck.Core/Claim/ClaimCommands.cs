@@ -21,7 +21,7 @@ public static class ClaimCommands
     {
         if (dispatcher == null) throw new ArgumentNullException(nameof(dispatcher));
         if (services == null) throw new ArgumentNullException(nameof(services));
-        var login = new StatsLogin();
+        var login = services.StatsLogin ?? new StatsLogin();
 
         dispatcher.Register(DatesName, (request, sink) =>
         {

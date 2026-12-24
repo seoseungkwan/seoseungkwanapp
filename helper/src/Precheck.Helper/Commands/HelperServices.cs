@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Threading;
 using Precheck.Core.Bit;
+using Precheck.Core.Claim;
 using Precheck.Core.Input;
+using Precheck.Core.Phone;
 using Precheck.Core.Protocol;
 using Precheck.Core.Quiet;
 using Precheck.Core.Registration;
@@ -30,6 +32,15 @@ internal static class HelperServices
     /// <summary>조용한 올리기를 언제 몇 번 열었나(<c>data\quiet-upload.dat</c>).</summary>
     public static QuietStateStore QuietStates() => new QuietStateStore(DataDirectory(), new DpapiProtector());
 
+    /// <summary>폰 · 태블릿 늘 연결을 켜 두었나(<c>data\phone-always.dat</c>, spec phone-always AC-19701.6).</summary>
+    public static PhoneHostStateStore PhoneHostStates() => new PhoneHostStateStore(DataDirectory(), new DpapiProtector());
+
+    /// <summary>
+    /// 폰을 이어 주는 쪽의 비트 로그인 기억(spec phone-always AC-19702.1). 이 프로그램에 하나이고 메모리에만 있다: 그 쪽은 새벽마다 · 끊길 때마다 다시 이어지는데,
+    /// 그때마다 아무도 없는 PC에 비트 로그인 창이 뜨지 않게 한다. 사람 연결에서 한 로그인도 여기에 나눠 준다.
+    /// </summary>
+    private static readonly StatsLogin PhoneStatsLogin = new StatsLogin();
+
     /// <summary>등록된 병원이 있나(spec quiet-upload AC-18207.7). 등록을 읽지 못하면 없는 것으로 본다.</summary>
     public static bool IsRegistered() => Registered(NewStore()) != null;
 
@@ -53,8 +64,9 @@ internal static class HelperServices
         // 비트에 병원 범위가 여럿이면 등록 때 병원 고르기 창을 띄운다(AC-005.19)
         IBitConnector bit = new SqlBitConnector();
         if (signal?.QuietStop is CancellationToken stop) bit = new StoppableConnector(bit, stop);
-        return new BitServices(locator, bit, new VendorLogin(), new ConfirmWindow(), store, screens: new VendorGridExport(),
-            pick: new HospitalPickWindow(), uploadKeys: UploadKeys(signal?.QuietStop != null));
+        return new BitServices(locator, bit, new VendorLogin(signal?.PhoneSeat != null ? VendorLogin.PhoneLimit : null), new ConfirmWindow(), store, screens: new VendorGridExport(),
+            pick: new HospitalPickWindow(), uploadKeys: UploadKeys(signal?.QuietStop != null),
+            statsLogin: signal == null ? null : signal.PhoneSeat != null ? PhoneStatsLogin : new StatsLogin(PhoneStatsLogin));
     }
 
     /// <summary>등록해 둔 설치 위치(원본 '이전에 선택한 설치').</summary>

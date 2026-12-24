@@ -124,6 +124,15 @@ public sealed class PhoneLinkStore
         }
     }
 
+    /// <summary>짝을 모두 지운다([늘 연결 끄기], spec phone-always AC-19701.5). 없었으면 파일을 건드리지 않는다.</summary>
+    public void RemoveAll()
+    {
+        lock (gate)
+        {
+            if (Read().Count > 0) Write(new List<PhoneLink>());
+        }
+    }
+
     /// <summary>받은 승인 때를 남긴다(AC-19110.2). 짝이 없으면 거짓.</summary>
     public bool MarkApproved(string link, long at)
     {

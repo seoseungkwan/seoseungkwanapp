@@ -64,8 +64,11 @@ internal sealed class UpdateLoop
         {
             // ERP 창이 열려 있으면 웹 연결이 있는 것처럼 미룬다(1분 뒤 다시). 창 맡은 도우미가 옛 exe로 돌고 있고, 바꾸면 exe가 쓰이는 중이라 실패한다(erp-tab AC-11416.7)
             // 조용한 올리기가 도는 동안도 미룬다(quiet-upload AC-18206.7)
-            HasActiveSession = () => server.HasActiveSession || ErpWindowHost.IsOpen() || HelperServices.QuietGate.IsOpen,
+            // 폰을 이어 주는 쪽은 늘 앉아 있어 세지 않고, 비트에 넣는 중 같은 하던 일이 있을 때만 미룬다(phone-always AC-19703.3)
+            HasActiveSession = () => server.HasActiveSession || ErpWindowHost.IsOpen() || HelperServices.QuietGate.IsOpen || PhoneHostLoop.IsBusy(),
             TryWorkLock = () => WorkLock.TryAcquire(TimeSpan.Zero),
+            PauseHost = PhoneHostLoop.TryPause,
+            ResumeHost = PhoneHostLoop.Resume,
             StopListening = server.Stop,
             StartListening = server.Start,
             ReleaseServeLock = serveLock.Release,
