@@ -46,7 +46,7 @@ public sealed class DirectServerPhoneTests : IDisposable
             QuietPeer = _ => quietNext,
             PhonePeer = client => peerThrows
                 ? throw new InvalidOperationException("가짜")
-                : phonePorts.ContainsKey(((System.Net.IPEndPoint)client.Client.RemoteEndPoint).Port) ? browser : null,
+                : IsPhone(client) ? browser : null,
         };
         server.VisitorCame += () => Interlocked.Increment(ref visitors);
         server.Start();
@@ -76,11 +76,21 @@ public sealed class DirectServerPhoneTests : IDisposable
 
     private WsClient Open(bool phone)
     {
-        var client = new WsClient(port);
-        if (phone) phonePorts[((System.Net.IPEndPoint)client.Tcp.Client.LocalEndPoint).Port] = true;
+        WsClient client;
+        // 창구는 붙자마자 누구인지 묻는다: 붙기와 적기를 한 덩어리로 묶어, 적기 전에 물으면 기다리게 한다
+        lock (phonePorts)
+        {
+            client = new WsClient(port);
+            if (phone) phonePorts[((System.Net.IPEndPoint)client.Tcp.Client.LocalEndPoint).Port] = true;
+        }
         client.SendHead(Table.Origin, WsClient.HostOf(Table));
         Assert.StartsWith("HTTP/1.1 101 ", client.ReadHead());
         return client;
+    }
+
+    private bool IsPhone(System.Net.Sockets.TcpClient client)
+    {
+        lock (phonePorts) return phonePorts.ContainsKey(((System.Net.IPEndPoint)client.Client.RemoteEndPoint).Port);
     }
 
     private static string? Say(WsClient client, string cmd = "hello")

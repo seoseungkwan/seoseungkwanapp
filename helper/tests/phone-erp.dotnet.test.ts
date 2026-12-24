@@ -62,7 +62,7 @@ describe('REQ-19404 저절로 채우기 · 진행 · 멈추기 (C# Precheck.Core
 })
 
 describe('REQ-19406 판 · 울타리', () => {
-  it('AC-19406.2 도우미 판 0.33.0, 명령 표 맨 끝에 erp.fill · erp.fillState · erp.fillStop', () => expectAc(core, 'AC-19406.2'))
+  it('AC-19406.2 도우미 판 0.34.0, 명령 표 맨 끝에 erp.fill · erp.fillState · erp.fillStop', () => expectAc(core, 'AC-19406.2'))
   it('AC-19406.3 부를 수 있는 관 이름은 그대로 11개다', () => expectAc(core, 'AC-19406.3'))
 
   it('AC-19404.1 AC-19403.4 도우미 입구(Program.NewDispatcher)가 명령 셋을 한 번 붙이고, 청구메모와 같은 승인 검사 · 같은 등록을 쓰며, 창은 [ERP 열기]와 같은 부르는 쪽 하나다', () => {
@@ -97,6 +97,6 @@ describe('REQ-19406 판 · 울타리', () => {
       for (const file of files) expect(code(dir, file), file).not.toMatch(/\bSteps\s*=\s*true|\.(?:Stepped|Lost)\b|\bwindow[?!]?\.(?:Halt|Drop|ToFront)\(/)
     }
     const props = readFileSync(path.resolve(SRC, '..', 'Directory.Build.props'), 'utf8')
-    expect(props).toContain('<Version>0.33.0</Version>')
+    expect(props).toContain('<Version>0.34.0</Version>')
   })
 })

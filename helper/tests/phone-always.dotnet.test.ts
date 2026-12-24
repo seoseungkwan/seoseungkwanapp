@@ -8,6 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { checkResult } from '../../src/lib/bridge/protocol'
+import { LATEST_HELPER, PHONE_ALWAYS_HELPER } from '../../src/lib/bridge/versions'
 import { buildDotnet, runDotnet, runWindowsDotnet } from './runDotnet'
 
 const HELPER_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src')
@@ -36,6 +37,14 @@ function expectAc(run: Run, ac: string) {
 /** C# 글에서 주석을 뺀 것(주석에 적힌 낱말로 지나지 않게) */
 const code = (...parts: string[]) =>
   readFileSync(path.join(HELPER_SRC, ...parts), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+
+describe('REQ-19706 판', () => {
+  it('AC-19706.3 도우미 판은 0.34.0이고 웹의 LATEST_HELPER · PHONE_ALWAYS_HELPER와 같다', () => {
+    const props = readFileSync(path.join(HELPER_SRC, '..', 'Directory.Build.props'), 'utf8')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.34.0')
+    expect([LATEST_HELPER, PHONE_ALWAYS_HELPER]).toEqual(['0.34.0', '0.34.0'])
+  })
+})
 
 describe('REQ-19705 · REQ-19704 저장과 명령 모양 (C# Precheck.Core.Tests.PhoneAlways)', () => {
   it('AC-19705.1 두 곳에서 같은 달의 다른 환자를 고쳐도 둘 다 남는다', () => expectAc(core, 'AC-19705.1'))

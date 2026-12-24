@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { BIT_OPEN_HELPER, LATEST_HELPER } from '../../src/lib/bridge/versions'
 import { runDotnet, runWindowsDotnet } from './runDotnet'
 
 const HELPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -84,6 +85,10 @@ describe('REQ-19602 기간을 맞추고 [검색]을 누른다', () => {
 })
 
 describe('REQ-19603 · REQ-19604 비트가 꺼져 있을 때의 답과 안내 글', () => {
+  it('AC-19604.4 도우미 판은 0.34.0이고 웹의 LATEST_HELPER · BIT_OPEN_HELPER와 같다', () => {
+    expect(readFileSync(path.join(HELPER, 'Directory.Build.props'), 'utf8').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.34.0')
+    expect([LATEST_HELPER, BIT_OPEN_HELPER]).toEqual(['0.34.0', '0.34.0'])
+  })
   it('AC-19603.1 bit.listPeriod는 창이 없으면 from · to가 null이고 아무것도 누르지 않는다', () => expectAc(core, 'AC-19603.1'))
   it('AC-19604.1 PC 확인 창 주의 첫 줄은 날짜를 저절로 맞춘다고 한다', () => expectAc(core, 'AC-19604.1'))
 })

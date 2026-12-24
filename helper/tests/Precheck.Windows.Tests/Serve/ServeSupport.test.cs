@@ -12,14 +12,25 @@ namespace Precheck.Windows.Tests.Serve;
 /// <summary>창구 시험이 같이 쓰는 것: 빈 번호 찾기, 작은 웹소켓 클라이언트(127.0.0.1 실제 연결), 기다리기.</summary>
 internal static class Ports
 {
-    /// <summary>지금 빈 루프백 번호 하나(잡았다 바로 놓는다).</summary>
+    private static readonly HashSet<int> Given = new HashSet<int>();
+
+    /// <summary>
+    /// 지금 빈 루프백 번호 하나(잡았다 바로 놓는다). 윈도우는 방금 놓은 번호를 곧 또 준다(2026-12-24 240번에 1번) →
+    /// 나란히 도는 시험 둘이 같은 번호로 서로의 창구에 붙지 않게, 한 번 준 번호는 이 프로세스에서 다시 주지 않는다.
+    /// </summary>
     public static int Free()
     {
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
+        while (true)
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            lock (Given)
+            {
+                if (Given.Add(port)) return port;
+            }
+        }
     }
 }
 

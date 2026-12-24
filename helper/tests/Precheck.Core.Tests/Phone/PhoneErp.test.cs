@@ -405,10 +405,10 @@ public class PhoneErpApprovalTests
         Assert.Equal(new[] { "erp.fill ", "erp.fill E-PHONE-SIGN", "erp.fill E-ERP-JOB", "erp.fillState " }, rig.Log);
     }
 
-    [Fact(DisplayName = "AC-19406.2 도우미 판은 0.33.0이고 명령 표 맨 끝에 erp.fill · erp.fillState · erp.fillStop이 있으며 모두 환자 자료 아님 · 보내기 아님 · 확인 창 없음이다")]
+    [Fact(DisplayName = "AC-19406.2 도우미 판은 0.34.0이고 명령 표 맨 끝에 erp.fill · erp.fillState · erp.fillStop이 있으며 모두 환자 자료 아님 · 보내기 아님 · 확인 창 없음이다")]
     public void Table()
     {
-        Assert.Equal("0.33.0", HelperVersion.Value);
+        Assert.Equal("0.34.0", HelperVersion.Value);
         var table = CommandTable.LoadEmbedded();
         using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var commands = doc.RootElement.GetProperty("commands");

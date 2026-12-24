@@ -526,10 +526,10 @@ public class PhoneCommandsTests
 
     // ---- AC-19115.1 명령 표 · 판 --------------------------------------------------------------------------
 
-    [Fact(DisplayName = "AC-19115.1 도우미 판은 0.33.0이고 명령 표에 phone.pair(확인 창) · phone.off · phone.links · bit.listPeriod가 있으며 모두 환자 자료 아님이다")]
+    [Fact(DisplayName = "AC-19115.1 도우미 판은 0.34.0이고 명령 표에 phone.pair(확인 창) · phone.off · phone.links · bit.listPeriod가 있으며 모두 환자 자료 아님이다")]
     public void TableHasPhoneCommands()
     {
-        Assert.Equal("0.33.0", HelperVersion.Value);
+        Assert.Equal("0.34.0", HelperVersion.Value);
         foreach (var name in new[] { "phone.pair", "phone.off", "phone.links", "bit.listPeriod" })
         {
             Assert.True(Table.Has(name), name);

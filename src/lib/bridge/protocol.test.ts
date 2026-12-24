@@ -293,11 +293,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6·AC-19115.1 판 글자 — 도우미 0.33.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC-11325.6·AC-19115.1 판 글자 — 도우미 0.34.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 AC-19115.1 LATEST_HELPER는 0.33.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.33.0')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 AC-11325.6 AC-19115.1 LATEST_HELPER는 0.34.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.34.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -311,7 +311,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1·AC
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.33.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.34.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -757,13 +757,13 @@ describe('AC-19115.1 AC-19105.1 폰 명령 — commands.json 모양(phone.pair�
     expect((fields.items as { max: number }).max).toBe(500)
   })
 
-  it('AC-19115.1 AC-19406.2 PHONE_HELPER는 0.32.1 그대로이고, PHONE_ERP_HELPER 0.33.0 = LATEST_HELPER = helper/Directory.Build.props이며 MIN_HELPER 0.3.0 · 확장 0.6.0은 그대로다', () => {
+  it('AC-19115.1 AC-19406.2 PHONE_HELPER는 0.32.1 그대로이고, PHONE_ERP_HELPER는 0.33.0 그대로(LATEST_HELPER 이하)이며 MIN_HELPER 0.3.0 · 확장 0.6.0은 그대로다', () => {
     expect(PHONE_HELPER).toBe('0.32.1')
     expect(PHONE_ERP_HELPER).toBe('0.33.0')
-    expect(LATEST_HELPER).toBe(PHONE_ERP_HELPER)
+    expect(PHONE_ERP_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThanOrEqual(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const root = new URL('../../../', import.meta.url)
-    expect(readFileSync(new URL('helper/Directory.Build.props', root), 'utf8').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(PHONE_ERP_HELPER)
+    expect(readFileSync(new URL('helper/Directory.Build.props', root), 'utf8').match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
     expect((JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }).version).toBe('0.6.0')
   })
 
