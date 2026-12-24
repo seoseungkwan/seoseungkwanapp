@@ -284,6 +284,25 @@ describe('AC-7610.2·AC-7614.3: 저장', () => {
     ])
   })
 
+  it('AC-20202.4: 고른 새 날을 다른 PC가 그사이 휴가로 넣었으면 저장이 실패해도 원래 휴가가 달력에 그대로 있고, 칸이 까닭을 보인다', async () => {
+    const next = makeBase()
+    const other = leave('m-park', '2026-11-16', 'annual', { groupId: 'g-other-pc' })
+    next.store.listLeaves.mockResolvedValueOnce(LEAVES).mockResolvedValue([...LEAVES, other])
+    next.store.replaceLeaveGroup.mockRejectedValueOnce(new StaffStoreError('E-STAFF-SAVE-FAILED'))
+    vi.mocked(useStaffBase).mockReturnValue(next as never)
+    render(<LeaveScreen today={TODAY} />)
+    const cal = await screen.findByRole('region', { name: '휴가 달력' })
+    fireEvent.click(within(cal).getByRole('button', { name: '박서연 오후 반차' }))
+    const dialog = screen.getByRole('dialog', { name: '휴가 고치기' })
+    fireEvent.change(within(dialog).getByLabelText('날짜'), { target: { value: '2026-11-16' } })
+    expect(within(dialog).queryByText(/이미 휴가가 있어요/)).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
+    expect(flat(await within(dialog).findByRole('alert'))).toContain('E-STAFF-SAVE-FAILED')
+    expect(await within(dialog).findByText('11-16에 이미 휴가가 있어요.')).toBeTruthy()
+    expect(within(cal).getByRole('button', { name: '박서연 오후 반차' })).toBeTruthy()
+    expect((within(dialog).getByRole('button', { name: '저장' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('AC-7610.2: 칩에서 연 고치기를 저장하면 그 묶음을 바꾼다(지우고 다시 넣기)', async () => {
     const next = makeBase()
     vi.mocked(useStaffBase).mockReturnValue(next as never)

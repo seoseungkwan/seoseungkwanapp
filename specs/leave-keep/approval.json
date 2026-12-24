@@ -1,0 +1,20 @@
+{
+  "status": "approved",
+  "feature": "leave-keep",
+  "approved_at": "2026-12-24T11:16:32Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "85d2b7813e8d9c3cb0327bbaceb24f973fadde74a103aec1c5d048352b6918f2",
+  "scope": [
+    "docs/ARCHITECTURE.md",
+    "src/components/staff/leave/LeaveEditor.test.tsx",
+    "src/components/staff/leave/LeaveEditor.tsx",
+    "src/lib/demo/packs/office/staff.ts",
+    "src/lib/demo/packs/office/staffLeave.test.ts",
+    "src/lib/storage/staff.test.ts",
+    "src/lib/storage/staff.ts",
+    "src/lib/storage/staffLeave.test.ts",
+    "supabase/leaveKeep.rls.test.ts",
+    "supabase/migrations/20261224200000_leave_keep.sql"
+  ]
+}

@@ -44,7 +44,7 @@ import {
 // 그 열쇠 줄을 먼저 고치고, 없으면 열쇠와 함께 넣는다(다른 창이 그새 넣어 겹치면 한 번 더 고친다)
 // 관리자가 다른 의원을 보는 중이면(admin-view AC-8009.4) 예약 표(calendar_appts, 보기 ×)는 읽지 않고 휴가 날 예약 수만 관리자 비교 읽기(admin_rows 'calendar_counts')로 센다
 
-export type StaffClient = Pick<SupabaseClient, 'from' | 'storage'>
+export type StaffClient = Pick<SupabaseClient, 'from' | 'rpc' | 'storage'>
 type Row = Record<string, unknown> // 읽은 줄은 모양을 믿지 않고 칸마다 확인한다
 type Reply = { data: unknown; error: unknown }
 
@@ -587,7 +587,7 @@ export type StaffStore = {
   listLeaves(range: DateRange): Promise<Leave[]>
   /** 펼친 날마다 한 줄을 새 묶음 id 하나로 한 번에 넣는다(AC-7610.2) */
   addLeaveGroup(rows: readonly LeaveDraft[]): Promise<Leave[]>
-  /** 묶음 고치기 = 지우고 같은 묶음 id로 다시 넣기 */
+  /** 묶음 고치기 = 지우고 같은 묶음 id로 다시 넣기(DB 함수 하나). 실패하면 원래 휴가가 그대로다(leave-keep AC-20201.2) */
   replaceLeaveGroup(groupId: string, rows: readonly LeaveDraft[]): Promise<Leave[]>
   deleteLeaveGroup(groupId: string): Promise<void>
   /**
@@ -708,8 +708,8 @@ export function createStaffStore(client: StaffClient): StaffStore {
     return clean as Row[]
   }
 
-  async function insertLeaves(groupId: string, rows: Row[]): Promise<Leave[]> {
-    const { data } = await requestOrFail(SAVE, () => client.from(LEAVES).insert(rows.map((row) => ({ group_id: groupId, ...row }))).select(LEAVE_COLUMNS))
+  async function savedLeaves(request: () => PromiseLike<Reply>): Promise<Leave[]> {
+    const { data } = await requestOrFail(SAVE, request)
     if (!Array.isArray(data)) throw fail(SAVE)
     return data.flatMap((row) => toLeave(row) ?? [])
   }
@@ -872,14 +872,15 @@ export function createStaffStore(client: StaffClient): StaffStore {
     },
 
     async addLeaveGroup(rows) {
-      return insertLeaves(crypto.randomUUID(), cleanLeaves(rows))
+      const group = crypto.randomUUID()
+      const clean = cleanLeaves(rows)
+      return savedLeaves(() => client.from(LEAVES).insert(clean.map((row) => ({ group_id: group, ...row }))).select(LEAVE_COLUMNS))
     },
 
     async replaceLeaveGroup(groupId, rows) {
       const group = requireId(groupId, SAVE)
       const clean = cleanLeaves(rows)
-      await requestOrFail(SAVE, () => client.from(LEAVES).delete().eq('group_id', group))
-      return insertLeaves(group, clean)
+      return savedLeaves(() => client.rpc('replace_staff_leaves', { p_group: group, p_rows: clean }))
     },
 
     async deleteLeaveGroup(groupId) {

@@ -196,7 +196,7 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 | `staff_week_plans` | 기본 근무 한 판: 직원·시작일·요일 7칸 `week`(jsonb, 1,000바이트까지, 안 모양은 앱 `checkWeek`)·토요일 격주 `sat_rotation`(`every`·`1-3`·`2-4`). 직원·시작일 하나 (specs/staff) |
 | `staff_day_changes` | 바뀐 날 한 줄: 근무 시작·끝·점심(분, 10분 단위, 점심은 근무 안) 또는 쉼(모두 비움)·메모(50자). 직원·날 하나 (specs/staff) |
 | `staff_overtime` | 더 일한 시간: 직원·날·종류(`extended`·`night`·`holiday`)·분(30분 단위 30~1440). 직원·날·종류 하나 (specs/staff) |
-| `staff_leaves` | 휴가 하루 한 줄: 묶음 `group_id`·직원·날·종류(`annual`·`half`·`family`·`sick`·`maternity`·`unpaid`)·반차 오전·오후·유급(병가만 고름)·메모. 고치기 없음(묶음을 지우고 다시 넣음). 예약 시행자와 이어진 직원이면 트리거(`staff_leave_link`)가 `calendar_allday` 휴무 줄을 넣고, 연결을 바꾸면 `staff_member_relink`가 다시 맞춘다 (ADR-039, specs/staff) |
+| `staff_leaves` | 휴가 하루 한 줄: 묶음 `group_id`·직원·날·종류(`annual`·`half`·`family`·`sick`·`maternity`·`unpaid`)·반차 오전·오후·유급(병가만 고름)·메모. 고치기 권한 없음(묶음 고치기는 함수 `replace_staff_leaves`가 지우고 다시 넣기를 한 번에 하고, 넣기가 안 되면 원래 휴가가 그대로다 — specs/leave-keep). 예약 시행자와 이어진 직원이면 트리거(`staff_leave_link`)가 `calendar_allday` 휴무 줄을 넣고, 연결을 바꾸면 `staff_member_relink`가 다시 맞춘다 (ADR-039, specs/staff) |
 | `staff_settings` | 병원 직원 설정 한 줄: 연차 기준 `leave_basis`(`hire`·`jan1`)·못 쓴 연차 `leftover`(`pay`·`carry`)·급여 항목 `pay_items`(jsonb 배열 30개·4,000바이트까지, 기본 기본급·연장수당·식대·인센티브·상여). 지우기 없음 (specs/staff) |
 | `staff_incentive_rules` | 사람마다 인센티브 규칙: 이름·방식(`per_case`·`fixed` 금액, `percent` 0~100)·차례 (specs/staff) |
 | `staff_pay_lines` | 달·사람마다 급여 줄: 항목 금액 `amounts`(jsonb 객체)·그때 인센티브 규칙과 실적 `incentives`·조정(±1억)·조정 까닭. 직원을 지우면 `staff_id`만 비워 남는다(달별 인건비 그대로). 잠금 없음, 지우기 없음 (ADR-039, specs/staff) |
