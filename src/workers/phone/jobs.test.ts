@@ -186,11 +186,20 @@ describe('AC-19403.2 폰 Worker: ERP 채우기 승인', () => {
     expect(JSON.stringify(fill)).not.toContain('샘플정형외과의원')
   })
 
-  it('AC-19403.2 쪽지가 아니거나 · 의사랑 쪽지거나 · 기관기호 · 열쇠가 틀리면 E-PHONE-BAD만 준다', async () => {
+  it('AC-20005.2 의사랑 병원의 쪽지에도 같은 방법으로 서명한다(specs/phone-erp-uis design.md 4절)', async () => {
+    const job = ERP_JOB.replace('"bit"', '"uisarang"')
+    const institution = 'a'.repeat(20)
+    const fill = readPhoneAsk(await openSealed(pcKey, LINK, 'phone', sealedOf(await jobs({ ...base, institution, job, key: phoneKey, sign: sign.privateKey }))))
+    if (fill?.k !== 'erpFill') throw new Error('erpFill 글이 아니다')
+    expect(fill.h).toBe(await sha256Hex(job))
+    expect(await verifyErpApproval(signKey, { link: LINK, institution, at: fill.at, nonce: fill.nonce, job }, fill.sig)).toBe(true)
+  })
+
+  it('AC-19403.2 쪽지가 아니거나 · 모르는 종류의 쪽지거나 · 기관기호 · 열쇠가 틀리면 E-PHONE-BAD만 준다', async () => {
     const good = { ...base, key: phoneKey, sign: sign.privateKey }
     const bads = [
       { ...good, job: '{' },
-      { ...good, job: ERP_JOB.replace('"bit"', '"uisarang"') },
+      { ...good, job: ERP_JOB.replace('"bit"', '"excel"') },
       { ...good, job: ERP_JOB.replace('"12"', '"12명"') },
       { ...good, institution: '1234\n5678' },
       { ...good, link: 'LINK' },

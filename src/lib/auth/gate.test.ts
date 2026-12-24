@@ -294,3 +294,16 @@ describe('폰을 이어 주는 쪽 /phone-host (phone-always AC-19702.3)', () =>
     }
   })
 })
+
+// specs/phone-erp-uis AC-20002.2 · AC-20002.4: 의사랑 PC 도우미가 여는 이어 주는 쪽. /phone-host와 같은 취급이다
+describe('의사랑 폰을 이어 주는 쪽 /uis-phone (phone-erp-uis REQ-20002)', () => {
+  it('AC-20002.4: 로그인 없이도, 로그인한 채(unknown)로도 그대로 연다. 정확히 그 주소 하나만이다', () => {
+    expect(isPublicPath('/uis-phone')).toBe(true)
+    expect(decideRoute({ path: '/uis-phone', signedIn: false, hospital: 'unknown', isAdmin: false })).toBeNull()
+    expect(decideRoute(signedIn('/uis-phone', 'unknown'))).toBeNull()
+    for (const path of ['/uis-phone/', '/uis-phone/x', '/uis-phones', '/Uis-Phone', '/erp']) {
+      expect(isPublicPath(path), path).toBe(false)
+      expect(decideRoute({ path, signedIn: false, hospital: 'unknown', isAdmin: false }), path).toBe('/login')
+    }
+  })
+})

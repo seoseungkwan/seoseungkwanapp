@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BUILD_CHECK_MS, buildNames, createBuildWatch } from './newBuild'
+import { BUILD_CHECK_MS, buildNames, createBuildWatch, readOwnPage } from './newBuild'
 
 // 사이트가 새 판이 됐나(specs/phone-always AC-19702.5). 제 주소를 다시 읽어 묶음 파일 이름만 본다
 
@@ -47,5 +47,19 @@ describe('AC-19702.5 새 판 알아채기', () => {
     await vi.advanceTimersByTimeAsync(BUILD_CHECK_MS)
     expect(watch.changed()).toBe(true)
     watch.stop()
+  })
+})
+
+describe('AC-20002.1 제 주소', () => {
+  afterEach(() => void vi.unstubAllGlobals())
+
+  it('AC-20002.1: 이어 주는 쪽마다 제 주소를 읽는다. 다른 곳으로 보내졌으면 모름이다', async () => {
+    const asked = vi.fn(async () => ({ ok: true, redirected: false, text: async () => page('a-1') }))
+    vi.stubGlobal('fetch', asked)
+    expect(await readOwnPage()).toBe(page('a-1'))
+    expect(await readOwnPage('/uis-phone')).toBe(page('a-1'))
+    expect(asked.mock.calls).toEqual([['/phone-host', { cache: 'no-store' }], ['/uis-phone', { cache: 'no-store' }]])
+    asked.mockResolvedValue({ ok: true, redirected: true, text: async () => page('a-1') })
+    expect(await readOwnPage('/uis-phone')).toBeNull()
   })
 })

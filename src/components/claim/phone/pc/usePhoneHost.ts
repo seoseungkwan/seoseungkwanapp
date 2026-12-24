@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { PhoneHostDo, PhoneHostState } from '@/types/bridge'
 import { wantsLane } from '../../bitLane'
-import type { UseBridge } from '../../useBridge'
 
 // 늘 연결(specs/phone-always)이 켜졌는지 도우미에게 묻고 시킨다(phone.host). 켬 표시의 원본은 도우미다(AC-19701.6).
 // 꺼져 있으면 붙을 때 한 번만, 켜져 있으면 카드가 살아 있게 3초마다 묻는다(AC-19704.1)
@@ -21,7 +20,10 @@ export type PhoneAlways = {
   act(what: PhoneHostDo, link?: string, phones?: number): Promise<void>
 } & ({ k: 'none' | 'asking'; host: null } | { k: 'known'; host: PhoneHostState })
 
-export function usePhoneHost({ call, ready, offered }: { call: UseBridge['call']; ready: boolean; offered: boolean }): PhoneAlways {
+/** 비트 창구와 의사랑 창구(specs/phone-erp-uis)가 같은 명령을 안다 */
+type HostCall = (cmd: 'phone.host', args: { do: PhoneHostDo; link?: string }) => Promise<PhoneHostState>
+
+export function usePhoneHost({ call, ready, offered }: { call: HostCall; ready: boolean; offered: boolean }): PhoneAlways {
   const [host, setHost] = useState<PhoneHostState | null>(null)
   const [unknown, setUnknown] = useState(false)
   const [code, setCode] = useState<string | null>(null)

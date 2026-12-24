@@ -73,3 +73,29 @@ describe('AC-19702.3 · AC-19702.4 이어 주는 쪽의 문', () => {
     expect(await readPhoneHostDoor()).toEqual({ k: 'blocked', code: 'E-VIEW-READONLY' })
   })
 })
+
+// specs/phone-erp-uis AC-20002.3: 의사랑 이어 주는 쪽은 청구 탭이 아니라 ERP 마감을 쓸 수 있는 계정인지 본다. 병원 번호는 도우미 짝을 맞출 때 쓴다
+describe('AC-20002.3 의사랑 이어 주는 쪽의 문(/erp)', () => {
+  it('AC-20002.3: 승인된 원장이고 ERP 마감 탭이 보이면 열고 그 병원 번호를 준다. 청구 탭이 숨겨져 있어도 된다', async () => {
+    reads.rows.mockResolvedValue([{ path: '/claim', adminOnly: true }, { path: '/erp', adminOnly: false }])
+    expect(await readPhoneHostDoor('/erp')).toEqual({ k: 'ok', hospitalId: 'h-1' })
+  })
+
+  it.each([
+    ['승인 전', { hospital: hospital('pending') }],
+    ['데스크', { hospital: null, desk: { hospitalId: 'h-1', hospitalName: '가상의원' } }],
+    ['병원이 없는 관리자', { hospital: null, isAdmin: true }],
+  ])('AC-20002.3: 병원의 원장이 아니면(%s) 다른 의원 번호로 막힌다', async (_, over) => {
+    reads.me.mockResolvedValue({ email: 'a@example.com', isAdmin: false, ...over })
+    expect(await readPhoneHostDoor('/erp')).toEqual({ k: 'blocked', code: 'E-UIS-OTHER-CLINIC' })
+  })
+
+  it('AC-20002.3: ERP 마감이 관리자만 보는 탭이면 막히고, 다른 의원을 보는 중인 관리자도 막힌다', async () => {
+    reads.rows.mockResolvedValue([{ path: '/erp', adminOnly: true }])
+    expect(await readPhoneHostDoor('/erp')).toEqual({ k: 'blocked', code: 'E-PAGE-FAILED' })
+    reads.me.mockResolvedValue({ email: 'a@example.com', hospital: hospital('approved'), isAdmin: true })
+    expect(await readPhoneHostDoor('/erp')).toEqual({ k: 'ok', hospitalId: 'h-1' })
+    reads.view.mockResolvedValue({ hospitalId: 'h-2', name: '다른가상의원' })
+    expect(await readPhoneHostDoor('/erp')).toEqual({ k: 'blocked', code: 'E-VIEW-READONLY' })
+  })
+})

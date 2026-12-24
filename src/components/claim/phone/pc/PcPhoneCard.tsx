@@ -28,6 +28,31 @@ export function seenText(seen: string | null, now: number): string {
 const NOTE = 'text-small text-ink-2'
 const KV_ROW = 'flex items-center justify-between gap-3 text-small'
 
+/** 카드의 말. 의사랑 병원의 폰 ERP 카드(components/erp/uis/UisPhoneCard, specs/phone-erp-uis)는 같은 모양에 말만 바꿔 끼운다 */
+export type PhoneWords = {
+  title: string
+  /** 짝짓기 전. always = 늘 연결이 켜져 있을 때 */
+  start: string
+  startAlways: string
+  /** 폰을 기다리는 동안 */
+  wait: string
+  /** 이은 기기 아래. always = 늘 연결 */
+  open: string
+  openAlways: string
+  /** 로그인이 풀림 */
+  lost: string
+}
+const ALWAYS = '웹앱을 닫아도 폰 · 태블릿에서 넣을 수 있어요. PC는 켜져 있고 윈도우에 로그인돼 있어야 해요.'
+export const MEMO_WORDS: PhoneWords = {
+  title: '폰으로 넣기',
+  start: '이 탭을 열어 두면 폰에서 메모를 보고 이 PC의 비트에 넣을 수 있어요. 처음 한 번 폰과 짝을 지어 주세요.',
+  startAlways: ALWAYS,
+  wait: '폰에서 앱 › 청구 › [이 폰 연결]을 누르세요. 숫자가 나오면 아래 창에서 확인해요.',
+  open: '이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.',
+  openAlways: ALWAYS,
+  lost: '로그인이 풀려 폰에서 넣을 수 없어요.',
+}
+
 type CardProps = {
   view: RelayView
   now: number
@@ -37,15 +62,16 @@ type CardProps = {
   onStop(): void
   /** 늘 연결(specs/phone-always 시안 ③): 이어 주는 쪽이 돌린다. ready = 아직 켜는 중이면 거짓(기기 단추를 막는다) */
   always?: { ready: boolean }
+  words?: PhoneWords
   /** 카드 아래에 더 그릴 것(늘 연결 켜기 · 끄기) */
   children?: ReactNode
 }
 
 /** 짝을 기다리는 동안의 안내 글과 [취소](시안 PC ②) */
-function Waiting({ onCancel }: { onCancel(): void }) {
+function Waiting({ text, onCancel }: { text: string; onCancel(): void }) {
   return (
     <>
-      <p className={NOTE}>폰에서 앱 › 청구 › [이 폰 연결]을 누르세요. 숫자가 나오면 아래 창에서 확인해요.</p>
+      <p className={NOTE}>{text}</p>
       <button type="button" className={`${ds.button.secondary} self-start`} onClick={onCancel}>
         취소
       </button>
@@ -60,27 +86,26 @@ export function PhonePill({ view, always }: Pick<CardProps, 'view' | 'always'>) 
   return view.k === 'on' ? <span className={ds.chip.positive}>연결됨</span> : null
 }
 
-export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onStop, always, children }: CardProps) {
+export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onStop, always, words = MEMO_WORDS, children }: CardProps) {
   if (view.k === 'none') return null
   const run = view.k === 'on' ? view.run : null
   const blocked = always?.ready === false
-  const openTab = always ? '웹앱을 닫아도 폰 · 태블릿에서 넣을 수 있어요. PC는 켜져 있고 윈도우에 로그인돼 있어야 해요.' : '이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.'
   return (
     <section className={`${ds.panel} flex flex-col gap-3 px-6 pt-5.5 pb-5 max-md:px-4`} aria-labelledby="pc-phone-title">
       <h2 id="pc-phone-title" className={`${ds.panelTitle} flex items-center gap-1.5`}>
-        폰으로 넣기
+        {words.title}
         <PhonePill view={view} always={always} />
       </h2>
       {view.k === 'off' && (
         <>
-          <p className={NOTE}>{always ? openTab : '이 탭을 열어 두면 폰에서 메모를 보고 이 PC의 비트에 넣을 수 있어요. 처음 한 번 폰과 짝을 지어 주세요.'}</p>
+          <p className={NOTE}>{always ? words.startAlways : words.start}</p>
           {view.code && isErrorCode(view.code) && <ErrorCard code={view.code} />}
           <button type="button" className={`${ds.button.primary} self-start`} disabled={blocked} onClick={onConnect}>
             폰 연결하기
           </button>
         </>
       )}
-      {view.k === 'wait' && <Waiting onCancel={onCancel} />}
+      {view.k === 'wait' && <Waiting text={words.wait} onCancel={onCancel} />}
       {/* 폰으로 몇 번 다시 보내 봐도 못 보냈다(시안에 없는 글자라 그 번호의 오류 카드만, fix-round1 U4) */}
       {view.k === 'on' && view.code && isErrorCode(view.code) && <ErrorCard code={view.code} />}
       {view.k === 'on' && view.erp && (
@@ -107,9 +132,9 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
               </li>
             ))}
           </ul>
-          <p className={NOTE}>{openTab}</p>
+          <p className={NOTE}>{always ? words.openAlways : words.open}</p>
           {view.adding ? (
-            <Waiting onCancel={onCancel} />
+            <Waiting text={words.wait} onCancel={onCancel} />
           ) : (
             <button type="button" className={`${ds.button.secondary} self-start`} disabled={blocked} onClick={onConnect}>
               폰 · 태블릿 더 연결하기

@@ -193,6 +193,10 @@ describe('AC-19112.5 폰 글 풀기', { timeout: 60_000 }, () => {
     expect(await phoneSays(made, { k: 'erpNums', from: '2026-12-22', to: '2026-12-18' })).toMatchObject({ ok: false, code: 'E-PHONE-BAD' })
   })
 
+  it('AC-20007.2 의사랑 병원 글(받아 둔 숫자 치우기)이 비트 PC에 오면 답 없이 멈추지 않고 모르는 글로 버린다', async () => {
+    expect(await phoneSays(blank(), { k: 'erpDrop', id: 'c'.repeat(32) })).toMatchObject({ ok: false, code: 'E-PHONE-BAD' })
+  })
+
   it('AC-19102.2 · AC-19114.4 풀리지 않거나 모양이 틀리면 번호만 돌려준다', async () => {
     const made = await ready()
     const other = await seal(pcKey, LINK, 'pc', { k: 'stop' }) // PC 쪽 이름으로 잠근 글은 폰 글이 아니다

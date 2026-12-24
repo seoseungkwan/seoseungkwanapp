@@ -1,66 +1,23 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
+import { BACK_PHONE_HOST } from '@/lib/auth/backWay'
 import type { PhoneHostDoor } from '@/lib/auth/phoneHostDoor.server'
-import { endPair } from '@/lib/phoneLink/pair'
-import { supabaseBrowser } from '@/lib/supabase/browser'
-import type { HostOrder } from '@/types/bridge'
-import { openClaimChannel } from '../../claimLoad'
-import { ClaimScreen, type PhoneLink, type PhoneParts } from '../../ClaimScreen'
-import { useBridge } from '../../useBridge'
+import { openClaimChannel, type ClaimChannel } from '../../claimLoad'
+import { ClaimScreen, type PhoneParts } from '../../ClaimScreen'
+import { useBridge, type UseBridge } from '../../useBridge'
 import { useStoreVisits } from '../../useStoreVisits'
 import { phoneParts } from '../pc/parts'
 import { checkHost } from './hostCheck'
-import { HostLogin } from './HostLogin'
-import { createHostTalk, EMPTY_SAY, runOrders, toHostSay, within, type HostNews, type HostTalk } from './hostSay'
-import { createBuildWatch, readOwnPage } from './newBuild'
+import { browserPorts, HostFrame, HostUnread, type HostPorts, type HostSeat, type KnownDoor } from './HostFrame'
 
-// 폰을 이어 주는 쪽(specs/phone-always REQ-19702, design.md 5절). 도우미가 전용 크롬 자리로 연 /phone-host가 웹앱 탭이 모두 닫혀도 폰 이어 주기를 돌린다.
-// 이어 주기는 청구 화면(ClaimScreen)에 묶여 있어 그대로 그리되 보이지 않게 둔다. 도우미에는 2초마다 모습을 알리고 카드에서 시킨 일을 받는다(hostSay.ts).
-// - 도우미가 연 것이 아니면(창구가 폰 자리를 주지 않음) 아무것도 읽지 않고 안내 글만 보인다. 그때 잡은 사람 자리는 바로 놓는다(AC-19702.2)
-// - 보이는 창(window: true)은 로그인만 한다. 로그인돼 있으면 도우미가 닫고 화면 없이 다시 연다(AC-19701.3)
-// - 화면 없는 쪽은 로그인 · 계정 · 병원을 확인한 뒤에만 청구 화면을 그린다(AC-19702.3 · AC-19702.4). 끊겨도 그대로 두고 스스로 다시 붙는다
-// - 새 판 · 30분 쉼 · 막힘은 하던 일이 없을 때 페이지를 다시 열어 푼다(AC-19702.5 · AC-19702.6)
-// 환자 글자는 이 파일에 오지 않는다: 여기 있는 것은 이어 주기의 모습(기기 이름 · 날짜 · 수 · 번호)뿐이다
+// 비트 폰을 이어 주는 쪽 /phone-host(specs/phone-always REQ-19702, design.md 5절). 붙기 · 알리기 · 시킨 일 · 로그인 · 다시 열기는 뼈대(HostFrame)가 한다.
+// 이어 주기는 청구 화면(ClaimScreen)에 묶여 있어 그대로 그리되 보이지 않게 둔다
 
-const RETRY_MS = 5000
-const LOOK_MS = 10_000
-const CHECK_AGAIN_MS = 30_000
-/** 로그인이 필요하거나 막힌 계정이면 이만큼마다 다시 열어 본다 */
-const REOPEN_MS = 5 * 60_000
-/** 폰 글이 이만큼 없으면 들고 있는 환자 자료를 비운다(AC-19702.6) */
-const QUIET_MS = 30 * 60_000
-/** 폰 글을 처리한 바로 뒤에는 다시 열지 않는다: 고친 글이 도우미에 저장될 틈 */
-const SETTLE_MS = 10_000
-/** 끄기: 서버에 안 닿아도 이만큼만 기다리고 닫는다(AC-19701.5) */
-const LEAVE_MS = 5000
+const PORTS = browserPorts('/phone-host')
 
-export type HostPorts = { reload(): void; close(): void; read(): Promise<string | null> }
-const browserPorts: HostPorts = { reload: () => window.location.reload(), close: () => window.close(), read: readOwnPage }
-
-/** asking = 도우미의 첫 답을 기다림, none = 도우미가 연 것이 아님, window = 로그인 창, hidden = 화면 없이 도는 쪽 */
-type Seat = 'asking' | 'none' | 'window' | 'hidden'
-
-/** 로그인을 아는 문. 모르면(unread) 창구에 붙지 않는다: 도우미는 로그인 확인이 끝난 말만 듣는다 */
-type KnownDoor = Exclude<PhoneHostDoor, { k: 'unread' }>
-
-export function PhoneHost({ door, failed = false, ports = browserPorts }: { door: PhoneHostDoor; failed?: boolean; ports?: HostPorts }) {
-  return door.k === 'unread' ? <Unread ports={ports} /> : <Host door={door} failed={failed} ports={ports} />
-}
-
-const alonePage = (
-  <main className="app-ui grid min-h-dvh place-items-center bg-canvas p-6">
-    <p className="text-body text-muted">이 화면은 도우미가 저절로 여는 화면이에요.</p>
-  </main>
-)
-
-/** 서버에 닿지 못해 로그인을 모른다: 닿을 때까지 다시 열어 본다(소식이 없으면 도우미도 2분 뒤 새로 켠다) */
-function Unread({ ports }: { ports: HostPorts }) {
-  useEffect(() => {
-    const timer = setInterval(() => ports.reload(), LOOK_MS)
-    return () => clearInterval(timer)
-  }, [ports])
-  return alonePage
+export function PhoneHost({ door, failed = false, ports = PORTS }: { door: PhoneHostDoor; failed?: boolean; ports?: HostPorts }) {
+  return door.k === 'unread' ? <HostUnread ports={ports} /> : <Host door={door} failed={failed} ports={ports} />
 }
 
 function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports: HostPorts }) {
@@ -68,186 +25,17 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
   const [channel] = useState(() => (door.k === 'ok' ? openClaimChannel({ reachable: true }) : null))
   const bridge = useBridge({ worker: channel?.worker, route: 'direct', allowPrompt: true })
   const { state, helloError, call, close, retry } = bridge
-  const [seat, setSeat] = useState<Seat>('asking')
-  /** 병원 확인: 지났으면 'pass', 아니면 막힌 번호(확인 중이면 null) */
-  const [check, setCheck] = useState<'pass' | { code: string | null }>({ code: null })
-  /** 이어 주기를 거뒀다: out = 로그인이 풀림(다시 연다), off = 도우미가 끄라고 함(닫는다) */
-  const [ended, setEnded] = useState<'out' | 'off' | null>(null)
-  const [version, setVersion] = useState<string>()
-  if (bridge.hello?.helperVersion && bridge.hello.helperVersion !== version) setVersion(bridge.hello.helperVersion)
-  const ready = state === 'ready'
-  /** 첫 답을 받기 전에 다른 연결이 쥐고 있어 바빴다(앞 연결이 덜 풀림): 안내 글을 보이며 다시 붙어 본다 */
-  const [crowded, setCrowded] = useState(false)
-  if (seat === 'asking' && state === 'busy' && !crowded) setCrowded(true)
+  const version = bridge.hello?.helperVersion
   useStoreVisits(channel, state, version)
-
-  const [link, setLink] = useState<PhoneLink | null>(null)
-  const heardAt = useRef(0)
-  const [phone] = useState<PhoneParts>(() => () => ({ ...phoneParts(), always: true, heard: () => void (heardAt.current = Date.now()) }))
-
-  // ── 도우미에 알리는 모습: 소식 때마다 지금 값을 읽는다 ──
-  const news = useRef<() => HostNews>(() => ({ login: 'ok', say: EMPTY_SAY }))
-  const busyNow = useRef<() => boolean>(() => false)
-  busyNow.current = () => link !== null && ended === null && (link.working || !link.relay.idle())
-  news.current = () => {
-    const login = door.k === 'login' || ended === 'out' ? 'needed' : 'ok'
-    if (door.k === 'blocked') return { login, say: { ...EMPTY_SAY, code: door.code } }
-    if (door.k === 'login' || ended !== null) return { login, say: EMPTY_SAY }
-    if (check !== 'pass') return { login, say: { ...EMPTY_SAY, code: check.code } }
-    if (channel === null) return { login, say: { ...EMPTY_SAY, code: 'E-RULES-LOAD-FAILED' } }
-    return { login, say: link ? toHostSay(link.view, { working: busyNow.current() }) : EMPTY_SAY }
-  }
-
-  // ── 시킨 일 ──
-  const linkNow = useRef(link)
-  linkNow.current = link
-  /** 이어 주는 쪽이 준비되기 전(병원 확인 · 화면 띄우기 · 짝 읽기)에 시킨 [폰 연결하기] 하나: 준비되면 한다(AC-19704.2 · AC-19706.2) */
-  const pairWaits = useRef(false)
-  const talk = useRef<HostTalk | null>(null)
-  const seatNow = useRef(seat)
-  /** 앞 소식에 온 일이 끝난 뒤에 다음 일을 한다 */
-  const doing = useRef<Promise<void>>(Promise.resolve())
-  const obey = useCallback(
-    (orders: readonly HostOrder[]) =>
-      runOrders(orders, {
-        pair: () => {
-          const now = linkNow.current
-          if (now && now.view.k !== 'none') return now.relay.connect()
-          pairWaits.current = true
-        },
-        cancelPair: () => {
-          pairWaits.current = false
-          return linkNow.current?.relay.cancel()
-        },
-        unpair: (id) => linkNow.current?.relay.disconnect(id),
-        stop: () => linkNow.current?.relay.stop(),
-        /** 늘 연결 끄기: 이어 주기를 먼저 거두고(더 넣지 않게) 기기를 모두 끊은 뒤 이 자리만 로그아웃한다. 원장님이 평소 쓰는 크롬의 로그인은 그대로다 */
-        async signOut() {
-          pairWaits.current = false
-          setEnded('off')
-          setLink(null)
-          const { keys, server } = phoneParts()
-          const unpairAll = async () =>
-            Promise.all((await keys.pcs()).map(({ link: id }) => Promise.all([call('phone.off', { link: id }).catch(() => null), endPair({ keys, server }, 'pc', id).catch(() => undefined)])))
-          await within(unpairAll(), LEAVE_MS / 2)
-          await within(supabaseBrowser().auth.signOut({ scope: 'local' }), LEAVE_MS / 2)
-        },
-        close() {
-          pairWaits.current = false
-          setEnded((now) => now ?? 'off')
-          setLink(null)
-          talk.current?.stop()
-          ports.close()
-        },
-      }),
-    [call, ports],
-  )
-
-  useEffect(() => {
-    if (!pairWaits.current || !link || link.view.k === 'none') return
-    pairWaits.current = false
-    void link.relay.connect()
-  }, [link])
-
-  // ── 붙기: 창구에 붙으면 알리기 시작, 도우미가 연 것이 아니면 놓는다 ──
-  const alone = useCallback(() => {
-    seatNow.current = 'none'
-    setSeat('none')
-    talk.current?.stop()
-    close()
-  }, [close])
-  useEffect(() => {
-    if (!ready || seatNow.current === 'none') return
-    const mine = createHostTalk({
-      send: (next) => call('phone.hostSay', next),
-      read: () => news.current(),
-      onReply: (reply) => {
-        if (seatNow.current === 'asking') heardAt.current = Date.now()
-        seatNow.current = reply.window ? 'window' : 'hidden'
-        setSeat(seatNow.current)
-        if (reply.do.length > 0) doing.current = doing.current.then(() => obey(reply.do))
-      },
-      onFail: () => {
-        if (seatNow.current === 'asking') alone()
-      },
-    })
-    talk.current = mine
-    mine.start()
-    // 끊겨 있는 동안 이어 주기가 도우미에게 묻지 못했으면 다시 연다
-    if (linkNow.current?.view.k === 'none') void linkNow.current.relay.start()
-    return () => mine.stop()
-  }, [ready, call, obey, alone])
-  useEffect(() => talk.current?.changed())
-  const down = !ready && (state !== 'connecting' || helloError !== null)
-  useEffect(() => {
-    if (!down || seatNow.current === 'none') return
-    if (seatNow.current === 'asking' && state !== 'busy') return alone()
-    const timer = setInterval(retry, RETRY_MS)
-    return () => clearInterval(timer)
-  }, [down, state, retry, alone])
-
-  // ── 이 PC에 등록한 병원의 계정인가 ──
-  const hidden = seat === 'hidden' && ended === null
-  const asks = hidden && ready && door.k === 'ok' && check !== 'pass' && version !== undefined
-  useEffect(() => {
-    if (!asks) return
-    let live = true
-    const look = async () => {
-      const code = await checkHost(call)
-      if (live) setCheck(code === null ? 'pass' : { code })
-    }
-    void look()
-    const timer = setInterval(() => void look(), CHECK_AGAIN_MS)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [asks, call])
-
-  // ── 로그인이 풀림: 이어 주기를 거두고 알린 뒤 다시 열어 메모리를 비운다 ──
-  useEffect(() => {
-    if (!hidden || door.k !== 'ok') return
-    const { data } = supabaseBrowser().auth.onAuthStateChange((event) => {
-      if (event !== 'SIGNED_OUT') return
-      pairWaits.current = false
-      setEnded('out')
-      setLink(null)
-    })
-    return () => data.subscription.unsubscribe()
-  }, [hidden, door.k])
-  useEffect(() => {
-    if (ended !== 'out' || !ready) return
-    const timer = setTimeout(() => ports.reload(), 500)
-    return () => clearTimeout(timer)
-  }, [ended, ready, ports])
-
-  // ── 스스로 다시 열기: 창구에 붙어 있을 때만(끊긴 채 다시 열면 도우미가 연 화면인지 알 수 없다) ──
-  const readyNow = useRef(ready)
-  readyNow.current = ready
-  useEffect(() => {
-    if (!hidden) return
-    const from = Date.now()
-    const build = createBuildWatch(ports.read)
-    build.start()
-    const timer = setInterval(() => {
-      const now = Date.now()
-      if (!readyNow.current || busyNow.current() || now - heardAt.current < SETTLE_MS) return
-      const stuck = door.k !== 'ok' && now - from >= REOPEN_MS
-      const resting = linkNow.current?.loaded === true && now - heardAt.current >= QUIET_MS
-      if (build.changed() || stuck || resting) ports.reload()
-    }, LOOK_MS)
-    return () => {
-      clearInterval(timer)
-      build.stop()
-    }
-  }, [hidden, door.k, ports])
-
-  if (seat === 'none' || (seat === 'asking' && crowded)) return alonePage
-  if (seat === 'window' && door.k === 'login') return <HostLogin failed={failed} />
-  if (!hidden || check !== 'pass' || channel === null) return null
+  const check = useCallback(() => checkHost(call), [call])
   return (
-    <div hidden>
-      <ClaimScreen channel={channel} call={call} stream={bridge.stream} onProgress={bridge.onProgress} helperVersion={version} phone={phone} onPhone={setLink} />
-    </div>
+    <HostFrame door={door} failed={failed} ports={ports} line={{ state, helloError, version, call, close, retry }} check={check} broken={channel === null ? 'E-RULES-LOAD-FAILED' : null} back={BACK_PHONE_HOST}>
+      {(seat) => channel && <Claim bridge={bridge} channel={channel} {...seat} />}
+    </HostFrame>
   )
+}
+
+function Claim({ bridge, channel, version, onLink, heard }: { bridge: UseBridge; channel: ClaimChannel } & HostSeat) {
+  const [phone] = useState<PhoneParts>(() => () => ({ ...phoneParts(), always: true, heard }))
+  return <ClaimScreen channel={channel} call={bridge.call} stream={bridge.stream} onProgress={bridge.onProgress} helperVersion={version} phone={phone} onPhone={onLink} />
 }

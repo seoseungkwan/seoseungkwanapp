@@ -2338,3 +2338,30 @@ describe('AC-15309.1 실사 대비는 이 기능의 Worker에서만 환자 자�
     }
   })
 })
+
+describe('AC-20007.3 의사랑 폰 ERP(phone-erp-uis)는 환자 자료 구역 울타리 안에서 돈다', SLOW, () => {
+  const read = (path: string) => readFileSync(join(root, path), 'utf8')
+  const WORKER = ['src/workers/uisPhone.worker.ts', 'src/workers/uisPhoneClient.ts', 'src/workers/uisPhone/jobs.ts']
+
+  it('AC-20007.3: 새 Worker 파일에 환자 자료 구역 오류가 하나도 없고, 그 자리에도 규칙이 그대로 걸린다', async () => {
+    const results = await eslint.lintFiles(WORKER)
+    expect(results).toHaveLength(WORKER.length)
+    expect(results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => `${r.filePath}:${m.line} ${m.ruleId}`))).toEqual([])
+    for (const file of WORKER) {
+      expect(await errorRules("fetch('x')", file), file).toContain('no-restricted-globals')
+      expect(await errorRules('console.log(1)', file), file).toContain('no-console')
+      expect(await errorRules("indexedDB.open('x')", file), file).toContain('no-restricted-globals')
+      expect(await errorRules("import { supabaseBrowser } from '@/lib/supabase/browser'\nexport const x = supabaseBrowser", file), file).toContain('no-restricted-imports')
+    }
+  })
+
+  it('AC-20007.3: 입구는 uisPhone.worker만 열고, 의사랑 창구 · 엑셀 · 청구메모 Worker를 부르지 않는다', () => {
+    expect([...read('src/workers/uisPhoneClient.ts').matchAll(/new URL\('([^']+)'/g)].map((m) => m[1])).toEqual(['./uisPhone.worker.ts'])
+    for (const path of WORKER) expect(read(path), path).not.toMatch(/from '[^']*(uisClient|uisDoor|parsers|uispull|precheck\/)/)
+  })
+
+  it('AC-20007.3: 화면(이어 주는 쪽 · 카드)은 의사랑 통로를 uisDoor로만 연다', async () => {
+    for (const file of ['src/components/erp/uis/phone/UisPhoneHost.tsx', 'src/components/erp/uis/phone/uisErpRelay.ts', 'src/components/erp/uis/UisPhoneCard.tsx'])
+      expect(await errorRules("import { connectUis } from '@/lib/bridge/uisClient'\nexport const x = connectUis", file), file).toContain('no-restricted-imports')
+  })
+})

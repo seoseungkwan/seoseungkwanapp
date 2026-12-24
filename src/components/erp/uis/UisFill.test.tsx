@@ -59,6 +59,17 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+describe('AC-20001.1 폰으로 채우기 카드', () => {
+  it('AC-20001.1: 마감하기 맨 위에 있고, 지금 채우기 화면은 그대로다', async () => {
+    call.mockResolvedValue({ on: false, phase: 'off', say: null, age: null, code: null })
+    open(stateOf(), { version: '1.2.0' })
+    await act(async () => undefined)
+    expect(screen.getAllByRole('heading', { level: 2 })[0].textContent).toBe('폰으로 채우기')
+    expect(call).toHaveBeenCalledExactlyOnceWith('phone.host', { do: 'state' })
+    expect(button('ERP에 채우기').disabled).toBe(false)
+  })
+})
+
 describe('AC-18114.2 기간 고르고 채우기', () => {
   it('AC-18114.2: 처음에는 오늘 하루이고, 빠른 단추 넷으로 기간을 바꾼다', async () => {
     open()
