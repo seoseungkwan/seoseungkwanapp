@@ -130,3 +130,11 @@
 - Files: src/types/phoneMemo.ts, src/types/precheck.ts, src/lib/phoneMemo/**, src/lib/errors.ts, src/lib/errors.test.ts, src/workers/precheck/**, src/workers/phone/**, src/workers/phoneClient.ts, src/components/claim/phone/**, src/components/claim/rows/Phone*.tsx, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, docs/mockups/phone-memo/**
 - Tests: src/lib/phoneMemo/messages.test.ts, src/lib/phoneMemo/list.test.ts, src/lib/phoneMemo/codes.test.ts, src/workers/precheck/phone.test.ts, src/components/claim/phone/pc/usePhoneRelay.test.ts, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/components/claim/rows/PhoneRows.test.tsx, src/lib/errors.test.ts
 - TDD: required
+
+# Phase 10 (7차: 키보드)
+
+## TASK-19: 키보드로 환자 옮기기
+- REQ: REQ-19122
+- Files: src/components/claim/phone/mobile/**, src/components/claim/rows/Phone*.tsx, src/components/claim/memo/useSplitKeys.ts
+- Tests: src/components/claim/phone/mobile/PhoneMemo.test.tsx
+- TDD: required

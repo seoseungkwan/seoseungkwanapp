@@ -23,7 +23,7 @@ export function PhoneRow({ item, on, selected, follow, onSelect, onToggle }: {
     if (follow) row.current?.scrollIntoView?.({ block: 'nearest' })
   }, [follow])
   return (
-    <li ref={row} className={`flex items-center border-b border-l-3 border-b-line ${selected ? 'border-l-accent bg-accent-soft' : 'border-l-transparent'}`}>
+    <li ref={row} data-person="" className={`flex items-center border-b border-l-3 border-b-line ${selected ? 'border-l-accent bg-accent-soft' : 'border-l-transparent'}`}>
       <button type="button" aria-current={selected || undefined} onClick={onSelect}
         className={`flex min-h-17 min-w-0 flex-1 cursor-pointer flex-col justify-center gap-0.5 py-2.5 pl-3 text-left ${on ? '' : 'opacity-65'} ${ds.focusRing}`}>
         <span className="max-w-full break-words">

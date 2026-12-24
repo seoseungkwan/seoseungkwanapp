@@ -283,7 +283,7 @@ describe('AC-19702.4 쓸 수 없는 계정 · 다른 병원', () => {
   it('AC-19702.4: 이 PC에 등록한 병원의 계정이 아니면(묶인 비트 표시와 다름) 이어 주기를 돌리지 않고 번호를 알린다. 기관기호 글자는 보내지 않는다', async () => {
     mocks.rpc.mockResolvedValue({ data: false, error: null })
     await open()
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('note_helper_seen', { p_version: '0.34.0', p_bit_mark: expect.stringMatching(/^[0-9a-f]{64}$/) })
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('phone_host_mine', { p_bit_mark: expect.stringMatching(/^[0-9a-f]{64}$/) })
     expect(JSON.stringify(mocks.rpc.mock.calls)).not.toContain('12345678')
     expect(MARK).toHaveLength(64)
     expect(mocks.screens).toHaveLength(0)
@@ -311,6 +311,13 @@ describe('AC-19702.4 쓸 수 없는 계정 · 다른 병원', () => {
     check = { registered: true, institutionCode: '12345678', steps: [{ name: 'find', ok: true }, { name: 'db', ok: false, code: 'E-BIT-DB-FAILED' }] }
     await open()
     expect(mocks.screens.length).toBeGreaterThan(0)
+  })
+
+  it('AC-19702.9: 관리자 계정을 거절하는 함수(note_helper_seen)로 묻지 않는다: 관리자이면서 원장인 계정도 이어 준다', async () => {
+    mocks.rpc.mockImplementation(async (name: string) => (name === 'phone_host_mine' ? { data: true, error: null } : { data: null, error: { code: '42501' } }))
+    await open()
+    expect(mocks.screens.length).toBeGreaterThan(0)
+    expect(said.at(-1)?.say.code).toBeNull()
   })
 
   it('AC-19702.4: 병원을 확인하지 못하면(서버에 못 닿음) 돌리지 않고 잠시 뒤 다시 본다', async () => {
