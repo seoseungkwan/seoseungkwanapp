@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkExamples, exampleRegions, learnFromExamples, readRx, rxShown, same, type Example } from './examples'
+import { checkExamples, exampleRegions, learnFromExamples, memoFor, readRx, rxShown, same, type Example } from './examples'
 import { neutralPhrases } from './phrases'
 import type { Phrases } from './types'
 
@@ -37,13 +37,6 @@ describe('예시 읽기(REQ-16501)', () => {
 })
 
 describe('예시로 설정 만들기(REQ-16502)', () => {
-  it('AC-19001.6: 양쪽 · 오른쪽 · 무릎처럼 쓴 예시의 결과는 memo-learn-value 전과 같다(저절로 학습의 값 검사를 쓰지 않는다)', () => {
-    const lumbar = learnFromExamples(start(), [{ ...LUMBAR, memo: '◈MBB L4,5 양쪽 시행\n◈SNB' }], { today: TODAY })
-    expect(lumbar.results[0]).toMatchObject({ same: true, got: '◈MBB L4,5 양쪽 시행\n◈SNB' })
-    const knee = learnFromExamples(start(), [{ chart: 'Rt knee pain\nRt knee IA', rx: 'KK090 1', memo: '◈오른쪽 무릎 관절강내 주사 시행함' }], { today: TODAY })
-    expect(knee.results[0]).toMatchObject({ same: true, got: '◈오른쪽 무릎 관절강내 주사 시행함' })
-  })
-
   it('AC-16502.1: SNRB 예시 하나로 기호 · Central 시술 문구 · 메모 이름을 찾아 글자까지 같은 메모', () => {
     const out = learnFromExamples(start(), [SNRB], { today: TODAY })
     expect(out.results[0].same).toBe(true)
@@ -212,4 +205,55 @@ describe('예시로 설정 만들기(REQ-16502)', () => {
     expect(out.results).toHaveLength(30)
     expect(out.results.filter((row) => row.same).length).toBeGreaterThanOrEqual(15)
   }, 120_000)
+})
+
+// 한 환자의 좌우 · 레벨이 다른 환자에게(memo-learn-batch, memo-learn-value AC-19001.6을 바꿈)
+describe('예시 하나의 좌우 · 레벨을 배우지 않는다(REQ-19801)', () => {
+  const make = (example: Example) => learnFromExamples(start(), [example], { today: TODAY })
+  const KNEE = { chart: 'Rt knee pain\nRt knee IA', rx: 'KK090 1' }
+  const SSNB = { chart: 'Rt shoulder pain\nRt shoulder SSNB', rx: 'LA247 1' }
+
+  it.each<[string, Example, string, string]>([
+    ['오른쪽', { ...KNEE, memo: '◈오른쪽 무릎 관절강내 주사 시행함' }, 'Lt knee pain\nLt knee IA', 'KK090 1'],
+    ['양쪽', { ...LUMBAR, memo: '◈MBB L4,5 양쪽 시행\n◈SNB' }, 'LBP\nMBB L4,5 Rt 시행\nSNB 시행', 'LA358 1\nLA272 1'],
+    ['(우)', { ...SSNB, memo: '◈SSNB(우) 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
+    ['오른쪽', { ...SSNB, memo: 'sono 가이드하에 오른쪽 어깨 SSNB 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
+  ])('AC-19801.1: %s — %o 는 배우지 않고 반대쪽 환자 메모에 나오지 않는다', (word, example, chart, rx) => {
+    const out = make(example)
+    expect(JSON.stringify(out.phrases)).not.toContain(word)
+    expect(memoFor(out.phrases, chart, rx)).not.toContain(word)
+    expect(out.results[0].same).toBe(false)
+  })
+
+  it('AC-19801.2: RT처럼 고를 수 있는 표기로 적으면 글자를 배우는 대신 좌우 표기를 골라 같아지고, 왼쪽 환자는 LT다', () => {
+    const out = make({ ...SSNB, memo: '◈RT shoulder SSNB 시행함' })
+    expect(out.results[0]).toMatchObject({ same: true, got: '◈RT shoulder SSNB 시행함' })
+    expect(out.phrases.TPL.sideStyle).toBe('upper')
+    expect(memoFor(out.phrases, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1')).toBe('◈LT shoulder SSNB 시행함')
+  })
+
+  it("AC-19801.3: 시술 문구 틀 · 코드별 메모 문구에도 좌우가 남지 않고, 부위 조건이 붙는 학습 줄은 '무릎'을 그대로 배운다(어깨 환자는 그대로)", () => {
+    const frame = make({ ...SSNB, memo: '◈오른쪽 sono guide하 SSNB 시행함' })
+    expect(JSON.stringify([frame.phrases.TPL, frame.phrases.CODEMAP, frame.phrases.learned ?? []])).not.toContain('오른쪽')
+    const site = make({ ...KNEE, memo: '◈무릎 관절강내 주사 시행함' })
+    expect(site.results[0]).toMatchObject({ same: true, got: '◈무릎 관절강내 주사 시행함' })
+    expect(memoFor(site.phrases, 'Lt knee pain\nLt knee IA', 'KK090 1')).toBe('◈무릎 관절강내 주사 시행함')
+    expect(memoFor(site.phrases, 'Lt shoulder pain\nLt shoulder IA', 'KK090 1')).not.toContain('무릎')
+  })
+
+  it("AC-19801.3: 허리 줄의 홀로 선 L('L MBB')은 좌우가 아니라 전처럼 맞춘다", () => {
+    const out = make({ chart: 'LBP\nMBB L 3,4,5 both', rx: 'LA358 2', memo: '◈C-arm guide하 L MBB both 3,4,5 시행함' })
+    expect(out.results[0]).toMatchObject({ same: true, got: '◈C-arm guide하 L MBB both 3,4,5 시행함' })
+  })
+
+  it('AC-19801.4: 설정에 없는 좌우 표기로 적어 달라진 예시는 까닭 한 줄을 알린다. 같거나 아는 표기면 없다', () => {
+    const tail = '설정에 없는 좌우 표기예요. 그대로 배우면 다른 환자 메모에도 나와서 넣지 않았어요. Rt · RT · 우측 가운데 하나로 적어 주세요'
+    const notes = (memo: string) => checkExamples(start(), [{ ...KNEE, memo }])![0].notes
+    expect(notes('◈오른쪽 무릎 관절강내 주사 시행함')).toEqual([`‘오른쪽’은 ${tail}`])
+    expect(notes('◈오른쪽 무릎 주사, 왼쪽 무릎 주사, 오른쪽 FNB')).toEqual([`‘오른쪽’ · ‘왼쪽’은 ${tail}`])
+    expect(notes('◈우측 무릎 관절강내 주사 시행함')).toEqual([])
+    expect(notes('◈RT knee, BOTH knee, Bil knee')).toEqual([])
+    expect(notes('◈IA injection of - knee')).toEqual([])
+    expect(make({ ...KNEE, memo: '◈오른쪽 무릎 관절강내 주사 시행함' }).results[0].notes).toEqual([`‘오른쪽’은 ${tail}`])
+  })
 })

@@ -2,7 +2,7 @@ import type { Visit } from '@/types/precheck'
 import { autoLearnId, fieldPath, parsePath } from './autoFields'
 import { siteKeyOf, templateFieldOf, toEngineTemplate } from './autoTemplate'
 import { createMemoEngine } from './engine'
-import { applyLearned, autoLearn, LEARN_REGIONS, lineSlots, overLearnLimit, personalTest, slotWords, styleChange, toPattern, type LineOrigin, type SlotWords } from './learn'
+import { applyLearned, autoLearn, LEARN_REGIONS, leftValues, lineSlots, oddSides, overLearnLimit, personalTest, slotWords, styleChange, toPattern, type LineOrigin, type SlotWords } from './learn'
 import { activeGap } from './lineGap'
 import { answersOf, applyAnswers, KLG_TEMPLATES, MARK_CHOICES, type Answers } from './onboarding/answers'
 import { readMemo } from './onboarding/readMemo'
@@ -209,6 +209,13 @@ function hasFinal(word: string): boolean {
 const topic = (word: string) => `${word}${hasFinal(word) ? '은' : '는'}`
 const withWord = (word: string) => `${word}${hasFinal(word) ? '과' : '와'}`
 
+/** '달라요'인 예시의 원하는 메모에 설정에 없는 좌우 표기가 있으면 까닭 한 줄(memo-learn-batch AC-19801.4) */
+function sideNotes(memo: string): string[] {
+  const words = oddSides(memo)
+  if (!words.length) return []
+  return [`${words.map((word) => `‘${word}’`).join(' · ')}${hasFinal(words[words.length - 1]) ? '은' : '는'} 설정에 없는 좌우 표기예요. 그대로 배우면 다른 환자 메모에도 나와서 넣지 않았어요. Rt · RT · 우측 가운데 하나로 적어 주세요`]
+}
+
 function notesOf(row: Pick<ExampleResult, 'unknown' | 'deleted' | 'added'>): string[] {
   return [
     ...row.added.map((item) => `새 코드 ${item.code} → ${item.n} 시술로 더함`),
@@ -227,7 +234,8 @@ export function checkExamples(phrases: Phrases, examples: readonly Example[], ad
       const got = draw(example, n).text
       const codes = readRx(example.rx, knownCodes(phrases)).map((row) => row.code)
       const row = { ...codeNotes(phrases, example), added: added.filter((item) => hasCode(codes, item.code)) }
-      return { wanted: example.memo, got, same: same(example.memo, got), ...row, conflicts: [], notes: notesOf(row) }
+      const ok = same(example.memo, got)
+      return { wanted: example.memo, got, same: ok, ...row, conflicts: [], notes: [...notesOf(row), ...(ok ? [] : sideNotes(example.memo))] }
     })
   } catch {
     return null
@@ -656,6 +664,18 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
     return lines
   }
   const named = fixes.map((fix) => ({ pre: withName(fix), from: withName(fix)(phrases) }))
+  /** 틀에 좌우 · 레벨 값이 글자로 남았나(오른쪽 {시술}). 부위 말은 frameFrozen처럼 둔다. 같은 틀은 한 번만 본다(memo-learn-batch AC-19801.3) */
+  const leftFrames = new Map<string, boolean>()
+  let siteKeys: string[] | null = null
+  const leavesValue = (template: string) => {
+    let hit = leftFrames.get(template)
+    if (hit === undefined) {
+      siteKeys ??= regionsOfExample(phrases, example, n, drawn)
+      hit = leftValues(template, words, phrases.TPL, { regions: siteKeys }).some((slot) => slot !== '부위')
+      leftFrames.set(template, hit)
+    }
+    return hit
+  }
   for (const part of [...PART_BUILDS, '{시술}']) {
     const plain = bodiesOf(phrases, part)
     const tries: { pre: ((base: Phrases) => Phrases | null) | null; bodies: string[] }[] = [{ pre: null, bodies: plain }]
@@ -687,7 +707,7 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
         // 틀 글 그대로와, 좌우 · 레벨 · 부위 말을 칸으로 바꾼 글(autoTemplate toEngineTemplate)을 함께 대 본다
         const shaped = part === '{시술}' ? toEngineTemplate(frame, { phrases, words }, path) : null
         for (const template of new Set([frame, ...(shaped ? [shaped] : [])])) {
-          if (!template.includes(part) || frameFrozen(template, words)) continue
+          if (!template.includes(part) || frameFrozen(template, words) || leavesValue(template)) continue
           const put = (base: Phrases) => {
             let out: Phrases = base
             for (const segments of places) {
@@ -717,7 +737,8 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
       const row: MemoCode | undefined = Object.hasOwn(codemap, code) ? codemap[code] : undefined
       if (!row || row.k === 'skip') continue
       const template = toEngineTemplate(line, { phrases, words }, fieldPath('CODEMAP', code, 'memo'))
-      if (!template || frozen(template, words)) continue
+      // 부위 글자도 그 코드의 부위가 아니면 넣지 않는다(다른 부위 환자에게 쓰인다). 부위 조건이 붙는 ⑤ 학습 줄이 이어서 맞춘다
+      if (!template || frozen(template, words) || leftValues(template, words, phrases.TPL, { regions: row.rg ? [row.rg] : [] }).length) continue
       steps.push({ apply: (base) => (Object.hasOwn(base.CODEMAP ?? {}, code) ? setAt(base, ['CODEMAP', code, 'memo'], template) : null), target: n })
     }
   }
@@ -754,7 +775,7 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
       used: [],
       keepValues: true,
     })
-    const kept = seen.filter((rule) => !frozen(rule.to, words) && !frozen(rule.after, words))
+    const kept = seen.filter((rule) => !frozen(rule.to, words) && !frozen(rule.after, words) && !leftValues(rule.to, words, phrases.TPL, { from: rule.from, regions: rule.when.regions }).length)
     if (kept.length) {
       steps.push({
         target: n,

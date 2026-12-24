@@ -415,6 +415,13 @@ const SIDE_ANY: readonly [RegExp, Side][] = [
   [/(?<![A-Za-z])(?:lt|left)(?![A-Za-z])|좌측|왼(?:쪽|편)?/i, 'lt'],
   [/(?<![A-Za-z])(?:both|bil|bilat|bilateral|b\s*\/\s*l)(?![A-Za-z])|양측|양쪽/i, 'both'],
 ]
+/** 고를 수 있는 좌우 표기의 글자(엔진 글자 + 표기 목록) */
+const KNOWN_SIDES: ReadonlySet<string> = new Set([...BASE_SIDES, ...Object.values(SIDE_STYLES).flatMap((style) => Object.values(style))])
+/** 글에 적힌 좌우 낱말 가운데 고를 수 있는 좌우 표기에 없는 것('오른쪽' · '양쪽' · 'rt'), 나온 차례 · 겹침 없음(memo-learn-batch AC-19801.4) */
+export function oddSides(text: string): string[] {
+  const found = SIDE_ANY.flatMap(([re]) => [...text.matchAll(new RegExp(re.source, 'gi'))]).sort((a, b) => a.index - b.index)
+  return [...new Set(found.map((hit) => hit[0]))].filter((word) => !KNOWN_SIDES.has(word))
+}
 /** 한 글자 좌우(부위에 붙여 쓴 R-knee · 좌무릎도). r/o의 r, L-spine · L spine · L/S의 L, 좌골은 좌우가 아니다 */
 const SIDE_SHORT: readonly [RegExp, Side][] = [
   [/(?<![A-Za-z0-9])r(?![A-Za-z0-9]|\s*\/\s*o(?![A-Za-z]))|(?<![가-힣])우|우(?![가-힣])/i, 'rt'],
