@@ -213,11 +213,14 @@ function FileBar({ onSaved }: { onSaved?: () => void }) {
 // 도우미 없는 자리(확장 없는 PC · 폰): 메모 설정 파일 단추 → 청구 안 메뉴 → 폰 화면 또는 안내 · 건수
 function NoHelperFrame({ onSaved, pinned }: { onSaved?: () => void; pinned?: boolean }) {
   return (
-    <div className={frameClass}>
-      <div className="flex justify-end">
+    // 넓은 태블릿(data-desk)은 메뉴를 스스로 첫 줄에 그리고 파일 줄은 두지 않는다(specs/phone-memo AC-19123.1)
+    <div className={`${frameClass} group/claim`}>
+      <div className="flex justify-end group-has-[[data-desk]]/claim:hidden">
         <FileBar onSaved={onSaved} />
       </div>
-      <ClaimNav current="/claim" />
+      <div className="group-has-[[data-desk]]/claim:hidden">
+        <ClaimNav current="/claim" />
+      </div>
       <WithoutHelper pinned={pinned} />
     </div>
   )

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-memo",
-  "approved_at": "2026-12-24T04:38:22Z",
+  "approved_at": "2026-12-24T04:50:18Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "3a404e4b5c0926a4a41014f005d94ba1815f17c139a0cd114dcd9bcfec707436",
+  "spec_sha256": "533a4fdfac8ca776f041e8be8fcf6c9b0a84e3b4fc1563401a820a4c625233a9",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -44,6 +44,8 @@
     "src/components/claim/phone/pc/PcPhoneCard.test.tsx",
     "src/components/claim/phone/pc/usePhoneRelay.test.ts",
     "src/components/claim/rows/ExtraBoxes.tsx",
+    "src/components/claim/rows/MemoDetail.test.tsx",
+    "src/components/claim/rows/MemoDetail.tsx",
     "src/components/claim/rows/Phone*.tsx",
     "src/components/claim/rows/PhoneRows.test.tsx",
     "src/components/claim/setup/ClaimEntry.test.tsx",

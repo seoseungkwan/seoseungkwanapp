@@ -46,6 +46,44 @@ const pair = 'grid shrink-0 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-3
 const card = `${ds.panel} flex flex-col gap-3 px-3.5 py-3`
 const small = 'w-auto! min-h-11! shrink-0'
 
+/** 자세히의 고친 글 · 적던 상병 코드 · 되돌리기. 태블릿 두 모양(PhoneDetail · DeskDetail)이 함께 쓴다 */
+export function useDetail(item: PhoneItem, onDraft: (text: string | null) => void) {
+  const draft = useDraft(item)
+  /** 적고 [코드 넣기]를 누르지 않은 상병 코드가 있다. 되돌리면 그 칸도 새로 그린다 */
+  const [typing, setTyping] = useState(false)
+  const [round, setRound] = useState(0)
+  const pane = useRef<HTMLElement>(null)
+  const dirty = draft.dirty || typing
+  useTellDraft(draft.changes, typing, onDraft)
+  useEffect(() => {
+    // [저장] 줄이 생기며 쓰던 칸을 가리면 그 칸이 보이게 민다(낮은 태블릿)
+    const now = document.activeElement
+    if (dirty && now && pane.current?.contains(now)) now.scrollIntoView?.({ block: 'nearest' })
+  }, [dirty])
+  const reset = () => {
+    draft.reset()
+    setRound(round + 1)
+  }
+  return { ...draft, reset, typing, setTyping, round, pane, dirty }
+}
+
+/** 고친 글 안내 · [되돌리기] · [저장](AC-19117.3) */
+export function SaveLine({ detail, locked, saving, onReset, onSave }: {
+  detail: ReturnType<typeof useDetail>
+  locked: boolean
+  saving: boolean
+  onReset(): void
+  onSave(changes: PhoneChanges): void
+}) {
+  return (
+    <>
+      <p className={`${phoneUi.note} mr-auto`}>{detail.typing ? '적던 상병 코드는 [코드 넣기]를 누르거나 지워 주세요.' : '고친 글은 그 PC에 저장돼요. 저장하거나 되돌리면 다른 분을 볼 수 있어요.'}</p>
+      <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={saving} onClick={() => { detail.reset(); onReset() }}>되돌리기</button>
+      <button type="button" className={`${phoneUi.primary} ${small}`} disabled={locked || detail.typing || detail.over} onClick={() => onSave(detail.changes)}>저장</button>
+    </>
+  )
+}
+
 /** 오른쪽 자세히: 그 자리에서 고친다. 고친 것이 남아 있으면 onDraft로 알려 다른 곳을 잠그게 한다(AC-19117.3) */
 export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDraft, onReset, onSave }: {
   item: PhoneItem
@@ -59,19 +97,8 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDraft, onR
   onReset(): void
   onSave(changes: PhoneChanges): void
 }) {
-  const draft = useDraft(item)
-  const { extra } = draft
-  /** 적고 [코드 넣기]를 누르지 않은 상병 코드가 있다. 되돌리면 그 칸도 새로 그린다 */
-  const [typing, setTyping] = useState(false)
-  const [round, setRound] = useState(0)
-  const pane = useRef<HTMLElement>(null)
-  const dirty = draft.dirty || typing
-  useTellDraft(draft.changes, typing, onDraft)
-  useEffect(() => {
-    // [저장] 줄이 생기며 쓰던 칸을 가리면 그 칸이 보이게 민다(낮은 태블릿)
-    const now = document.activeElement
-    if (dirty && now && pane.current?.contains(now)) now.scrollIntoView?.({ block: 'nearest' })
-  }, [dirty])
+  const draft = useDetail(item, onDraft)
+  const { extra, setTyping, round, pane, dirty } = draft
   const step = (label: ReactNode, go?: () => void) => (
     <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={!go || dirty || locked} onClick={go}>{label}</button>
   )
@@ -110,10 +137,7 @@ export function PhoneDetail({ item, locked, saving, onPrev, onNext, onDraft, onR
       )}
       {dirty ? (
         <div className="sticky bottom-0 mt-auto flex shrink-0 items-center justify-end gap-2 border-t border-line bg-canvas py-3">
-          <p className={`${phoneUi.note} mr-auto`}>{typing ? '적던 상병 코드는 [코드 넣기]를 누르거나 지워 주세요.' : '고친 글은 그 PC에 저장돼요. 저장하거나 되돌리면 다른 분을 볼 수 있어요.'}</p>
-          <button type="button" className={`${phoneUi.secondary} ${small}`} disabled={saving}
-            onClick={() => { draft.reset(); setRound(round + 1); onReset() }}>되돌리기</button>
-          <button type="button" className={`${phoneUi.primary} ${small}`} disabled={locked || typing || draft.over} onClick={() => onSave(draft.changes)}>저장</button>
+          <SaveLine detail={draft} locked={locked} saving={saving} onReset={onReset} onSave={onSave} />
         </div>
       ) : <div className="h-1 shrink-0" />}
     </section>

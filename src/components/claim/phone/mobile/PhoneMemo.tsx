@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { ALWAYS_AWAY, ALWAYS_LOOK } from '@/lib/errors'
@@ -13,9 +14,12 @@ import { sameSpan, spanOf } from '@/lib/phoneMemo/span'
 import type { ErrorCode } from '@/types/errors'
 import type { PhoneItem, PhoneSpan } from '@/types/phoneMemo'
 import { InfoError } from '../../ClaimError'
+import { ClaimNav } from '../../ClaimNav'
+import { dayLabel } from '../../dateList'
 import { useSplitKeys } from '../../memo/useSplitKeys'
 import { PhoneCodes } from '../../rows/PhoneCodes'
-import { DayLine, extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
+import { DeskDetail, DeskRow } from '../../rows/PhoneDesk'
+import { DayLine, extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob, type PhoneChanges } from '../../rows/PhoneRows'
 import { PhoneDetail, PhoneRow } from '../../rows/PhoneSplit'
 import { monthDay, phoneUi, shortDay, spanText, weekDay } from './phoneUi'
 import { createSession, isOn, isTablet, type PhonePorts, type PhoneSession, type PhoneView } from './session'
@@ -132,13 +136,13 @@ function Away({ view, session }: Screen) {
   )
 }
 
-/** 자동 승인 켜기 · 끄기(AC-19116.1): ③ · ④ · ⑦ 아래 줄. 태블릿 두 칸에서는 단추가 글 왼쪽이다(시안 tablet.html) */
-function AutoRow({ view, session, wide = false }: Screen & { wide?: boolean }) {
+/** 자동 승인 켜기 · 끄기(AC-19116.1): ③ · ④ · ⑦ 아래 줄. 태블릿 두 칸에서는 단추가 글 왼쪽이다(시안 tablet.html). short = 넓은 태블릿 위쪽 줄의 한 줄 글(긴 글은 ③에 있다, AC-19123.1) */
+function AutoRow({ view, session, wide = false, short = false }: Screen & { wide?: boolean; short?: boolean }) {
   return (
     <div className={`flex items-center gap-3 ${wide ? 'flex-row-reverse justify-end' : 'justify-between px-0.5 pb-1'}`}>
       <div className="min-w-0">
         <b className="block text-lead font-semibold">자동 승인</b>
-        <span id="phone-auto" className="mt-0.5 block text-caption leading-normal text-muted">켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.</span>
+        <span id="phone-auto" className="mt-0.5 block text-caption leading-normal text-muted">{short ? '켜면 저절로 넣어요' : '켜면 이 화면이 열려 있는 동안 저절로 넣어요. 비트에 있던 메모는 지우고 바꿔요. 규칙 경고가 있는 사람은 빼 두어요.'}</span>
       </div>
       <button type="button" role="switch" aria-label="자동 승인" aria-describedby="phone-auto" aria-checked={view.auto}
         onClick={() => session.setAuto(!view.auto)} className={`flex h-11 shrink-0 cursor-pointer items-center rounded-float px-1.5 ${ds.focusRing}`}>
@@ -148,7 +152,8 @@ function AutoRow({ view, session, wide = false }: Screen & { wide?: boolean }) {
   )
 }
 
-function Home({ view, session }: Screen) {
+/** 날 고르기(오늘 · 어제 · 하루 · 기간): ③과 넓은 태블릿의 날짜 단추가 함께 쓴다. from = 처음에 골라져 있을 날 */
+function useDayPick(view: PhoneView, from: PhoneSpan | undefined) {
   const today = todayInKorea(new Date(view.time))
   const yesterday = addDays(today, -1)
   const period = view.info?.period
@@ -156,11 +161,10 @@ function Home({ view, session }: Screen) {
   const opens = view.info?.opens === true
   const pickable = opens ? { to: today } : period
   const inside = (date: string) => !!pickable && date !== '' && (opens || date >= period!.from) && date <= pickable.to
-  const empty = view.page.kind === 'home' ? view.page.empty : undefined
-  const [choice, setChoice] = useState<string | null>(empty?.day ?? null)
+  const [choice, setChoice] = useState<string | null>(from?.day ?? null)
   /** 기간의 끝. 아직 고르지 않았으면 시작과 같다 */
-  const [end, setEnd] = useState<string | null>(empty?.to ?? null)
-  const [picking, setPicking] = useState<'day' | 'range' | null>(empty?.to ? 'range' : null)
+  const [end, setEnd] = useState<string | null>(from?.to ?? null)
+  const [picking, setPicking] = useState<'day' | 'range' | null>(from?.to ? 'range' : null)
   const day = choice ?? (inside(yesterday) || !period ? yesterday : inside(today) ? today : period.to)
   const ranged = picking === 'range'
   const to = end ?? day
@@ -173,17 +177,8 @@ function Home({ view, session }: Screen) {
     <input type="date" className={ds.input} aria-label={label} min={opens ? undefined : period?.from} max={pickable.to}
       value={value} disabled={loading} onChange={(event) => set(event.target.value)} />
   )
-
-  return (
+  const fields = (
     <>
-      <h1 className={phoneUi.heading}>어느 날 메모를 넣을까요?</h1>
-      <div className={phoneUi.panel}>
-        <Contact view={view} />
-        <div className={row}>
-          <span className="text-muted">비트 내원내역</span>
-          {period ? <span>{monthDay(period.from)} ~ {monthDay(period.to)}</span> : opens && <span>닫혀 있음 · 넣을 때 저절로 열어요</span>}
-        </div>
-      </div>
       <div className="flex flex-wrap gap-2">
         {[today, yesterday].map((date, i) => (
           <button type="button" key={date} disabled={!inside(date) || loading} aria-pressed={!ranged && date === day}
@@ -207,15 +202,83 @@ function Home({ view, session }: Screen) {
           <p className={phoneUi.note}>기간으로 부르면 자동 승인이 켜져 있어도 저절로 넣지 않아요. 보고 나서 직접 눌러 주세요.</p>
         </>
       )}
+    </>
+  )
+  const loadButton = (session: PhoneSession, onLoad?: () => void) => (
+    <button type="button" className={phoneUi.primary} disabled={!ready || !view.info?.ready || !!view.waiting}
+      onClick={() => { onLoad?.(); void session.send({ k: 'list', ...span }, ranged) }}>{day && span.to !== '' && spanText(span)} 메모 불러오기</button>
+  )
+  return { period, opens, loading, span, fields, loadButton }
+}
+
+function Home({ view, session }: Screen) {
+  const empty = view.page.kind === 'home' ? view.page.empty : undefined
+  const { period, opens, loading, span, fields, loadButton } = useDayPick(view, empty)
+
+  return (
+    <>
+      <h1 className={phoneUi.heading}>어느 날 메모를 넣을까요?</h1>
+      <div className={phoneUi.panel}>
+        <Contact view={view} />
+        <div className={row}>
+          <span className="text-muted">비트 내원내역</span>
+          {period ? <span>{monthDay(period.from)} ~ {monthDay(period.to)}</span> : opens && <span>닫혀 있음 · 넣을 때 저절로 열어요</span>}
+        </div>
+      </div>
+      {fields}
       <p className={phoneUi.note}>{opens ? '비트가 꺼져 있거나 다른 날짜여도 PC가 저절로 열고 날짜를 맞춰요.' : 'PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.'}</p>
       {!loading && empty && sameSpan(empty, span) && <p role="status" className={phoneUi.note}>{span.to ? '그 기간에 넣을 메모가 없어요.' : '그날 넣을 메모가 없어요.'}</p>}
       <div className={phoneUi.dock}>
         <AutoRow view={view} session={session} />
-        <button type="button" className={phoneUi.primary} disabled={!ready || !view.info?.ready || !!view.waiting}
-          onClick={() => session.send({ k: 'list', ...span }, ranged)}>{day && span.to !== '' && spanText(span)} 메모 불러오기</button>
+        {loadButton(session)}
         <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
       </div>
     </>
+  )
+}
+
+/** 넓은 태블릿 첫 줄 오른쪽의 날짜 단추(AC-19123.5): 누르면 ③과 같은 고르기가 그 아래에 열린다 */
+function DateButton({ view, session, span, open, onOpen }: Screen & { span: PhoneSpan; open: boolean; onOpen(open: boolean): void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) onOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      onOpen(false)
+      box.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open, onOpen])
+  const label = view.waiting === 'list' ? '불러오는 중…' : `${dayLabel(span.day)}${span.to ? ` ~ ${dayLabel(span.to)}` : ''}`
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-label={`날짜 고르기 ${label}`} aria-haspopup="dialog" aria-expanded={open} disabled={!!view.waiting}
+        className={`${ds.button.compact} pointer-coarse:h-11`} onClick={() => onOpen(!open)}>
+        <Icon name="cal" size={15} />
+        {label}
+        <Icon name="chev" size={14} />
+      </button>
+      {open && <DatePop view={view} session={session} span={span} onClose={() => onOpen(false)} />}
+    </div>
+  )
+}
+
+function DatePop({ view, session, span, onClose }: Screen & { span: PhoneSpan; onClose(): void }) {
+  const { fields, loadButton } = useDayPick(view, span)
+  return (
+    <div role="dialog" aria-label="날짜 고르기" className={`absolute top-full right-0 mt-2 flex w-96 flex-col gap-3 p-4 ${ds.layer}`}>
+      <b className="text-lead font-semibold text-ink">어느 날 메모를 넣을까요?</b>
+      {fields}
+      {loadButton(session, onClose)}
+    </div>
   )
 }
 
@@ -282,20 +345,25 @@ function Summary({ count, check, done, swaps = 0 }: { count: number; check: numb
   )
 }
 
-// 태블릿 두 칸(AC-19117.1): 창이 768 이상이고 화면 짧은 변이 600 이상(가로로 돌린 폰은 짧은 변이 400쯤이다).
-// 창 높이로 재지 않는다: 글 칸을 눌러 자판이 올라오면 창이 낮아지는 기기가 있다
-const isWide = () => window.innerWidth >= 768 && Math.min(window.screen.width, window.screen.height) >= 600
-const notWide = () => false
+/**
+ * 목록의 모양: 폰 한 줄 · 태블릿 두 칸(split, 창 768부터, AC-19117.1) · 컴퓨터처럼(desk, 창 1180부터, AC-19123.1).
+ * 태블릿은 화면 짧은 변이 600 이상이다(가로로 돌린 폰은 짧은 변이 400쯤이다).
+ * 창 높이나 방향으로 재지 않는다: 글 칸을 눌러 자판이 올라오면 창이 낮아지는 기기가 있다
+ */
+type Shape = 'phone' | 'split' | 'desk'
+const shapeNow = (): Shape =>
+  window.innerWidth < 768 || Math.min(window.screen.width, window.screen.height) < 600 ? 'phone' : window.innerWidth < 1180 ? 'split' : 'desk'
+const phoneShape = (): Shape => 'phone'
 function watchSize(change: () => void) {
   window.addEventListener('resize', change)
   return () => window.removeEventListener('resize', change)
 }
 /** 고치는 중 · 확인 창(held)에는 돌려도 모양을 바꾸지 않는다: 바꾸면 쓰던 글이 사라진다(AC-19117.3) */
-function useSplit(held: boolean) {
-  const wide = useSyncExternalStore(watchSize, isWide, notWide)
-  const [split, setSplit] = useState(wide)
-  if (!held && split !== wide) setSplit(wide)
-  return held ? split : wide
+function useShape(held: boolean) {
+  const live = useSyncExternalStore(watchSize, shapeNow, phoneShape)
+  const [shape, setShape] = useState(live)
+  if (!held && shape !== live) setShape(live)
+  return held ? shape : live
 }
 
 function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['page'], { kind: 'list' }> }) {
@@ -309,6 +377,8 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   /** 저장하지 않은 고친 글. 같은 글인지만 본다 */
   const [draft, setDraft] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
+  /** 날짜 단추를 눌러 고르기가 열려 있다(AC-19123.5) */
+  const [dating, setDating] = useState(false)
   /** 처방코드로 거르기(REQ-19121): 적은 글과 누른 칩 */
   const [filter, setFilter] = useState<{ listId: number; typed: string; code: string | null }>({ listId: page.id, typed: '', code: null })
   const found = pickByCode(items, filter)
@@ -324,8 +394,11 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   const dirty = draft !== null
   // 폰 고치기는 열려만 있어도 고치는 중이다
   const text = draft ?? (editing ? '' : null)
-  const held = text !== null || confirm
-  const split = useSplit(held)
+  const busy = text !== null || confirm
+  const held = busy || dating
+  const shape = useShape(held)
+  const desk = shape === 'desk'
+  const split = shape !== 'phone'
   useEffect(() => {
     session.hold(held, text)
     return () => session.hold(false)
@@ -335,7 +408,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   const panes = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (split) panes.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
-  }, [split])
+  }, [split, desk])
   /** ↑ · ↓(REQ-19122): 태블릿은 [앞 분] · [다음 분]처럼 고른 사람을, 폰은 카드의 초점을 옮긴다 */
   const move = (step: 1 | -1) => {
     const lines = [...(panes.current?.querySelectorAll<HTMLElement>('[data-person]') ?? [])]
@@ -377,7 +450,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
       onClick={() => view.auto && !filtering && !page.byRange ? insert() : setConfirm(true)}>{filtering && `${found.picked?.code ?? filter.typed.trim()} `}{going.length}명 비트에 넣기</button>
   )
   const codes = items.some((item) => item.rx.length > 0) && (
-    <PhoneCodes wide={split} total={items.length} typed={filter.typed} found={found}
+    <PhoneCodes wide={split} bar={desk} total={items.length} typed={filter.typed} found={found}
       onType={(typed) => setFilter({ listId: page.id, typed, code: null })} onCode={(code) => setFilter({ ...filter, code })} />
   )
   const others = (look: string) => filtering && <p className={`${phoneUi.note} ${look}`}>다른 처방 {selected.length - going.length}명은 넣지 않아요. 켜고 끈 것은 그대로 남아요.</p>
@@ -396,13 +469,57 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
       }} />
   )
 
-  if (split) {
+  if (shape !== 'phone') {
     const at = Math.max(0, shown.findIndex((item) => item.id === picked))
     /** 거르기에 아무도 없으면 없다 */
     const person: PhoneItem | undefined = shown[at]
     // 누르지 않고 보이던 첫 사람도 고른 것이다: 새 목록의 차례가 바뀌어도 그 사람을 이어 보인다(AC-19117.4)
     if (person && picked !== person.id) setPicked(person.id)
     const go = (to: number) => shown[to] && (() => { setPicked(shown[to].id); setStepped(shown[to].id) })
+    /** 두 모양의 줄 · 자세히가 함께 받는 것 */
+    const lineOf = (item: PhoneItem) => ({
+      item, on: isOn(view.choices, item), selected: item === person, follow: item === person && item.id === stepped,
+      onSelect: () => setPicked(item.id), onToggle: () => session.toggle(item),
+    })
+    const detailOf = (item: PhoneItem) => ({
+      item, locked: !!view.waiting || confirm, saving: view.waiting === 'edit',
+      onPrev: go(at - 1), onNext: go(at + 1), onDraft: setDraft, onReset: session.giveUp,
+      onSave: (changes: PhoneChanges) => void session.send({ k: 'edit', ...span, id: item.id, ...changes }),
+    })
+    if (desk) {
+      return (
+        <div ref={panes} data-split="" data-desk="" data-wide-page="" className="flex min-h-0 flex-1 flex-col gap-2.5">
+          {/* 날짜 고르기가 아래 칸 위에 뜬다. 위에 붙은 머리(z-10)보다는 아래다 */}
+          <div inert={busy} className={`relative z-1 shrink-0 ${dirty ? 'opacity-40' : ''}`}>
+            <ClaimNav current="/claim"
+              steps={<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><h1 className="text-title font-semibold text-ink">{title}</h1>{summary}</div>}
+              aside={<DateButton view={view} session={session} span={span} open={dating} onOpen={setDating} />} />
+          </div>
+          <div inert={busy} className={`${ds.panel} flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2 ${dirty ? 'opacity-40' : ''}`}>
+            <div className="flex min-w-0 flex-1">{codes}</div>
+            <AutoRow wide short view={view} session={session} />
+            <div className="w-56 shrink-0">{insertButton}</div>
+            {others('basis-full')}
+          </div>
+          <div className={`${ds.panel} isolate grid min-h-0 flex-1 grid-cols-[clamp(17rem,20%,21rem)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip`}>
+            <div inert={!!view.waiting || busy} className={`flex min-h-0 flex-col border-r border-line ${dirty ? 'opacity-40' : ''}`}>
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line py-1.5 pr-2.5 pl-4">
+                <span className="text-small font-semibold text-ink">입력할 사람 <small className="text-caption font-normal text-muted">{shown.length}명</small></span>
+                {allButton('w-auto! min-h-10! px-3! text-small!')}
+              </div>
+              <ul aria-label="넣을 메모" className="min-h-0 flex-1 list-none overflow-y-auto overscroll-contain">
+                {people(
+                  (date, count) => <li className="border-b border-line px-4 pt-2.5 pb-1.5"><DayLine day={date} count={count} /></li>,
+                  (item) => <DeskRow {...lineOf(item)} no={shown.indexOf(item) + 1} />,
+                )}
+              </ul>
+            </div>
+            {person && <DeskDetail key={`${page.id}:${person.id}`} {...detailOf(person)} index={at + 1} total={shown.length} />}
+          </div>
+          {sheet}
+        </div>
+      )
+    }
     return (
       <div ref={panes} data-split="" data-wide-page="" className="flex min-h-0 flex-1 flex-col overflow-clip rounded-card border border-line">
         <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[clamp(340px,31%,392px)_minmax(0,1fr)]">
@@ -421,8 +538,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
                 {people(
                   (date, count) => <li className="border-b border-line px-3.5 pt-3 pb-1.5"><DayLine day={date} count={count} /></li>,
                   (item) => (
-                    <PhoneRow item={item} on={isOn(view.choices, item)} selected={item === person} follow={item === person && item.id === stepped}
-                      onSelect={() => setPicked(item.id)} onToggle={() => session.toggle(item)} />
+                    <PhoneRow {...lineOf(item)} />
                   ),
                 )}
               </ul>
@@ -430,9 +546,7 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
           </div>
           {/* 새 목록이 오면(저장 뒤 포함) 받은 글로 새로 그린다 */}
           {person && (
-            <PhoneDetail key={`${page.id}:${person.id}`} item={person} locked={!!view.waiting || confirm} saving={view.waiting === 'edit'}
-              onPrev={go(at - 1)} onNext={go(at + 1)} onDraft={setDraft} onReset={session.giveUp}
-              onSave={(changes) => session.send({ k: 'edit', ...span, id: person.id, ...changes })} />
+            <PhoneDetail key={`${page.id}:${person.id}`} {...detailOf(person)} />
           )}
         </div>
         {/* 고치는 중에는 붙이지 않는다: 잠긴 줄이 [저장] 줄을 가리지 않게 */}

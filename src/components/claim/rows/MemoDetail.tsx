@@ -53,15 +53,16 @@ const kbdOnGreen = `${kbd} border-surface/55 bg-surface/20`
 const copyButton = `inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-control border border-positive bg-positive px-4 text-body font-semibold text-surface transition not-disabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 max-md:h-11 ${ds.focusRing}`
 // 단추 상자의 그 밖의 단추: lg 이상은 복사 단추 아래 줄에 나란히 나눠 선다(AC-4803.4)
 const sideButton = `${ds.button.secondarySmall} lg:flex-1`
-const secTitle = 'text-small font-semibold text-ink'
-const secCount = 'text-caption font-normal text-muted'
+/** 증상 · 상병 · 처방 표의 모양. 태블릿(PhoneDesk)의 처방 표가 같이 쓴다 */
+export const secTitle = 'text-small font-semibold text-ink'
+export const secCount = 'text-caption font-normal text-muted'
 // lg 이상은 표가 칸 안에서 따로 스크롤된다: 테두리는 감싸개가 갖고(표는 lg:border-0) 처방 표 머리는 위에 붙는다(AC-4803.5·AC-4803.6)
-const table = 'w-full table-fixed border-collapse border border-line text-small lg:border-0'
-const tableBox = 'lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border lg:border-line'
-const th = 'whitespace-nowrap border-b border-line bg-canvas px-2 py-1 text-left text-caption font-medium text-muted lg:sticky lg:top-0 lg:z-1'
-const td = 'border-t border-line px-2 py-1 align-top'
+export const table = 'w-full table-fixed border-collapse border border-line text-small lg:border-0'
+export const tableBox = 'lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border lg:border-line'
+export const th = 'whitespace-nowrap border-b border-line bg-canvas px-2 py-1 text-left text-caption font-medium text-muted lg:sticky lg:top-0 lg:z-1'
+export const td = 'border-t border-line px-2 py-1 align-top'
 const kindCell = (proc: boolean) => `${td} whitespace-nowrap text-caption ${proc ? 'font-semibold text-ink' : 'text-muted'}`
-const note = 'text-caption text-muted'
+export const note = 'text-caption text-muted'
 /** 빈칸 표시(시안 .hole): 점선 노란 테두리 · 노란 바탕 · 굵은 작은 글. 후보 단추는 그 안에 */
 const hole = 'mx-0.5 inline-flex flex-wrap items-center gap-1 rounded-control border border-dashed border-warning bg-warning-soft px-1 align-middle text-caption font-semibold text-warning'
 const holeButton = `inline-flex h-5 cursor-pointer items-center gap-1 rounded-control border border-line-strong bg-surface px-1.5 text-caption font-semibold text-ink-2 hover:bg-canvas ${ds.focusRing}`
@@ -312,7 +313,7 @@ function Editor({ row, locked, caret, box, onDone, onEscape }: { row: TargetRow;
 }
 
 /** 증상 · 차트 원문 표: 이름표 | 원문. 시술 줄의 이름표는 굵다. 종류가 없는 줄은 글만(AC-3105.5) */
-function ChartLines({ lines }: { lines: readonly ChartLine[] }) {
+export function ChartLines({ lines }: { lines: readonly ChartLine[] }) {
   return (
     <section aria-label="증상 · 차트 원문" className="flex min-w-0 flex-col gap-1.5 lg:min-h-0">
       <h4 className={secTitle}>
@@ -341,7 +342,7 @@ function ChartLines({ lines }: { lines: readonly ChartLine[] }) {
 }
 
 /** 그 진료의 상병 표: 구분 | 코드 | 상병명(specs/dx-input AC-18510.2). 차트 원문이 길어도 늘 보이게 줄지 않고, 칸의 60%를 넘으면 안에서 스크롤된다 */
-function DxLines({ lines }: { lines: readonly VisitDxLine[] | undefined }) {
+export function DxLines({ lines }: { lines: readonly VisitDxLine[] | undefined }) {
   return (
     <section aria-label="상병" className="flex min-w-0 flex-col gap-1.5 lg:max-h-3/5 lg:shrink-0">
       <h4 className={secTitle}>상병{lines && <span className={secCount}> {lines.length}개</span>}</h4>
