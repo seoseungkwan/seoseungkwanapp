@@ -38,6 +38,8 @@ export function createExtras(deps: ExtraDeps) {
   let hide: ReadonlySet<string> = new Set()
   /** 아직 PC에 저장되었다는 답을 못 받은 것: 달 + 작업 파일 열쇠 → 값(빈 글이면 지운 것) */
   const unsaved = new Map<string, { key: string; visitKey: string; month: string; value: string }>()
+  /** 넣은 표시(done) 가운데 저장 답을 아직 못 받은 것: 저장된 작업만 다시 읽어도 남긴다(specs/phone-always AC-19705.4) */
+  const marked = new Map<string, { key: string; visitKey: string; month: string; value: string }>()
   /** 이 불러오기에서 넣은 글: 받은 자료는 넣기 전 값이라 비트에 있는 글로 함께 본다 */
   const entered = new Map<string, string>()
   let picksCache: { view: ClaimView | null; hide: ReadonlySet<string>; map: Map<string, DxPickRow[]> } | null = null
@@ -142,6 +144,7 @@ export function createExtras(deps: ExtraDeps) {
     /** 새 불러오기: 넣은 글은 새 자료가 말한다. 저장 못 한 것은 keep일 때만 남긴다(고친 메모와 같다, AC-018.17) */
     reset(keep: boolean) {
       entered.clear()
+      marked.clear()
       if (!keep) unsaved.clear()
     },
     /** 저장 못 한 것을 받아 둔 칸에 다시 얹고, 저장할 진료와 달을 돌려준다 */
@@ -152,11 +155,12 @@ export function createExtras(deps: ExtraDeps) {
           else file?.set(key, value)
         }
       }
-      return [...unsaved.values()].map(({ month, visitKey }) => ({ month, visitKey }))
+      for (const { key, month, value } of marked.values()) for (const file of [deps.store(month).done, deps.file(month)?.done]) file?.set(key, value)
+      return [...unsaved.values(), ...marked.values()].map(({ month, visitKey }) => ({ month, visitKey }))
     },
     /** 그 진료가 저장되었다 */
     saved(visitKey: string) {
-      for (const [key, edit] of unsaved) if (edit.visitKey === visitKey) unsaved.delete(key)
+      for (const waits of [unsaved, marked]) for (const [key, edit] of waits) if (edit.visitKey === visitKey) waits.delete(key)
     },
     isUnsaved: (visitKey: string) => [...unsaved.values()].some((edit) => edit.visitKey === visitKey),
 
@@ -219,6 +223,7 @@ export function createExtras(deps: ExtraDeps) {
         if (done.get(key) === value) return
         done.set(key, value)
         file?.set(key, value)
+        marked.set(visit.month + key, { key, visitKey: visit.key, month: visit.month, value })
         changed = true
       }
       for (const row of finished) {

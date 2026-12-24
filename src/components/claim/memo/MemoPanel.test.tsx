@@ -1417,7 +1417,7 @@ describe('AC-19705.4 늘 연결이 켜진 PC의 [비트에 입력]', () => {
       const count = posted.filter((m) => m.type === 'loadPart' && m.part === 'store').length
       return count > base ? memoView({ targets: { ...memoView().targets, batch: [row('a', { text: '폰에서 고친 메모' }), row('b')] } }) : live(memoView())(posted)
     }
-    const { user, worker } = await toMemo(view, bridge(), VIEW, { always: ALWAYS })
+    const { user, worker, link } = await toMemo(view, bridge(), VIEW, { always: ALWAYS })
     await openMemo(user)
     const box = screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' })
     fireEvent.change(box, { target: { value: '이 화면에서 고친 메모' } })
@@ -1425,13 +1425,16 @@ describe('AC-19705.4 늘 연결이 켜진 PC의 [비트에 입력]', () => {
     await waitFor(() => expect(worker.of('editMemo')).toHaveLength(1))
     base = stores(worker)
     memoAnswer.refuse = ['E-PHONE-CHANGED']
+    const reads = link.stream.mock.calls.length
     await user.click(inputButton())
     const band = (await screen.findByText(PHONE_EDITED)).closest('[role="status"]')
     expect(band).not.toBeNull()
     expect(ourMemo()).toBe('폰에서 고친 메모')
     expect(screen.queryByRole('status', { name: '입력 진행' })).toBeNull()
     expect(screen.queryByText(/E-PHONE-CHANGED/)).toBeNull()
-    expect(inputButton().disabled).toBe(false)
+    // 폰이 그새 비트에 넣은 글도 다시 읽는다: 모르는 채로 다시 누르면 고친 글이 들어가지 못한다. 읽는 동안은 누를 수 없다
+    expect(link.stream.mock.calls.slice(reads).map(([cmd]) => cmd)).toEqual(['store.load', 'claim.memos'])
+    await waitFor(() => expect(inputButton().disabled).toBe(false))
     await user.click(inputButton())
     await screen.findByRole('status', { name: '입력 진행' })
     expect(screen.queryByText(PHONE_EDITED)).toBeNull()
@@ -1457,7 +1460,7 @@ describe('AC-19705.4 늘 연결이 켜진 PC의 [비트에 입력]', () => {
     const from = worker.posted.length
     await user.click(await screen.findByRole('button', { name: '이어서 하기' }))
     expect(await screen.findByText(PHONE_EDITED)).toBeTruthy()
-    expect(steps(worker, from)).toEqual(['inputPlan', 'loadPart', 'buildInputBatch'])
+    expect(steps(worker, from).slice(0, 3)).toEqual(['inputPlan', 'loadPart', 'buildInputBatch'])
     expect(worker.of('buildInputBatch').at(-1)).toMatchObject({ what: 'resume', planned: true })
     expect(rowNames()).toEqual(['가상환자a', '가상환자b'])
   })

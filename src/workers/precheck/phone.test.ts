@@ -818,8 +818,10 @@ describe('AC-19705.2 늘 연결의 폰 넣기: 묶음마다 보내기 직전에 
   /** 화면이 도우미 파일을 다시 읽어 넘긴다. 앞 묶음 사람은 도우미가 이미 기록에 적었다 */
   async function reread(made: Made, sent: string[], work: Partial<StoreMonthJson> = {}) {
     const done = Object.fromEntries((await viewOf(made)).targets.left.find((group) => group.reason === 'done')!.rows.map((row) => [row.key, true as const]))
-    await stream(made.jobs, 'again', storeJson({ done, journal: Object.fromEntries(sent.map((key) => [key, 'done'])), ...work }))
-    await tell(made, { type: 'loadPart', part: 'store', id: 'again', load: 1 })
+    const id = `again${++made.ids}`
+    await stream(made.jobs, id, storeJson({ done, journal: Object.fromEntries(sent.map((key) => [key, 'done'])), ...work }))
+    await tell(made, { type: 'loadPart', part: 'store', id, load: 1 })
+    expect(made.posts.at(-1)).toMatchObject({ type: 'loadPart', part: 'store', id, ok: true })
   }
 
   it('AC-19705.2 둘째 묶음은 다시 읽은 뒤에 보내고, 그새 청구 탭에서 고친 사람은 빼고 까닭을 남긴다', async () => {
@@ -832,7 +834,10 @@ describe('AC-19705.2 늘 연결의 폰 넣기: 묶음마다 보내기 직전에 
     expect(second.payload.items.map((item) => item.visitKey)).toEqual([rest[1]])
     expect(second.payload.remote).toMatchObject({ from: 5, of: 6 })
     await answer(made, second.ticket, doneOf(second.payload.items))
-    expect(asks(made)).toHaveLength(1)
+    // 끝 결과를 적기 직전에도 다시 읽는다
+    expect(asks(made)).toHaveLength(2)
+    expect(made.posts.some((m) => m.type === 'inputDone')).toBe(false)
+    await tell(made, { type: 'phoneRefreshed', run, ok: true })
     const result = lastDone(made)
     expect(result).toMatchObject({ status: 'finished', entered: 6, left: 0 })
     expect(result.skipped.find((line) => line.key === rest[0])?.reason).toBe('폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요')
@@ -899,7 +904,84 @@ describe('AC-19705.2 늘 연결의 폰 넣기: 묶음마다 보내기 직전에 
     await tell(made, { type: 'phoneRefreshed', run, ok: true })
     const second = inputs(made)[1]
     await answer(made, second.ticket, second.payload.items.map((item) => ({ visitKey: item.visitKey, result: '건너뜀', reason: '가상 까닭' })))
+    await tell(made, { type: 'phoneRefreshed', run, ok: true })
     expect(made.posts.filter((m) => m.type === 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [learned.id] }])
+  })
+
+  describe('넣은 뒤 PC에서 고친 사람', () => {
+    const EDITED = '청구 탭에서 고친 글'
+    const saved = (made: Made) => made.sent.filter((m) => m.cmd === 'store.save').map((m) => JSON.parse(m.payload) as StoreMonthJson).at(-1)!
+    const idOf = (key: string) => createHash('sha256').update(key).digest('hex')
+    /** 마지막 묶음까지 넣고 끝 결과를 적기 앞(다시 읽어 달라고 한 데)까지 */
+    async function last(work: Partial<StoreMonthJson>) {
+      const { made, run, sent } = await between()
+      await reread(made, sent, work)
+      await tell(made, { type: 'phoneRefreshed', run, ok: true })
+      const second = inputs(made)[1]
+      await answer(made, second.ticket, doneOf(second.payload.items))
+      return { made, run, sent, first: inputs(made)[0].payload.items, second: second.payload.items }
+    }
+
+    it('AC-19705.4 묶음 사이에 앞 묶음 사람을 고쳤으면 완료로 굳히지 않는다. 고친 글이 남아 다시 넣을 사람이 된다', async () => {
+      const { made, run, sent, first } = await last({})
+      const work = { drafts: { [sent[0]]: EDITED } }
+      await reread(made, sent, work)
+      await tell(made, { type: 'phoneRefreshed', run, ok: true })
+      expect(lastDone(made)).toMatchObject({ status: 'finished', entered: 7 })
+      const { drafts, done } = saved(made)
+      expect(drafts[sent[0]]).toBe(EDITED)
+      expect(done[sent[0]]).toBe(false)
+      expect(done[sent[1]]).toBe(first[1].memo)
+      const { items } = await listOf(made)
+      expect(items.map((item) => [item.id, item.memo, item.old])).toEqual([[idOf(sent[0]), EDITED, { how: 'replace', text: first[0].memo }]])
+    })
+
+    it('AC-19705.4 첫 묶음 뒤 다시 읽을 때 이미 고친 글이 있어도 같다', async () => {
+      const probe = await between()
+      const { made, run, sent } = await last({ drafts: { [probe.sent[0]]: EDITED } })
+      await tell(made, { type: 'phoneRefreshed', run, ok: true })
+      expect(saved(made).drafts[sent[0]]).toBe(EDITED)
+      expect(saved(made).done[sent[0]]).toBe(false)
+      expect(typeof saved(made).done[sent[1]]).toBe('string')
+    })
+
+    it('AC-19705.4 마지막 묶음 사람을 넣는 동안 고친 글도 덮지 않는다', async () => {
+      const { made, run, sent, second } = await last({})
+      await reread(made, [...sent, ...second.map((item) => item.visitKey)], { drafts: { [second[0].visitKey]: EDITED } })
+      await tell(made, { type: 'phoneRefreshed', run, ok: true })
+      expect(saved(made).drafts[second[0].visitKey]).toBe(EDITED)
+      expect(saved(made).done[second[0].visitKey]).toBe(false)
+      expect(saved(made).done[second[1].visitKey]).toBe(second[1].memo)
+    })
+
+    it('AC-19705.4 고친 글이 넣은 글과 같으면 완료다', async () => {
+      const { made, run, sent, first } = await last({})
+      await reread(made, sent, { drafts: { [sent[0]]: first[0].memo! } })
+      await tell(made, { type: 'phoneRefreshed', run, ok: true })
+      expect(saved(made).done[sent[0]]).toBe(first[0].memo)
+      expect((await listOf(made)).items).toEqual([])
+    })
+
+    it.each(['읽지 못함', '통로가 바뀜'])('AC-19705.2 끝에 다시 읽지 못해도(%s) 넣은 결과는 그대로 적는다', async (why) => {
+      const { made, run } = await last({})
+      if (why === '통로가 바뀜') made.jobs.portChanged()
+      await tell(made, { type: 'phoneRefreshed', run, ok: false })
+      expect(lastDone(made)).toMatchObject({ status: 'finished', code: null, entered: 7, left: 0 })
+    })
+
+    it('AC-19705.4 청구 탭으로 이은 폰도 같다: 넣는 동안 그 화면에서 고친 앞 묶음 사람은 완료로 굳히지 않는다', async () => {
+      const { made } = await readyWith(7)
+      await phoneSays(made, approve((await listOf(made)).items))
+      await pressPhone(made)
+      const [first] = inputs(made)
+      const [target] = first.payload.items
+      await answer(made, first.ticket, doneOf(first.payload.items))
+      await tell(made, { type: 'editMemo', visitKey: target.visitKey, text: EDITED })
+      const second = inputs(made)[1]
+      await answer(made, second.ticket, doneOf(second.payload.items))
+      expect(saved(made).done[target.visitKey]).toBe(false)
+      expect((await viewOf(made)).targets.batch.map((row) => [row.key, row.text, row.replaces])).toEqual([[target.visitKey, EDITED, target.memo]])
+    })
   })
 
   it('AC-19705.2 청구 탭으로 이은 폰은 지금처럼 다시 읽지 않고 이어서 보낸다', async () => {
