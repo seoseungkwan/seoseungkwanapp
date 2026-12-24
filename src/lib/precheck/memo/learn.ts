@@ -711,7 +711,7 @@ export type AutoLearnInput = {
    */
   holes?: true
   /**
-   * 묶음 학습(autoBundle) · 예시로 만들기(examples)만 참: 그 환자 값이 글자로 남은 줄도 낸다(부르는 쪽이 제 frozen 검사로 거른다, memo-learn-value AC-19001.6).
+   * 묶음 학습(autoBundle) · 예시로 만들기(examples)만 참: 그 환자 값이 글자로 남은 줄도 낸다(부르는 쪽이 frozen · leftValues로 거른다, memo-learn-value AC-19001.6 · memo-learn-batch).
    * 사람이 고친 글을 배우는 길은 비워 둔다
    */
   keepValues?: true
@@ -940,16 +940,29 @@ function ownHits(text: string, words: SlotWords, tpl: PhraseTemplates): OwnHit[]
   return hits.sort((a, b) => a.at - b.at)
 }
 
+/** 글에 글자로 남은 그 환자 값에서 바꿀 틀(from)에 이미 있는 값과 조건에 있는 부위를 뺀 것 */
+function leftHits(text: string, from: string, regions: readonly string[], words: SlotWords, tpl: PhraseTemplates): OwnHit[] {
+  const had = new Set(ownHits(from, words, tpl).map((hit) => hit.value))
+  return ownHits(text, words, tpl).filter((hit) => !had.has(hit.value) && !(hit.region && regions.includes(hit.region)))
+}
+
+/**
+ * 다른 진료에도 쓸 글(문구 틀 · 학습 문장)에 글자로 남은 그 환자 값의 칸 종류(memo-learn-batch). 비면 써도 된다. from = 그 자리의 지금 글, regions = 그 글이 쓰일 부위.
+ * 허리 줄(back, 안 주면 regions에 허리가 있을 때)의 홀로 선 L('L MBB')은 허리 표기라 좌우로 보지 않는다
+ */
+export function leftValues(text: string, words: SlotWords, tpl: PhraseTemplates, opts: { from?: string; regions?: readonly string[]; back?: boolean } = {}): SlotKey[] {
+  const { from = '', regions = [], back = regions.includes('lumbar') } = opts
+  const left = leftHits(text, from, regions, words, tpl).filter((hit) => !(back && hit.slot === '좌우' && text.slice(hit.at, hit.end) === 'L'))
+  return [...new Set(left.map((hit) => hit.slot))]
+}
+
 /**
  * 배울 문장에 글자로 남은 그 환자 값의 칸 종류(memo-learn-value AC-19001.1~.4, 나온 차례 · 겹침 없음). 비면 배워도 된다.
  * 바꿀 줄 틀(from)에 이미 있는 값은 그 글자가 있는 줄에만 쓰이고, 조건에 있는 부위는 그 부위 환자에게만 쓰이므로 뺀다.
  * 더한 줄의 앞 줄 틀(after)은 보지 않는다: 앞 줄을 못 찾은 진료에도 끝에 더한다
  */
 function ownSlots(line: LearnDraftLine, when: LearnWhen, input: AutoLearnInput): SlotKey[] {
-  const hitsIn = (text: string) => ownHits(text, input.words, input.phrases.TPL)
-  const had = new Set(hitsIn(line.from).map((hit) => hit.value))
-  const left = hitsIn(line.to).filter((hit) => !had.has(hit.value) && !(hit.region && when.regions.includes(hit.region)))
-  return [...new Set(left.map((hit) => hit.slot))]
+  return [...new Set(leftHits(line.to, line.from, when.regions, input.words, input.phrases.TPL).map((hit) => hit.slot))]
 }
 
 /** 그 환자 값을 뺀 글자 · 숫자만(값만 더한 고침인지 견준다) */

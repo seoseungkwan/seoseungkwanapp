@@ -24,7 +24,7 @@ import {
   type TemplateField,
 } from './autoTemplate'
 import { wordRe } from './chart'
-import { learnLines, learnName, lineSlots, personalTest, slotWords, toPattern, type LearnDraftLine, type SlotWords } from './learn'
+import { learnLines, learnName, leftValues, lineSlots, personalTest, slotWords, toPattern, type LearnDraftLine, type SlotWords } from './learn'
 import { KLG_TEMPLATES, answersOf, applyAnswers, type Answers, type KlgStyle } from './onboarding/answers'
 import { READ_KEYS, readMemo } from './onboarding/readMemo'
 import { neutralPhrases } from './phrases'
@@ -68,8 +68,8 @@ const KEEP = '\u0000keep'
 
 // ── 진료 읽기 ─────────────
 
-/** 그 시술 코드 줄: 엔진 줄 · 보이던 줄(학습 덧씌운 줄) · 비트 줄 · 그 줄 고침(그대로면 null) */
-export type CodeLine = { engine: string; shown: string; bit: string; draft: LearnDraftLine | null }
+/** 그 시술 코드 줄: 엔진 줄 · 보이던 줄(학습 덧씌운 줄) · 비트 줄 · 그 줄 고침(그대로면 null) · 엔진 줄의 부위 */
+export type CodeLine = { engine: string; shown: string; bit: string; draft: LearnDraftLine | null; regions: readonly string[] }
 /** 증거 진료 하나를 그 설정으로 읽은 것(화면 · 서버로 가지 않는다) */
 export type Reading = {
   visit: Visit
@@ -88,7 +88,7 @@ export type Reading = {
 }
 
 /** 그 코드 줄 찾기: 줄 정보에서 그 코드가 든 첫 줄(줄 정보가 없으면 엔진 줄이 하나뿐일 때 그 줄) → 출처의 보이던 줄 → 그 줄 고침 */
-function codeLineOf(code: string, reading: Pick<Reading, 'same' | 'lines'>, facts: readonly { line: string; codes: string[] }[], origins: readonly { line: string; engine: string | null }[]): CodeLine | null {
+function codeLineOf(code: string, reading: Pick<Reading, 'same' | 'lines'>, facts: readonly { line: string; codes: string[]; regions?: readonly string[] }[], origins: readonly { line: string; engine: string | null }[]): CodeLine | null {
   const fact = facts.find((row) => row.codes.some((item) => upper(item) === code))
   let origin = fact ? origins.find((row) => row.engine !== null && row.engine.trim() === fact.line.trim()) : undefined
   if (!fact) {
@@ -97,10 +97,11 @@ function codeLineOf(code: string, reading: Pick<Reading, 'same' | 'lines'>, fact
   }
   if (!origin || origin.engine === null || !origin.line.trim()) return null
   const shown = origin.line.trim()
-  if (reading.same) return { engine: origin.engine, shown, bit: shown, draft: null }
+  const regions = fact?.regions ?? []
+  if (reading.same) return { engine: origin.engine, shown, bit: shown, draft: null, regions }
   const draft = reading.lines.find((line) => line.old === shown && (line.kind === 'replace' || line.kind === 'remove')) ?? null
   if (draft?.kind === 'remove') return null
-  return { engine: origin.engine, shown, bit: draft ? draft.new : shown, draft }
+  return { engine: origin.engine, shown, bit: draft ? draft.new : shown, draft, regions }
 }
 
 /**
@@ -138,7 +139,10 @@ export function lineVote(reading: Reading, field: TemplateField, phrases: Phrase
   if (!reading.line) return { kind: 'skip' }
   if (!draft || draft.skip === 'value') return { kind: 'keep' }
   if (draft.skip !== null) return { kind: 'skip' }
-  return { kind: 'edit', template: toEngineTemplate(draft.new, { phrases, words, drugNames: reading.drugs }, field.path) }
+  const template = toEngineTemplate(draft.new, { phrases, words, drugNames: reading.drugs }, field.path)
+  // 좌우 · 레벨이 글자로 남은 틀(오른쪽 어깨 SSNB · MBB L4.5)은 다른 환자 메모에 그 값을 쓴다. 부위 글자는 그 의원이 늘 쓰는 문구일 수 있어 둔다(memo-learn-batch REQ-19803)
+  const left = template === null ? [] : leftValues(template, words, phrases.TPL, { from: field.template, regions: reading.line.regions })
+  return { kind: 'edit', template: left.some((slot) => slot !== '부위') ? null : template }
 }
 
 /** 시술 코드 · 엔진 칸마다 진료와 표 */
