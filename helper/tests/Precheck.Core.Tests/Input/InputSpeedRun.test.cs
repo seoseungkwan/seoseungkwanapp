@@ -436,9 +436,10 @@ public class InputSpeedRunTests
         InputPace? atOpen = null;
         rig.Ui.OnCall = (call, _) => { if (call == "open") atOpen = rig.Ui.Pace; };
         rig.Run(new[] { Sample.Item(1) });
-        Assert.Equal(new[] { ("2026-10-01", "2026-10-31") }, reads.Periods);
+        // 넓은 기간은 묶음 기간으로 맞춘 뒤 읽는다(bit-open AC-19602.3)
+        Assert.Equal(new[] { ("2026-10-27", "2026-10-27") }, reads.Periods);
         Assert.Equal(new[] { "20261027" }, atOpen!.DaysOf("900001"));
-        Assert.True(atOpen.Covers("2026-10-01", "2026-10-31"));
+        Assert.True(atOpen.Covers("2026-10-27", "2026-10-27"));
 
         // 기간이 틀려 멈추는 묶음은 읽지 않는다
         var wrong = new FakeReads();

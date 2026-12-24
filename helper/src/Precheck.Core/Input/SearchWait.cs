@@ -56,4 +56,32 @@ public static class SearchWait
         }
         return new SearchWaited(readTitle(), false);
     }
+
+    /// <summary>날짜를 맞추고 [검색]을 누른 뒤(bit-open AC-19602.2): 창 제목의 기간이 from ~ to이고 제목이 0.3초 그대로면 true. maxMs가 지나거나 stop이 참이면 false.</summary>
+    /// <param name="readTitle">내원내역 창 제목. 비트가 바빠 답이 없으면 null.</param>
+    public static bool ForPeriod(Func<string?> readTitle, IWaitClock clock, string from, string to, int maxMs, Func<bool> stop)
+    {
+        if (readTitle == null) throw new ArgumentNullException(nameof(readTitle));
+        if (clock == null) throw new ArgumentNullException(nameof(clock));
+        if (stop == null) throw new ArgumentNullException(nameof(stop));
+
+        var until = clock.NowMs + maxMs;
+        string? last = null;
+        var since = clock.NowMs;
+        while (true)
+        {
+            var now = readTitle();
+            if (now == null || !string.Equals(now, last, StringComparison.Ordinal))
+            {
+                last = now;
+                since = clock.NowMs;
+            }
+            else if (clock.NowMs - since >= StableMs && ChartRules.TitlePeriod(now) == (from, to))
+            {
+                return true;
+            }
+            if (stop() || clock.NowMs >= until) return false;
+            clock.Sleep(EveryMs);
+        }
+    }
 }

@@ -25,7 +25,8 @@ public sealed class FakeBitCollection
 public sealed class FakeBit : IDisposable
 {
     // C# 5(.NET Framework csc)로 컴파일한다. 한글은 인자로 받는다.
-    // mode: normal · no-memo · two-memos · hidden-memo · unsaved · unsaved-no-confirm · no-workdate · view-mode · view-mode-no-confirm · code-filter · read-only-memo · disabled-memo · extras(처방 표 · 상병 표 등, FakeChart.test.cs) · dates로 시작하는 것(진짜 날짜 칸, AddDatePickers)
+    // mode: normal · no-memo · two-memos · hidden-memo · unsaved · unsaved-no-confirm · no-workdate · view-mode · view-mode-no-confirm · code-filter · read-only-memo · disabled-memo · extras(처방 표 · 상병 표 등, FakeChart.test.cs) · dates로 시작하는 것(진짜 날짜 칸, AddDatePickers) · open으로 시작하는 것(도구 줄의 [외래환자], FakeTools.test.cs)
+    // 인자 없이 켜지면(도우미가 켤 때, bit-open AC-19601.1) exe 옆의 args.txt에서 읽고, 켜진 자리(작업 폴더)를 .started에 적는다
     // 대화 상자 단추 글은 윈도우 언어를 따라 'OK'가 되므로 뜬 뒤 단추 글을 바꾼다(MessageBox의 모달 고리 안에서 타이머가 돈다)
     // unsaved 모드의 창은 진짜처럼 [확인]·[취소] 둘이고, 어느 단추로 닫혔는지 .dialog-closed에 남긴다(OK·Cancel, AC-017.12)
     private const string Code = @"
@@ -88,13 +89,37 @@ static class FakeBitProgram
     }
 
     // 진짜 윈도우 날짜 칸 둘(input-period AC-19101.6). 프로그램이 알아차린 기간을 .period에 적는다: 보이는 글만 바뀐 것과 가른다
-    // dates-none은 칸이 없고, dates-two는 숨은 칸이 하나 더, dates-off는 잠긴 칸, dates-lock은 처음 바뀌면 끝 칸을 잠그고, dates-busy는 바뀐 뒤 제목이 멎지 않는다. dates-alert는 날짜가 바뀌면 창을 띄우고, 닫히면 .alert-closed를 남긴다
-    static void AddDatePickers(Form visits, string mode, string record, string from, string to)
+    // dates-none은 칸이 없고, dates-two는 숨은 칸이 하나 더, dates-off는 잠긴 칸([기간]도 없음), dates-lock은 처음 바뀌면 끝 칸을 잠그고, dates-busy는 바뀐 뒤 제목이 멎지 않는다. dates-alert는 날짜가 바뀌면 창을 띄우고, 닫히면 .alert-closed를 남긴다
+    // [기간](chk_period)을 누르면 .period-click에, [검색]을 누르면 .search에 검색 종류 · 검색 칸 · 기간을 한 줄씩 적고 0.2초 뒤 제목의 기간을 바꾼다(2026-12-24 실제 비트)
+    // dates-locked는 [기간]을 눌러야 칸이 풀리고 제목은 칸과 다른 날이다. 뒤 낱말: stuck(눌러도 안 풀림) · two([기간]이 둘) · gray([기간]이 꺼짐). dates-nosearch는 [검색]을 눌러도 제목이 그대로다
+    static void AddDatePickers(Form visits, string mode, string record, string from, string to, ComboBox kind, TextBox box, Button search)
     {
         if (mode == ""dates-none"") return;
         var first = Picker(""dtpFrom"", from, 360, mode);
         var last = Picker(""dtpTo"", to, 470, mode);
-        first.Enabled = last.Enabled = mode != ""dates-off"";
+        first.Enabled = last.Enabled = mode != ""dates-off"" && !mode.StartsWith(""dates-locked"");
+        var word = visits.Text.Substring(0, visits.Text.IndexOf(' '));
+        var people = visits.Text.Substring(visits.Text.LastIndexOf('-'));
+        if (mode.StartsWith(""dates-locked"")) visits.Text = ""2026-12-15     "" + word + "" "" + people;
+        for (var i = 0; mode != ""dates-off"" && i < (mode == ""dates-locked-two"" ? 2 : 1); i++)
+        {
+            var period = new CheckBox { Name = ""chk_period"", Appearance = Appearance.Button, Text = "" period "", Left = 520, Top = 40 + 30 * i, Width = 80, Enabled = mode != ""dates-locked-gray"" };
+            period.Click += delegate
+            {
+                File.AppendAllText(record + "".period-click"", ""1"");
+                if (mode != ""dates-locked-stuck"") first.Enabled = last.Enabled = true;
+            };
+            visits.Controls.Add(period);
+        }
+        search.Click += delegate
+        {
+            var days = first.Value.ToString(""yyyy-MM-dd"") + "" ~ "" + last.Value.ToString(""yyyy-MM-dd"");
+            File.AppendAllText(record + "".search"", kind.SelectedIndex + ""|"" + box.Text + ""|"" + days + ""\n"");
+            if (mode == ""dates-nosearch"") return;
+            var later = new Timer { Interval = 200 };
+            later.Tick += delegate { later.Stop(); visits.Text = days + ""     "" + word + "" "" + people; };
+            later.Start();
+        };
         if (mode == ""dates-two"")
         {
             var hidden = Picker(""dtpFrom"", from, 360, mode);
@@ -125,7 +150,12 @@ static class FakeBitProgram
     [STAThread]
     static void Main(string[] a)
     {
+        var bare = a.Length == 0;
+        if (bare) a = File.ReadAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ""args.txt""), Encoding.UTF8);
         string outpatientTitle = a[0], visitsTitle = a[1], chart = a[2], name = a[3], memo = a[4], work = a[5], from = a[6], to = a[7], mode = a[8], record = a[9], unsaved = a[10], notice = a[12], confirmLabel = a[13], otherLabel = a[14], codeFilter = a[15], cancelLabel = a[16];
+        if (bare) File.AppendAllText(record + "".started"", Environment.CurrentDirectory + ""\n"");
+        var open = mode.StartsWith(""open"");
+        if (FakeTools.Has(mode, ""slow"")) FakeTools.Login();
 
         var outpatient = new Form { Text = outpatientTitle, Width = 640, Height = 420, StartPosition = FormStartPosition.Manual, Left = 20, Top = 20 };
         var chartBox = new TextBox { Name = ""txtChtNum"", Text = chart, Left = 10, Top = 10, Width = 200 };
@@ -154,12 +184,14 @@ static class FakeBitProgram
         var combo = new ComboBox { Name = ""cbSch"", DropDownStyle = ComboBoxStyle.DropDownList, Left = 10, Top = 10, Width = 120 };
         combo.Items.Add(""name"");
         combo.Items.Add(a[11]);
-        combo.SelectedIndex = 1;
+        combo.SelectedIndex = mode == ""dates-search"" ? 0 : 1;
         visits.Controls.Add(combo);
-        visits.Controls.Add(new TextBox { Name = ""txtSch"", Left = 140, Top = 10, Width = 120 });
-        visits.Controls.Add(new Button { Name = ""btnSch"", Text = ""search"", Left = 270, Top = 10, Width = 80 });
+        var searchBox = new TextBox { Name = ""txtSch"", Text = mode == ""dates-search"" ? chart : """", Left = 140, Top = 10, Width = 120 };
+        visits.Controls.Add(searchBox);
+        var search = new Button { Name = ""btnSch"", Text = ""search"", Left = 270, Top = 10, Width = 80 };
+        visits.Controls.Add(search);
         visits.Controls.Add(new Panel { Name = ""ctgMain"", Left = 10, Top = 40, Width = 500, Height = 300 });
-        if (mode.StartsWith(""dates"")) AddDatePickers(visits, mode, record, from, to);
+        if (mode.StartsWith(""dates"")) AddDatePickers(visits, mode, record, from, to, combo, searchBox, search);
         else
         {
             visits.Controls.Add(new TextBox { Name = ""dtpFrom"", Text = from, Left = 360, Top = 10, Width = 100 });
@@ -171,8 +203,10 @@ static class FakeBitProgram
             visits.Controls.Add(new CheckBox { Name = ""chkOdrExcept"", Checked = true, Left = 520, Top = 70, Width = 80 });
         }
 
+        if (open) FakeTools.Add(outpatient, visits, mode, record, a);
         outpatient.Shown += delegate
         {
+            if (open) return;
             visits.Show();
             var unsavedMode = mode == ""unsaved"" || mode == ""unsaved-no-confirm"";
             if (unsavedMode || mode == ""view-mode"" || mode == ""view-mode-no-confirm"")
@@ -197,9 +231,9 @@ static class FakeBitProgram
 }
 ";
 
-    private readonly Process process;
+    private readonly Process? process;
 
-    private FakeBit(string root, Process process, string record)
+    private FakeBit(string root, Process? process, string record)
     {
         Root = root;
         this.process = process;
@@ -221,7 +255,23 @@ static class FakeBitProgram
     public static string NewRoot() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PrecheckTests", Guid.NewGuid().ToString("N"));
 
-    public static FakeBit Start(string mode = "normal", string memo = "", string from = "2026-10-27", string to = "2026-10-29", string workDate = Date)
+    public static FakeBit Start(string mode = "normal", string memo = "", string from = "2026-10-27", string to = "2026-10-27", string workDate = Date)
+    {
+        var (root, exe, record, arguments) = Make(mode, memo, from, to, workDate);
+        var process = Process.Start(new ProcessStartInfo(exe, string.Join(" ", arguments.Select(Quote))) { UseShellExecute = false })
+            ?? throw new InvalidOperationException("가짜 비트를 띄우지 못했다");
+        return new FakeBit(root, process, record);
+    }
+
+    /// <summary>exe만 만들어 두고 켜지 않는다(도우미가 켠다, bit-open AC-19601.1). 버릴 때 그 폴더에서 켜진 것만 끈다.</summary>
+    public static FakeBit Prepare(string mode)
+    {
+        var (root, exe, record, arguments) = Make(mode, "", Date, Date, Date);
+        File.WriteAllLines(Path.Combine(Path.GetDirectoryName(exe)!, "args.txt"), arguments);
+        return new FakeBit(root, null, record);
+    }
+
+    private static (string Root, string Exe, string Record, string[] Arguments) Make(string mode, string memo, string from, string to, string workDate)
     {
         var root = NewRoot();
         var exeFolder = Path.Combine(root, "EXE");
@@ -237,10 +287,8 @@ static class FakeBitProgram
             Chart, Name, memo, workDate, from, to, mode, record, "저장되지 않은 처방이 있습니다. 계속 진행하시겠습니까?", "차트번호",
             "[IP:0.0.0.0]FAKE '" + Name + "' 환자는 '접수' 사용자가 'BITDoctorOrder' 에서 현재 사용중입니다. 조회모드로 전환합니다",
             "확인", "아니요", CodeFilter, "취소",
-        }.Concat(FakeChart.Words).ToArray();
-        var process = Process.Start(new ProcessStartInfo(exe, string.Join(" ", arguments.Select(Quote))) { UseShellExecute = false })
-            ?? throw new InvalidOperationException("가짜 비트를 띄우지 못했다");
-        return new FakeBit(root, process, record);
+        }.Concat(mode.StartsWith("open", StringComparison.Ordinal) ? FakeTools.Words : FakeChart.Words).ToArray();
+        return (root, exe, record, arguments);
     }
 
     private static string Quote(string value) => "\"" + value + "\"";
@@ -255,7 +303,7 @@ static class FakeBitProgram
             IncludeDebugInformation = false,
             CompilerOptions = "/target:winexe /platform:x86",
         };
-        var result = provider.CompileAssemblyFromSource(parameters, Code, FakeChart.Code);
+        var result = provider.CompileAssemblyFromSource(parameters, Code, FakeChart.Code, FakeTools.Code);
         if (result.Errors.HasErrors) throw new InvalidOperationException("가짜 비트 컴파일 실패: " + result.Errors[0]);
     }
 
@@ -275,9 +323,26 @@ static class FakeBitProgram
     }
 
     /// <summary>창이 안 떴을 때 남길 글: 가짜 비트가 죽었는지, 떠 있는데 창이 없는지 가른다.</summary>
-    public string State => process.HasExited ? "가짜 비트가 끝남, 코드 " + process.ExitCode : "가짜 비트는 떠 있음";
+    public string State => process == null || process.HasExited ? "가짜 비트가 끝남, 코드 " + process?.ExitCode : "가짜 비트는 떠 있음";
 
-    public void Dispose()
+    /// <summary>도우미가 켠 가짜 비트: 자리가 이 시험의 임시 폴더인 것만 고른다(진짜 비트는 건드리지 않는다).</summary>
+    public List<Process> StartedHere()
+    {
+        var exe = Path.Combine(Root, "EXE", "BITDoctorOrder.exe");
+        return Process.GetProcessesByName("BITDoctorOrder").Where(one =>
+        {
+            try
+            {
+                return string.Equals(one.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is InvalidOperationException)
+            {
+                return false;
+            }
+        }).ToList();
+    }
+
+    private static void End(Process process)
     {
         try
         {
@@ -291,6 +356,12 @@ static class FakeBitProgram
         {
         }
         process.Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (process != null) End(process);
+        else StartedHere().ForEach(End);
         for (var attempt = 0; attempt < 10; attempt++)
         {
             try

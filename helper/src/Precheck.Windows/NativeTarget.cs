@@ -77,6 +77,38 @@ public sealed class NativeTarget
         }
     }
 
+    /// <summary>등록한 설치 위치의 외래진료실 프로그램(bit-open AC-19601.1). 위치가 틀렸거나 파일이 없거나 다시 가리키는 폴더를 지나면 null.</summary>
+    public string? ExePath
+    {
+        get
+        {
+            if (root == null) return null;
+            var exe = Path.Combine(root, "EXE", "BITDoctorOrder.exe");
+            return File.Exists(exe) && PathAllowed(exe, root) ? exe : null;
+        }
+    }
+
+    /// <summary>같은 세션에 같은 이름의 프로그램이 하나라도 떠 있는가. 자리 · 사용자는 보지 않는다: 떠 있는데 후보가 아니면 다룰 수 없는 비트다(bit-open AC-19601.4).</summary>
+    public bool Running()
+    {
+        var running = false;
+        foreach (var process in Process.GetProcessesByName(ProcessName))
+        {
+            using (process)
+            {
+                try
+                {
+                    running |= process.SessionId == Session;
+                }
+                catch (InvalidOperationException)
+                {
+                    // 끝나는 중이다
+                }
+            }
+        }
+        return running;
+    }
+
     private static bool SameUser(Process process)
     {
         try

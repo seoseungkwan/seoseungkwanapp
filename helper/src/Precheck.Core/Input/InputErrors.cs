@@ -15,6 +15,6 @@ public static class InputErrors
     /// <summary>다른 도우미 프로세스가 작업 잠금을 쥐고 있다(AC-017.10).</summary>
     public const string Busy = "E-BRIDGE-BUSY";
 
-    /// <summary>bit.listPeriod: 비트 내원내역 창이 열려 있지 않다(spec phone-memo AC-19105.3).</summary>
-    public const string ListWindow = "E-BIT-LIST-WINDOW";
+    /// <summary>비트 외래진료실이나 내원내역을 저절로 열지 못했다: 아무도 넣지 않았고 까닭이 함께 간다(bit-open AC-19601.4).</summary>
+    public const string Open = "E-BIT-OPEN";
 }

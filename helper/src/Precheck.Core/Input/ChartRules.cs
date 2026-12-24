@@ -72,27 +72,28 @@ public static class ChartRules
         return match.Success ? match.Value : null;
     }
 
+    /// <summary>내원내역 창 제목의 기간: 날짜 하나 또는 둘. 없으면 null.</summary>
+    public static (string From, string To)? TitlePeriod(string? title)
+    {
+        var dates = DateRx.Matches(title ?? "").Cast<Match>().Select(match => match.Value).Distinct(StringComparer.Ordinal).ToList();
+        return dates.Count is 1 or 2 ? (dates[0], dates[dates.Count - 1]) : null;
+    }
+
     /// <summary>원본 ReadListFilter의 기간 부분: dtpFrom·dtpTo 글자, 못 읽으면 창 제목의 날짜 하나 또는 둘.</summary>
-    public static ListFilter ListPeriod(string? fromText, string? toText, string title)
+    /// <param name="locked">날짜 칸이 잠겨 있다([기간] 말고 [당일] 같은 단추를 골랐다).</param>
+    public static ListFilter ListPeriod(string? fromText, string? toText, string title, bool locked = false)
     {
         var from = DateOf(fromText);
         var to = DateOf(toText);
+        var shown = TitlePeriod(title);
         if (from == null || to == null)
         {
-            var dates = DateRx.Matches(title ?? "").Cast<Match>().Select(match => match.Value).Distinct(StringComparer.Ordinal).ToList();
-            if (dates.Count == 1)
-            {
-                from = to = dates[0];
-            }
-            else if (dates.Count == 2)
-            {
-                from = dates[0];
-                to = dates[1];
-            }
+            from = shown?.From;
+            to = shown?.To;
         }
         if (from == null || to == null) return new ListFilter(null, null, null, null, "내원내역 조회 기간을 읽지 못했습니다");
         if (string.CompareOrdinal(from, to) > 0) return new ListFilter(from, to, null, null, "내원내역 기간의 시작일이 종료일보다 늦습니다");
-        return new ListFilter(from, to, null, null, null);
+        return new ListFilter(from, to, null, null, null, elsewhere: locked && shown != null && shown != (from, to));
     }
 
     /// <summary>묶음의 첫날 ~ 끝날. 사람이 없으면 null.</summary>
@@ -105,13 +106,18 @@ public static class ChartRules
 
     private static bool Holds(ListFilter filter, string first, string last) => string.CompareOrdinal(filter.From, first) <= 0 && string.CompareOrdinal(filter.To, last) >= 0;
 
-    /// <summary>내원내역 날짜 칸에 넣을 기간(input-period AC-19101.1): 읽은 기간이 묶음을 다 담지 않을 때만 묶음의 첫날 ~ 끝날. 다 담거나 읽지 못했으면 null이다(AC-19101.2).</summary>
-    public static (string First, string Last)? PeriodToSet(ListFilter filter, IReadOnlyList<InputItem> items)
+    /// <summary>
+    /// 내원내역 날짜 칸에 넣을 기간(input-period AC-19101.1): 읽은 기간이 묶음 기간과 다르면(더 넓어도, bit-open AC-19602.3) 묶음의 첫날 ~ 끝날. 같거나 읽지 못했으면 null이다(AC-19101.2).
+    /// 지금 목록이 칸과 다른 날이면(Elsewhere) 어느 날을 찾을지 몰라 늘 맞춘다.
+    /// </summary>
+    /// <param name="holdingIsEnough">다 담고 있기만 하면 그대로 둔다. 폰 묶음은 다섯 명씩 나눠 와서 매번 맞추면 느려진다.</param>
+    public static (string First, string Last)? PeriodToSet(ListFilter filter, IReadOnlyList<InputItem> items, bool holdingIsEnough)
     {
         if (filter == null) throw new ArgumentNullException(nameof(filter));
         if (items == null) throw new ArgumentNullException(nameof(items));
         if (filter.From == null || filter.To == null || !(Span(items) is (string, string) span)) return null;
-        return Holds(filter, span.Item1, span.Item2) ? null : span;
+        var fits = holdingIsEnough ? Holds(filter, span.Item1, span.Item2) : (filter.From, filter.To) == span;
+        return fits && !filter.Elsewhere ? null : span;
     }
 
     /// <summary>

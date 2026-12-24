@@ -21,7 +21,8 @@ public class InputRunnerTests
         var error = Assert.ThrowsAny<HelperException>(() => rig.Run(new[] { Sample.Item(1, chart: "abc") }));
         Assert.Equal(ErrorCodes.BadMessage, error.Code);
         Assert.Empty(rig.Confirm.Shown);
-        Assert.Equal(new[] { "fingerprint" }, rig.Ui.Calls);
+        // 지문보다 먼저 창이 다 떠 있는지 본다(bit-open AC-19601.1). 웹에서 온 묶음은 처리기가 맨 앞에서 검사해, 틀린 묶음으로는 여기까지 오지 않는다
+        Assert.Equal(new[] { "open-visits", "fingerprint" }, rig.Ui.Calls);
         Assert.Empty(rig.Journal.Marks);
     }
 
@@ -37,13 +38,13 @@ public class InputRunnerTests
         Assert.Empty(rig.Journal.Marks);
     }
 
-    [Fact(DisplayName = "AC-017.2 확인 창은 도우미가 만든 글을 5분으로 띄우고, [확인] 전에는 지문 읽기 말고 비트를 건드리지 않는다")]
+    [Fact(DisplayName = "AC-017.2 확인 창은 도우미가 만든 글을 5분으로 띄우고, [확인] 전에는 비트 열기(bit-open)와 지문 읽기 말고 비트를 건드리지 않는다")]
     public void ConfirmFirst()
     {
         var rig = new RunnerRig();
         rig.Confirm.Behavior = _ =>
         {
-            Assert.Equal(new[] { "fingerprint" }, rig.Ui.Calls);
+            Assert.Equal(new[] { "open-visits", "fingerprint" }, rig.Ui.Calls);
             return false;
         };
         rig.Run(new[] { Sample.Item(1, date: "2026-10-27"), Sample.Item(2, date: "2026-10-29") });
@@ -74,11 +75,12 @@ public class InputRunnerTests
     public void Order()
     {
         var rig = new RunnerRig();
+        rig.Ui.Filter = new ListFilter(Sample.Date, Sample.Date, "", false, null);
         var outcome = rig.Run(new[] { Sample.Item(1) });
         Assert.Equal(InputStatus.Finished, outcome.Status);
         Assert.Equal(
             new[] { "open", "locate", "target", "read", "editable", "target", "read", "select", "target", "read", "replace", "read", "target", "save", "read" },
-            rig.Ui.Calls.Where(call => call != "fingerprint" && call != "unsaved" && call != "filter"));
+            rig.Ui.Calls.Where(call => call != "open-visits" && call != "fingerprint" && call != "unsaved" && call != "filter"));
         var result = Of(outcome, "v1");
         Assert.Equal(InputResults.Done, result.Result);
         Assert.Equal("입력", result.Reason);
@@ -193,7 +195,7 @@ public class InputRunnerTests
 
     // 여러 날 묶음 (원본 range_bridge)
 
-    [Fact(DisplayName = "AC-017.3 여러 날 묶음: 내원내역 기간이 묶음을 모두 포함하면 사람마다 그날 내원으로 입력하고, 내원내역 날짜를 바꾸지 않는다")]
+    [Fact(DisplayName = "AC-017.3 여러 날 묶음: 내원내역 기간이 묶음 기간과 같으면 사람마다 그날 내원으로 입력하고, 내원내역 날짜를 바꾸지 않는다")]
     public void MultiDayBatch()
     {
         var rig = new RunnerRig();
@@ -202,7 +204,7 @@ public class InputRunnerTests
         Assert.Equal(InputStatus.Finished, outcome.Status);
         Assert.All(outcome.Results, result => Assert.Equal(InputResults.Done, result.Result));
         Assert.Equal(3, rig.Ui.Saves);
-        // 다 담고 있으면 날짜 칸을 건드리지 않는다. 고치는 길은 SetListPeriod 하나다(input-period AC-19101.2)
+        // 묶음 기간 그대로면 날짜 칸을 건드리지 않는다(bit-open AC-19602.3). 고치는 길은 SetListPeriod 하나다(input-period AC-19101.2)
         Assert.Empty(rig.Ui.Periods);
         Assert.Single(typeof(IChartUi).GetMethods(), method => method.Name.IndexOf("SetList", StringComparison.Ordinal) >= 0);
     }
@@ -278,7 +280,7 @@ public class InputRunnerTests
         Assert.Equal(new[] { "txtBilCmt", "ctgMain" }, outcome.Fields);
         Assert.Empty(rig.Confirm.Shown);
         Assert.Empty(outcome.Results);
-        Assert.Equal(new[] { "fingerprint" }, rig.Ui.Calls);
+        Assert.Equal(new[] { "open-visits", "fingerprint" }, rig.Ui.Calls);
     }
 
     [Theory(DisplayName = "AC-017.4 지문의 어느 칸이든(프로세스·창 포함) 하나만 달라도 시작하지 않는다")]
