@@ -41,7 +41,9 @@ vi.mock('@/lib/storage/erpSettings', async (original) => ({
   saveUisErpSettings: mocks.saveUis,
 }))
 vi.mock('@/workers/runErpUis', () => ({ runErpUis: mocks.runErpUis }))
-vi.mock('./phone/PhoneErp', () => ({ PhoneErp: () => <p>폰 ERP 화면</p> }))
+vi.mock('./phone/PhoneErp', () => ({
+  PhoneErp: ({ emr = 'bit' }: { emr?: EmrKind }) => <p data-emr={emr}>폰 ERP 화면</p>,
+}))
 
 const HOSPITAL = '샘플정형외과의원'
 const reload = vi.fn()
@@ -191,7 +193,7 @@ describe('AC-11420.1: 머리 · 안 메뉴 · 병원 프로그램', () => {
   })
 })
 
-describe('AC-19401.1: 폰 · 태블릿은 비트 병원만 폰 화면이다', () => {
+describe('AC-19401.1 · AC-20003.1: 병원 프로그램과 기기로 폰 화면을 고른다', () => {
   /** 윈도우가 아닌 터치 기기 = 폰 · 태블릿. 터치 되는 윈도우 노트북은 컴퓨터다 */
   const device = (points: number, platform: string) => {
     Object.defineProperty(navigator, 'maxTouchPoints', { value: points, configurable: true })
@@ -203,6 +205,7 @@ describe('AC-19401.1: 폰 · 태블릿은 비트 병원만 폰 화면이다', ()
     device(5, 'Linux armv8l')
     await open()
     expect(phone()).toBe(true)
+    expect(screen.getByText('폰 ERP 화면').dataset.emr).toBe('bit')
     expect(mocks.useBridge).not.toHaveBeenCalled()
     expect(mocks.load).not.toHaveBeenCalled()
   })
@@ -214,13 +217,37 @@ describe('AC-19401.1: 폰 · 태블릿은 비트 병원만 폰 화면이다', ()
     expect(currentOf()).toEqual(['입력 목록'])
   })
 
-  it('AC-19401.1: 폰이어도 의사랑 · 그 밖의 병원과 체험판은 지금 화면 그대로다', async () => {
-    device(5, 'Linux armv8l')
+  it.each([['폰', 5, 'Linux armv8l'], ['아이패드', 5, 'MacIntel']] as const)('AC-20003.1: 의사랑 %s에서는 병원 종류를 폰 화면에 넘기고 PC 설정과 도우미를 찾지 않는다', async (_, points, platform) => {
+    device(points, platform)
+    clinic('uisarang')
+    await open()
+    expect(phone()).toBe(true)
+    expect(screen.getByText('폰 ERP 화면').dataset.emr).toBe('uisarang')
+    expect(screen.queryByRole('navigation', { name: 'ERP 마감 안 메뉴' })).toBeNull()
+    expect(mocks.useBridge).not.toHaveBeenCalled()
+    expect(mocks.load).not.toHaveBeenCalled()
+  })
+
+  it.each([['컴퓨터', 0, 'Win32'], ['터치 되는 윈도우 노트북', 10, 'Win32'], ['맥', 0, 'MacIntel']] as const)('AC-20003.1: 의사랑 %s에서는 마감하기가 먼저 열린다', async (_, points, platform) => {
+    device(points, platform)
     clinic('uisarang')
     await open()
     expect(phone()).toBe(false)
     expect(currentOf()).toEqual(['마감하기'])
-    cleanup()
+    expect(within(nav()).getAllByRole('button').map((el) => el.textContent)).toEqual(['마감하기', '코드 설정', '엑셀 직접 넣기'])
+  })
+
+  it('AC-20003.1: 의사랑 체험판은 폰이어도 마감하기로 열린다', async () => {
+    device(5, 'Linux armv8l')
+    clinic('uisarang')
+    render(<DemoContext.Provider value={true}><ErpScreen /></DemoContext.Provider>)
+    await act(async () => {})
+    expect(phone()).toBe(false)
+    expect(currentOf()).toEqual(['마감하기'])
+  })
+
+  it('AC-19401.1: 폰이어도 그 밖의 병원과 비트 체험판은 지금 화면 그대로다', async () => {
+    device(5, 'Linux armv8l')
     clinic('egis')
     await open()
     expect(phone()).toBe(false)

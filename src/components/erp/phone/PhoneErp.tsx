@@ -2,17 +2,18 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PhoneMemo } from '@/components/claim/phone/mobile/PhoneMemo'
-import { monthDay, phoneUi, shortDay } from '@/components/claim/phone/mobile/phoneUi'
+import { monthDay, phoneTime, phoneUi, shortDay } from '@/components/claim/phone/mobile/phoneUi'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ReadSpin } from '@/components/dashboard/live/ReadStatus'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { awayMinutes } from '@/lib/phoneLink/poll'
 import { isErpSpan } from '@/lib/phoneMemo/messages'
-import type { ErpEnd, ErpRun } from '@/types/phoneMemo'
+import type { ErpEnd, ErpPull, ErpRun } from '@/types/phoneMemo'
 import { createErpSession, type ErpPage, type ErpPorts, type ErpSession, type ErpView, type Span } from './erpSession'
 import { fillDays, filledCells, type DayNums, type ErpNumbers, type NumGroup, type NumSection } from './numbers'
 import { dayName, endOf } from './texts'
+import { phoneCode, uisWords, words, type PhoneEmr } from './words'
 
 // 폰 · 태블릿의 ERP 마감(specs/phone-erp, 승인 시안 docs/mockups/phone-erp): 날짜 고르기 → 숫자 보기 → 한 번 더 확인 → 병원 PC가 채움 → 결과.
 // 흐름은 erpSession이 쥐고 여기는 그리기만 한다. 짝이 없으면 청구 탭과 같은 짝짓기 화면(PhoneMemo)을 빌려 쓴다.
@@ -23,7 +24,7 @@ const row = 'flex items-baseline justify-between gap-3'
 const warn = 'rounded-float border border-warning-edge bg-warning-soft px-3.5 py-3 text-body leading-relaxed text-warning'
 const chipOf = (on: boolean) => `${phoneUi.chip} flex-1 whitespace-nowrap ${on ? 'border-accent bg-accent-soft font-semibold text-accent-strong' : 'border-line-strong bg-surface text-ink'}`
 
-type Screen = { view: ErpView; session: ErpSession }
+type Screen = { view: ErpView; session: ErpSession; emr: PhoneEmr }
 type Of<K extends ErpPage['kind']> = Extract<ErpPage, { kind: K }>
 
 function Pairs({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) {
@@ -51,14 +52,15 @@ function Waiting({ children }: { children: ReactNode }) {
 
 // ── 날짜 고르기 ───────────────────────────────────────
 
-type Pick = 'today' | 'yesterday' | 'many'
+type DayPick = 'today' | 'yesterday' | 'many'
 
-function Home({ view, session, page }: Screen & { page: Of<'home'> }) {
+function Home({ view, session, emr, page }: Screen & { page: Of<'home'> }) {
+  const copy = words[emr]
   const { info, waiting, time, seen } = view
   const today = todayInKorea(new Date(time))
   const yesterday = addDays(today, -1)
   const same = (day: string) => page.span !== null && page.span.from === day && page.span.to === day
-  const [pick, setPick] = useState<Pick>(page.span === null || same(today) ? 'today' : same(yesterday) ? 'yesterday' : 'many')
+  const [pick, setPick] = useState<DayPick>(page.span === null || same(today) ? 'today' : same(yesterday) ? 'yesterday' : 'many')
   const [span, setSpan] = useState<Span>(page.span ?? { from: addDays(yesterday, -4), to: yesterday })
   const chosen: Span = pick === 'today' ? { from: today, to: today } : pick === 'yesterday' ? { from: yesterday, to: yesterday } : span
   const fits = isErpSpan(chosen.from, chosen.to) && chosen.to <= today
@@ -69,7 +71,7 @@ function Home({ view, session, page }: Screen & { page: Of<'home'> }) {
   return (
     <>
       <h1 className={phoneUi.heading}>어느 날 마감일지를 채울까요?</h1>
-      <Pairs rows={[['병원 PC', <><i className="mr-1.5 inline-block size-2 bg-positive align-middle" style={ROUND} />{minutes ? `켜짐 · ${minutes}분 전 답함` : '켜짐 · 방금 답함'}</>]]} />
+      <Pairs rows={[[copy.pc, <><i className="mr-1.5 inline-block size-2 bg-positive align-middle" style={ROUND} />{minutes ? `켜짐 · ${minutes}분 전 답함` : '켜짐 · 방금 답함'}</>]]} />
       <div className="flex gap-2">
         <button type="button" className={chipOf(pick === 'today')} aria-pressed={pick === 'today'} disabled={locked} onClick={() => setPick('today')}>
           오늘 <small className="text-caption text-muted">{shortDay(today)}</small>
@@ -87,9 +89,10 @@ function Home({ view, session, page }: Screen & { page: Of<'home'> }) {
         </div>
       )}
       {pick === 'today' && <p className={phoneUi.note}>오늘 것은 진료와 수납이 다 끝난 뒤에 채워 주세요.</p>}
-      {pick === 'many' && <p className={phoneUi.note}>한 번에 31일까지 고를 수 있어요.</p>}
-      {waiting === 'erpNums' && <Waiting>병원 PC가 비트에서 숫자를 세고 있어요. 하루에 2초쯤 걸려요.</Waiting>}
-      {waiting === 'erp' && <Waiting>병원 PC의 답을 기다리는 중이에요.</Waiting>}
+      {pick === 'many' && <p className={phoneUi.note}>{copy.many}</p>}
+      {copy.login && <p className={phoneUi.note}>{copy.login}</p>}
+      {waiting === 'erpNums' && <Waiting>{copy.loading}</Waiting>}
+      {waiting === 'erp' && <Waiting>{copy.pc}의 답을 기다리는 중이에요.</Waiting>}
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.primary} disabled={!usable || locked || !fits} onClick={() => session.load(chosen)}>숫자 불러오기</button>
         {!usable && !locked && <button type="button" className={phoneUi.ghost} onClick={session.recheck}>다시 확인</button>}
@@ -98,11 +101,11 @@ function Home({ view, session, page }: Screen & { page: Of<'home'> }) {
   )
 }
 
-function Away({ view, session }: Screen) {
+function Away({ view, session, emr }: Screen) {
   return (
     <>
-      <h1 className={phoneUi.heading}>병원 PC가 {awayMinutes(view.seen, view.time)}분째 답이 없어요</h1>
-      <p className={warn}>병원 PC가 꺼졌거나 잠자기에 들어갔을 수 있어요. PC를 켜면 저절로 이어져요. 늘 연결을 켜지 않은 PC라면 청구 탭도 열어 주세요.</p>
+      <h1 className={phoneUi.heading}>{words[emr].pc}가 {awayMinutes(view.seen, view.time)}분째 답이 없어요</h1>
+      <p className={warn}>{words[emr].away}</p>
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.secondary} onClick={session.recheck}>다시 확인</button>
       </div>
@@ -180,7 +183,7 @@ function DayLine({ day, onOpen }: { day: DayNums; onOpen(): void }) {
 const spanText = ({ from, to }: Span) => (from === to ? dayName(from) : `${monthDay(from)} ~ ${monthDay(to)}`)
 
 /** 아래에서 올라오는 판(AC-19403.1): 여기서 [채우고 저장]을 눌러야 보낸다 */
-function Confirm({ nums, span, onCancel, onConfirm }: { nums: ErpNumbers; span: Span; onCancel(): void; onConfirm(): void }) {
+function Confirm({ nums, span, pc, onCancel, onConfirm }: { nums: ErpNumbers; span: Span; pc: string; onCancel(): void; onConfirm(): void }) {
   const sheet = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = sheet.current!
@@ -203,7 +206,7 @@ function Confirm({ nums, span, onCancel, onConfirm }: { nums: ErpNumbers; span: 
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-body leading-relaxed text-muted">
           <li>ERP에 이미 적어 둔 숫자는 <b className="font-semibold text-ink">지금 숫자로 바뀌어요.</b></li>
           <li>ERP에서 <b className="font-semibold text-ink">확정한 날은 건드리지 않아요.</b></li>
-          <li>병원 PC에 ERP 창이 하나 열려요.</li>
+          <li>{pc}에 ERP 창이 하나 열려요.</li>
         </ul>
         <button type="button" className={phoneUi.primary} onClick={onConfirm}>채우고 저장</button>
         <button type="button" className={phoneUi.ghost} onClick={onCancel}>취소</button>
@@ -212,7 +215,7 @@ function Confirm({ nums, span, onCancel, onConfirm }: { nums: ErpNumbers; span: 
   )
 }
 
-function Nums({ view, session, page }: Screen & { page: Of<'nums'> }) {
+function Nums({ view, session, emr, page }: Screen & { page: Of<'nums'> }) {
   const { nums, span } = page
   const [open, setOpen] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
@@ -230,18 +233,26 @@ function Nums({ view, session, page }: Screen & { page: Of<'nums'> }) {
     )
   }
   const shown = many ? days.find(({ date }) => date === open) : days[0]
+  const notes = many && shown ? [] : nums.notes
+  const pc = words[emr].pc
   return (
     <>
       <span ref={top} className={`-mb-3.5 ${TOP}`} />
-      {shown ? <DayView day={shown} notes={many ? [] : nums.notes} /> : (
+      {shown ? <DayView day={shown} notes={notes} /> : (
         <>
           <h1 className={phoneUi.heading}>{days.length}일을 채울 수 있어요</h1>
           {nums.days.map((day) => <DayLine key={day.date} day={day} onOpen={() => setOpen(day.date)} />)}
           <p className={phoneUi.note}>오른쪽은 외래 총매출이에요. 날을 누르면 숫자를 모두 볼 수 있어요.</p>
-          {nums.notes.map((note) => <p key={note} className={phoneUi.note}>{note}</p>)}
+          {notes.map((note) => <p key={note} className={phoneUi.note}>{note}</p>)}
         </>
       )}
-      {view.waiting === 'erpFill' && <Waiting>병원 PC가 ERP 창을 여는 중이에요. 1분쯤 걸릴 수 있어요.</Waiting>}
+      {nums.receivedAt !== undefined && (
+        <>
+          {!notes.includes(uisWords.blank) && <p className={phoneUi.note}>{uisWords.blank}</p>}
+          <p className={phoneUi.note}>{uisWords.received(phoneTime(nums.receivedAt))}</p>
+        </>
+      )}
+      {view.waiting === 'erpFill' && <Waiting>{pc}가 ERP 창을 여는 중이에요. 1분쯤 걸릴 수 있어요.</Waiting>}
       <div className={phoneUi.dock}>
         {many && shown ? (
           <button type="button" className={phoneUi.secondary} onClick={() => setOpen(null)}>{days.length}일 모두 보기</button>
@@ -252,7 +263,7 @@ function Nums({ view, session, page }: Screen & { page: Of<'nums'> }) {
           </>
         )}
       </div>
-      {confirm && <Confirm nums={nums} span={span} onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); session.fill() }} />}
+      {confirm && <Confirm nums={nums} span={span} pc={pc} onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); session.fill() }} />}
     </>
   )
 }
@@ -269,57 +280,96 @@ function Step({ state, children }: { state: 'ok' | 'now' | 'todo'; children: Rea
   )
 }
 
-function Run({ view, session, run }: Screen & { run: ErpRun }) {
-  // 살펴보기는 아직 아무 칸도 안 채운 때라 창 열기에 넣는다
-  const at = run.step === 'save' ? 2 : run.step === 'fill' ? 1 : 0
-  const state = (i: number) => (i < at ? 'ok' : i === at ? 'now' : 'todo')
-  const day = run.day ?? (run.from === run.to ? run.from : null)
+function Steps({ at, labels }: { at: number; labels: readonly ReactNode[] }) {
+  return (
+    <ol className={`${phoneUi.panel} list-none gap-4 py-4`}>
+      {labels.map((label, i) => <Step key={i} state={i < at ? 'ok' : i === at ? 'now' : 'todo'}>{label}</Step>)}
+    </ol>
+  )
+}
+
+function Stop({ view, session, label = '멈추기' }: Pick<Screen, 'view' | 'session'> & { label?: string }) {
   const stopping = view.waiting === 'erpStop'
   return (
+    <div className={phoneUi.dock}>
+      <button type="button" className={phoneUi.secondary} disabled={stopping} onClick={session.stop}>{stopping ? '멈추는 중…' : label}</button>
+    </div>
+  )
+}
+
+function Pull({ view, session, pull }: Screen & { pull: ErpPull }) {
+  const wait = pull.step === 'wait'
+  return (
     <>
-      <h1 className={phoneUi.heading}>병원 PC가 채우고 있어요</h1>
-      <ol className={`${phoneUi.panel} list-none gap-4 py-4`}>
-        <Step state={state(0)}>ERP 창 열기</Step>
-        <Step state={state(1)}>
-          <span>{day === null ? '칸 채우기' : `${monthDay(day)} 칸 채우기`}</span>
-          {run.of > 1 && run.i > 0 && <small className="ml-auto text-small font-normal text-muted tabular-nums">{run.i} / {run.of}일째</small>}
-        </Step>
-        <Step state={state(2)}>저장</Step>
-      </ol>
-      <p className={phoneUi.note}>폰은 꺼도 돼요. 병원 PC가 끝까지 채우고, 이 화면을 다시 열면 결과가 보여요.</p>
+      <h1 className={phoneUi.heading}>{wait ? uisWords.wait : words.uisarang.loading}</h1>
+      {wait && <p className={warn}>{uisWords.idle}</p>}
+      {!wait && pull.of > 1 && <p className={phoneUi.note}>{dayName(pull.day)} · {pull.i} / {pull.of}일째</p>}
+      <Steps at={wait ? 0 : Object.keys(uisWords.steps).indexOf(pull.step)} labels={wait ? uisWords.waiting : Object.values(uisWords.steps)} />
+      <p className={phoneUi.note}>{wait ? uisWords.waitNote : uisWords.pullNote}</p>
+      {!wait && <p className={phoneUi.note}>{uisWords.privacy}</p>}
+      <Stop view={view} session={session} label={wait ? uisWords.cancel : undefined} />
+    </>
+  )
+}
+
+function Run({ view, session, emr, run }: Screen & { run: ErpRun }) {
+  // 살펴보기는 아직 아무 칸도 안 채운 때라 창 열기에 넣는다
+  const at = run.step === 'save' ? 2 : run.step === 'fill' ? 1 : 0
+  const day = run.day ?? (run.from === run.to ? run.from : null)
+  const pc = words[emr].pc
+  const fill = (
+    <>
+      <span>{day === null ? '칸 채우기' : `${monthDay(day)} 칸 채우기`}</span>
+      {run.of > 1 && run.i > 0 && <small className="ml-auto text-small font-normal text-muted tabular-nums">{run.i} / {run.of}일째</small>}
+    </>
+  )
+  return (
+    <>
+      <h1 className={phoneUi.heading}>{pc}가 채우고 있어요</h1>
+      <Steps at={at} labels={['ERP 창 열기', fill, '저장']} />
+      <p className={phoneUi.note}>폰은 꺼도 돼요. {pc}가 끝까지 채우고, 이 화면을 다시 열면 결과가 보여요.</p>
+      <Stop view={view} session={session} />
+    </>
+  )
+}
+
+function Login({ session, emr, target }: Pick<Screen, 'session' | 'emr'> & { target: Of<'login'>['target'] }) {
+  const statistics = target === 'uis'
+  const required = <span className="text-warning">{uisWords.required}</span>
+  const signedIn = <><i className="mr-1.5 inline-block size-2 bg-positive align-middle" style={ROUND} />{uisWords.signedIn}</>
+  return (
+    <>
+      <h1 className={phoneUi.heading}>{words[emr].loginTitle}</h1>
+      <p className={warn}>아직 아무 칸도 바꾸지 않았어요.</p>
+      {emr === 'uisarang' && (
+        <Pairs rows={[
+          [uisWords.statistics, statistics ? required : signedIn],
+          ['ERP', statistics ? uisWords.later : required],
+        ]} />
+      )}
+      <p className="text-body leading-relaxed text-muted">{statistics ? uisWords.loginNote : `${words[emr].pc}에 열린 ERP 창에서 로그인해 주세요. 로그인할 때 '자동 로그인'을 켜 두면 30일 동안 다시 묻지 않아요.`}</p>
       <div className={phoneUi.dock}>
-        <button type="button" className={phoneUi.secondary} disabled={stopping} onClick={session.stop}>{stopping ? '멈추는 중…' : '멈추기'}</button>
+        <button type="button" className={phoneUi.primary} onClick={session.retry}>다시 하기</button>
+        <button type="button" className={phoneUi.ghost} onClick={() => session.home()}>닫기</button>
       </div>
     </>
   )
 }
 
-function End({ session, end }: { session: ErpSession; end: ErpEnd }) {
+function End({ session, emr, end }: Pick<Screen, 'session' | 'emr'> & { end: ErpEnd }) {
   const { report } = end
   const next = <div className={phoneUi.dock}><button type="button" className={phoneUi.primary} onClick={() => session.home()}>다른 날 채우기</button></div>
   if (report === null) {
     return (
       <>
         <h1 className={phoneUi.heading}>{spanText(end)} 마감일지를 확인해 주세요</h1>
-        <ErrorCard code="E-PHONE-ERP-LOST" />
+        <ErrorCard code={phoneCode(emr, 'E-PHONE-ERP-LOST')} />
         {next}
       </>
     )
   }
-  if (report.s === 'login') {
-    return (
-      <>
-        <h1 className={phoneUi.heading}>병원 PC에서 ERP 로그인이 필요해요</h1>
-        <p className={warn}>아직 아무 칸도 바꾸지 않았어요.</p>
-        <p className="text-body leading-relaxed text-muted">병원 PC에 열린 ERP 창에서 로그인해 주세요. 로그인할 때 &apos;자동 로그인&apos;을 켜 두면 30일 동안 다시 묻지 않아요.</p>
-        <div className={phoneUi.dock}>
-          <button type="button" className={phoneUi.primary} onClick={session.retry}>다시 하기</button>
-          <button type="button" className={phoneUi.ghost} onClick={() => session.home()}>닫기</button>
-        </div>
-      </>
-    )
-  }
-  const { tone, title, rows, notes } = endOf({ ...end, report })
+  if (report.s === 'login') return <Login session={session} emr={emr} target="erp" />
+  const { tone, title, rows, notes } = endOf({ ...end, report }, emr)
   return (
     <>
       {tone === 'ok' && <div aria-hidden="true" style={ROUND} className="mx-auto mt-5 mb-1 grid size-18 place-items-center border border-positive-edge bg-positive-soft text-heading text-positive">✓</div>}
@@ -347,36 +397,41 @@ function useTop(shown: string | null) {
   return top
 }
 
-function Content({ view, session }: Screen) {
-  const { page } = view
+function Content(screen: Screen) {
+  const { page } = screen.view
   switch (page.kind) {
     case 'home':
-      return <Home view={view} session={session} page={page} />
+      return <Home {...screen} page={page} />
     case 'away':
-      return <Away view={view} session={session} />
+      return <Away {...screen} />
+    case 'wait':
+    case 'pull':
+      return <Pull {...screen} pull={page.pull} />
+    case 'login':
+      return <Login {...screen} target={page.target} />
     case 'nums':
-      return <Nums view={view} session={session} page={page} />
+      return <Nums {...screen} page={page} />
     case 'run':
-      return <Run view={view} session={session} run={page.run} />
+      return <Run {...screen} run={page.run} />
     case 'end':
-      return <End session={session} end={page.end} />
+      return <End {...screen} end={page.end} />
     case 'start': // 짝을 읽지 못했다
-      return view.error === null ? null : <button type="button" className={phoneUi.secondary} onClick={() => void session.start()}>다시 확인</button>
+      return screen.view.error === null ? null : <button type="button" className={phoneUi.secondary} onClick={() => void screen.session.start()}>다시 확인</button>
     default:
       return null
   }
 }
 
-export function PhoneErp({ keys, server, client, ticks, now }: ErpPorts) {
+export function PhoneErp({ keys, server, client, ticks, now, emr = 'bit' }: ErpPorts) {
   const [screen, setScreen] = useState<Screen | null>(null)
   useEffect(() => {
-    const session = createErpSession({ keys, server, client, ticks, now }, (view) => setScreen({ view, session }))
+    const session = createErpSession({ keys, server, client, ticks, now, emr }, (view) => setScreen({ view, session, emr }))
     void session.start()
     return session.close
-  }, [keys, server, client, ticks, now])
+  }, [keys, server, client, ticks, now, emr])
   const top = useTop(screen?.view.page.kind ?? null)
 
-  if (screen?.view.page.kind === 'pair') return <PhoneMemo onPaired={screen.session.start} />
+  if (screen?.view.page.kind === 'pair') return <PhoneMemo emr={emr} onPaired={screen.session.start} />
   // 못 쓰는 까닭(코드 설정 없음 · 옛 도우미)은 날짜 고르기 위에 둔다
   const error = screen?.view.error ?? (screen?.view.page.kind === 'home' ? screen.view.info?.code : null) ?? null
   return (

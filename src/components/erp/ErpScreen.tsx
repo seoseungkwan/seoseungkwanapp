@@ -34,7 +34,7 @@ import { useErpSettings, type ErpSettings } from './useErpSettings'
 // 머리 · 안 메뉴 · 의원 프로그램 갈래 · 코드 설정 읽기를 쥐고 부품을 잇는다. 만든 목록 · 읽은 엑셀은 여기 훅에 있어 안 메뉴를 오가도 남는다.
 // 비트 도우미는 HelperGate가 연다: 비트 의원은 탭을 열 때, 의사랑 의원은 [엑셀 직접 넣기]의 [ERP에 채우기]를 누를 때. 숫자는 서버에 저장하지 않는다.
 // 의사랑 의원은 [마감하기](의사랑 도우미가 받고 · 세고 · 채움, spec uis-helper REQ-18114)가 먼저 열린다. 의사랑 도우미 통로는 앱 틀이 준다(useUisLink)
-// PC 화면만(폰 전용 모양 없음), 넓은 화면은 일정 탭처럼 data-wide-page. 예외: 비트 의원을 폰 · 태블릿에서 열면 폰 화면(phone/PhoneErp)
+// 비트 · 의사랑 의원을 폰 · 태블릿에서 열면 폰 화면(phone/PhoneErp). 체험판은 PC 화면을 쓴다
 
 type View = 'fill' | 'list' | 'settings'
 type Views = readonly { view: View; name: string }[]
@@ -78,6 +78,7 @@ export function ErpScreen() {
       // 청구 확장이 깔린 크롬 = 비트 PC. 거기서만 크롬이 이 PC와 잇기를 물어도 된다
       return <HelperGate allowPrompt={chromeRuntime() !== undefined}>{(link) => <BitErp link={link} hospital={clinic.name} />}</HelperGate>
     case 'uisarang':
+      if (handheld && !demo) return <PhoneErp emr="uisarang" />
       return <UisErp hospital={clinic.name} />
     default:
       return (
