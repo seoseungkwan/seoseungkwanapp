@@ -2409,12 +2409,56 @@ describe('REQ-19122 키보드로 환자 옮기기', () => {
     click('2명 비트에 넣기')
     expect(press('ArrowDown')).toBe(true)
     expect(name()).toBe('김민수 12/22')
-    click('취소')
-    fireEvent.change(textbox('청구메모'), { target: { value: '고친 메모' } })
-    click('저장')
-    await waitFor(() => expect(p.client.seal.mock.calls.at(-1)?.[2]).toMatchObject({ k: 'edit' }))
+    // 고친 글도 확인 창도 없이 답만 기다린다
+    click('넣기')
+    await waitFor(() => expect(p.client.approve).toHaveBeenCalled())
+    expect(button('다음 분 ›').disabled).toBe(true)
     expect(press('ArrowDown')).toBe(true)
     expect(name()).toBe('김민수 12/22')
+  })
+
+  it.each([['계정 메뉴', { role: 'menu' }], ['보는 의원 고르기', { role: 'dialog' }], ['공지 · 전체 메뉴', { role: 'dialog', 'aria-modal': 'true' }]])('AC-19122.3 %s가 떠 있으면 키를 그쪽에 두고, 닫히면 다시 옮긴다', async (_, marks) => {
+    const rects = place({ 김민수: [10, 200], 박서진: [210, 400], 이가영: [410, 600] })
+    const layer = document.createElement('div')
+    for (const [key, value] of Object.entries(marks)) layer.setAttribute(key, value)
+    try {
+      await showList()
+      document.body.append(layer)
+      expect(press('ArrowDown')).toBe(true)
+      expect(document.activeElement).toBe(document.body)
+      layer.remove()
+      press('ArrowDown')
+      expect(document.activeElement).toBe(row('김민수'))
+    } finally {
+      layer.remove()
+      rects.mockRestore()
+    }
+  })
+
+  it('AC-19122.2 위에 붙은 머리에 다 가린 카드는 건너뛰고 그 아래 첫 카드부터다', async () => {
+    const rects = place({ 김민수: [-80, 100], 박서진: [110, 300], 이가영: [310, 500] })
+    try {
+      await showList()
+      for (const card of document.querySelectorAll<HTMLElement>('[data-person]')) card.style.scrollMarginTop = '125px'
+      press('ArrowDown')
+      expect(document.activeElement).toBe(row('박서진'))
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it('AC-19122.1 기간 목록에서도 날 줄을 넘어 다음 날 사람으로 옮긴다', async () => {
+    tablet()
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList([coded(kim, '2025-12-15', BLOCK), coded(park, '2025-12-15', HEAT), coded(lee, '2025-12-17', BLOCK)]))
+    expect(days()).toHaveLength(2)
+    row('김민수').focus()
+    press('ArrowDown')
+    expect(document.activeElement).toBe(row('박서진'))
+    press('ArrowDown')
+    expect(name()).toBe('이가영 12/17')
+    expect(document.activeElement).toBe(row('이가영'))
   })
 })
 

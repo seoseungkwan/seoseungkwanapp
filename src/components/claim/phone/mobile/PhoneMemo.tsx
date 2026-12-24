@@ -356,7 +356,8 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
     focus(next)
     next?.scrollIntoView?.({ block: 'start' })
   }
-  useSplitKeys({ enabled: !held && !view.waiting, onMove: move })
+  // 계정 메뉴 · 전체 메뉴 · 공지 · 보는 의원 창이 떠 있으면 키를 그쪽에 둔다(AC-19122.3)
+  useSplitKeys({ enabled: !held && !view.waiting, onMove: move, held: () => document.querySelector('[role="dialog"], [role="menu"]') !== null })
   const insert = () => void session.send({ k: 'input', ...span, items: going.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
