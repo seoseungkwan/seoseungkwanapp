@@ -3452,6 +3452,24 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     expect(await screen.findByRole('heading', { level: 2, name: '환자' })).toBeTruthy()
   })
 
+  it('AC-19120.3 폰이 부른 기간이 불러온 기간 안이면 불러온 기간을, 끝이라도 밖이면 그 기간을 다시 읽는다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} />)
+    await screen.findByText('연결됨')
+    const span = { day: '2026-10-20', to: '2026-10-28' }
+    await live.say({ k: 'list', ...span })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'list', ...span }))
+    expect(worker.of('check').at(-1)!.visible).toEqual({ from: '2026-10-20', to: '2026-10-28' })
+    await live.say({ k: 'list', day: '2026-10-21', to: '2026-10-23' })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'list', day: '2026-10-21', to: '2026-10-23' }))
+    expect(worker.of('check').at(-1)!.visible).toEqual({ from: '2026-10-20', to: '2026-10-28' })
+    await live.say({ k: 'list', day: '2026-10-27', to: '2026-10-29' })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'list', day: '2026-10-27', to: '2026-10-29' }))
+    expect(worker.of('check').at(-1)!.visible).toEqual({ from: '2026-10-27', to: '2026-10-29' })
+  })
+
   it('AC-19107.1 PC 메모 칸이 비트 메모를 읽는 중이면(누르고 2분이 지나도) 폰 목록을 불러오지 않고 E-PHONE-BUSY', async () => {
     let memos = 0
     const link = bridge({ memos: () => (++memos === 1 ? Promise.resolve({ id: 'memos-1', count: 1 }) : new Promise(() => undefined)) })

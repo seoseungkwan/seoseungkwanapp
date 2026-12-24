@@ -1,7 +1,7 @@
-import { isYmd } from '@/lib/analytics/dates'
 import { openSealed, seal, sha256Hex, signApproval, signErpApproval, toB64 } from '@/lib/phoneMemo/crypto'
 import { MAX_ITEMS, readErpJob, readPcSay, readPhoneAsk } from '@/lib/phoneMemo/messages'
-import type { PcSay, PhoneSealed } from '@/types/phoneMemo'
+import { spanOf } from '@/lib/phoneMemo/span'
+import type { PcSay, PhoneSealed, PhoneSpan } from '@/types/phoneMemo'
 
 // 폰 Worker가 하는 일(specs/phone-memo design.md 5-3) [환자 자료 구역]. 네트워크 · console · 저장소 없음.
 // 풀기(PC 글, AAD 쪽 pc) · 잠그기(폰 글, 쪽 phone) · 승인 서명(2-5). 열쇠는 화면이 IndexedDB에서 꺼낸 CryptoKey 손잡이를 그대로 받는다.
@@ -15,7 +15,7 @@ export type ApproveItem = { id: string; c: string }
 export type PhoneJob =
   | { type: 'open'; ask: number; key: CryptoKey; link: string; iv: string; body: string }
   | { type: 'seal'; ask: number; key: CryptoKey; link: string; msg: unknown }
-  | { type: 'approve'; ask: number; key: CryptoKey; sign: CryptoKey; link: string; institution: string; day: string; items: ApproveItem[] }
+  | ({ type: 'approve'; ask: number; key: CryptoKey; sign: CryptoKey; link: string; institution: string; items: ApproveItem[] } & PhoneSpan)
   /** ERP 채우고 저장(specs/phone-erp 3절): job = 폰이 본 쪽지 글 그대로 */
   | { type: 'erpApprove'; ask: number; key: CryptoKey; sign: CryptoKey; link: string; institution: string; job: string }
 
@@ -77,13 +77,13 @@ export function createPhoneJobs(deps: PhoneJobDeps = {}) {
         return { ask: job.ask, ok: true, sealed: await seal(job.key, job.link, 'phone', msg) }
       }
       case 'approve': {
-        need(isKey(job.sign) && typeof job.day === 'string' && isYmd(job.day) && typeof job.institution === 'string' && INSTITUTION.test(job.institution))
+        need(isKey(job.sign) && typeof job.institution === 'string' && INSTITUTION.test(job.institution))
         const all = allOf(job.items)
         const at = String(now())
         const nonce = toB64(random(16))
         const sig = await signApproval(job.sign, { link: job.link, institution: job.institution, at, nonce, all })
-        // 보내기 전에 PC가 받는 모양과 같은지 한 번 더 본다
-        const input = readPhoneAsk({ k: 'input', day: job.day, at, nonce, sig, all })
+        // 보내기 전에 PC가 받는 모양과 같은지 본다(날짜 · 기간도)
+        const input = readPhoneAsk({ k: 'input', ...spanOf(job), at, nonce, sig, all })
         need(input !== null)
         return { ask: job.ask, ok: true, sealed: await seal(job.key, job.link, 'phone', input) }
       }

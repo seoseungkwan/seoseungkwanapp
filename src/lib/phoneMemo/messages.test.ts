@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { REPORT_WHY } from '../../../erp-fill/src/main'
 import { ERP_REPORT_WHY } from '@/types/phoneMemo'
-import { readErpEnd, readErpRun, readPcSay, readPhoneAsk, MAX_ITEMS } from './messages'
+import commands from '@/lib/bridge/commands.json'
+import { isListSpan, MAX_ITEMS, MAX_LIST_DAYS, readErpEnd, readErpRun, readPcSay, readPhoneAsk } from './messages'
 
 const ID = 'a'.repeat(64)
 const PAIR = `${'a'.repeat(64)}:${'b'.repeat(64)}`
@@ -81,6 +82,48 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
     [{ k: 'stop' }],
   ])('AC-19112.5 틀린 모양 %j는 null이다', (value) => {
     expect(readPcSay(value)).toBeNull()
+  })
+})
+
+describe('REQ-19120 기간 글 모양', () => {
+  const SPAN = { day: '2026-12-14', to: '2026-12-19' }
+  const INPUT = { at: '1766400000000', nonce: 'AAECAwQFBgcICQoLDA0ODw==', sig: SIG, all: [PAIR] }
+
+  it.each([[{ k: 'list', ...SPAN }], [{ k: 'edit', ...SPAN, id: ID, memo: '고친 글' }], [{ k: 'input', ...SPAN, ...INPUT }]])('AC-19120.3 AC-19120.5 폰 글 %j에 기간의 끝(to)을 읽는다', (value) => {
+    expect(readPhoneAsk(value)).toEqual(value)
+  })
+
+  it('AC-19120.4 PC 목록도 기간의 끝(to)을 읽는다', () => {
+    const say = { k: 'list', ...SPAN, items: [{ ...ITEM, date: '2026-12-15' }], counts: { go: 1, check: 0, done: 2 } }
+    expect(readPcSay(say)).toEqual(say)
+  })
+
+  it.each([
+    ['끝이 시작보다 앞', '2026-12-13'],
+    ['하루(끝 = 시작)는 싣지 않는다', '2026-12-14'],
+    ['36일', '2027-01-18'],
+    ['없는 날', '2026-12-32'],
+    ['날짜가 아님', null],
+  ])('AC-19120.3 %s이면 모양이 틀린 글이다', (_, to) => {
+    const span = { day: SPAN.day, to }
+    for (const ask of [{ k: 'list', ...span }, { k: 'edit', ...span, id: ID, memo: '글' }, { k: 'input', ...span, ...INPUT }]) expect(readPhoneAsk(ask)).toBeNull()
+    expect(readPcSay({ k: 'list', ...span, items: [], counts: { go: 0, check: 0, done: 0 } })).toBeNull()
+  })
+
+  it('AC-19120.2 AC-19120.3 35일까지이고, 한도는 불러오기 명령(claim.month)과 같다', () => {
+    expect(isListSpan('2026-12-14', '2027-01-17')).toBe(true)
+    expect(isListSpan('2026-12-14', '2027-01-18')).toBe(false)
+    expect(MAX_LIST_DAYS).toBe(commands.commands['claim.month'].maxDays)
+  })
+})
+
+describe('AC-19121.8 처방코드 칸', () => {
+  const listWith = (rx: unknown) => ({ k: 'list', day: '2026-12-22', items: [{ ...ITEM, rx: [rx] }], counts: { go: 1, check: 0, done: 0 } })
+
+  it('AC-19121.8 처방 줄에 코드가 있으면 읽고, 없는 옛 PC의 줄도 받는다. 글이 아니거나 길면 받지 않는다', () => {
+    const line = { name: '충격파', qty: 1, benefit: false }
+    for (const rx of [{ code: 'SZ084', ...line }, line]) expect(readPcSay(listWith(rx))).toEqual(listWith(rx))
+    for (const code of [84, 'x'.repeat(21)]) expect(readPcSay(listWith({ code, ...line }))).toBeNull()
   })
 })
 

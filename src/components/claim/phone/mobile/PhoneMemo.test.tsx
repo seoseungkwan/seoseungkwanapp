@@ -332,7 +332,7 @@ describe('① 처음 · ② 짝 숫자', () => {
 })
 
 describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
-  it('AC-19106.1 상태를 묻고, PC가 알린 기간과 마지막 연락을 보인다', async () => {
+  it('AC-19106.1 AC-19120.1 상태를 묻고, PC가 알린 기간과 마지막 연락을 보인다', async () => {
     const p = await phone(true)
     expect(p.ticks.start).toHaveBeenLastCalledWith(POLL_MS.phoneWait, expect.any(Function))
     await p.reply(state())
@@ -340,7 +340,7 @@ describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
     expect(p.ticks.start).toHaveBeenLastCalledWith(POLL_MS.phone, expect.any(Function))
     for (const line of [
       '어느 날 메모를 넣을까요?', '비트 PC', '켜짐 · 방금 답함', '비트 내원내역', '12월 1일 ~ 12월 23일',
-      '오늘 12/23', '어제 12/22', '날짜 고르기',
+      '오늘 12/23', '어제 12/22', '하루 고르기', '기간 고르기',
       'PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.',
     ]) expect(exact(line)).toBeTruthy()
     expect(button('12월 22일 메모 불러오기').disabled).toBe(false)
@@ -351,14 +351,14 @@ describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
     expect(exact('켜짐 · 1분 전 답함')).toBeTruthy()
   })
 
-  it('AC-19106.2 오늘 · 어제 · 날짜 고르기로 바꾼 날을 단추에 보이고 그날 목록을 청한다', async () => {
+  it('AC-19106.2 AC-19120.1 오늘 · 어제 · 하루 고르기로 바꾼 날을 단추에 보이고 그날 목록을 청한다', async () => {
     const p = await home()
     click('오늘 12/23')
     expect(button('12월 23일 메모 불러오기').disabled).toBe(false)
     click('어제 12/22')
     expect(button('12월 22일 메모 불러오기').disabled).toBe(false)
-    fireEvent.click(exact('날짜 고르기'))
-    const date = screen.getByLabelText('날짜 고르기') as HTMLInputElement
+    click('하루 고르기')
+    const date = screen.getByLabelText('하루 고르기', { selector: 'input' }) as HTMLInputElement
     expect([date.type, date.min, date.max]).toEqual(['date', PERIOD.from, PERIOD.to])
     fireEvent.change(date, { target: { value: '2025-12-05' } })
     click('12월 5일 메모 불러오기')
@@ -371,8 +371,8 @@ describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
     await p.reply(state({ from: '2025-12-02', to: '2025-12-21' }))
     expect(button('오늘 12/23').disabled).toBe(true)
     expect(button('어제 12/22').disabled).toBe(true)
-    fireEvent.click(exact('날짜 고르기'))
-    const date = screen.getByLabelText('날짜 고르기') as HTMLInputElement
+    click('하루 고르기')
+    const date = screen.getByLabelText('하루 고르기', { selector: 'input' }) as HTMLInputElement
     expect([date.min, date.max]).toEqual(['2025-12-02', '2025-12-21'])
     for (const value of ['2025-12-01', '2025-12-22']) {
       fireEvent.change(date, { target: { value } })
@@ -1748,5 +1748,447 @@ describe('REQ-19117 태블릿 두 칸', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '넣기' }))
     await waitFor(() => expect(p.client.approve).toHaveBeenCalledTimes(1))
     expect(JSON.stringify(p.client.approve.mock.calls[0])).toContain(lee.id)
+  })
+})
+
+// 12월 15일(월) ~ 19일(금)
+const SPAN = { day: '2025-12-15', to: '2025-12-19' }
+const rangeList = (items: PhoneItem[], span: { day: string; to?: string } = SPAN): PcSay => ({ k: 'list', ...span, items, counts: { go: items.length, check: 4, done: 31 } })
+const coded = (item: PhoneItem, date: string, ...codes: [string, string][]): PhoneItem => ({ ...item, date, rx: codes.map(([code, name]) => ({ code, name, qty: 1, benefit: true })) })
+const BLOCK: [string, string] = ['LA358', '신경차단술']
+const SONO: [string, string] = ['EB422', '초음파']
+const HEAT: [string, string] = ['MM015', '표층열']
+const start = () => screen.getByLabelText('시작') as HTMLInputElement
+const end = () => screen.getByLabelText('끝') as HTMLInputElement
+function pickSpan({ day, to }: { day: string; to: string }) {
+  fireEvent.change(start(), { target: { value: day } })
+  fireEvent.change(end(), { target: { value: to } })
+}
+async function askSpan(p: Phone) {
+  click('기간 고르기')
+  pickSpan(SPAN)
+  click('12월 15일 ~ 19일 메모 불러오기')
+  await p.sent({ k: 'list', ...SPAN })
+}
+const days = () => [...document.querySelectorAll('[data-day]')].map((line) => line.textContent)
+/** 화면 크기(태블릿이면 두 칸) */
+const tablet = () => {
+  vi.stubGlobal('innerWidth', 1280)
+  vi.stubGlobal('screen', { width: 1280, height: 800 })
+}
+
+describe('REQ-19120 기간으로 부르기', () => {
+  const kim15 = coded(kim, '2025-12-15', BLOCK)
+  const park15 = coded(park, '2025-12-15', HEAT)
+  const lee17 = coded(lee, '2025-12-17', BLOCK, SONO)
+  const three = [kim15, park15, lee17]
+
+  it('AC-19120.1 기간 고르기는 "시작" ~ "끝" 날짜 칸 둘과 저절로 넣지 않는다는 안내를 보인다', async () => {
+    await home()
+    const about = '기간으로 부르면 자동 승인이 켜져 있어도 저절로 넣지 않아요. 보고 나서 직접 눌러 주세요.'
+    expect(screen.queryByText(about)).toBeNull()
+    click('기간 고르기')
+    for (const input of [start(), end()]) expect([input.type, input.min, input.max]).toEqual(['date', PERIOD.from, PERIOD.to])
+    expect(exact(about)).toBeTruthy()
+    expect(button('어제 12/22').getAttribute('aria-pressed')).toBe('false')
+    click('하루 고르기')
+    expect(screen.queryByLabelText('시작')).toBeNull()
+    expect(screen.getByLabelText('하루 고르기', { selector: 'input' })).toBeTruthy()
+    click('기간 고르기')
+    click('오늘 12/23')
+    expect(screen.queryByLabelText('시작')).toBeNull()
+    expect(button('12월 23일 메모 불러오기').disabled).toBe(false)
+  })
+
+  it('AC-19120.2 기간이 맞으면 단추에 기간을 보이고, 그 기간의 목록을 청한다', async () => {
+    const p = await home()
+    await askSpan(p)
+  })
+
+  it('AC-19120.2 달이 다르면 끝에도 달을 붙인다', async () => {
+    const p = await home({ from: '2025-11-01', to: '2025-12-23' })
+    click('기간 고르기')
+    pickSpan({ day: '2025-11-28', to: '2025-12-02' })
+    click('11월 28일 ~ 12월 2일 메모 불러오기')
+    await p.sent({ k: 'list', day: '2025-11-28', to: '2025-12-02' })
+  })
+
+  it('AC-19120.2 시작이 끝보다 뒤거나 · 내원내역 기간 밖이거나 · 35일을 넘거나 · 칸이 비면 눌리지 않는다. 시작과 끝이 같으면 하루로 부른다', async () => {
+    const p = await home({ from: '2025-11-01', to: '2025-12-23' })
+    click('기간 고르기')
+    const load = () => button(/메모 불러오기$/)
+    pickSpan({ day: '2025-11-18', to: '2025-12-22' })
+    expect(load().disabled).toBe(false)
+    for (const span of [
+      { day: '2025-12-19', to: '2025-12-15' },
+      { day: '2025-10-31', to: '2025-11-05' },
+      { day: '2025-12-20', to: '2025-12-24' },
+      { day: '2025-11-17', to: '2025-12-22' },
+      { day: '', to: '2025-12-22' },
+      { day: '2025-12-15', to: '' },
+    ]) {
+      pickSpan(span)
+      expect(load().disabled, JSON.stringify(span)).toBe(true)
+    }
+    pickSpan({ day: '2025-12-05', to: '2025-12-05' })
+    click('12월 5일 메모 불러오기')
+    await p.sent({ k: 'list', day: '2025-12-05' })
+  })
+
+  it('AC-19120.4 기간 목록은 제목에 기간, 날마다 "{M}월 {D}일({요일})" · "{n}명" 줄 아래 사람을 묶는다. 하루 목록에는 날 줄이 없다', async () => {
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList(three))
+    expect(exact('12월 15일 ~ 19일 · 넣을 메모 3명')).toBeTruthy()
+    expect(days()).toEqual(['12월 15일(월)2명', '12월 17일(수)1명'])
+    const order = [...document.querySelectorAll('[data-day], [role=switch][aria-label]')].map((element) => element.getAttribute('aria-label') ?? element.firstChild!.textContent)
+    expect(order).toEqual(['12월 15일(월)', '김민수', '박서진', '12월 17일(수)', '이가영', '자동 승인'])
+    cleanup()
+    await showList()
+    expect(days()).toEqual([])
+  })
+
+  it('AC-19120.4 태블릿 왼쪽 목록에도 날 줄이 있다', async () => {
+    tablet()
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList(three))
+    expect(exact('12월 15일 ~ 19일 · 넣을 메모 3명')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: '넣을 메모' })).getAllByRole('listitem').map((line) => line.textContent)).toEqual([
+      '12월 15일(월)2명', '김민수Lt L4,5 MBB 시행함', '박서진Rt knee IA 시행 (초음파 유도)', '12월 17일(수)1명', '이가영⚠ 규칙 경고Rt shoulder ESWT 시행',
+    ])
+  })
+
+  it('AC-19120.5 고치기에 그 기간을 싣고, 같은 기간의 새 목록만 받는다', async () => {
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList(three))
+    fireEvent.click(exact(park15.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '고친 가상 메모' } })
+    click('저장')
+    await p.sent({ k: 'edit', ...SPAN, id: park.id, memo: '고친 가상 메모' })
+    const next = rangeList([kim15, { ...park15, memo: '고친 가상 메모' }, lee17])
+    // 시작 날만 같은 하루 목록은 이 고치기의 답이 아니다
+    await p.reply(rangeList([kim15], { day: SPAN.day }))
+    expect(textbox('청구메모').value).toBe('고친 가상 메모')
+    await p.reply(next)
+    expect(exact('12월 15일 ~ 19일 · 넣을 메모 3명')).toBeTruthy()
+    expect(exact('고친 가상 메모')).toBeTruthy()
+  })
+
+  it('AC-19120.5 AC-19120.7 확인 창에 "{M}월 {D}일({요일}) ~ {M}월 {D}일({요일})"을 보이고, 승인에 그 기간을 싣는다', async () => {
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList(three))
+    click('2명 비트에 넣기')
+    expect(within(screen.getByRole('dialog')).getByText('12월 15일(월) ~ 12월 19일(금)')).toBeTruthy()
+    click('넣기')
+    await waitFor(() => expect(p.client.approve).toHaveBeenCalledTimes(1))
+    expect(p.client.approve.mock.calls[0][0]).toMatchObject({ ...SPAN, items: ids([kim15, park15]) })
+  })
+
+  it('AC-19120.6 자동 승인이 켜져 있어도 기간 목록은 저절로 넣지 않고, 보는 동안 저절로 부르지 않으며, 넣기는 확인 창을 거친다', async () => {
+    const p = await autoHome()
+    await askSpan(p)
+    await p.reply(rangeList(three))
+    await later(p, FIVE)
+    expect(p.client.approve).not.toHaveBeenCalled()
+    expect(autoAsks(p)).toBe(1)
+    click('2명 비트에 넣기')
+    expect(p.client.approve).not.toHaveBeenCalled()
+    click('넣기')
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: SPAN.day, items: ids([kim15, park15]) }]))
+  })
+
+  it('AC-19120.6 기간 목록을 보다가 자동 승인을 켜도 넣거나 부르지 않는다', async () => {
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList(three))
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    await later(p, FIVE)
+    expect(p.client.approve).not.toHaveBeenCalled()
+    expect(autoAsks(p)).toBe(0)
+  })
+
+  it('AC-19120.6 오늘에서 시작하는 기간 목록도 저절로 다시 부르지 않는다', async () => {
+    const span = { day: TODAY, to: '2025-12-24' }
+    const p = await home({ from: '2025-12-01', to: '2025-12-31' })
+    click('기간 고르기')
+    pickSpan(span)
+    click('12월 23일 ~ 24일 메모 불러오기')
+    await p.sent({ k: 'list', ...span })
+    await p.reply(rangeList([{ ...kim15, date: TODAY }], span))
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(0)
+    expect(p.client.approve).not.toHaveBeenCalled()
+  })
+
+  it('AC-19120.4 넣을 메모가 없는 기간이면 기간 고르기로 돌아와 알린다', async () => {
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList([]))
+    expect(exact('그 기간에 넣을 메모가 없어요.')).toBeTruthy()
+    expect([start().value, end().value]).toEqual([SPAN.day, SPAN.to])
+    fireEvent.change(end(), { target: { value: '2025-12-18' } })
+    expect(screen.queryByText('그 기간에 넣을 메모가 없어요.')).toBeNull()
+  })
+})
+
+describe('REQ-19121 처방코드로 고르기', () => {
+  const kimB = coded(kim, DAY, BLOCK)
+  const parkH = coded(park, DAY, HEAT)
+  const leeBS = coded(lee, DAY, BLOCK, SONO)
+  const three = [kimB, parkH, leeBS]
+  const people = () => screen.getAllByRole('switch').map((row) => row.getAttribute('aria-label')).filter((name) => name !== '자동 승인')
+  const type = (value: string) => fireEvent.change(textbox('처방코드로 고르기'), { target: { value } })
+  const LA358 = 'LA358 신경차단술 2명'
+  const others = (n: number) => `다른 처방 ${n}명은 넣지 않아요. 켜고 끈 것은 그대로 남아요.`
+
+  it('AC-19121.1 처방이 있는 목록에는 알약 아래 처방코드 칸이 있고, 처방이 하나도 없으면 없다', async () => {
+    await showList(three)
+    const box = within(screen.getByRole('group', { name: '처방코드로 고르기' }))
+    expect(box.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['모두 3명', LA358, 'EB422 초음파 1명', 'MM015 표층열 1명'])
+    cleanup()
+    await showList(three.map((item) => ({ ...item, rx: [] })))
+    expect(screen.queryByRole('group', { name: '처방코드로 고르기' })).toBeNull()
+  })
+
+  it('AC-19121.2 적은 글이 든 처방이 있는 사람만 보이고, [지우기]로 처음으로 돌아간다', async () => {
+    const p = await showList(three)
+    const asked = p.client.seal.mock.calls.length
+    type('la 358')
+    expect(people()).toEqual(['김민수', '이가영'])
+    type('표층')
+    expect(people()).toEqual(['박서진'])
+    type('도수')
+    expect(people()).toEqual([])
+    expect(exact("'도수' 처방이 있는 사람이 없어요")).toBeTruthy()
+    expect(button('도수 0명 비트에 넣기').disabled).toBe(true)
+    expect(button(/^모두 (켜기|끄기)$/).disabled).toBe(true)
+    click('지우기')
+    expect(people()).toEqual(['김민수', '박서진', '이가영'])
+    expect(textbox('처방코드로 고르기').value).toBe('')
+    expect(button('2명 비트에 넣기').disabled).toBe(false)
+    expect(p.client.seal.mock.calls).toHaveLength(asked)
+  })
+
+  it('AC-19121.3 AC-19121.4 칩을 누르면 PC에 묻지 않고 그 코드가 있는 사람만 보이고, 넣기 · 모두 켜기는 보이는 사람에게만 쓰인다', async () => {
+    const p = await showList(three)
+    const asked = p.client.seal.mock.calls.length
+    click(LA358)
+    expect(people()).toEqual(['김민수', '이가영'])
+    expect(exact(others(1))).toBeTruthy()
+    expect(button('LA358 1명 비트에 넣기').disabled).toBe(false)
+    click('모두 켜기')
+    expect(button('LA358 2명 비트에 넣기')).toBeTruthy()
+    click('모두 끄기')
+    expect(button('LA358 0명 비트에 넣기').disabled).toBe(true)
+    toggle('이가영', false)
+    expect(p.client.seal.mock.calls).toHaveLength(asked)
+    // 풀면 안 보이던 사람은 그대로, 보이던 사람은 누른 대로다
+    click('모두 3명')
+    expect(screen.queryByText(/^다른 처방/)).toBeNull()
+    expect(['김민수', '박서진', '이가영'].map((name) => screen.getByRole('switch', { name }).getAttribute('aria-checked'))).toEqual(['false', 'true', 'true'])
+    expect(button('2명 비트에 넣기')).toBeTruthy()
+  })
+
+  it('AC-19121.4 AC-19121.5 거른 채 넣으면 확인 창에 처방코드 줄이 있고, 사람 · 안내를 보이는 사람으로 세고, 그 사람만 승인한다', async () => {
+    const p = await showList([kimB, { ...parkH, old: { how: 'replace', text: '다른 메모' } }, leeBS])
+    click(LA358)
+    click('모두 켜기')
+    click('LA358 2명 비트에 넣기')
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('처방코드').parentElement?.textContent).toBe('처방코드LA358 신경차단술')
+    expect(dialog.getByText('사람').parentElement?.textContent).toBe('사람2명')
+    expect(dialog.getByText('규칙 경고').parentElement?.textContent).toBe('규칙 경고1명')
+    expect(dialog.queryByText('비트 메모 바꿈')).toBeNull()
+    expect(dialog.getByText(together)).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: '넣기' }))
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([kimB, leeBS]) }]))
+  })
+
+  it.each([
+    ['코드 하나로 모이면 그 코드', 'la358', 'LA358 1명 비트에 넣기', 'LA358 신경차단술'],
+    ['모이지 않으면 적은 글', ' 5 ', '5 2명 비트에 넣기', '5'],
+  ])('AC-19121.4 AC-19121.5 글로 걸러 %s를 단추와 확인 창에 보인다', async (_, typed, name, line) => {
+    await showList(three)
+    type(typed)
+    click(name)
+    expect(within(screen.getByRole('dialog')).getByText('처방코드').parentElement?.textContent).toBe('처방코드' + line)
+  })
+
+  it('AC-19121.5 거르지 않은 확인 창에는 처방코드 줄이 없다', async () => {
+    await showList(three)
+    click('2명 비트에 넣기')
+    expect(within(screen.getByRole('dialog')).queryByText('처방코드')).toBeNull()
+  })
+
+  /** 자동 승인이 켜진 채 온 오늘 목록. 경고가 있는 사람뿐이라 아직 보내지 않았다 */
+  async function autoToday() {
+    const p = await autoHome()
+    await later(p, FIVE)
+    await p.reply(list([{ ...leeBS, date: TODAY }], TODAY))
+    return p
+  }
+
+  it('AC-19121.6 거르는 동안은 자동 승인이 켜져 있어도 저절로 부르지 않고 넣기는 확인 창을 거친다. 풀면 다시 부른다', async () => {
+    const p = await autoToday()
+    expect(autoAsks(p)).toBe(2)
+    click('LA358 신경차단술 1명')
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(2)
+    toggle('이가영', false)
+    click('LA358 1명 비트에 넣기')
+    expect(within(screen.getByRole('dialog')).getByText('비트에 청구메모를 넣을까요?')).toBeTruthy()
+    click('취소')
+    // 확인 창을 닫아도 거르는 동안은 부르지 않는다
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(2)
+    expect(p.client.approve).not.toHaveBeenCalled()
+    click('모두 1명')
+    await later(p, 0)
+    expect(autoAsks(p)).toBe(3)
+  })
+
+  it('AC-19121.6 거르는 동안 고쳐 온 새 목록도 저절로 넣지 않고, 풀면 넣는다', async () => {
+    const p = await autoToday()
+    click('LA358 신경차단술 1명')
+    fireEvent.click(exact(lee.memo))
+    fireEvent.change(textbox('청구메모'), { target: { value: '까닭을 적은 가상 메모' } })
+    click('저장')
+    await p.sent({ k: 'edit', day: TODAY, id: lee.id, memo: '까닭을 적은 가상 메모' })
+    const fixed: PhoneItem = { ...leeBS, date: TODAY, memo: '까닭을 적은 가상 메모', c: '5'.repeat(64), on: true, warns: [] }
+    await p.reply(list([fixed], TODAY))
+    expect(button('LA358 1명 비트에 넣기')).toBeTruthy()
+    await later(p, 1000)
+    expect(p.client.approve).not.toHaveBeenCalled()
+    click('모두 1명')
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: TODAY, items: ids([fixed]) }]))
+  })
+
+  it('AC-19121.6 거르는 동안 자동 승인을 켜도 넣지 않고, 풀면 넣는다', async () => {
+    const p = await showList(three)
+    click(LA358)
+    fireEvent.click(autoSwitch())
+    await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
+    await later(p, 1000)
+    expect(p.client.approve).not.toHaveBeenCalled()
+    click('모두 3명')
+    await waitFor(() => expect(approvals(p)).toStrictEqual([{ day: DAY, items: ids([kimB, parkH]) }]))
+  })
+
+  it('AC-19121.6 태블릿에서 거른 채 고치는 중에는 되돌려도 거르기가, 저장하면 고치기 잠금이 서로를 풀지 않는다', async () => {
+    tablet()
+    const p = await autoToday()
+    click('LA358 신경차단술 1명')
+    fireEvent.change(textbox('청구메모'), { target: { value: '고치는 중' } })
+    click('되돌리기')
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(2)
+    click('모두 1명')
+    fireEvent.change(textbox('청구메모'), { target: { value: '고치는 중' } })
+    await later(p, FIVE)
+    expect(autoAsks(p)).toBe(2)
+    click('되돌리기')
+    await later(p, 0)
+    expect(autoAsks(p)).toBe(3)
+  })
+
+  it('AC-19121.7 거른 채 고쳐 같은 날의 새 목록이 오면 거르기가 그대로이고, 그 코드의 사람이 없어졌으면 풀린다', async () => {
+    const p = await showList(three)
+    click(LA358)
+    const save = async (memo: string, next: PhoneItem[]) => {
+      fireEvent.click(exact(leeBS.memo))
+      fireEvent.change(textbox('청구메모'), { target: { value: memo } })
+      click('저장')
+      await p.sent({ k: 'edit', day: DAY, id: lee.id, memo })
+      await p.reply(list(next))
+    }
+    await save('한 번', three)
+    expect(people()).toEqual(['김민수', '이가영'])
+    expect(button(LA358).getAttribute('aria-pressed')).toBe('true')
+    await save('두 번', [parkH])
+    expect(people()).toEqual(['박서진'])
+    expect(button('모두 1명').getAttribute('aria-pressed')).toBe('true')
+    expect(button('1명 비트에 넣기')).toBeTruthy()
+  })
+
+  it('AC-19121.7 다른 날의 목록에서는 거르기가 풀려 있다', async () => {
+    const p = await showList(three)
+    click(LA358)
+    click('LA358 1명 비트에 넣기')
+    click('넣기')
+    await waitFor(() => expect(p.server.send).toHaveBeenLastCalledWith(LINK, 'phone', p.approved))
+    await p.reply(done({ entered: 1 }))
+    click('다른 날 넣기')
+    await p.sent(ASK)
+    await p.reply(state())
+    click('오늘 12/23')
+    click('12월 23일 메모 불러오기')
+    await p.sent({ k: 'list', day: TODAY })
+    await p.reply(list(three.map((item) => ({ ...item, date: TODAY })), TODAY))
+    expect(people()).toEqual(['김민수', '박서진', '이가영'])
+    expect(button('모두 3명').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('AC-19121.8 코드 칸이 없는 옛 PC의 목록은 이름으로 거른다', async () => {
+    await showList()
+    type('충격파')
+    expect(people()).toEqual(['이가영'])
+    expect(button('충격파 0명 비트에 넣기').disabled).toBe(true)
+  })
+
+  it('AC-19120.4 AC-19121.3 기간 목록을 거르면 날 줄은 보이는 사람만 세고, 보이는 사람이 없는 날은 줄도 없다', async () => {
+    const p = await home()
+    await askSpan(p)
+    await p.reply(rangeList([{ ...kimB, date: '2025-12-15' }, { ...parkH, date: '2025-12-15' }, { ...parkH, id: 'd'.repeat(64), name: '최도윤', date: '2025-12-16' }, { ...leeBS, date: '2025-12-17' }]))
+    click(LA358)
+    expect(days()).toEqual(['12월 15일(월)1명', '12월 17일(수)1명'])
+  })
+
+  it('AC-19121.1 태블릿에서 목록이 오거나 거를 때는 사람 줄을 따라 밀지 않아 처방코드 칸이 가려지지 않고, [다음 분]으로 넘길 때만 따라간다', async () => {
+    tablet()
+    const moved: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { if (this.tagName === 'LI') moved.push(this.textContent!) }
+    try {
+      await showList(three)
+      click(LA358)
+      type('la358')
+      click('지우기')
+      fireEvent.click(screen.getByRole('button', { name: /^박서진/ }))
+      click(LA358)
+      expect(moved).toEqual([])
+      click('다음 분 ›')
+      expect(moved).toHaveLength(1)
+      expect(moved[0]).toContain('이가영')
+      click('‹ 앞 분')
+      expect(moved).toHaveLength(2)
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  it('AC-19121.4 태블릿에서 고른 사람이 거르기로 빠지면 보이는 첫 사람을, 아무도 없으면 빈 칸을 보이고, 풀면 그대로 이어진다', async () => {
+    tablet()
+    await showList(three)
+    const name = () => within(screen.getByRole('region', { name: '고른 사람' })).getByRole('heading').textContent
+    fireEvent.click(screen.getByRole('button', { name: /^박서진/ }))
+    expect(name()).toBe('박서진 12/22')
+    click(LA358)
+    expect(name()).toBe('김민수 12/22')
+    click('다음 분 ›')
+    expect(name()).toBe('이가영 12/22')
+    expect(button('다음 분 ›').disabled).toBe(true)
+    expect(exact(others(1))).toBeTruthy()
+    expect(button('LA358 1명 비트에 넣기')).toBeTruthy()
+    type('도수')
+    expect(screen.queryByRole('region', { name: '고른 사람' })).toBeNull()
+    expect(exact("'도수' 처방이 있는 사람이 없어요")).toBeTruthy()
+    click('지우기')
+    expect(name()).toBe('이가영 12/22')
+    expect(people()).toEqual(['김민수', '박서진', '이가영'])
   })
 })

@@ -7,10 +7,12 @@ import { readFillJob, type FillJob } from '@/lib/erp/fillJob'
 import { cleanDxCode, isNoteCode } from '@/lib/precheck/extras'
 import type { ChartLine, ExtraNote, ExtraPick, VisitDxLine, VisitExtra } from '@/types/precheck'
 import type { ErpWhy } from '@/types/erp'
-import { ERP_REPORT_STATUS, ERP_REPORT_WHY, ERP_STEPS, type ErpEnd, type ErpReport, type ErpRun, type ErpWarn, type PcSay, type PhoneAbout, type PhoneAsk, type PhoneCounts, type PhoneDoneLine, type PhoneItem, type PhoneNoteEdit, type PhoneOld, type PhonePeriod, type PhonePickEdit, type PhoneRx } from '@/types/phoneMemo'
+import { ERP_REPORT_STATUS, ERP_REPORT_WHY, ERP_STEPS, type ErpEnd, type ErpReport, type ErpRun, type ErpWarn, type PcSay, type PhoneAbout, type PhoneAsk, type PhoneCounts, type PhoneDoneLine, type PhoneItem, type PhoneNoteEdit, type PhoneOld, type PhonePeriod, type PhonePickEdit, type PhoneRx, type PhoneSpan } from '@/types/phoneMemo'
 
 /** 한 목록 사람 수 · 승인 목록 수 한도(도우미 명령 표 remote.all과 같다) */
 export const MAX_ITEMS = 500
+/** 기간 목록의 날 수 한도(REQ-19120): 불러오기 명령 claim.month의 maxDays와 같다 */
+export const MAX_LIST_DAYS = 35
 /** ERP 마감: 한 번에 고를 수 있는 날 수(도우미 erp.fill과 같다) */
 export const MAX_ERP_DAYS = 31
 /** ERP 쪽지 글 길이 한도(도우미 명령 표 erp.fill job과 같다) */
@@ -18,7 +20,7 @@ const MAX_ERP_JOB = 2_000_000
 /** 메모 · 특정내역 글 한도 */
 const MAX_TEXT = 4000
 /** 목록 한 사람의 칸 한도. 보이기만 하는 칸은 목록을 만드는 쪽(list.ts)이 이 안으로 자른다 */
-export const ITEM_LIMITS = { name: 40, rx: 200, rxName: 200, dx: 100, dxCode: 20, dxName: 200, text: MAX_TEXT, warns: 50, warn: 500, chart: 200, extraName: 200 } as const
+export const ITEM_LIMITS = { name: 40, rx: 200, rxCode: 20, rxName: 200, dx: 100, dxCode: 20, dxName: 200, text: MAX_TEXT, warns: 50, warn: 500, chart: 200, extraName: 200 } as const
 
 type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -26,6 +28,10 @@ const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !
 const onlyKeys = (x: Obj, keys: readonly string[]) => Object.keys(x).every((key) => keys.includes(key))
 const isText = (x: unknown, max = MAX_TEXT): x is string => typeof x === 'string' && x.length <= max
 const isDay = (x: unknown): x is string => typeof x === 'string' && isYmd(x)
+/** 기간 목록의 시작 ~ 끝인가(AC-19120.2 · AC-19120.3): 있는 날짜 · 시작 < 끝 · 35일까지. 시작과 끝이 같으면 하루라 끝(to)을 싣지 않는다 */
+export const isListSpan = (day: unknown, to: unknown): boolean => isDay(day) && isDay(to) && day < to && diffDays(day, to) < MAX_LIST_DAYS
+/** 글의 날: 하루(to 없음) 또는 기간. 아니면 null */
+const span = ({ day, to }: Obj): PhoneSpan | null => (to === undefined ? (isDay(day) ? { day } : null) : isListSpan(day, to) ? { day: day as string, to: to as string } : null)
 const isCount = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0
 const HEX64 = /^[0-9a-f]{64}$/
 const isId = (x: unknown): x is string => typeof x === 'string' && HEX64.test(x)
@@ -66,21 +72,25 @@ export function readPhoneAsk(x: unknown): PhoneAsk | null {
   switch (x.k) {
     case 'ask':
       return onlyKeys(x, ['k', 'q']) && x.q === 'state' ? { k: 'ask', q: 'state' } : null
-    case 'list':
-      return onlyKeys(x, ['k', 'day', 'auto']) && isDay(x.day) && (x.auto === undefined || x.auto === true) ? { k: 'list', day: x.day, ...(x.auto ? { auto: true as const } : {}) } : null
+    case 'list': {
+      const days = span(x)
+      return days && onlyKeys(x, ['k', 'day', 'to', 'auto']) && (x.auto === undefined || x.auto === true) ? { k: 'list', ...days, ...(x.auto ? { auto: true as const } : {}) } : null
+    }
     case 'edit': {
-      if (!onlyKeys(x, ['k', 'day', 'id', 'memo', 'notes', 'picks']) || !isDay(x.day) || !isId(x.id)) return null
+      const days = span(x)
+      if (!days || !onlyKeys(x, ['k', 'day', 'to', 'id', 'memo', 'notes', 'picks']) || !isId(x.id)) return null
       if (x.memo !== undefined && !isText(x.memo)) return null
       const notes = x.notes === undefined ? undefined : list(x.notes, noteEdit, 50)
       const picks = x.picks === undefined ? undefined : list(x.picks, pickEdit, 50)
       if (notes === null || picks === null) return null
-      return { k: 'edit', day: x.day, id: x.id, ...(x.memo === undefined ? {} : { memo: x.memo as string }), ...(notes ? { notes } : {}), ...(picks ? { picks } : {}) }
+      return { k: 'edit', ...days, id: x.id, ...(x.memo === undefined ? {} : { memo: x.memo as string }), ...(notes ? { notes } : {}), ...(picks ? { picks } : {}) }
     }
     case 'input': {
-      if (!onlyKeys(x, ['k', 'day', 'at', 'nonce', 'sig', 'all']) || !isDay(x.day)) return null
+      const days = span(x)
+      if (!days || !onlyKeys(x, ['k', 'day', 'to', 'at', 'nonce', 'sig', 'all'])) return null
       if (typeof x.at !== 'string' || !AT.test(x.at) || typeof x.nonce !== 'string' || !NONCE.test(x.nonce) || typeof x.sig !== 'string' || !SIG.test(x.sig)) return null
       const all = list(x.all, pairText, MAX_ITEMS, 1)
-      return all && { k: 'input', day: x.day, at: x.at, nonce: x.nonce, sig: x.sig, all }
+      return all && { k: 'input', ...days, at: x.at, nonce: x.nonce, sig: x.sig, all }
     }
     case 'stop':
       return onlyKeys(x, ['k']) ? { k: 'stop' } : null
@@ -125,7 +135,7 @@ function visitExtra(x: unknown): VisitExtra | null {
 }
 
 const rxLine = (x: unknown): PhoneRx | null =>
-  isObj(x) && onlyKeys(x, ['name', 'qty', 'benefit']) && isText(x.name, ITEM_LIMITS.rxName) && (x.qty === null || Number.isFinite(x.qty)) && typeof x.benefit === 'boolean' ? { name: x.name, qty: x.qty as number | null, benefit: x.benefit } : null
+  isObj(x) && onlyKeys(x, ['code', 'name', 'qty', 'benefit']) && (x.code === undefined || isText(x.code, ITEM_LIMITS.rxCode)) && isText(x.name, ITEM_LIMITS.rxName) && (x.qty === null || Number.isFinite(x.qty)) && typeof x.benefit === 'boolean' ? { ...(x.code === undefined ? {} : { code: x.code }), name: x.name, qty: x.qty as number | null, benefit: x.benefit } : null
 const DX_MAINS: readonly unknown[] = [true, false, 'x', null]
 const dxLine = (x: unknown): VisitDxLine | null =>
   isObj(x) && onlyKeys(x, ['c', 'n', 'm']) && isText(x.c, ITEM_LIMITS.dxCode) && isText(x.n, ITEM_LIMITS.dxName) && DX_MAINS.includes(x.m) ? { c: x.c, n: x.n, m: x.m as VisitDxLine['m'] } : null
@@ -224,10 +234,11 @@ export function readPcSay(x: unknown): PcSay | null {
       return { k: 'state', period: p, institution: x.institution, ready: x.ready }
     }
     case 'list': {
-      if (!onlyKeys(x, ['k', 'day', 'items', 'counts']) || !isDay(x.day)) return null
+      const days = span(x)
+      if (!days || !onlyKeys(x, ['k', 'day', 'to', 'items', 'counts'])) return null
       const items = list(x.items, readPhoneItem)
       const c = counts(x.counts)
-      return items && c && { k: 'list', day: x.day, items, counts: c }
+      return items && c && { k: 'list', ...days, items, counts: c }
     }
     case 'run': {
       if (!onlyKeys(x, ['k', 'order', 'done', 'total']) || !isCount(x.done) || !isCount(x.total) || x.done > x.total) return null

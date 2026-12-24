@@ -1,7 +1,7 @@
 import { addDays, compareYmd, diffDays, isMonth, isYmd, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { dayCounts } from '@/lib/precheck/counts'
 import { dxContext, visitDxView } from '@/lib/precheck/dx/recommend'
-import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, reasonKind, sentCode } from '@/lib/precheck/inputTargets'
+import { inputTargets, isPlainExclusion, isWriteStuck, MAX_BATCH, NOT_ACCEPTED, NOT_DONE, reasonKind, sentCode } from '@/lib/precheck/inputTargets'
 import { createMemoEngine, neutralPhrases, unfinished, validatePhrases, type MemoEngine, type PhraseCheck, type Phrases } from '@/lib/precheck/memo'
 import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
 import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
@@ -30,8 +30,9 @@ import { itemId, openSealed, seal } from '@/lib/phoneMemo/crypto'
 import { phoneItems, type PhoneSource } from '@/lib/phoneMemo/list'
 import { CHUNK, mergeEnds } from '@/lib/phoneMemo/merge'
 import { isPhoneCode, MAX_ITEMS, readPcSay, readPhoneAsk, readPhoneItem } from '@/lib/phoneMemo/messages'
-import type { PcSay, PhoneSealed } from '@/types/phoneMemo'
-import { daySelection, pairOfItem, PHONE_CHANGED, phoneReason, privateSource } from './phone'
+import { isSelected, spanOf, spanSelection } from '@/lib/phoneMemo/span'
+import type { PcSay, PhoneSealed, PhoneSpan } from '@/types/phoneMemo'
+import { pairOfItem, PHONE_CHANGED, phoneReason, privateSource } from './phone'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
 // 통로 포트: chunk·end·abort → assemble로 모은다. sent → 설정 사본·달 칸 저장·입력 묶음의 답. 화면: loadStart(번호 load로 새 불러오기 시작, 옛 달을 버림) · month(그 불러오기의 id를 점검용 모양으로) · loadPart(claim.memos·store.load의 id를 받아 둠) · memoReloadStart(비트 메모 다시 불러오기 번호 run) · ruleList(설정 화면용 규칙 목록) · check(점검) · excel(엑셀 바이트) · memoView·editMemo·memoApprove·memoSaveRetry·storeBlock·buildInputBatch·inputExcel(메모 칸, TASK-18) · memoCopied·memoUndone(복사로 완료·완료 풀기, REQ-3104). 화면이 지킬 약속은 types/precheck.ts.
@@ -412,6 +413,8 @@ const isRange = (x: unknown): x is DateRange => isRecord(x) && typeof x.from ===
 const monthsOf = (month: ClaimMonth) => [...new Set(month.visits.map((v) => v.month))].sort()
 
 const inRange = (date: string, { from, to }: DateRange) => compareYmd(date, from) >= 0 && compareYmd(date, to) <= 0
+/** 폰이 부른 날(하루 · 기간, REQ-19120)의 시작 ~ 끝 */
+const rangeOf = ({ day, to = day }: PhoneSpan): DateRange => ({ from: day, to })
 /** 쓰다 멈춘 기록(AC-017.7·AC-035.4) */
 const isStuckState = (state: string | undefined) => state === 'writing' || state === 'writeUnconfirmed'
 /** AC-035.8의 빠지는 사람 글. 화면이 스스로 알면 [이어서 입력] 아래에 먼저 보인다(AC-018.16) */
@@ -443,7 +446,7 @@ type InputRun = { run: number; ticket: number; items: InputItem[]; code: string 
  * 폰 입력(specs/phone-memo design.md 4-3). queue는 아직 보내지 않은 사람(5명씩 앞에서 꺼낸다), of는 처음 승인해 넣기로 한 수(remote.of, 바뀐 사람을 빼도 그대로),
  * sent는 지금까지 보낸 수(다음 묶음의 remote.from), changed는 폰에서 본 뒤 PC에서 바뀌어 뺀 사람
  */
-type PhoneRun = { day: string; queue: InputItem[]; of: number; sent: number; ends: InputEnd[]; stop: boolean; remote: { link: string; at: string; nonce: string; sig: string; all: string[] }; changed: string[] }
+type PhoneRun = { span: PhoneSpan; queue: InputItem[]; of: number; sent: number; ends: InputEnd[]; stop: boolean; remote: { link: string; at: string; nonce: string; sig: string; all: string[] }; changed: string[] }
 type BuiltBatch = { items: InputItem[]; code: string | null; placeholders: Map<string, { date: string | null; month: string }>; preLeft: { reason: LeftReason; row: { key: string; date: string; month: string; name: string; chart: string; text: string; inBit?: string } }[]; uncounted: number }
 
 /** 도우미 끝 JSON(helper InputOutcome.ToJson)을 읽는다. 모양이 틀리면 null: 결과를 지어내지 않는다(AC-018.21) */
@@ -590,14 +593,14 @@ export function createPrecheckJobs(deps: {
   /** 보낸 입력 묶음. 답을 기다리는 동안 다음 묶음을 보내지 않는다 */
   let inputRun: InputRun | null = null
   /** 짝마다 폰이 서명해 보낸 승인(specs/phone-memo design.md 4-1). 한 번 넣으면 버린다. 다른 기기의 승인과 섞지 않는다(AC-19118.4) */
-  const phoneApprovals = new Map<string, { day: string; at: string; nonce: string; sig: string; all: string[] }>()
+  const phoneApprovals = new Map<string, { span: PhoneSpan; at: string; nonce: string; sig: string; all: string[] }>()
   /** 짝마다 마지막 목록의 id → 내원 열쇠. 고치기는 그 기기가 받은 목록에 있던 사람만(AC-19118.5) */
   const phoneIds = new Map<string, Map<string, string>>()
   /** 마지막 폰 입력의 차례 id · 모두 수, 끝 글 */
   let phoneOrder: { order: string[]; total: number } | null = null
   let phoneDone: Extract<PcSay, { k: 'done' }> | null = null
-  /** 저장 답을 기다리는 폰 고치기: 물음 번호 → 그날 · 남은 저장 표 · 먼저 온 실패 번호(fix-round1 K8) */
-  const phoneEdits = new Map<number, { day: string; tickets: Set<number>; code: string | null }>()
+  /** 저장 답을 기다리는 폰 고치기: 물음 번호 → 그날(기간) · 남은 저장 표 · 먼저 온 실패 번호(fix-round1 K8) */
+  const phoneEdits = new Map<number, { span: PhoneSpan; tickets: Set<number>; code: string | null }>()
   /** 마지막 결과: [이어서 하기]·[다시 하기]·[엑셀로 저장]의 재료 */
   /** 마지막 입력 결과에서 left로 센 사람(결과 줄이 없는 사람 + 미처리) — 폰 끝 글이 줄과 겹치지 않게 센다 */
   let lastLeft: ReadonlySet<string> = new Set()
@@ -1541,37 +1544,42 @@ export function createPrecheckJobs(deps: {
   // ── 폰으로 넣기(specs/phone-memo design.md 4-1 · 4-3) ──
 
   /**
-   * 지금 그날 폰으로 보낼 줄(AC-19107.1 · AC-19109.3): [비트에 입력](그날 고르기)이 보낼 줄 그대로(바꾸기 · 붙이기까지, 2차).
+   * 지금 그날(기간) 폰으로 보낼 줄(AC-19107.1 · AC-19109.3 · AC-19120.3): [비트에 입력](그날 · 기간 고르기)이 보낼 줄 그대로(바꾸기 · 붙이기까지, 2차).
    * 특정내역 · 상병만 넣는 사람은 메모가 이미 비트에 들어간(완료 · 같은 글) 사람뿐이다: 메모가 없거나 다른 까닭으로 빠진 사람에게 폰이 "청구메모는 이미 들어가 있어요"를 보이면 안 된다(AC-19107.4).
-   * dropped는 그래서 빼고 아직 세지 않은 사람(메모 없음 줄)이다. 넣을 사람이 한 번 묶음 한도(500명)를 넘으면 inputTargets가 묶음을 비우므로 빈 목록 대신 E-PHONE-TOO-BIG
+   * dropped는 그래서 빼고 아직 세지 않은 사람(메모 없음 줄)이다. 넣을 사람이 한 번 묶음 한도(500명)를 넘으면 inputTargets가 묶음을 비우고, 특정내역 · 상병만 넣는 사람은 한도에서 자르므로, 모자란 목록 대신 E-PHONE-TOO-BIG
    */
-  function phoneBatch(day: string): { targets: InputTargets; built: BuiltBatch | null; items: InputItem[]; dropped: number } | { code: string } {
+  function phoneBatch(span: PhoneSpan): { targets: InputTargets; built: BuiltBatch | null; items: InputItem[]; dropped: number } | { code: string } {
     if (!memoContext || !current || storeBlocked) return { code: 'E-CLAIM-PARTIAL' }
     const { visible } = memoContext
-    if (!isYmd(day) || !inRange(day, visible)) return { code: 'E-CLAIM-PARTIAL' }
+    const range = rangeOf(span)
+    if (!inRange(range.from, visible) || !inRange(range.to, visible)) return { code: 'E-CLAIM-PARTIAL' }
     const { rows, visitOf, views } = memoRows()
     if (views.memoBlocked || stuckView(rows, visitOf, visible)) return { code: 'E-PHONE-NEED-PC' }
-    const selection = daySelection(day)
+    const selection = spanSelection(span)
     const targets = targetsFor(selection, rows, visitOf, visible)
-    // 그날 진료는 모두 묶음 아니면 빠지는 까닭 줄에 든다. 둘 다에 없는 사람이 있으면 한도를 넘어 묶음이 비었다
+    // 그 기간 진료는 모두 묶음 아니면 빠지는 까닭 줄에 든다. 둘 다에 없는 사람이 있으면 한도를 넘어 묶음이 비었다
     const placed = targets.batch.length + targets.left.reduce((sum, group) => sum + group.rows.length, 0)
-    if (rows.filter((row) => row.date === day).length > placed) return { code: 'E-PHONE-TOO-BIG' }
+    if (rows.filter((row) => inRange(row.date, range)).length > placed) return { code: 'E-PHONE-TOO-BIG' }
     const built = buildBatch('selection', selection)
     const keysOf = (reason: LeftReason) => new Set(targets.left.find((group) => group.reason === reason)?.rows.map((row) => row.key))
     const done = keysOf('done')
     const nomemo = keysOf('nomemo')
     const all = built?.items ?? []
+    // 특정내역 · 상병만 넣는 사람은 한도에 맞춰 잘린다: 보낼 것이 남았는데 빠진 사람이 있나
+    const only = new Set(targets.extras?.only)
+    const cut = (row: TargetRow) => !only.has(row.key) && row.sameDay === 1 && !row.foundByPc && extras.pending(row.key) !== null
+    if (targets.batch.length + only.size === MAX_BATCH && targets.left.some((group) => group.reason === 'done' && group.rows.some(cut))) return { code: 'E-PHONE-TOO-BIG' }
     const items = all.filter((item) => !item.extraOnly || done.has(item.visitKey))
     return { targets, built, items, dropped: all.filter((item) => item.extraOnly && nomemo.has(item.visitKey)).length }
   }
 
   /**
-   * 폰 목록(AC-19107.1 · AC-19107.6): 지금 [비트에 입력](그날 고르기)이 보낼 줄 그대로.
+   * 폰 목록(AC-19107.1 · AC-19107.6 · AC-19120.3): 지금 [비트에 입력](그날 · 기간 고르기)이 보낼 줄 그대로, 날짜 차례로.
    * 전화 · 주민번호 · 메일 모양이나 그 사람 이름 · 차트번호가 든 사람(ADR-106), 폰 글 모양 한도를 넘는 사람은 보내지 않고 확인 필요(PC에서 빼 둔 수)로 센다:
    * 한 사람 때문에 그날 목록 전체를 보내지 못하면 안 된다
    */
-  async function phoneList(link: string, day: string): Promise<{ say: PcSay } | { code: string }> {
-    const made = phoneBatch(day)
+  async function phoneList(link: string, span: PhoneSpan): Promise<{ say: PcSay } | { code: string }> {
+    const made = phoneBatch(span)
     if ('code' in made) return made
     const { targets, items: sending } = made
     const { visitOf } = memoRows()
@@ -1587,6 +1595,7 @@ export function createPrecheckJobs(deps: {
       if (privateSource(source, visit.chart)) check += 1
       else sources.push(source)
     }
+    sources.sort((a, b) => compareYmd(a.date, b.date)) // 특정내역 · 상병만 넣는 사람은 묶음 끝에 있다
     const listed = await phoneItems(sources)
     const kept = listed.flatMap((item, i) => (readPhoneItem(item) ? [{ item, visitKey: sources[i].visitKey }] : []))
     check += listed.length - kept.length
@@ -1595,7 +1604,7 @@ export function createPrecheckJobs(deps: {
     // 특정내역 · 상병만 넣으러 보내는 사람은 이미 넣음에서 뺀다(메모는 이미 들어갔다)
     const only = new Set(sending.flatMap((item) => (item.extraOnly ? [item.visitKey] : [])))
     const done = targets.left.find((group) => group.reason === 'done')?.rows.filter((row) => !only.has(row.key)).length ?? 0
-    return { say: { k: 'list', day, items: kept.map(({ item }) => item), counts: { go: kept.length, check, done } } }
+    return { say: { k: 'list', ...span, items: kept.map(({ item }) => item), counts: { go: kept.length, check, done } } }
   }
 
   /**
@@ -1643,7 +1652,7 @@ export function createPrecheckJobs(deps: {
    * 보내지 않고 바뀐 사람으로 남긴다(남은 수 · 진행 차례에서도 뺀다). 남은 사람이 없으면 끝으로 합치고, 그날 묶음을 만들 수 없게 됐으면 그 번호로 멈춘다
    */
   async function nextPhoneChunk(run: InputRun, phone: PhoneRun) {
-    const made = phoneBatch(phone.day)
+    const made = phoneBatch(phone.span)
     if ('code' in made) return completeInput(run, mergeEnds([...phone.ends, cutEnd(phone, made.code)], false))
     const fresh = new Map(made.items.map((item) => [item.visitKey, item]))
     const allowed = new Set(phone.remote.all)
@@ -1679,8 +1688,8 @@ export function createPrecheckJobs(deps: {
     if (inputRun) return refuse('E-BRIDGE-BUSY')
     const approval = phoneApprovals.get(link)
     phoneApprovals.delete(link)
-    if (!approval || approval.day !== selection.day || selection.kind !== 'day' || !deps.toPort) return refuse('E-PHONE-SIGN')
-    const made = phoneBatch(approval.day)
+    if (!approval || !isSelected(selection, approval.span) || !deps.toPort) return refuse('E-PHONE-SIGN')
+    const made = phoneBatch(approval.span)
     if ('code' in made) return refuse(made.code)
     const built = made.built
     if (!built) return refuse('E-PHONE-CHANGED')
@@ -1698,7 +1707,7 @@ export function createPrecheckJobs(deps: {
     }
     for (const visit of current?.visits ?? []) {
       if (met.size === approvedIds.size) break
-      if (visit.date !== approval.day) continue
+      if (!inRange(visit.date, rangeOf(approval.span))) continue
       const id = await itemId(visit.key)
       if (approvedIds.has(id) && !met.has(id)) {
         met.add(id)
@@ -1717,7 +1726,7 @@ export function createPrecheckJobs(deps: {
       }),
     ]
     const { at, nonce, sig, all } = approval
-    const phone: PhoneRun = { day: approval.day, queue: [...items], of: items.length, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map(({ key }) => key) }
+    const phone: PhoneRun = { span: approval.span, queue: [...items], of: items.length, sent: 0, ends: [], stop: false, remote: { link, at, nonce, sig, all }, changed: changed.map(({ key }) => key) }
     const run: InputRun = { run: runNumber, ticket: -1, items, code: built.code, lines, uncounted: built.uncounted + made.dropped, placeholders: built.placeholders, phone }
     inputRun = run
     phoneDone = null
@@ -1757,17 +1766,19 @@ export function createPrecheckJobs(deps: {
       case 'ask':
         return answer({ k: 'ask' })
       case 'list':
-        return answer({ k: 'list', day: msg.day, ...(msg.auto ? { auto: true as const } : {}) })
+        return answer({ k: 'list', ...spanOf(msg), ...(msg.auto ? { auto: true as const } : {}) })
       case 'edit': {
         // 답은 그 PC에 저장했다는 답이 온 뒤에 성공이다(AC-19108.2). 고치지 못했으면 번호로 답한다
-        const refuse = (code: string) => answer({ k: 'edit', day: msg.day, ok: false, code })
+        const span = spanOf(msg)
+        const range = rangeOf(msg)
+        const refuse = (code: string) => answer({ k: 'edit', ...span, ok: false, code })
         // 넣는 중에는 고치지 않는다: 보내는 글이 폰이 승인한 글과 어긋난다
         if (inputRun) return refuse('E-PHONE-BUSY')
         const visitKey = phoneIds.get(link)?.get(msg.id)
         const visit = visitKey ? current?.visits.find((row) => row.key === visitKey) : undefined
         // 비트 자료는 불러온 기간보다 넓게 읽어 둔다: 기간 밖의 날은 저장해도 새 목록을 못 보내 "못 했다"가 되므로 저장하지 않는다.
-        // PC가 그날을 다시 읽고 같은 글을 한 번 더 연다(AC-19118.5)
-        if (!visitKey || !visit || visit.date !== msg.day || !memoContext || !inRange(msg.day, memoContext.visible)) return refuse('E-PHONE-GONE')
+        // PC가 그날(기간)을 다시 읽고 같은 글을 한 번 더 연다(AC-19118.5)
+        if (!visitKey || !visit || !inRange(visit.date, range) || !memoContext || !inRange(range.from, memoContext.visible) || !inRange(range.to, memoContext.visible)) return refuse('E-PHONE-GONE')
         // 저장할 수 없으면 고치지 않는다: 고친 글이 이 화면 메모리에만 남는데 폰은 저장된 줄 안다(AC-018.17)
         if (!deps.toPort || storeBlocked || !work.months.has(visit.month)) return refuse('E-STORE-FAILED')
         const first = nextTicket
@@ -1775,13 +1786,13 @@ export function createPrecheckJobs(deps: {
         for (const note of msg.notes ?? []) saveExtras(extras.editNote(visitKey, note.code, note.text))
         for (const pick of msg.picks ?? []) saveExtras(extras.pickDx(visitKey, pick.code, pick.on))
         const tickets = new Set([...savingMonths.keys()].filter((ticket) => ticket >= first))
-        if (tickets.size === 0) return answer({ k: 'edit', day: msg.day, ok: true }) // 바뀐 것이 없다
-        phoneEdits.set(ask, { day: msg.day, tickets, code: null })
+        if (tickets.size === 0) return answer({ k: 'edit', ...span, ok: true }) // 바뀐 것이 없다
+        phoneEdits.set(ask, { span, tickets, code: null })
         return
       }
       case 'input':
-        phoneApprovals.set(link, { day: msg.day, at: msg.at, nonce: msg.nonce, sig: msg.sig, all: msg.all })
-        return answer({ k: 'input', day: msg.day, count: msg.all.length })
+        phoneApprovals.set(link, { span: spanOf(msg), at: msg.at, nonce: msg.nonce, sig: msg.sig, all: msg.all })
+        return answer({ k: 'input', ...spanOf(msg), count: msg.all.length })
       case 'stop':
         stopPhone(link)
         return answer({ k: 'stop' })
@@ -1801,12 +1812,12 @@ export function createPrecheckJobs(deps: {
       if (code !== null && edit.code === null) edit.code = code
       if (edit.tickets.size > 0) continue
       phoneEdits.delete(ask)
-      deps.post({ type: 'phoneOpen', ask, ok: true, cmd: edit.code === null ? { k: 'edit', day: edit.day, ok: true } : { k: 'edit', day: edit.day, ok: false, code: edit.code } })
+      deps.post({ type: 'phoneOpen', ask, ok: true, cmd: edit.code === null ? { k: 'edit', ...edit.span, ok: true } : { k: 'edit', ...edit.span, ok: false, code: edit.code } })
     }
   }
   /** 저장 답을 더 기다릴 수 없다(새 불러오기 · 새 통로): 기다리던 폰 고치기에 그 번호로 답한다 */
   function dropPhoneEdits(code: string) {
-    for (const [ask, edit] of phoneEdits) deps.post({ type: 'phoneOpen', ask, ok: true, cmd: { k: 'edit', day: edit.day, ok: false, code } })
+    for (const [ask, edit] of phoneEdits) deps.post({ type: 'phoneOpen', ask, ok: true, cmd: { k: 'edit', ...edit.span, ok: false, code } })
     phoneEdits.clear()
   }
 
@@ -1823,7 +1834,7 @@ export function createPrecheckJobs(deps: {
     const refuse = (code: string) => deps.post({ type: 'phoneSeal', ask, ok: false, code })
     let say: PcSay
     if (what.k === 'list') {
-      const made = await phoneList(link, what.day)
+      const made = await phoneList(link, spanOf(what))
       if ('code' in made) return refuse(made.code)
       say = made.say
     } else if (what.k === 'run') {

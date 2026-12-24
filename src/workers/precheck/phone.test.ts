@@ -11,6 +11,7 @@ import { contentHash, deriveKey, itemId, makeEcdh, openSealed, publicOf, seal } 
 import { readPcSay } from '@/lib/phoneMemo/messages'
 import { createPrecheckJobs } from './jobs'
 import { loadTables } from './tables'
+import { dxKey } from '@/lib/precheck/extras'
 import type { PhoneSource } from '@/lib/phoneMemo/list'
 import { privateSource } from './phone'
 
@@ -43,7 +44,7 @@ const chartLine = (key: string, text: string) => (data: MonthData) => {
 
 type Jobs = ReturnType<typeof createPrecheckJobs>
 type Made = { jobs: Jobs; posts: PrecheckToScreen[]; sent: PrecheckToPort[]; asks: number; runs: number; ids: number; acked: Set<number> }
-type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void; /** 비트에 있는 메모: 내원번호 → 글 */ bit?: Record<string, string> }
+type Options = { store?: Partial<StoreMonthJson>; extras?: boolean; month?: (data: MonthData) => void; /** 비트에 있는 메모: 내원번호 → 글 */ bit?: Record<string, string>; /** 불러온 기간. 없으면 DAY 하루 */ period?: typeof RANGE }
 
 let pcKey: CryptoKey
 let phoneKey: CryptoKey
@@ -59,10 +60,10 @@ async function stream(jobs: Jobs, id: string, text: string) {
   await jobs.fromPort({ type: 'end', id, count: 1, bytes: Buffer.byteLength(text, 'utf8'), sha256: createHash('sha256').update(text, 'utf8').digest('hex') })
 }
 const tell = (made: Made, message: PrecheckFromScreen) => made.jobs.fromScreen(message)
-const memosJson = (bit: Record<string, string> = {}) => {
+const memosJson = (bit: Record<string, string> = {}, period = RANGE) => {
   const visits = (JSON.parse(MONTH) as MonthData).s83
   const rows = Object.entries(bit).map(([key, m]) => ({ v: key, p: visits.find((r) => r['내원번호'] === key)!['차트번호'], d: DAY, m }))
-  return JSON.stringify({ version: 1, period: RANGE, truncated: false, invalidRows: 0, rows } satisfies ClaimMemosJson)
+  return JSON.stringify({ version: 1, period, truncated: false, invalidRows: 0, rows } satisfies ClaimMemosJson)
 }
 const storeJson = (work: Partial<StoreMonthJson>) => JSON.stringify({ months: { '2026-10': { drafts: {}, done: {}, journal: {}, ...work } } } satisfies StoreLoadJson)
 
@@ -71,11 +72,11 @@ async function loadInto(made: Made, load: number, options: Options, start: { kee
   await tell(made, { type: 'loadStart', load, ...start })
   await stream(made.jobs, `month${load}`, monthText(options.month))
   await tell(made, { type: 'month', id: `month${load}`, load })
-  await stream(made.jobs, `memos${load}`, memosJson(options.bit))
+  await stream(made.jobs, `memos${load}`, memosJson(options.bit, options.period))
   await tell(made, { type: 'loadPart', part: 'memos', id: `memos${load}`, load })
   await stream(made.jobs, `store${load}`, storeJson(options.store ?? {}))
   await tell(made, { type: 'loadPart', part: 'store', id: `store${load}`, load })
-  await tell(made, { type: 'check', check: load, load, visible: RANGE, settings: SETTINGS })
+  await tell(made, { type: 'check', check: load, load, visible: options.period ?? RANGE, settings: SETTINGS })
 }
 /** 아직 아무것도 불러오지 않은 PC */
 function blank(): Made {
@@ -203,7 +204,7 @@ describe('AC-19112.5 폰 글 풀기', { timeout: 60_000 }, () => {
 })
 
 describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
-  it('AC-19107.1 · AC-19107.6 그날 넣을 줄을 잠가 주고, c는 [비트에 입력]이 보낼 줄의 해시이며 차트번호가 없다. 이름 전체 · 상병 · 처방내역이 PC 줄과 같다(AC-19107.2)', async () => {
+  it('AC-19107.1 · AC-19107.6 그날 넣을 줄을 잠가 주고, c는 [비트에 입력]이 보낼 줄의 해시이며 차트번호가 없다. 이름 전체 · 상병 · 처방내역(처방코드까지, AC-19121.8)이 PC 줄과 같다(AC-19107.2)', async () => {
     const { made, keys } = await readyWith(3)
     const list = await listOf(made)
     expect(list.items).toHaveLength(3)
@@ -215,7 +216,8 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
       const item = list.items.find((it) => it.id === createHash('sha256').update(key).digest('hex'))!
       expect(item.c).toBe(await contentHash({ only: false, memo: row.text, notes: [], dx: [] }))
       expect(item.name).toBe(row.name)
-      expect(item.rx).toEqual(row.rxRows.map((rx) => ({ name: rx.short || rx.name, qty: rx.qty, benefit: rx.benefit })))
+      expect(item.rx).toEqual(row.rxRows.map((rx) => ({ code: rx.code, name: rx.short || rx.name, qty: rx.qty, benefit: rx.benefit })))
+      expect(item.rx.length).toBeGreaterThan(0)
       expect(item.dx).toEqual((row.dxLines ?? []).map(({ c, n, m }) => ({ c, n, m })))
       expect('old' in item).toBe(false)
       expect(JSON.stringify(item)).not.toContain(row.chart)
@@ -789,5 +791,140 @@ describe('REQ-19118 폰 · 태블릿 함께', { timeout: 60_000 }, () => {
     expect((await listOf(made)).items[0].memo).toBe(items[0].memo)
     expect(await phoneEdit(made, edit)).toMatchObject({ cmd: { k: 'edit', ok: true } })
     expect((await listOf(made)).items[0].memo).toBe('폰에서 고친 글')
+  })
+})
+
+describe('REQ-19120 기간으로 부르기', { timeout: 120_000 }, () => {
+  /** 가짜 달에 진료가 있는 날들: 5일 · 8일 · 9일 · 12일(DAY) · 17일 · 20일 · 24일 */
+  const SPAN = { day: '2026-10-05', to: '2026-10-20' }
+  const WIDE = { from: SPAN.day, to: SPAN.to }
+  const PICK: InputSelection = { mode: 'date', from: SPAN.day, to: SPAN.to, typed: '', chip: '', kind: 'range', day: SPAN.day, rangeFrom: SPAN.day, rangeTo: SPAN.to }
+  const targetsOf = async (made: Made, selection = PICK) => {
+    const ask = ++made.asks
+    await tell(made, { type: 'memoView', ask, selection })
+    const answer = made.posts.filter((m) => m.type === 'memoView' && m.ask === ask).at(-1)
+    if (answer?.type !== 'memoView' || !answer.ok) throw new Error('memoView 답이 없다')
+    return answer.view.targets
+  }
+  const spanReady = (options: Options = {}, period = WIDE) => ready({ ...options, period })
+  /** 그 기간에서 고른 사람만 남기고 나머지는 완료로 둔 PC */
+  async function spanWith(pick: (dates: { key: string; date: string }[]) => string[], options: Options = {}) {
+    const rows = (await targetsOf(await spanReady())).batch.map(({ key, date }) => ({ key, date }))
+    const keys = pick(rows)
+    const done = Object.fromEntries(rows.filter(({ key }) => !keys.includes(key)).map(({ key }) => [key, true as const]))
+    return { made: await spanReady({ ...options, store: { done } }), keys }
+  }
+  /** 날마다 한 사람씩 */
+  const oneADay = (rows: { key: string; date: string }[]) => rows.filter((row, i) => row.date !== rows[i - 1]?.date).map(({ key }) => key)
+  const spanList = async (made: Made) => {
+    const say = await pcSays(made, { k: 'list', ...SPAN })
+    if (!('k' in say) || say.k !== 'list') throw new Error(`목록이 아니다: ${JSON.stringify(say)}`)
+    return say
+  }
+  const spanApprove = (items: readonly Pick<PhoneItem, 'id' | 'c'>[]) => ({ ...approve(items), ...SPAN })
+  async function press(made: Made, selection = PICK) {
+    const run = ++made.runs
+    await tell(made, { type: 'buildInputBatch', run, what: 'selection', selection, phone: LINK })
+    return made.posts.find((m) => m.type === 'inputStart' && m.run === run)
+  }
+
+  it('AC-19120.3 AC-19120.4 [비트에 입력]의 기간 고르기가 보낼 줄 그대로를 날짜 차례로 보내고, 글에 기간이 실린다', async () => {
+    const { made, keys } = await spanWith(oneADay)
+    const list = await spanList(made)
+    expect(list).toMatchObject(SPAN)
+    expect(new Set(list.items.map((item) => item.date)).size).toBeGreaterThan(2)
+    expect(list.items.map((item) => item.id)).toEqual(await Promise.all(keys.map(itemId)))
+    expect(list.counts.go).toBe(keys.length)
+    expect(list.items.map((item) => item.date)).toEqual(list.items.map((item) => item.date).sort())
+    // 하루 목록에는 to가 없다
+    expect('to' in (await listOf(made))).toBe(false)
+  })
+
+  it('AC-19120.4 특정내역 · 상병만 넣는 사람도 제 날짜 자리에 온다', async () => {
+    const { made } = await spanWith(oneADay, { extras: true })
+    const early = (await targetsOf(made)).left.find((group) => group.reason === 'done')!.rows.find((row) => row.date < DAY)!
+    await tell(made, { type: 'dxPick', visitKey: early.key, code: 'M5456', on: true })
+    const { items } = await spanList(made)
+    expect(items.find((item) => item.only)?.id).toBe(await itemId(early.key))
+    expect(items.map((item) => item.date)).toEqual(items.map((item) => item.date).sort())
+  })
+
+  it('AC-19120.3 기간의 한쪽이라도 불러온 기간 밖이면 목록을 만들지 않는다', async () => {
+    const made = await spanReady({}, { from: SPAN.day, to: '2026-10-19' })
+    expect(await pcSays(made, { k: 'list', ...SPAN })).toEqual({ code: 'E-CLAIM-PARTIAL' })
+  })
+
+  it('AC-19120.3 화면에는 날짜 · 종류 · 수만 돌려주고 기간이 함께 온다', async () => {
+    const made = await ready()
+    expect(await phoneSays(made, { k: 'list', ...SPAN })).toMatchObject({ cmd: { k: 'list', ...SPAN } })
+    expect(await phoneSays(made, spanApprove([{ id: 'a'.repeat(64), c: 'b'.repeat(64) }]))).toMatchObject({ cmd: { k: 'input', ...SPAN, count: 1 } })
+  })
+
+  it('AC-19120.5 기간 안 다른 날의 사람도 고치고, 답에 같은 기간이 실린다. 하루 목록이면 다른 날 사람은 고치지 않는다', async () => {
+    const { made, keys } = await spanWith(oneADay)
+    const { items } = await spanList(made)
+    const late = items.at(-1)!
+    expect(late.date).not.toBe(SPAN.day)
+    expect(await phoneEdit(made, { k: 'edit', ...SPAN, id: late.id, memo: '폰에서 고친 글' })).toMatchObject({ cmd: { k: 'edit', ...SPAN, ok: true } })
+    expect((await targetsOf(made)).batch.find((row) => row.key === keys.at(-1))?.text).toBe('폰에서 고친 글')
+    expect(await phoneSays(made, { k: 'edit', day: SPAN.day, id: late.id, memo: '또 고친 글' })).toMatchObject({ cmd: { k: 'edit', ok: false, code: 'E-PHONE-GONE' } })
+    // 기간의 끝이 불러온 기간 밖이면 새 목록을 못 보내므로 저장하지 않는다
+    await tell(made, { type: 'check', check: 2, load: 1, visible: { from: SPAN.day, to: '2026-10-19' }, settings: SETTINGS })
+    expect(await phoneSays(made, { k: 'edit', ...SPAN, id: items[0].id, memo: '또 고친 글' })).toMatchObject({ cmd: { k: 'edit', ...SPAN, ok: false, code: 'E-PHONE-GONE' } })
+  })
+
+  it('AC-19120.5 승인한 기간의 여러 날 사람을 5명씩 넣고, 그새 PC에서 바뀐 사람은 어느 날이든 까닭을 남긴다', async () => {
+    const { made, keys } = await spanWith((rows) => [...oneADay(rows), ...rows.filter(({ date }) => date === DAY).slice(1, 4).map(({ key }) => key)])
+    expect(keys.length).toBeGreaterThan(6)
+    const { items } = await spanList(made)
+    await phoneSays(made, spanApprove(items))
+    await tell(made, { type: 'editMemo', visitKey: keys[0], text: '' })
+    expect(await press(made)).toMatchObject({ ok: true, count: keys.length - 1 })
+    const [one] = inputs(made)
+    await answer(made, one.ticket, doneOf(one.payload.items))
+    const two = inputs(made)[1]
+    await answer(made, two.ticket, doneOf(two.payload.items))
+    const sent = [...one.payload.items, ...two.payload.items]
+    expect(sent).toHaveLength(keys.length - 1)
+    expect(new Set(sent.map((item) => item.date)).size).toBeGreaterThan(2)
+    expect(lastDone(made)).toMatchObject({ status: 'finished', entered: keys.length - 1 })
+    expect(await pcSays(made, { k: 'done' })).toMatchObject({ lines: [{ id: await itemId(keys[0]), reason: '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요' }] })
+  })
+
+  it.each([
+    ['하루 고르기', SELECT],
+    ['끝이 다른 기간', { ...PICK, to: '2026-10-19', rangeTo: '2026-10-19' }],
+    ['시작이 다른 기간', { ...PICK, from: '2026-10-06', day: '2026-10-06', rangeFrom: '2026-10-06' }],
+  ] as [string, InputSelection][])('AC-19120.5 승인한 기간과 넣으려는 고르기가 다르면(%s) E-PHONE-SIGN이다', async (_, selection) => {
+    const { made } = await spanWith(oneADay)
+    await phoneSays(made, spanApprove((await spanList(made)).items))
+    expect(await press(made, selection)).toMatchObject({ ok: false, code: 'E-PHONE-SIGN' })
+    expect(inputs(made)).toHaveLength(0)
+  })
+
+  it('AC-19120.5 하루 승인으로 기간을 넣지 않는다', async () => {
+    const { made } = await spanWith(oneADay)
+    await phoneSays(made, approve((await listOf(made)).items))
+    expect(await press(made)).toMatchObject({ ok: false, code: 'E-PHONE-SIGN' })
+  })
+
+  it('AC-19120.3 메모와 특정내역 · 상병만 넣는 사람을 더해 500명을 넘으면 잘라 보내지 않고 E-PHONE-TOO-BIG', async () => {
+    const extra = 501
+    const clone = (data: MonthData) => {
+      const s83 = data.s83.filter((r) => r['내원번호'] === 'm01')
+      const s47 = data.s47.filter((r) => r['차트번호'] === '900001' && r['처방일자'] === '20261012')
+      for (let i = 1; i <= extra; i++) {
+        const chart = String(800000 + i)
+        const date = i % 2 ? '20261008' : '20261012'
+        for (const r of s83) data.s83.push({ ...r, 내원번호: `z${i}`, 차트번호: chart, 환자명: `복제환자${i}`, 기록날짜: date })
+        for (const r of s47) data.s47.push({ ...r, 차트번호: chart, 처방일자: date })
+      }
+    }
+    // 복제한 사람은 모두 메모가 들어갔고 상병만 남았다
+    const done = Object.fromEntries(Array.from({ length: extra }, (_, i) => [`z${i + 1}`, true as const]))
+    const drafts = Object.fromEntries(Array.from({ length: extra }, (_, i) => [dxKey(`z${i + 1}`), 'M5456']))
+    const made = await spanReady({ month: clone, extras: true, store: { done, drafts } })
+    expect((await targetsOf(made)).extras?.only.length).toBeGreaterThan(0)
+    expect(await pcSays(made, { k: 'list', ...SPAN })).toEqual({ code: 'E-PHONE-TOO-BIG' })
   })
 })

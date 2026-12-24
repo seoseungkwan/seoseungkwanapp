@@ -29,9 +29,9 @@ describe('AC-19107.6 폰 목록 한 사람', () => {
     expect(item.name).toBe('김민수')
   })
 
-  it('AC-19107.2 처방내역은 짧은 이름(없으면 이름) · 수량 · 급여로, 상병은 코드 · 이름 · 주부로, 메모 · 날짜 · 차트 줄과 함께 싣는다', async () => {
+  it('AC-19107.2 AC-19121.8 처방내역은 코드 · 짧은 이름(없으면 이름) · 수량 · 급여로, 상병은 코드 · 이름 · 주부로, 메모 · 날짜 · 차트 줄과 함께 싣는다', async () => {
     const [item] = await phoneItems([ROW])
-    expect(item).toMatchObject({ rx: [{ name: '충격파', qty: 1, benefit: false }, { name: '표층열치료', qty: null, benefit: true }], dx: ROW.dx, memo: ROW.send.memo, date: '2026-12-22', chart: ROW.chart, only: false, today: false, manual: false })
+    expect(item).toMatchObject({ rx: [{ code: 'SZ084', name: '충격파', qty: 1, benefit: false }, { code: 'MM010', name: '표층열치료', qty: null, benefit: true }], dx: ROW.dx, memo: ROW.send.memo, date: '2026-12-22', chart: ROW.chart, only: false, today: false, manual: false })
     expect(item.extra).toEqual(ROW.extra)
   })
 
@@ -65,7 +65,7 @@ describe('AC-19107.2 긴 글 자르기', () => {
     const long: PhoneSource = {
       ...ROW,
       name: '가'.repeat(60),
-      rx: Array.from({ length: 400 }, (_, i) => ({ kind: 'proc' as const, code: `C${i}`, name: 'r'.repeat(300), short: '', qty: 1, benefit: true })),
+      rx: Array.from({ length: 400 }, () => ({ kind: 'proc' as const, code: 'C'.repeat(30), name: 'r'.repeat(300), short: '', qty: 1, benefit: true })),
       dx: Array.from({ length: 150 }, () => ({ c: 'M'.repeat(40), n: 'd'.repeat(300), m: false as const })),
       send: { ...ROW.send, replaces: 'q'.repeat(5000) },
       warns: Array.from({ length: 60 }, (_, i) => `경고${i} ${'x'.repeat(600)}`),
@@ -77,6 +77,7 @@ describe('AC-19107.2 긴 글 자르기', () => {
     expect(item.chart).toHaveLength(200)
     expect(item.chart[0].text.length).toBeLessThanOrEqual(4000)
     expect(item.rx).toHaveLength(200)
+    expect(item.rx[0].code!.length).toBeLessThanOrEqual(20)
     expect(item.dx).toHaveLength(100)
     expect(item.old!.text.length).toBeLessThanOrEqual(4000)
     expect(item.warns).toHaveLength(50)

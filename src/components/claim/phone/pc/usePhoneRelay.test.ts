@@ -187,7 +187,9 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
   const clock = { now: NOW }
   let msgId = 100
   const state = { busy: false, fresh: true, loads: true, has: true }
-  const load = vi.fn<(day: string) => Promise<boolean>>(async () => state.loads)
+  const load = vi.fn<(day: string, to?: string) => Promise<boolean>>(async () => state.loads)
+  /** 불러온 기간에 있는지 물은 날 */
+  const has = vi.fn<(day: string, to?: string) => boolean>(() => state.has)
   const deps: RelayDeps = {
     keys,
     server: server as unknown as RelayDeps['server'],
@@ -200,7 +202,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     },
     busy: () => state.busy,
     reading: () => false,
-    has: () => state.has,
+    has,
     load,
     fresh: vi.fn(async () => state.fresh),
     prepare: vi.fn(),
@@ -222,6 +224,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     ticks,
     state,
     load,
+    has,
     views,
     opened,
     sealedWhat,
@@ -547,7 +550,7 @@ describe('AC-19112.5 · AC-19107.1 폰 글 이어 주기', () => {
     const h = await setup({ paired: true })
     await h.relay.start()
     await h.phoneSays({ k: 'list', day: '2026-12-22' })
-    expect(h.load).toHaveBeenCalledWith('2026-12-22')
+    expect(h.load).toHaveBeenCalledWith('2026-12-22', undefined)
     expect(h.load).toHaveBeenCalledTimes(1)
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'list', day: '2026-12-22' })
     expect(h.server.send).toHaveBeenLastCalledWith(LINK, 'pc', SEALED)
@@ -1065,7 +1068,7 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
       return true
     })
     await h.phoneSays({ k: 'edit', day: DAY, ok: false, code: 'E-PHONE-GONE' })
-    expect(h.load.mock.calls).toEqual([[DAY]])
+    expect(h.load.mock.calls).toEqual([[DAY, undefined]])
     expect(opens()).toBe(2)
     expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }])
   })
@@ -1091,7 +1094,7 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
     const h = await both()
     h.state.has = false
     await h.phoneSays({ k: 'input', day: DAY, count: 2 })
-    expect(h.load).toHaveBeenCalledWith(DAY)
+    expect(h.load).toHaveBeenCalledWith(DAY, undefined)
     expect(h.inputs).toHaveLength(1)
 
     const auto = await both()
@@ -1153,11 +1156,11 @@ describe('REQ-19118 폰 · 태블릿 함께', () => {
     h.load.mockImplementationOnce(() => new Promise<boolean>((resolve) => (release = resolve)))
     await h.phoneSays({ k: 'list', day: DAY })
     await h.tabSays({ k: 'list', day: '2026-12-21' })
-    expect(h.load.mock.calls).toEqual([[DAY]])
+    expect(h.load.mock.calls).toEqual([[DAY, undefined]])
     expect(h.sentTo).toEqual([])
     release(true)
     await flush()
-    expect(h.load.mock.calls).toEqual([[DAY], ['2026-12-21']])
+    expect(h.load.mock.calls).toEqual([[DAY, undefined], ['2026-12-21', undefined]])
     expect(h.sealedWhat).toEqual([{ k: 'list', day: DAY }, { k: 'list', day: '2026-12-21' }])
     expect(h.sentTo).toEqual([[LINK, 'list'], [TAB, 'list']])
   })
@@ -1430,5 +1433,46 @@ describe('REQ-19119 기다림 줄이기', () => {
     h.setPolled({ otherSeen: new Date(from + 31_000).toISOString() })
     await h.ticks.fire()
     expect(drawn).not.toHaveBeenCalled()
+  })
+})
+
+describe('REQ-19120 기간 목록', () => {
+  const SPAN = { day: '2026-12-14', to: '2026-12-19' }
+  async function paired() {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await flush()
+    return h
+  }
+
+  it('AC-19120.3 기간을 부르면 그 기간을 비트에서 다시 읽고 그 기간의 목록을 잠가 보낸다', async () => {
+    const h = await paired()
+    await h.phoneSays({ k: 'list', ...SPAN })
+    expect(h.load.mock.calls).toEqual([[SPAN.day, SPAN.to]])
+    expect(h.sealedWhat).toEqual([{ k: 'list', ...SPAN }])
+  })
+
+  it('AC-19120.5 기간 목록에서 고치면 새 목록도 같은 기간이다. 그 기간이 불러온 기간에 없으면 다시 읽고 같은 글을 한 번 더 연다', async () => {
+    const h = await paired()
+    await h.phoneSays({ k: 'edit', ...SPAN, ok: true })
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.sealedWhat).toEqual([{ k: 'list', ...SPAN }])
+    h.state.has = false
+    h.load.mockImplementationOnce(async () => {
+      h.opened.push({ k: 'edit', ...SPAN, ok: true })
+      return true
+    })
+    await h.phoneSays({ k: 'edit', ...SPAN, ok: false, code: 'E-PHONE-GONE' })
+    expect(h.has).toHaveBeenLastCalledWith(SPAN.day, SPAN.to)
+    expect(h.load.mock.calls).toEqual([[SPAN.day, SPAN.to]])
+    expect(h.sealedWhat).toEqual([{ k: 'list', ...SPAN }, { k: 'list', ...SPAN }])
+  })
+
+  it('AC-19120.5 기간 넣기는 그 기간 고르기로 시키고, PC 카드에 그 기간이 있다', async () => {
+    const h = await paired()
+    await h.phoneSays({ k: 'input', ...SPAN, count: 12 })
+    expect(h.has).toHaveBeenLastCalledWith(SPAN.day, SPAN.to)
+    expect(h.inputs[0].selection).toEqual({ mode: 'date', kind: 'range', day: SPAN.day, from: SPAN.day, to: SPAN.to, rangeFrom: SPAN.day, rangeTo: SPAN.to, typed: '', chip: '' })
+    expect(last(h)).toMatchObject({ run: { ...SPAN, done: 0, total: 12 } })
   })
 })

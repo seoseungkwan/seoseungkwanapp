@@ -7,7 +7,7 @@ import { reasonKind } from '@/lib/precheck/inputTargets'
 import { personalTest } from '@/lib/precheck/memo/learn'
 import { pairOf, type HashItem } from '@/lib/phoneMemo/crypto'
 import type { PhoneSource } from '@/lib/phoneMemo/list'
-import type { ExtraResult, InputResultLine, InputSelection } from '@/types/precheck'
+import type { ExtraResult, InputResultLine } from '@/types/precheck'
 
 /** 폰에서 본 뒤 PC에서 바뀐 사람의 결과 까닭(design.md 10절) */
 export const PHONE_CHANGED = '폰에서 본 뒤 PC에서 바뀌어 넣지 않았어요'
@@ -64,9 +64,6 @@ export function phoneReason(line: Pick<InputResultLine, 'result' | 'reason' | 'e
   const text = [base, ...issues].filter((part) => part !== '').join(' · ')
   return text.length > MAX_REASON ? text.slice(0, MAX_REASON) : text
 }
-
-/** 그날 하루 고르기: 지금 [비트에 입력]의 날짜 고르기와 같다 */
-export const daySelection = (day: string): InputSelection => ({ mode: 'date', from: day, to: day, typed: '', chip: '', kind: 'day', day, rangeFrom: day, rangeTo: day })
 
 type SendItem = { visitKey: string; memo?: string; replaces?: string; appends?: string; notes?: readonly { code: string; text: string; ifEmpty?: true }[]; dx?: readonly string[]; extraOnly?: true }
 

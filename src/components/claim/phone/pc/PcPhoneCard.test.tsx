@@ -134,6 +134,11 @@ describe('AC-19109.5 · AC-19111.1 폰에서 넣는 중', () => {
     expect(onStop).toHaveBeenCalledTimes(1)
   })
 
+  it('AC-19109.5 AC-19120.5 기간으로 부른 것을 넣는 중이면 그 기간을 보인다', () => {
+    draw({ ...ON, run: { day: '2026-12-14', to: '2026-12-19', done: 5, total: 14, stopping: false } })
+    expect(screen.getByText('폰에서 누른 12월 14일 ~ 19일 메모 14명을 넣고 있어요.')).toBeTruthy()
+  })
+
   it('AC-19111.1 멈추는 중이면 [멈추기] 자리에 "멈추는 중…"(눌리지 않음)', async () => {
     const { onStop } = draw({ ...ON, run: { day: '2026-12-22', done: 5, total: 14, stopping: true } })
     const button = screen.getByRole('button', { name: '멈추는 중…' }) as HTMLButtonElement

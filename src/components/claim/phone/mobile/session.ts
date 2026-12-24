@@ -6,7 +6,8 @@ import { checkPair, checkReveal, endPair, joinPhone, type PhoneJoin } from '@/li
 import { AWAY_MS, createPoller, isAway, phoneEvery, POLL_MS } from '@/lib/phoneLink/poll'
 import { createPhoneServer, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { ErrorCode } from '@/types/errors'
-import type { PcSay, PhoneAsk, PhoneItem } from '@/types/phoneMemo'
+import { sameSpan, spanOf } from '@/lib/phoneMemo/span'
+import type { PcSay, PhoneAsk, PhoneItem, PhoneSpan } from '@/types/phoneMemo'
 import { createPhoneClient, PhoneWorkerError, type ApproveInput, type PhoneClient } from '@/workers/phoneClient'
 import { createTicker, type TickSource } from '@/workers/tickClient'
 
@@ -24,7 +25,8 @@ type Say<K extends PcSay['k']> = Extract<PcSay, { k: K }>
 type Page =
   | { kind: 'start' }
   | { kind: 'pair'; code: string }
-  | { kind: 'home'; emptyDay?: string }
+  /** empty = 부른 날(기간)에 넣을 메모가 없었다 */
+  | { kind: 'home'; empty?: PhoneSpan }
   | { kind: 'away' }
   | { kind: 'list'; list: Say<'list'>; id: number }
   | { kind: 'run'; run: Say<'run'>; name?: string }
@@ -52,7 +54,7 @@ export function isOn(choices: PhoneView['choices'], item: PhoneItem) {
   return choice !== null && (item.on || seenOf(item) === choice)
 }
 
-type Request = Extract<PhoneAsk, { k: 'ask' | 'list' | 'edit' | 'stop' }> | { k: 'input'; day: string; items: ApproveInput['items'] }
+type Request = Extract<PhoneAsk, { k: 'ask' | 'list' | 'edit' | 'stop' }> | ({ k: 'input'; items: ApproveInput['items'] } & PhoneSpan)
 const ask = { k: 'ask', q: 'state' } as const
 const pairLimit = 5 * 60_000
 /** 보낸 요청(상태 · 목록 · 고치기 · 넣기)의 답을 기다리는 한도: 넘으면 PC가 살아 있어도 ⑧ 'PC 답 없음'으로 간다(멈추기는 묶음 끝까지 걸릴 수 있어 뺀다) */
@@ -85,7 +87,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let joining: PhoneJoin | null = null
   let current: PhoneOn | null = null
   let names = new Map<string, string>()
-  let requestedDay: string | null = null
+  let requested: PhoneSpan | null = null
   let firstAsk: number | null = null
   let lastSeen: string | null = null
   let resume: Say<'run'> | null = null
@@ -109,6 +111,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   let batch: string[] = []
   /** 고치는 중 · 확인 창(AC-19116.3) */
   let held = false
+  /** 처방코드로 거르는 중(AC-19121.6). 고치는 중과 따로 두어 서로를 풀지 않는다 */
+  let filtering = false
+  /** 거르는 동안 자동 승인이 보내지 않고 미룬 목록이 있다 */
+  let owed = false
   /** 고치는 중인 글(화면이 알린다, 고치지 않으면 null). 고치는 중에는 연락이 끊겨도 목록과 쓰던 글을 두고 ⑧로 가지 않는다(AC-19117.6) */
   let draft: string | null = null
   /** 고치는 중에 끊겨 E-PHONE-AWAY를 보이고 있다: 연락이 돌아오면 지운다 */
@@ -132,6 +138,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   function update(change: Partial<PhoneView>) {
     if (closed) return
     view = { ...view, ...change }
+    if (view.page.kind !== 'list') filtering = owed = false
     show(view)
     poller.setInterval(phoneEvery(view))
   }
@@ -140,7 +147,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     poller.stop()
     current = null
     joining = null
-    requestedDay = null
+    requested = null
     lastSeen = null
     firstAsk = null
     names.clear()
@@ -153,6 +160,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     autoSent.clear()
     batch = []
     held = false
+    filtering = false
+    owed = false
     draft = null
     lost = false
     settle()
@@ -169,7 +178,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     const institution = view.info?.institution ?? ''
     if (request.k === 'input' && !institution) return
     const byAuto = request.k === 'input' && view.auto
-    if (request.k === 'list' || request.k === 'edit') requestedDay = request.day
+    if (request.k === 'list' || request.k === 'edit') requested = spanOf(request)
     if (request.k === 'input') {
       ended = false
       batch = view.auto ? request.items.map(({ id, c }) => `${id}:${c}`) : []
@@ -189,7 +198,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     update({ waiting, error: null })
     try {
       const sealed = request.k === 'input'
-        ? await client.approve({ key, sign, link, institution, day: request.day, items: request.items })
+        ? await client.approve({ key, sign, link, institution, ...spanOf(request), items: request.items })
         : await client.seal(key, link, request)
       if (current !== record || closed) return
       if (byAuto && !view.auto) {
@@ -252,9 +261,13 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     autoCheck()
   }
 
-  /** 보고 있는 목록에서 처음 켜져 나온(경고 없는) 사람 가운데 손으로 끄지 않았고 아직 보내지 않은 사람을 확인 창 없이 보낸다 */
+  /** 보고 있는 목록에서 처음 켜져 나온(경고 없는) 사람 가운데 손으로 끄지 않았고 아직 보내지 않은 사람을 확인 창 없이 보낸다. 기간 목록은 보고 직접 누른다(AC-19120.6) */
   function autoSend() {
-    if (!view.auto || view.waiting || view.page.kind !== 'list') return
+    if (!view.auto || view.waiting || view.page.kind !== 'list' || view.page.list.to) return
+    if (filtering) {
+      owed = true
+      return
+    }
     const { day, items } = view.page.list
     const chosen = items.filter((item) => item.on && isOn(view.choices, item) && !autoSent.has(`${item.id}:${item.c}`))
     if (chosen.length) void send({ k: 'input', day, items: chosen.map(({ id, c }) => ({ id, c })) })
@@ -262,7 +275,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
 
   /** 오늘 목록을 저절로 부를 때인가(묻기마다 본다) */
   function autoCheck() {
-    if (!view.auto || view.waiting || held || document.visibilityState === 'hidden') return
+    if (!view.auto || view.waiting || held || filtering || document.visibilityState === 'hidden') return
     const { page, info } = view
     const time = now()
     const today = todayInKorea(new Date(time))
@@ -271,7 +284,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       if (time - statedAt >= AUTO_MS) void send(ask)
     }
     if (page.kind === 'away') return stalled ? askAgain() : undefined
-    if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today)) return
+    if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today && !page.list.to)) return
     if (!info?.ready || !info.period || today < info.period.from || today > info.period.to) return askAgain()
     if (checkedAt !== null && time - checkedAt < AUTO_MS) return
     checkedAt = time
@@ -312,7 +325,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       return
     }
     /** ⑧에서 늦게 온 그 목록: 버리지 않고 보인다 */
-    const late = view.page.kind === 'away' && stalled && say.k === 'list' && say.day === requestedDay
+    const late = view.page.kind === 'away' && stalled && say.k === 'list' && requested !== null && sameSpan(say, requested)
     if (view.page.kind === 'away') {
       if (!stalled) return
       // 늦게라도 PC가 답했다: 넣기의 진행 · 끝이면 그 화면으로, 상태면 ③으로, 그 밖이면 ③에서 다시 묻는다
@@ -346,12 +359,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         autoCheck()
         break
       case 'list': {
-        if (say.day !== requestedDay || (!late && !lateSave && view.waiting !== 'list' && view.waiting !== 'edit')) return
-        requestedDay = null
+        if (!requested || !sameSpan(say, requested) || (!late && !lateSave && view.waiting !== 'list' && view.waiting !== 'edit')) return
+        requested = null
         settle()
         names = new Map(say.items.map((item) => [item.id, item.name]))
         // 빈 목록에서도 다른 날을 고를 수 있도록 날짜 칸에 안내를 남긴다.
-        const page: Page = say.items.length ? { kind: 'list', list: say, id } : { kind: 'home', emptyDay: say.day }
+        const page: Page = say.items.length ? { kind: 'list', list: say, id } : { kind: 'home', empty: spanOf(say) }
         update({ page, waiting: null, error: null })
         autoSend()
         break
@@ -603,6 +616,13 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     hold(on: boolean, text: string | null = null) {
       held = on
       draft = text
+    },
+    /** 처방코드로 거르는 동안은 저절로 부르거나 넣지 않는다. 풀면 미룬 목록을 넣는다(AC-19121.6) */
+    filter(on: boolean) {
+      filtering = on
+      if (on || !owed) return
+      owed = false
+      autoSend()
     },
     /** 고치기를 그만뒀다([취소] · [되돌리기]) */
     giveUp() {

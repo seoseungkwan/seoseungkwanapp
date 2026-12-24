@@ -1,15 +1,19 @@
 'use client'
 
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
-import { addDays, todayInKorea, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { awayMinutes } from '@/lib/phoneLink/poll'
+import { pickByCode } from '@/lib/phoneMemo/codes'
 import { formatCode } from '@/lib/phoneMemo/crypto'
-import type { PhoneItem } from '@/types/phoneMemo'
-import { extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
+import { isListSpan } from '@/lib/phoneMemo/messages'
+import { sameSpan, spanOf } from '@/lib/phoneMemo/span'
+import type { PhoneItem, PhoneSpan } from '@/types/phoneMemo'
+import { PhoneCodes } from '../../rows/PhoneCodes'
+import { DayLine, extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
 import { PhoneDetail, PhoneRow } from '../../rows/PhoneSplit'
-import { monthDay, phoneUi, shortDay } from './phoneUi'
+import { monthDay, phoneUi, shortDay, spanText, weekDay } from './phoneUi'
 import { createSession, isOn, type PhonePorts, type PhoneSession, type PhoneView } from './session'
 
 const ROUND = { borderRadius: '50%' } as const
@@ -118,12 +122,23 @@ function Home({ view, session }: Screen) {
   const yesterday = addDays(today, -1)
   const period = view.info?.period
   const inside = (date: string) => !!period && date >= period.from && date <= period.to
-  const emptyDay = view.page.kind === 'home' ? view.page.emptyDay : undefined
-  const [choice, setChoice] = useState<string | null>(emptyDay ?? null)
-  const [picking, setPicking] = useState(false)
+  const empty = view.page.kind === 'home' ? view.page.empty : undefined
+  const [choice, setChoice] = useState<string | null>(empty?.day ?? null)
+  /** 기간의 끝. 아직 고르지 않았으면 시작과 같다 */
+  const [end, setEnd] = useState<string | null>(empty?.to ?? null)
+  const [picking, setPicking] = useState<'day' | 'range' | null>(empty?.to ? 'range' : null)
   const day = choice ?? (inside(yesterday) || !period ? yesterday : inside(today) ? today : period.to)
+  const ranged = picking === 'range'
+  const to = end ?? day
+  // 시작과 끝이 같으면 하루로 부른다(AC-19120.2)
+  const span: PhoneSpan = ranged && to !== day ? { day, to } : { day }
+  const ready = inside(day) && (span.to === undefined || (inside(span.to) && isListSpan(day, span.to)))
   const loading = view.waiting === 'list'
   const chip = (active: boolean) => `${phoneUi.chip} ${active ? 'border-accent bg-accent-soft font-semibold text-accent-strong' : 'border-line-strong bg-surface text-ink'}`
+  const dateInput = (value: string, set: (value: string) => void, label?: string) => period && (
+    <input type="date" className={ds.input} aria-label={label} min={period.from} max={period.to}
+      value={value} disabled={loading} onChange={(event) => set(event.target.value)} />
+  )
 
   return (
     <>
@@ -137,34 +152,45 @@ function Home({ view, session }: Screen) {
       </div>
       <div className="flex flex-wrap gap-2">
         {[today, yesterday].map((date, i) => (
-          <button type="button" key={date} disabled={!inside(date) || loading} aria-pressed={date === day}
-            className={chip(date === day)} onClick={() => { setChoice(date); setPicking(false) }}>
+          <button type="button" key={date} disabled={!inside(date) || loading} aria-pressed={!ranged && date === day}
+            className={chip(!ranged && date === day)} onClick={() => { setChoice(date); setPicking(null) }}>
             {i === 0 ? '오늘' : '어제'} <small className="text-caption text-muted">{shortDay(date)}</small>
           </button>
         ))}
-        <button type="button" className={chip(picking)} aria-expanded={picking} disabled={!period || loading}
-          onClick={() => setPicking(!picking)}>날짜 고르기</button>
+        {([['day', '하루 고르기'], ['range', '기간 고르기']] as const).map(([kind, label]) => (
+          <button type="button" key={kind} className={chip(picking === kind)} aria-expanded={picking === kind} disabled={!period || loading}
+            onClick={() => { setPicking(picking === kind ? null : kind); setEnd(null) }}>{label}</button>
+        ))}
       </div>
-      {picking && period && (
-        <input type="date" className={ds.input} aria-label="날짜 고르기" min={period.from} max={period.to}
-          value={day} disabled={loading} onChange={(event) => setChoice(event.target.value)} />
+      {picking === 'day' && dateInput(day, setChoice, '하루 고르기')}
+      {ranged && (
+        <>
+          <div className="flex items-end gap-2">
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-small text-muted">시작{dateInput(day, setChoice)}</label>
+            <span className="pb-3 text-muted">~</span>
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-small text-muted">끝{dateInput(to, setEnd)}</label>
+          </div>
+          <p className={phoneUi.note}>기간으로 부르면 자동 승인이 켜져 있어도 저절로 넣지 않아요. 보고 나서 직접 눌러 주세요.</p>
+        </>
       )}
       <p className={phoneUi.note}>PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>
-      {!loading && emptyDay === day && <p role="status" className={phoneUi.note}>그날 넣을 메모가 없어요.</p>}
+      {!loading && empty && sameSpan(empty, span) && <p role="status" className={phoneUi.note}>{span.to ? '그 기간에 넣을 메모가 없어요.' : '그날 넣을 메모가 없어요.'}</p>}
       <div className={phoneUi.dock}>
         <AutoRow view={view} session={session} />
-        <button type="button" className={phoneUi.primary} disabled={!inside(day) || !view.info?.ready || !!view.waiting}
-          onClick={() => session.send({ k: 'list', day })}>{day && monthDay(day)} 메모 불러오기</button>
+        <button type="button" className={phoneUi.primary} disabled={!ready || !view.info?.ready || !!view.waiting}
+          onClick={() => session.send({ k: 'list', ...span })}>{day && span.to !== '' && spanText(span)} 메모 불러오기</button>
         <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
       </div>
     </>
   )
 }
 
-function Confirm({ center, day, institution, selected, onCancel, onConfirm }: {
+function Confirm({ center, span, rx, institution, selected, onCancel, onConfirm }: {
   /** 태블릿 두 칸: 아래에서 올라오는 판 대신 화면 가운데 창(AC-19117.5) */
   center: boolean
-  day: string
+  span: PhoneSpan
+  /** 처방코드로 거른 채면 그 코드와 이름 또는 적은 글(AC-19121.5) */
+  rx: string | null
   institution: string
   selected: PhoneItem[]
   onCancel(): void
@@ -187,7 +213,8 @@ function Confirm({ center, day, institution, selected, onCancel, onConfirm }: {
         {!center && <div className="mx-auto mb-1.5 h-1 w-10 rounded-float bg-line-strong" />}
         <h2 id="phone-confirm" className="text-title font-semibold">비트에 청구메모를 넣을까요?</h2>
         <div className={phoneUi.panel}>
-          <div className={row}><span className="text-muted">날짜</span><span>{monthDay(day)}({'월화수목금토일'[weekdayOf(day) - 1]})</span></div>
+          <div className={row}><span className="text-muted">날짜</span><span>{weekDay(span.day)}{span.to && ` ~ ${weekDay(span.to)}`}</span></div>
+          {rx && <div className={row}><span className="shrink-0 text-muted">처방코드</span><span className="min-w-0 text-right break-words">{rx}</span></div>}
           <div className={row}><span className="text-muted">사람</span><span>{selected.length}명</span></div>
           {swaps > 0 && <div className={row}><span className="text-muted">비트 메모 바꿈</span><span>{swaps}명</span></div>}
           {warned > 0 && <div className={row}><span className="text-muted">규칙 경고</span><span>{warned}명</span></div>}
@@ -238,17 +265,28 @@ function useSplit(held: boolean) {
 }
 
 function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['page'], { kind: 'list' }> }) {
-  const { items, counts, day } = page.list
+  const { items, counts } = page.list
+  const span = spanOf(page.list)
   const [edit, setEdit] = useState<{ listId: number; id: string } | null>(null)
   /** 태블릿 오른쪽에 보이는 사람. 새 목록에서도 이어지고, 없으면 첫 사람이다 */
   const [picked, setPicked] = useState<string | null>(null)
+  /** [앞 분] · [다음 분]으로 마지막에 넘겨 온 사람 */
+  const [stepped, setStepped] = useState<string | null>(null)
   /** 저장하지 않은 고친 글. 같은 글인지만 본다 */
   const [draft, setDraft] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
+  /** 처방코드로 거르기(REQ-19121): 적은 글과 누른 칩 */
+  const [filter, setFilter] = useState<{ listId: number; typed: string; code: string | null }>({ listId: page.id, typed: '', code: null })
+  const found = pickByCode(items, filter)
+  // 새 목록에 그 처방이 있는 사람이 없어졌으면 푼다(AC-19121.7). 사람이 적어서 아무도 없는 것은 그대로 둔다
+  if (filter.listId !== page.id) setFilter(found.shown.length ? { ...filter, listId: page.id } : { listId: page.id, typed: '', code: null })
+  const { shown, on: filtering } = found
   const institution = view.info?.institution
   const editing = edit?.listId === page.id ? items.find((item) => item.id === edit.id) : null
   const selected = items.filter((item) => isOn(view.choices, item))
-  const all = selected.length === items.length
+  /** 넣을 사람: 보이는 사람 가운데 켜진 사람(AC-19121.4) */
+  const going = shown.filter((item) => isOn(view.choices, item))
+  const all = shown.length > 0 && going.length === shown.length
   const dirty = draft !== null
   // 폰 고치기는 열려만 있어도 고치는 중이다
   const text = draft ?? (editing ? '' : null)
@@ -258,31 +296,44 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
     session.hold(held, text)
     return () => session.hold(false)
   }, [session, held, text])
+  useEffect(() => session.filter(filtering), [session, filtering])
   // 두 칸은 위에 붙는 묶음 바로 아래를 꽉 채운다: 목록이 오면 그 자리로 한 번 민다(design.md 3차)
   const panes = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (split) panes.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
   }, [split])
-  const insert = () => void session.send({ k: 'input', day, items: selected.map(({ id, c }) => ({ id, c })) })
+  const insert = () => void session.send({ k: 'input', ...span, items: going.map(({ id, c }) => ({ id, c })) })
 
   if (editing) {
     return <PhoneEdit item={editing} saving={view.waiting === 'edit'} onDraft={setDraft}
       onCancel={() => { setEdit(null); session.giveUp() }}
-      onSave={(changes) => session.send({ k: 'edit', day, id: editing.id, ...changes })} />
+      onSave={(changes) => session.send({ k: 'edit', ...span, id: editing.id, ...changes })} />
   }
 
-  const title = <>{monthDay(day)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></>
+  const title = <>{spanText(span)} · 넣을 메모 <em className="text-accent-strong not-italic">{counts.go}명</em></>
   const summary = <Summary count={selected.length} check={counts.check} done={counts.done} swaps={selected.filter(swapsMemo).length} />
   const allButton = (look: string) => (
-    <button type="button" className={`${phoneUi.secondary} shrink-0 ${look}`} disabled={!!view.waiting}
-      onClick={() => session.toggleAll(items, !all)}>{all ? '모두 끄기' : '모두 켜기'}</button>
+    <button type="button" className={`${phoneUi.secondary} shrink-0 ${look}`} disabled={!shown.length || !!view.waiting}
+      onClick={() => session.toggleAll(shown, !all)}>{all ? '모두 끄기' : '모두 켜기'}</button>
   )
   const insertButton = (
-    <button type="button" className={phoneUi.primary} disabled={!selected.length || !institution || !!view.waiting}
-      onClick={() => view.auto ? insert() : setConfirm(true)}>{selected.length}명 비트에 넣기</button>
+    <button type="button" className={phoneUi.primary} disabled={!going.length || !institution || !!view.waiting}
+      onClick={() => view.auto && !filtering && !span.to ? insert() : setConfirm(true)}>{filtering && `${found.picked?.code ?? filter.typed.trim()} `}{going.length}명 비트에 넣기</button>
   )
+  const codes = items.some((item) => item.rx.length > 0) && (
+    <PhoneCodes wide={split} total={items.length} typed={filter.typed} found={found}
+      onType={(typed) => setFilter({ listId: page.id, typed, code: null })} onCode={(code) => setFilter({ ...filter, code })} />
+  )
+  const others = (look: string) => filtering && <p className={`${phoneUi.note} ${look}`}>다른 처방 {selected.length - going.length}명은 넣지 않아요. 켜고 끈 것은 그대로 남아요.</p>
+  /** 보이는 사람들. 기간 목록이면 날이 바뀌는 자리에 날 줄을 둔다(AC-19120.4) */
+  const people = (line: (date: string, count: number) => ReactNode, person: (item: PhoneItem) => ReactNode) => shown.map((item, i) => (
+    <Fragment key={item.id}>
+      {span.to && item.date !== shown[i - 1]?.date && line(item.date, shown.filter(({ date }) => date === item.date).length)}
+      {person(item)}
+    </Fragment>
+  ))
   const sheet = confirm && institution && (
-    <Confirm center={split} day={day} institution={institution} selected={selected} onCancel={() => setConfirm(false)}
+    <Confirm center={split} span={span} rx={filtering ? (found.picked ? `${found.picked.code} ${found.picked.name}` : filter.typed.trim()) : null} institution={institution} selected={going} onCancel={() => setConfirm(false)}
       onConfirm={() => {
         setConfirm(false)
         insert()
@@ -290,11 +341,12 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   )
 
   if (split) {
-    const at = Math.max(0, items.findIndex((item) => item.id === picked))
-    const shown = items[at]
+    const at = Math.max(0, shown.findIndex((item) => item.id === picked))
+    /** 거르기에 아무도 없으면 없다 */
+    const person: PhoneItem | undefined = shown[at]
     // 누르지 않고 보이던 첫 사람도 고른 것이다: 새 목록의 차례가 바뀌어도 그 사람을 이어 보인다(AC-19117.4)
-    if (picked !== shown.id) setPicked(shown.id)
-    const go = (to: number) => items[to] && (() => setPicked(items[to].id))
+    if (person && picked !== person.id) setPicked(person.id)
+    const go = (to: number) => shown[to] && (() => { setPicked(shown[to].id); setStepped(shown[to].id) })
     return (
       <div ref={panes} data-split="" data-wide-page="" className="flex min-h-0 flex-1 flex-col overflow-clip rounded-card border border-line">
         <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[clamp(340px,31%,392px)_minmax(0,1fr)]">
@@ -307,21 +359,29 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
                 {allButton('w-auto! min-h-11!')}
               </div>
             </div>
-            <ul aria-label="넣을 메모" className="min-h-0 flex-1 list-none overflow-y-auto">
-              {items.map((item) => (
-                <PhoneRow key={item.id} item={item} on={isOn(view.choices, item)} selected={item === shown}
-                  onSelect={() => setPicked(item.id)} onToggle={() => session.toggle(item)} />
-              ))}
-            </ul>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {codes && <div className="border-b border-line p-3">{codes}</div>}
+              <ul aria-label="넣을 메모" className="list-none">
+                {people(
+                  (date, count) => <li className="border-b border-line px-3.5 pt-3 pb-1.5"><DayLine day={date} count={count} /></li>,
+                  (item) => (
+                    <PhoneRow item={item} on={isOn(view.choices, item)} selected={item === person} follow={item === person && item.id === stepped}
+                      onSelect={() => setPicked(item.id)} onToggle={() => session.toggle(item)} />
+                  ),
+                )}
+              </ul>
+            </div>
           </div>
           {/* 새 목록이 오면(저장 뒤 포함) 받은 글로 새로 그린다 */}
-          <PhoneDetail key={`${page.id}:${shown.id}`} item={shown} locked={!!view.waiting || confirm} saving={view.waiting === 'edit'}
-            onPrev={go(at - 1)} onNext={go(at + 1)} onDraft={setDraft} onReset={session.giveUp}
-            onSave={(changes) => session.send({ k: 'edit', day, id: shown.id, ...changes })} />
+          {person && (
+            <PhoneDetail key={`${page.id}:${person.id}`} item={person} locked={!!view.waiting || confirm} saving={view.waiting === 'edit'}
+              onPrev={go(at - 1)} onNext={go(at + 1)} onDraft={setDraft} onReset={session.giveUp}
+              onSave={(changes) => session.send({ k: 'edit', ...span, id: person.id, ...changes })} />
+          )}
         </div>
         {/* 고치는 중에는 붙이지 않는다: 잠긴 줄이 [저장] 줄을 가리지 않게 */}
         <div data-foot="" inert={held} className={`flex items-center gap-5 border-t border-line bg-canvas px-4 py-3 ${dirty ? 'opacity-40' : 'sticky bottom-0 z-10'}`}>
-          <div className="min-w-0 flex-1"><AutoRow wide view={view} session={session} /></div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5"><AutoRow wide view={view} session={session} />{others('')}</div>
           <div className="w-56 shrink-0 lg:w-72">{insertButton}</div>
         </div>
         {sheet}
@@ -334,14 +394,19 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
       <h1 className={phoneUi.heading}>{title}</h1>
       {summary}
       <div className="flex flex-col gap-3.5" inert={!!view.waiting || confirm}>
-        {items.map((item) => (
-          <PhoneCard key={item.id} item={item} on={isOn(view.choices, item)} onToggle={() => session.toggle(item)}
-            onEdit={() => setEdit({ listId: page.id, id: item.id })} />
-        ))}
+        {codes}
+        {people(
+          (date, count) => <DayLine day={date} count={count} />,
+          (item) => (
+            <PhoneCard item={item} on={isOn(view.choices, item)} onToggle={() => session.toggle(item)}
+              onEdit={() => setEdit({ listId: page.id, id: item.id })} />
+          ),
+        )}
       </div>
       <p className={phoneUi.note}>메모를 누르면 청구메모 · 특정내역 · 상병을 고칠 수 있어요.</p>
       <div className={`${phoneUi.dock} border-t border-line`}>
         <AutoRow view={view} session={session} />
+        {others('text-center')}
         <div className="flex gap-2">
           {allButton('max-w-30')}
           {insertButton}
@@ -359,7 +424,8 @@ function Content({ view, session }: Screen) {
     case 'pair': return <Pair code={page.code} session={session} />
     case 'home': return <Home view={view} session={session} />
     case 'away': return <Away view={view} session={session} />
-    case 'list': return <MemoList view={view} session={session} page={page} />
+    // 다른 날짜(기간)의 목록이면 거르기 · 고른 사람을 처음부터 둔다(AC-19121.7)
+    case 'list': return <MemoList key={`${page.list.day} ${page.list.to}`} view={view} session={session} page={page} />
     case 'run': {
       const { done, total } = page.run
       const stopping = view.waiting === 'stop'
