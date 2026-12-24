@@ -67,6 +67,14 @@
 - Tests: src/lib/precheck/extras.test.ts, src/lib/precheck/memo/noteText.test.ts, src/lib/storage/claimNoteCodes.test.ts, src/workers/precheck/extras.test.ts, src/components/claim/memo/NoteCodesPanel.test.tsx, src/components/claim/rows/ExtraBoxes.test.tsx, src/components/claim/memo/MemoPanel.extras.test.tsx
 - TDD: required
 
+## TASK-10: 비트 새 판의 특정내역 창(전 판과 함께)
+- Step: Phase 7
+- REQ: REQ-18507
+- AC: AC-18507.5, AC-18507.6, AC-18507.7
+- Files: helper/**, src/lib/bridge/**, src/lib/precheck/inputTargets.test.ts, src/workers/precheck/jobs.test.ts, public/helper-update/latest.json, docs/ADR.md, docs/helper/**, specs/dx-input/**
+- Tests: helper/tests/extras-wiring.test.ts, helper/tests/extras-core.dotnet.test.ts
+- TDD: required
+
 ## TASK-6: 문서
 - Step: Phase 3
 - REQ: REQ-18501

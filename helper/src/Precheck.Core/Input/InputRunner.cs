@@ -41,10 +41,10 @@ public sealed class InputRunner
     internal const string WriteUnknown = "입력 완료를 확인하지 못했습니다. 다시 실행하기 전에 비트의 실제 메모와 저장 여부를 확인해 주세요.";
     private const string NotEditable = "청구메모 칸이 편집할 수 없는 상태입니다.";
     private const string ChangedBefore = "입력 직전 기존 청구메모가 변경되었습니다. 현재 내용을 다시 비교해 주세요.";
-    private const string WriteNotConfirmed = "청구메모 입력을 확인하지 못해 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.";
-    private const string ChangedAfter = "입력 후 U차트 화면이 바뀌어 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.";
-    private const string SaveNotPressed = "입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.";
-    private const string SaveDiffers = "임시저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.";
+    private const string WriteNotConfirmed = "청구메모 입력을 확인하지 못해 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.";
+    private const string ChangedAfter = "입력 후 U차트 화면이 바뀌어 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.";
+    private const string SaveNotPressed = "입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.";
+    private const string SaveDiffers = "저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.";
 
     // 이 도우미에서 더한 문구: 원본 GetText는 읽기 실패를 빈칸으로 돌려줬다
     private const string MemoUnreadable = "청구메모 칸을 읽지 못해 입력하지 않았습니다. 비트 화면을 확인해 주세요.";

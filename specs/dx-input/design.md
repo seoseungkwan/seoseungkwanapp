@@ -6,7 +6,7 @@
 있던 명령 둘(`claim.month` · `bit.input`)에 칸만 더한다. 명령 이름이 그대로라 크롬 확장은 새 판이 없다(확장은 이름만 본다). 도우미 0.31.2(`EXTRA_HELPER`)부터 새 칸을 보내고, 낮으면 보내지 않는다(옛 도우미는 모르는 칸으로 묶음 전체를 거절한다).
 
 ## 1. 통로 모양
-- `claim.month` 답 맨 위: `medicaid: string[]`(보험 51 · 52 내원번호), `lineNotes: [내원번호, 처방코드, 글][]`(PrtRefTyp='2' · PrtRefCod='JX999'). 읽다 실패하면 두 칸 모두 없다
+- `claim.month` 답 맨 위: `medicaid: string[]`(보험 51 · 52 내원번호), `lineNotes: [내원번호, 처방코드, 글][]`(PrtRefTyp '2' 또는 원외처방 약의 '3' · PrtRefCod='JX999'). 읽다 실패하면 두 칸 모두 없다
 - `bit.input` items: `memo` optional(`extraOnly`일 때만 없어도 된다), `notes?: [{code, text}]`(1~10개, code `^[0-9A-Za-z가-힣_.-]{1,10}$`, text 1~700자), `dx?: string[]`(1~8개, `^[A-Z][0-9A-Z]{2,7}$`), `extraOnly?: bool`
 - 묶음 검사(BatchCheck): 한 사람 안에 같은 코드(대소문자 안 가림) 둘 · 글 350자나 700바이트(CP949) 초과 · 제어 문자(줄바꿈 · 탭 말고) · `extraOnly`인데 notes · dx가 없음 · `extraOnly`에 replaces · appends · checkedByHand가 함께 옴 · `extraOnly`가 아닌데 memo가 없음 → E-HELPER-BAD-MESSAGE
 - 끝 답 results 줄: `extras?: [{kind: 'note'|'dx', code, state: 'done'|'already'|'skip'|'check', reason?}]`

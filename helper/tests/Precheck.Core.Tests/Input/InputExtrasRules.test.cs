@@ -132,6 +132,66 @@ public class InputExtrasRuleTests
     [InlineData("", false)]
     public void NoteWindowKind(string kind, bool ok) => Assert.Equal(ok, NoteWindowRules.IsPlainNote(kind));
 
+    private static readonly string[] SplitWindow = { "btnModify", "btnClose", "btnAdd", "ctgPrtInf", "tabpLin", "txtLinCmt", "txtHelp", "cbxRefCod" };
+    private static readonly string[] SingleWindow = { "btnClose", "btnClear", "btnDelCur", "btnAdd", "ctgPrtInf", "tabpLin", "txtLinCmt", "txtHelp", "lstRefCod", "txtRefSearch" };
+
+    [Fact(DisplayName = "AC-18507.5 특정내역 창에 보이는 칸 이름으로 전 판과 새 판을 가르고, 섞였거나 빠지거나 겹치면 모르는 창이다")]
+    public void NoteLayouts()
+    {
+        foreach (var replacing in new[] { false, true })
+        {
+            Assert.Same(NoteLayout.Split, NoteLayout.Of(SplitWindow, replacing));
+            Assert.Same(NoteLayout.Single, NoteLayout.Of(SingleWindow, replacing));
+            Assert.Null(NoteLayout.Of(SplitWindow.Concat(new[] { "lstRefCod" }).ToList(), replacing));
+            Assert.Null(NoteLayout.Of(SingleWindow.Concat(new[] { "btnModify" }).ToList(), replacing));
+            Assert.Null(NoteLayout.Of(SingleWindow.Concat(new[] { "txtLinCmt" }).ToList(), replacing));
+            Assert.Null(NoteLayout.Of(new string[0], replacing));
+            foreach (var part in NoteLayout.Split.Parts(replacing)) Assert.Null(NoteLayout.Of(SplitWindow.Where(name => name != part).ToList(), replacing));
+            foreach (var part in NoteLayout.Single.Parts(replacing)) Assert.Null(NoteLayout.Of(SingleWindow.Where(name => name != part).ToList(), replacing));
+        }
+        // 전 판은 전처럼 바꿀 때 [추가]가, 새로 넣을 때 [수정]과 목록이 없어도 된다
+        Assert.Same(NoteLayout.Split, NoteLayout.Of(SplitWindow.Where(name => name != "btnAdd").ToList(), true));
+        Assert.Equal(new[] { "btnClose", "btnModify", "cbxRefCod", "ctgPrtInf", "tabpLin", "txtLinCmt" }, NoteLayout.Split.Parts(true).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(new[] { "btnAdd", "btnClose", "cbxRefCod", "tabpLin", "txtLinCmt" }, NoteLayout.Split.Parts(false).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(new[] { "btnAdd", "btnClose", "ctgPrtInf", "lstRefCod", "tabpLin", "txtHelp", "txtLinCmt" }, NoteLayout.Single.Parts(true).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(new[] { "btnAdd", "btnClose", "lstRefCod", "tabpLin", "txtHelp", "txtLinCmt" }, NoteLayout.Single.Parts(false).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Same(NoteLayout.Split, NoteLayout.Of(SplitWindow.Where(name => name != "btnModify" && name != "ctgPrtInf").ToList(), false));
+        Assert.Equal(("cbxRefCod", "cbxRefCod", "btnModify"), (NoteLayout.Split.Kind, NoteLayout.Split.Kinds, NoteLayout.Split.Modify));
+        Assert.Equal(("txtHelp", "lstRefCod", "btnAdd"), (NoteLayout.Single.Kind, NoteLayout.Single.Kinds, NoteLayout.Single.Modify));
+    }
+
+    [Theory(DisplayName = "AC-18507.6 새 판은 단추 글이 새로 넣을 때 '추가', 바꿀 때 '수정'으로 시작할 때만 누르고, 전 판은 단추가 따로라 글을 보지 않는다")]
+    [InlineData("추가(Ctrl+S)", true, false)]
+    [InlineData("수정(Ctrl+S)", false, true)]
+    [InlineData(" 추 가 ", true, false)]
+    [InlineData("저장(Ctrl+S)", false, false)]
+    [InlineData("", false, false)]
+    [InlineData(null, false, false)]
+    public void NoteButtonLabels(string? label, bool adds, bool modifies)
+    {
+        Assert.Equal((adds, modifies), (NoteLayout.Single.CanPress(label, false), NoteLayout.Single.CanPress(label, true)));
+        Assert.True(NoteLayout.Split.CanPress(label, false) && NoteLayout.Split.CanPress(label, true));
+    }
+
+    [Fact(DisplayName = "AC-18507.5 새 판 목록에서 JX999는 머리글 줄을 건너뛰고 맨 앞 것을 고른다. 전 판 펼침 칸은 하나뿐일 때만 고른다")]
+    public void PlainKindRow()
+    {
+        var list = new[] { "#FRQ", "[JX999]기타내역\t1\tJX999", "#SEP", "[JB002]이송료\t1\tJB002", "[JX999]기타내역\t1\tJX999" };
+        Assert.Equal(1, NoteLayout.Single.PlainRow(list));
+        Assert.Null(NoteLayout.Split.PlainRow(list));
+        Assert.Equal(1, NoteLayout.Split.PlainRow(new[] { "[JT001]분만", "[JX999]기타내역" }));
+        Assert.Null(NoteLayout.Single.PlainRow(new[] { "#HDR", "[JB002]이송료" }));
+    }
+
+    [Fact(DisplayName = "AC-18507.7 원외처방 약의 특정내역(PrtRefTyp 3)도 처방 줄의 JX999로 읽는다")]
+    public void OutsideRxNotes()
+    {
+        foreach (var sql in new[] { Sql.ExtraNotesSql, Sql.MonthLineNotesSql })
+        {
+            Assert.Contains("p.PrtRefTyp IN('2','3') AND p.PrtRefCod='JX999'", sql, StringComparison.Ordinal);
+        }
+    }
+
     [Fact(DisplayName = "AC-18508.2 [아니요]는 정해 둔 글의 창에서만 고른다")]
     public void DialogRules()
     {

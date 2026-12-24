@@ -341,7 +341,7 @@ public sealed class UChartAutomation : IChartUi, IVisitRowScreen, IHasChartExtra
         Note(located.Chart, ID_CHART, "차트번호(txtChtNum)", missing, labels);
         Note(located.Name, ID_NAME, "환자명(lbPatName)", missing, labels);
         Note(located.Memo, ID_MEMO, "청구메모(txtBilCmt)", missing, labels);
-        Note(located.Save, ID_SAVE, "임시저장(btnBilCmtModify)", missing, labels);
+        Note(located.Save, ID_SAVE, "청구메모 저장(btnBilCmtModify)", missing, labels);
         if (missing.Count > 0)
         {
             return ChartLocate.Missing("U차트에서 칸을 찾지 못했거나 여러 개라 판단할 수 없습니다: " + string.Join(", ", labels), missing);
