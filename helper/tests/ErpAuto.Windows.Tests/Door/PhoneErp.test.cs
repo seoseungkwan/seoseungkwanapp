@@ -47,8 +47,11 @@ public class PhoneErpTests
     {
         rig.Touch();
         PhoneRig.Nums(phone, from, to);
+        var before = rig.Run.Agent.Exports;
         rig.Rest();
         rig.Look();
+        // 받기를 시키면 시계도 바로 한 번 본다. 그쪽이 먼저 시작시켰어도 넘어간 뒤에 돌아간다
+        Assert.True(Wait.For(() => rig.Run.Agent.Exports > before));
     }
 
     [Fact(DisplayName = "AC-20004.1 PC를 쓰는 중이면 의사랑을 누르지 않고 기다리다가, 2분 넘게 안 쓰면 저절로 받는다")]
