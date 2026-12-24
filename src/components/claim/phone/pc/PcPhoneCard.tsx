@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
@@ -34,6 +35,10 @@ type CardProps = {
   onCancel(): void
   onDisconnect(link: string): void
   onStop(): void
+  /** 늘 연결(specs/phone-always 시안 ③): 이어 주는 쪽이 돌린다. ready = 아직 켜는 중이면 거짓(기기 단추를 막는다) */
+  always?: { ready: boolean }
+  /** 카드 아래에 더 그릴 것(늘 연결 켜기 · 끄기) */
+  children?: ReactNode
 }
 
 /** 짝을 기다리는 동안의 안내 글과 [취소](시안 PC ②) */
@@ -48,20 +53,29 @@ function Waiting({ onCancel }: { onCancel(): void }) {
   )
 }
 
-export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onStop }: CardProps) {
+/** 제목 옆 알약. 늘 연결이면 이은 기기가 없어도 켜져 있다고 알린다 */
+export function PhonePill({ view, always }: Pick<CardProps, 'view' | 'always'>) {
+  if (view.k === 'on' && view.run) return <span className={ds.chip.accent}>넣는 중</span>
+  if (always) return always.ready ? <span className={ds.chip.positive}>늘 연결됨</span> : <span className={ds.chip.neutral}>켜는 중</span>
+  return view.k === 'on' ? <span className={ds.chip.positive}>연결됨</span> : null
+}
+
+export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onStop, always, children }: CardProps) {
   if (view.k === 'none') return null
   const run = view.k === 'on' ? view.run : null
+  const blocked = always?.ready === false
+  const openTab = always ? '웹앱을 닫아도 폰 · 태블릿에서 넣을 수 있어요. PC는 켜져 있고 윈도우에 로그인돼 있어야 해요.' : '이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.'
   return (
     <section className={`${ds.panel} flex flex-col gap-3 px-6 pt-5.5 pb-5 max-md:px-4`} aria-labelledby="pc-phone-title">
       <h2 id="pc-phone-title" className={`${ds.panelTitle} flex items-center gap-1.5`}>
         폰으로 넣기
-        {view.k === 'on' && (run ? <span className={ds.chip.accent}>넣는 중</span> : <span className={ds.chip.positive}>연결됨</span>)}
+        <PhonePill view={view} always={always} />
       </h2>
       {view.k === 'off' && (
         <>
-          <p className={NOTE}>이 탭을 열어 두면 폰에서 메모를 보고 이 PC의 비트에 넣을 수 있어요. 처음 한 번 폰과 짝을 지어 주세요.</p>
+          <p className={NOTE}>{always ? openTab : '이 탭을 열어 두면 폰에서 메모를 보고 이 PC의 비트에 넣을 수 있어요. 처음 한 번 폰과 짝을 지어 주세요.'}</p>
           {view.code && isErrorCode(view.code) && <ErrorCard code={view.code} />}
-          <button type="button" className={`${ds.button.primary} self-start`} onClick={onConnect}>
+          <button type="button" className={`${ds.button.primary} self-start`} disabled={blocked} onClick={onConnect}>
             폰 연결하기
           </button>
         </>
@@ -87,17 +101,17 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
                     <dd className="text-ink">{seenText(device.seen, now)}</dd>
                   </div>
                 </dl>
-                <button type="button" className={`${ds.button.secondary} self-start`} aria-label={`${device.label} 연결 끊기`} onClick={() => onDisconnect(device.link)}>
+                <button type="button" className={`${ds.button.secondary} self-start`} aria-label={`${device.label} 연결 끊기`} disabled={blocked} onClick={() => onDisconnect(device.link)}>
                   연결 끊기
                 </button>
               </li>
             ))}
           </ul>
-          <p className={NOTE}>이 탭을 닫거나 PC가 잠들면 폰에서 넣을 수 없어요. 다른 일은 다른 탭에서 해 주세요.</p>
+          <p className={NOTE}>{openTab}</p>
           {view.adding ? (
             <Waiting onCancel={onCancel} />
           ) : (
-            <button type="button" className={`${ds.button.secondary} self-start`} onClick={onConnect}>
+            <button type="button" className={`${ds.button.secondary} self-start`} disabled={blocked} onClick={onConnect}>
               폰 · 태블릿 더 연결하기
             </button>
           )}
@@ -117,14 +131,17 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
           )}
         </>
       )}
+      {children}
     </section>
   )
 }
 
-/** 결과 · 메모 칸의 작은 단추 "폰" + 상태 알약(연결됨 · 넣는 중). 누르면 같은 카드가 떠 있는 층으로 열린다(design.md 4-4) */
+/** 결과 · 메모 칸의 작은 단추 "폰" + 상태 알약(연결됨 · 넣는 중, 늘 연결이면 그 상태). 누르면 같은 카드가 떠 있는 층으로 열린다(design.md 4-4) */
 export function PcPhoneButton({ view, onOpen }: { view: RelayView; onOpen(): void }) {
-  if (view.k === 'none') return null
-  const pill = view.k === 'on' ? (view.run ? <span className={ds.chip.accent}>넣는 중</span> : <span className={ds.chip.positive}>연결됨</span>) : null
+  return view.k === 'none' ? null : <PhoneButton onOpen={onOpen} pill={<PhonePill view={view} />} />
+}
+
+export function PhoneButton({ pill, onOpen }: { pill: ReactNode; onOpen(): void }) {
   return (
     <button type="button" className={`${ds.button.secondarySmall} gap-1.5`} onClick={onOpen} aria-haspopup="dialog">
       폰

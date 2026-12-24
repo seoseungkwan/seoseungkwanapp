@@ -40,7 +40,7 @@ export function HostLogin({ failed }: { failed: boolean }) {
   }
 
   return (
-    <main className="flex min-h-dvh flex-col gap-4 px-8.5 py-7.5">
+    <main className="app-ui flex min-h-dvh flex-col gap-4 bg-canvas px-8.5 py-7.5 text-ink">
       <h1 className="text-heading-m font-semibold text-ink">
         이 PC에서 <em className="text-accent-strong not-italic">한 번만</em> 로그인해 주세요.
       </h1>

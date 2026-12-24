@@ -4,17 +4,20 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSPr
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
+import { ALWAYS_AWAY, ALWAYS_LOOK } from '@/lib/errors'
 import { awayMinutes } from '@/lib/phoneLink/poll'
 import { pickByCode } from '@/lib/phoneMemo/codes'
 import { formatCode } from '@/lib/phoneMemo/crypto'
 import { isListSpan } from '@/lib/phoneMemo/messages'
 import { sameSpan, spanOf } from '@/lib/phoneMemo/span'
+import type { ErrorCode } from '@/types/errors'
 import type { PhoneItem, PhoneSpan } from '@/types/phoneMemo'
+import { InfoError } from '../../ClaimError'
 import { PhoneCodes } from '../../rows/PhoneCodes'
 import { DayLine, extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob } from '../../rows/PhoneRows'
 import { PhoneDetail, PhoneRow } from '../../rows/PhoneSplit'
 import { monthDay, phoneUi, shortDay, spanText, weekDay } from './phoneUi'
-import { createSession, isOn, type PhonePorts, type PhoneSession, type PhoneView } from './session'
+import { createSession, isOn, isTablet, type PhonePorts, type PhoneSession, type PhoneView } from './session'
 
 const ROUND = { borderRadius: '50%' } as const
 
@@ -26,19 +29,46 @@ const steps = [
   <>폰과 PC에 같은 숫자 6개가 나오면, PC에 뜬 창에서 <b>[연결]</b>을 누르세요.</>,
 ]
 
+function Steps({ steps }: { steps: ReactNode[] }) {
+  return (
+    <ol className={`${ds.panel} flex list-none flex-col gap-3 p-3.5`}>
+      {steps.map((step, i) => (
+        <li className="flex gap-3 text-body leading-relaxed" key={i}>
+          <span className="grid size-6 shrink-0 place-items-center rounded-float border border-accent-rim bg-accent-soft text-small font-semibold text-accent-strong">{i + 1}</span>
+          <span>{step}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** PC에서 늘 연결을 켜서 끊긴 폰(specs/phone-always 시안 ⑥, AC-19706.2) */
+function Rejoin({ view, session }: Screen) {
+  const device = isTablet() ? '태블릿' : '폰'
+  return (
+    <>
+      <h1 className={phoneUi.heading}>이 {device}을 <em className="text-accent-strong not-italic">한 번만</em> 다시 연결해 주세요.</h1>
+      <p className="text-body leading-relaxed text-muted">PC에서 늘 연결을 켰어요. 다시 연결하면 그 뒤로는 PC에서 웹앱을 열어 두지 않아도 돼요.</p>
+      <Steps
+        steps={[
+          <>비트 PC 앞에서 아래 <b>[이 {device} 연결]</b>을 누르세요.</>,
+          <>폰과 PC에 같은 숫자 6개가 나오면, PC에 뜬 창에서 <b>[연결]</b>을 누르세요.</>,
+        ]}
+      />
+      <div className={phoneUi.dock}>
+        <button type="button" className={phoneUi.primary} disabled={!!view.waiting} onClick={session.join}>이 {device} 연결</button>
+      </div>
+    </>
+  )
+}
+
 function Start({ view, session }: Screen) {
+  if (view.rejoin) return <Rejoin view={view} session={session} />
   return (
     <>
       <h1 className={phoneUi.heading}>폰으로 청구메모 넣기</h1>
       <p className="text-body leading-relaxed text-muted">비트 PC가 켜져 있으면, 폰에서 메모를 보고 [넣기]를 눌러 그 PC의 비트에 넣을 수 있어요. 처음 한 번만 PC 옆에서 짝을 지어 주세요.</p>
-      <ol className={`${ds.panel} flex list-none flex-col gap-3 p-3.5`}>
-        {steps.map((step, i) => (
-          <li className="flex gap-3 text-body leading-relaxed" key={i}>
-            <span className="grid size-6 shrink-0 place-items-center rounded-float border border-accent-rim bg-accent-soft text-small font-semibold text-accent-strong">{i + 1}</span>
-            <span>{step}</span>
-          </li>
-        ))}
-      </ol>
+      <Steps steps={steps} />
       <p className={phoneUi.note}>환자 이름 · 메모는 잠근 채로만 서버를 지나요. 이 폰과 그 PC만 풀어 볼 수 있고, 폰에는 저장하지 않아요.</p>
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.primary} disabled={!!view.waiting} onClick={session.join}>이 폰 연결</button>
@@ -92,7 +122,7 @@ function Away({ view, session }: Screen) {
     <>
       <h1 className={phoneUi.heading}>비트 PC가 {awayMinutes(view.seen, view.time)}분째 답이 없어요</h1>
       <div className={phoneUi.panel}><Contact view={view} /></div>
-      <p className="rounded-float border border-warning-edge bg-warning-soft px-3.5 py-3 text-body leading-relaxed text-warning">PC의 청구 탭이 닫혔거나, PC가 잠자기에 들어갔을 수 있어요. PC에서 청구 탭을 다시 열면 저절로 이어져요.</p>
+      <p className="rounded-float border border-warning-edge bg-warning-soft px-3.5 py-3 text-body leading-relaxed text-warning">{view.always ? ALWAYS_LOOK : 'PC의 청구 탭이 닫혔거나, PC가 잠자기에 들어갔을 수 있어요. PC에서 청구 탭을 다시 열면 저절로 이어져요.'}</p>
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.secondary} onClick={() => session.send({ k: 'ask', q: 'state' })}>다시 확인</button>
         <button type="button" className={phoneUi.ghost} onClick={session.disconnect}>이 폰 연결 끊기</button>
@@ -472,6 +502,12 @@ function Content({ view, session }: Screen) {
   }
 }
 
+/** 늘 연결 PC면 '답 없음' 번호의 고치는 법만 바꾼다(specs/phone-always AC-19706.1) */
+function PhoneError({ code, always }: { code: ErrorCode; always: boolean }) {
+  const info = always ? ALWAYS_AWAY[code] : undefined
+  return info ? <InfoError code={code} info={info} /> : <ErrorCard code={code} />
+}
+
 export function PhoneMemo({ keys, server, client, ticks, now, onPaired }: PhonePorts) {
   const [screen, setScreen] = useState<Screen | null>(null)
   useEffect(() => {
@@ -483,7 +519,7 @@ export function PhoneMemo({ keys, server, client, ticks, now, onPaired }: PhoneP
   return (
     // 한 줄 모양은 720 너비로 가운데. 태블릿 두 칸은 앱 폭을 다 쓰고, 위에 붙는 묶음(117)과 위아래 8을 뺀 화면 높이를 꽉 채운다
     <section className="mx-auto flex min-h-[calc(100svh-12rem)] w-full max-w-180 min-w-0 flex-col gap-3.5 text-ink has-[[data-split]]:h-[max(22rem,calc(100dvh-133px))] has-[[data-split]]:min-h-0 has-[[data-split]]:max-w-none scroll-mt-[125px]" aria-busy={!screen}>
-      {screen?.view.error && <ErrorCard code={screen.view.error} />}
+      {screen?.view.error && <PhoneError code={screen.view.error} always={screen.view.always} />}
       {screen && <Content {...screen} />}
     </section>
   )

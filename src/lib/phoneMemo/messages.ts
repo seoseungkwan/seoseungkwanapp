@@ -256,6 +256,8 @@ export function readPcSay(x: unknown): PcSay | null {
       return onlyKeys(x, ['k', 'code', 'about']) && typeof x.code === 'string' && ERROR_CODE.test(x.code) && ABOUT.includes(x.about as PhoneAbout)
         ? { k: 'error', code: x.code, about: x.about as PhoneAbout }
         : null
+    case 'bye':
+      return onlyKeys(x, ['k', 'always']) && x.always === true ? { k: 'bye', always: true } : null
     case 'erpState': {
       if (!onlyKeys(x, ['k', 'institution', 'hospital', 'code', 'run', 'end']) || !isText(x.institution, 20) || !isText(x.hospital, 60) || !(x.code === null || isPhoneCode(x.code))) return null
       const run = x.run === null ? null : readErpRun(x.run)

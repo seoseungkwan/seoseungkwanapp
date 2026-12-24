@@ -202,6 +202,8 @@ describe('AC-19702.3 로그인', () => {
     const h1 = screen.getByRole('heading', { level: 1 })
     expect(h1.textContent).toBe('이 PC에서 한 번만 로그인해 주세요.')
     expect(h1.querySelector('em')?.textContent).toBe('한 번만')
+    // 앱 틀 밖이라 화면 초기화(.app-ui)를 스스로 단다
+    expect(h1.closest('.app-ui')).not.toBeNull()
     expect(screen.getByText('웹앱을 닫아도 이 PC가 폰 · 태블릿과 이어져 있게 해요. 지금 쓰는 계정으로 로그인하면 이 창은 저절로 닫혀요.')).toBeTruthy()
     expect(screen.getByText('이 병원에 쓰는 PC에서만 켜 주세요.')).toBeTruthy()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' })))

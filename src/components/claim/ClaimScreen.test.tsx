@@ -9,7 +9,7 @@ import { BridgeError } from '@/lib/bridge/protocol'
 import { ERRORS, EXCEL_FAILED, errorInfo } from '@/lib/errors'
 import { createPhoneKeys, type KeyBox } from '@/lib/phoneLink/keys'
 import { makeEcdh, makeSigner, publicOf } from '@/lib/phoneMemo/crypto'
-import type { DayCount } from '@/types/bridge'
+import type { DayCount, PhoneHostState } from '@/types/bridge'
 import type { Ask, BuildResult, Change, FirstEval, LastEval, MemoAutoState, TuneResult } from '@/types/memoAuto'
 import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, MemoTableRow, PhoneCmd, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import * as claimLoad from './claimLoad'
@@ -3341,6 +3341,77 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     expect(server.send).toHaveBeenCalledWith(PHONE_LINK, 'pc', SEALED)
     expect(screen.getByRole('heading', { name: '진료한 날짜' })).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 2, name: '환자' })).toBeNull()
+  })
+
+  // 늘 연결(specs/phone-always REQ-19701 · REQ-19704)
+  const HOST_OFF: PhoneHostState = { on: false, phase: 'off', say: null, age: null, code: null }
+  const HOST_ON: PhoneHostState = {
+    on: true, phase: 'up', age: 1, code: null,
+    say: { v: 1, devices: [{ link: PHONE_LINK, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z', seen: null }], wait: false, adding: false, run: null, erp: null, working: false, code: null },
+  }
+
+  it('AC-19701.1 · AC-19704.5: 꺼져 있으면 지금 카드 아래에 [늘 연결 켜기]가 있고, 누르면 이은 폰을 모두 끊은 뒤 켠다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    const call = phoneCall(link, [PHONE_LINK])
+    const hostDo = vi.fn(async () => undefined)
+    render(<ClaimScreen channel={claimChannel(worker)} call={call as never} stream={link.stream as never} phone={live.make} always={{ host: HOST_OFF, code: null, act: hostDo }} />)
+    await screen.findByText('연결됨')
+    expect(screen.getByText('웹앱을 닫아도, 다른 화면을 보고 있어도 넣을 수 있게 할까요?')).toBeTruthy()
+    expect(hostDo).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '늘 연결 켜기' }))
+    await waitFor(() => expect(hostDo).toHaveBeenCalledExactlyOnceWith('on', undefined, 1))
+    expect(worker.of('phoneSeal').map((m) => m.what)).toEqual([{ k: 'bye', always: true }])
+    expect(call).toHaveBeenCalledWith('phone.off', { link: PHONE_LINK })
+    expect(screen.queryByText('연결됨')).toBeNull()
+  })
+
+  it('AC-19701.1: 폰이 시킨 넣기가 도는 중에는 [늘 연결 켜기]를 누를 수 없다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    render(<ClaimScreen channel={claimChannel(fakeWorker(live.answers))} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} always={{ host: HOST_OFF, code: null, act: vi.fn() }} />)
+    await screen.findByText('연결됨')
+    await live.say({ k: 'input', day: '2026-10-28', count: 7 })
+    expect((await screen.findByRole<HTMLButtonElement>('button', { name: '늘 연결 켜기' })).disabled).toBe(true)
+  })
+
+  it('AC-19704.1: 켜져 있으면 이어 주기 없이 도우미가 알린 카드를 같은 자리에 그린다. 결과 칸에서는 작은 단추로 연다', async () => {
+    const link = bridge()
+    const call = phoneCall(link, [])
+    const hostDo = vi.fn(async () => undefined)
+    const onPhoneButton = vi.fn()
+    render(<ClaimScreen channel={claimChannel(fakeWorker())} call={call as never} stream={link.stream as never} always={{ host: HOST_ON, code: null, act: hostDo }} onPhoneButton={onPhoneButton} />)
+    expect(await screen.findByText('늘 연결됨')).toBeTruthy()
+    expect(call.mock.calls.some(([cmd]) => cmd === 'phone.links')).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: 'Android 폰 연결 끊기' }))
+    expect(hostDo).toHaveBeenCalledExactlyOnceWith('unpair', PHONE_LINK)
+    expect(onPhoneButton).toHaveBeenLastCalledWith(null)
+    await userEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    await waitFor(() => expect(onPhoneButton.mock.calls.at(-1)?.[0]).not.toBeNull())
+    const holder = render(<>{onPhoneButton.mock.calls.at(-1)?.[0]}</>)
+    expect(holder.container.textContent).toBe('폰늘 연결됨')
+    await userEvent.click(within(holder.container).getByRole('button'))
+    expect(within(await screen.findByRole('dialog', { name: '폰으로 넣기' })).getByRole('button', { name: '늘 연결 끄기' })).toBeTruthy()
+  })
+
+  it('AC-19704.1: 켜지면(부품이 사라짐) 이어 주기를 멈추고, 꺼지면 다시 시작한다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const channel = claimChannel(fakeWorker(live.answers))
+    const call = phoneCall(link, [PHONE_LINK])
+    const draw = (host: PhoneHostState) => <ClaimScreen channel={channel} call={call as never} stream={link.stream as never} phone={host.on ? undefined : live.make} always={{ host, code: null, act: vi.fn() }} />
+    const view = render(draw(HOST_OFF))
+    await screen.findByText('연결됨')
+    view.rerender(draw(HOST_ON))
+    expect(await screen.findByText('늘 연결됨')).toBeTruthy()
+    const asked = live.server.poll.mock.calls.length
+    await live.poll()
+    expect(live.server.poll).toHaveBeenCalledTimes(asked)
+    view.rerender(draw(HOST_OFF))
+    expect(await screen.findByText('연결됨')).toBeTruthy()
+    expect(call.mock.calls.filter(([cmd]) => cmd === 'phone.links')).toHaveLength(2)
   })
 
   /** 손으로 폰 글을 넣는 짝 서버: say(cmd)면 그 글을 다음 묻기에 주고, 가짜 Worker가 그 cmd로 푼다 */

@@ -1581,3 +1581,46 @@ describe('AC-19702 · AC-19705.2 늘 연결로 도는 이어 주기', () => {
     expect(h.relay.idle()).toBe(true)
   })
 })
+
+describe('AC-19704.5 늘 연결을 처음 켤 때 청구 탭의 짝 모두 끊기(leaveAll)', () => {
+  it('AC-19704.5 · AC-19706.2: 기기마다 마지막 글(bye)을 보낸 뒤 도우미 짝을 지우고, 끊은 수를 준다. 카드에서 사라진다', async () => {
+    const h = await setup({ paired: true, tablet: true })
+    await h.relay.start()
+    await expect(h.relay.leaveAll()).resolves.toBe(2)
+    expect(h.sealedWhat).toEqual([{ k: 'bye', always: true }, { k: 'bye', always: true }])
+    expect(h.sentTo).toEqual([[LINK, 'bye'], [TAB, 'bye']])
+    expect(h.call.mock.calls.filter(([cmd]) => cmd === 'phone.off').map((args) => (args as unknown[])[1])).toEqual([{ link: LINK }, { link: TAB }])
+    expect(last(h)).toEqual({ k: 'off', code: null })
+    // 서버 줄은 폰이 글을 읽을 수 있게 둔다(endOldPairs가 정리한다)
+    expect(h.server.off).not.toHaveBeenCalled()
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 5 })
+    expect(h.inputs).toHaveLength(0)
+  })
+
+  it('AC-19704.5: 글을 보내지 못해도 도우미 짝은 지운다. 기다리던 짝짓기는 거둔다', async () => {
+    const h = await setup({ paired: true })
+    h.sealRefuse.set('bye', 'E-PHONE-BAD')
+    await h.relay.start()
+    await h.relay.connect()
+    await expect(h.relay.leaveAll()).resolves.toBe(1)
+    expect(h.call).toHaveBeenCalledWith('phone.off', { link: LINK })
+    expect(last(h)).toEqual({ k: 'off', code: null })
+  })
+
+  it('AC-19704.5: 같은 PC의 다른 브라우저가 이은 짝(열쇠가 없어 글을 못 보냄)은 도우미와 서버에서 바로 끊는다', async () => {
+    const h = await setup({ paired: true, helperLinks: [LINK, TAB] })
+    await h.relay.start()
+    await expect(h.relay.leaveAll()).resolves.toBe(2)
+    expect(h.call).toHaveBeenCalledWith('phone.off', { link: TAB })
+    expect(h.server.off.mock.calls).toEqual([[TAB]])
+  })
+
+  it('AC-19704.5: 폰이 시킨 넣기가 도는 중이면 아무것도 끊지 않고 null이다', async () => {
+    const h = await setup({ paired: true })
+    await h.relay.start()
+    await h.phoneSays({ k: 'input', day: '2026-12-22', count: 5 })
+    await expect(h.relay.leaveAll()).resolves.toBeNull()
+    expect(h.sealedWhat.some((what) => what.k === 'bye')).toBe(false)
+    expect(h.call).not.toHaveBeenCalledWith('phone.off', { link: LINK })
+  })
+})

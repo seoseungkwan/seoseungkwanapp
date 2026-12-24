@@ -49,7 +49,7 @@ export function PhoneHost({ door, failed = false, ports = browserPorts }: { door
 }
 
 const alonePage = (
-  <main className="grid min-h-dvh place-items-center p-6">
+  <main className="app-ui grid min-h-dvh place-items-center bg-canvas p-6">
     <p className="text-body text-muted">이 화면은 도우미가 저절로 여는 화면이에요.</p>
   </main>
 )

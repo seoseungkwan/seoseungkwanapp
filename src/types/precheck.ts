@@ -397,6 +397,7 @@ export type PhoneSealWhat =
   | { k: 'error'; code: string; about: PhoneAbout }
   | { k: 'run'; done: number }
   | { k: 'done' }
+  | Extract<PcSay, { k: 'bye' }>
   /** ERP 마감(specs/phone-erp): 화면이 만든 집계 글을 그대로 잠근다 */
   | Extract<PcSay, { k: 'erpState' | 'erpNums' | 'erpRun' | 'erpEnd' }>
 /**

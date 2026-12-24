@@ -677,6 +677,24 @@ export function createPhoneRelay(deps: RelayDeps) {
       // 도우미는 넣는 중 · 짝 창이면 늦게 답한다: 기다리지 않고 서버 짝을 끊고 열쇠를 지운다
       await Promise.all([deps.call('phone.off', { link }).catch(() => null), endPair(pairDeps, 'pc', link).catch(() => undefined)])
     },
+    /**
+     * 늘 연결을 처음 켤 때 청구 탭의 짝을 모두 끊는다(specs/phone-always AC-19704.5). 끊은 수를 준다. 넣거나 채우는 중이면 그대로 두고 null.
+     * 기기마다 마지막 글(bye)을 보내고 도우미 짝을 지운다. 서버 줄은 폰이 그 글을 읽을 때까지 두고 endOldPairs가 끊는다.
+     * 이 PC의 다른 브라우저가 이은 짝은 열쇠가 없어 글을 못 보낸다: 켜진 뒤에는 아무도 이어 주지 않으므로 바로 끊는다
+     */
+    async leaveAll(): Promise<number | null> {
+      if (helperTaken() || erp.busy()) return null
+      await relay.cancel()
+      const mine = [...devices.values()]
+      await Promise.all(mine.map((device) => say(device, { k: 'bye', always: true }, 'state').catch(() => undefined)))
+      for (const device of mine) forget(device)
+      draw()
+      const linked = await deps.call('phone.links', {}).catch(() => null)
+      const others = (linked?.links ?? []).map((item) => item.link).filter((link) => !mine.some((device) => device.record.link === link))
+      for (const { record } of mine) await deps.call('phone.off', { link: record.link }).catch(() => null)
+      for (const link of others) await Promise.all([deps.call('phone.off', { link }).catch(() => null), deps.server.off(link).catch(() => false)])
+      return mine.length + others.length
+    },
     /** 카드 [멈추기](AC-19111.1): 다음 묶음을 보내지 않는다 */
     stop() {
       if (!run || run.stopping) return
@@ -702,7 +720,11 @@ export type PhoneRelay = ReturnType<typeof createPhoneRelay>
 
 /** ClaimScreen 안: make가 null이면(체험판 · 관리자 보기) 돌지 않는다 */
 export function usePhoneRelay(make: (() => RelayDeps) | null) {
-  const [relay] = useState(() => (make ? createPhoneRelay(make()) : null))
+  // 늘 연결을 켜면 이어 주기를 버리고, 끄면 새로 만든다(specs/phone-always AC-19704.1). 그 밖에는 화면을 여는 동안 하나다
+  const build = () => ({ on: make !== null, relay: make ? createPhoneRelay(make()) : null })
+  const [held, setHeld] = useState(build)
+  if (held.on !== (make !== null)) setHeld(build())
+  const { relay } = held
   useEffect(() => {
     if (!relay) return
     void relay.start()

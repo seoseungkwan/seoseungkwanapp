@@ -10,12 +10,14 @@ import { renderToString } from 'react-dom/server'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { DemoContext } from '@/components/demo/useDemo'
 import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
+import { BridgeError } from '@/lib/bridge/protocol'
+import type { PhoneHostState } from '@/types/bridge'
 import type { PcSay, PhoneItem } from '@/types/phoneMemo'
 
 const mocks = vi.hoisted(() => ({
   useBridge: vi.fn(),
   screenProps: [] as Record<string, unknown>[],
-  channel: { worker: {} },
+  channel: { worker: {}, tell: vi.fn() },
   replace: vi.fn(),
   /** 청구 Worker 통로 만들기(가짜). 처음은 늘 통로를 준다(확장 있는 PC) */
   openClaimChannel: vi.fn(),
@@ -34,7 +36,7 @@ vi.mock('../useBridge', () => ({ useBridge: mocks.useBridge }))
 vi.mock('../claimLoad', () => ({ openClaimChannel: (...args: unknown[]) => mocks.openClaimChannel(...args) }))
 vi.mock('../OutsideCounts', () => ({ OutsideCounts: () => <div data-testid="outside-counts" /> }))
 // 입구와 폰 화면은 그대로 두고 열쇠 · 서버 · Worker · 시계만 바꾼다.
-vi.mock('@/lib/phoneLink/keys', () => ({ createPhoneKeys: () => ({ load: phone.load }) }))
+vi.mock('@/lib/phoneLink/keys', () => ({ createPhoneKeys: () => ({ load: phone.load, pcs: async () => [] }) }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn() }))
 vi.mock('@/lib/phoneLink/server', async (original) => ({
   ...await original<typeof import('@/lib/phoneLink/server')>(),
@@ -591,5 +593,59 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
     expect(screen.getByRole('button', { name: '폰' })).toBeTruthy()
     act(() => pcScreen().onPhoneButton?.(null))
     expect(screen.queryByRole('button', { name: '폰' })).toBeNull()
+  })
+})
+
+// ── 늘 연결(specs/phone-always REQ-19701 · AC-19704.1): 카드가 먼저 도우미에게 켜졌는지 묻는다 ─────────────
+describe('늘 연결과 청구 탭', () => {
+  type PcScreen = { phone?: unknown; always?: { host: PhoneHostState; act: unknown } }
+  const pcScreen = () => mocks.screenProps.at(-1) as PcScreen
+  const OFF: PhoneHostState = { on: false, phase: 'off', say: null, age: null, code: null }
+  const ON: PhoneHostState = { on: true, phase: 'up', say: null, age: 0, code: null }
+  function helper(helperVersion: string, answer: () => Promise<PhoneHostState>) {
+    const call = vi.fn((cmd: string, args: unknown) => (cmd === 'phone.host' && (args as { do: string }).do === 'state' ? answer() : Promise.reject(new BridgeError('E-HELPER-UNKNOWN-COMMAND'))))
+    mocks.useBridge.mockReturnValue({ ...bridge({ helperVersion }), call })
+    return call
+  }
+
+  it('AC-19701.7: 옛 도우미(0.33.0) · 체험판 · 관리자 보는 중이면 묻지 않고, [늘 연결 켜기]를 그릴 것도 주지 않는다', () => {
+    const old = helper('0.33.0', async () => OFF)
+    render(<ClaimEntry />)
+    expect(old).not.toHaveBeenCalled()
+    expect(typeof pcScreen().phone).toBe('function')
+    expect(pcScreen().always).toBeUndefined()
+    cleanup()
+    const call = helper('0.34.0', async () => OFF)
+    render(<DemoContext.Provider value={true}><ClaimEntry /></DemoContext.Provider>)
+    expect(pcScreen().always).toBeUndefined()
+    cleanup()
+    render(<ViewingProvider viewing={{ hospitalId: 'test', name: '가상 의원' }}><ClaimEntry /></ViewingProvider>)
+    expect(pcScreen().always).toBeUndefined()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('AC-19701.1: 새 도우미가 꺼져 있다고 답하면 지금처럼 이어 주는 부품과 함께 켤 수 있다고 알린다. 답 전에는 이어 주지 않는다', async () => {
+    let answer!: (state: PhoneHostState) => void
+    helper('0.34.0', () => new Promise((resolve) => (answer = resolve)))
+    render(<ClaimEntry />)
+    expect(pcScreen().phone).toBeUndefined()
+    expect(pcScreen().always).toBeUndefined()
+    await act(async () => answer(OFF))
+    expect(typeof pcScreen().phone).toBe('function')
+    expect(pcScreen().always?.host).toEqual(OFF)
+  })
+
+  it('AC-19704.1: 켜져 있으면 청구 탭은 이어 주기를 돌리지 않고(부품 없음) 도우미가 알린 모습만 준다', async () => {
+    helper('0.34.0', async () => ON)
+    render(<ClaimEntry />)
+    await waitFor(() => expect(pcScreen().always?.host).toEqual(ON))
+    expect(pcScreen().phone).toBeUndefined()
+  })
+
+  it('AC-19701.7: 명령을 모른다고 답하면(확장으로 이은 옛 길) 지금 카드 그대로다', async () => {
+    helper('0.34.0', () => Promise.reject(new BridgeError('E-HELPER-UNKNOWN-COMMAND')))
+    render(<ClaimEntry />)
+    await waitFor(() => expect(typeof pcScreen().phone).toBe('function'))
+    expect(pcScreen().always).toBeUndefined()
   })
 })

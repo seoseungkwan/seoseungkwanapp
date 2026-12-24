@@ -44,6 +44,10 @@ export type PhoneView = {
   auto: boolean
   /** 손으로 켜고 끈 사람(id): 끔 = null, 켬 = 그때 본 내용 해시와 경고(seenOf). 이 화면이 열려 있는 동안만 둔다 */
   choices: ReadonlyMap<string, string | null>
+  /** 웹앱을 닫아도 답하는 PC다(specs/phone-always AC-19706.1). 이 화면이 열려 있는 동안만 기억한다 */
+  always: boolean
+  /** 늘 연결을 켜서 끊겼다: ① 대신 다시 연결을 권한다(시안 ⑥, AC-19706.2) */
+  rejoin: boolean
 }
 
 /** 손으로 켤 때 본 것: 내용이나 규칙 경고가 달라지면 켠 선택이 풀린다 */
@@ -69,12 +73,15 @@ const REASK_MS = 30_000
 const RETRY: ReadonlySet<string> = new Set(['E-PHONE-BUSY', 'E-PHONE-CHANGED'])
 const errorOf = (error: unknown) => error instanceof PhoneWorkerError ? error.code : linkCodeOf(error)
 
+/** 태블릿은 화면 짧은 변으로 안다 */
+export const isTablet = () => !/iPhone/i.test(navigator.userAgent) && Math.min(window.screen.width, window.screen.height) >= 600
+
 /** PC 카드 · 도우미 창에 보일 이 기기 이름(AC-19118.7). 태블릿은 화면 짧은 변으로 안다: 태블릿 크롬은 리눅스 PC로, 아이패드는 맥으로 나오기도 한다 */
 function phoneLabel() {
   const agent = navigator.userAgent
   if (/iPhone/i.test(agent)) return 'iPhone'
   const android = /Android/i.test(agent)
-  if (Math.min(window.screen.width, window.screen.height) < 600) return android ? 'Android 폰' : '폰'
+  if (!isTablet()) return android ? 'Android 폰' : '폰'
   return android ? 'Android 태블릿' : /iPad|Macintosh/i.test(agent) ? 'iPad' : '태블릿'
 }
 
@@ -82,7 +89,10 @@ function phoneLabel() {
 export function createSession(ports: PhonePorts, show: (view: PhoneView) => void) {
   const { now = Date.now, keys = createPhoneKeys(), server = createPhoneServer(), client = createPhoneClient(), ticks = createTicker() } = ports
   const deps = { keys, server }
-  const initial = (): PhoneView => ({ page: { kind: 'start' }, info: null, seen: null, time: now(), waiting: null, error: null, auto: false, choices: new Map() })
+  /** 짝을 끊고 다시 짓는 사이에도 남는다: 늘 연결 PC였나 · 늘 연결을 켜서 끊겼나 */
+  let always = false
+  let rejoin = false
+  const initial = (): PhoneView => ({ page: { kind: 'start' }, info: null, seen: null, time: now(), waiting: null, error: null, auto: false, choices: new Map(), always, rejoin })
   let view = initial()
   let closed = false
   let joining: PhoneJoin | null = null
@@ -319,6 +329,12 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   function receive(say: PcSay, id: number) {
     // ERP 마감 폰 화면의 글(specs/phone-erp)은 이 화면의 것이 아니다
     if (say.k.startsWith('erp') || (say.k === 'error' && say.about.startsWith('erp'))) return
+    // 닫아 둔 사이 온 글이어도 끊긴 것은 지금 일이다
+    if (say.k === 'bye') return void leave()
+    if (say.k === 'state') {
+      always = say.always === true
+      if (view.always !== always) update({ always })
+    }
     // 서버에 남은 한 시간의 이전 글은 새 요청의 답이 아니다. 진행 중이던 입력만 이어 본다.
     if (firstAsk === null || id < firstAsk) {
       endedAway(say, id)
@@ -417,6 +433,15 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     }
   }
 
+  /** 늘 연결을 켠 PC가 이 짝을 끊었다(AC-19706.2): 짝과 열쇠를 지우고 다시 연결을 권한다. 서버에 못 닿아도 PC가 그 짝을 정리한다 */
+  async function leave() {
+    always = rejoin = true
+    reset()
+    update({ waiting: 'off' })
+    await endPair(deps, 'phone').catch(() => undefined)
+    update({ waiting: null })
+  }
+
   // 같은 poll로 온 목록 · 진행 · 끝도 번호 순서대로 푼다.
   let pending = Promise.resolve()
   function enqueue(msg: PolledMsg) {
@@ -501,10 +526,11 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
 
   async function connected(record: PhoneOn, seen: string | null) {
     if (ports.onPaired) return ports.onPaired()
+    rejoin = false
     current = record
     lastSeen = seen
     autoFrom = record.auto ?? 0
-    update({ auto: autoFrom > 0, page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
+    update({ rejoin, auto: autoFrom > 0, page: { kind: 'home' }, seen, time: now(), waiting: null, error: null })
     await send(ask)
     if (closed || current !== record) return
     poller.start(record.link, 'phone', phoneEvery(view))
