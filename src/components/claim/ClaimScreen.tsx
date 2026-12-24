@@ -6,7 +6,7 @@ import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { EXTRA_HELPER, MADE_NOTE_HELPER, PHONE_ERP_HELPER } from '@/lib/bridge/versions'
+import { BIT_OPEN_HELPER, EXTRA_HELPER, MADE_NOTE_HELPER, PHONE_ERP_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import type { LearnRule, LearnWait } from '@/lib/precheck/memo'
 import { addDx, dropRule, ownRules, putRule, restoreRules, type OwnRule } from '@/lib/precheck/ownDx'
@@ -411,6 +411,8 @@ export function ClaimScreen({
   /** 도우미가 폰 ERP 명령을 아는 판인가(specs/phone-erp AC-19406.1). 도우미가 스스로 새 판이 되면 다시 이어질 때 바뀐다 */
   const erpHelper = useRef(false)
   erpHelper.current = helperVersion !== undefined && compareVersions(helperVersion, PHONE_ERP_HELPER) >= 0
+  const bitOpens = useRef(false)
+  bitOpens.current = helperVersion !== undefined && compareVersions(helperVersion, BIT_OPEN_HELPER) >= 0
   const phoneResult = useRef(result)
   phoneResult.current = result
   const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage, keepChoices: boolean) => Promise<void>>(async () => undefined)
@@ -428,6 +430,7 @@ export function ClaimScreen({
           fresh: () => freshNow.current(),
           prepare: () => tellPhoneCodes.current(),
           erpReady: () => erpHelper.current,
+          opensBit: () => bitOpens.current,
           has: (day, to) => inLoaded(phoneResult.current?.visible, day, to),
           load: async (day, to = day) => {
             // 불러온 기간 안이면 그 기간을 다시 읽고 보던 칸으로 돌아온다: PC에서 불러 둔 것을 폰이 하루치로 바꾸지 않는다(AC-19107.1)

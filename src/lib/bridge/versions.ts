@@ -133,6 +133,11 @@ export const PHONE_HELPER = '0.32.1'
  * 크롬 확장 0.6.0은 이 셋을 모르는 명령으로 막으므로 바로 잇기(창구)로 이어진 PC에서만 쓴다
  */
 export const PHONE_ERP_HELPER = '0.33.0'
+/**
+ * [비트에 입력] · 폰 넣기 때 비트 외래진료실을 켜고 [외래환자] · [기간] · 날짜 · [검색]까지 누르는 도우미(spec bit-open).
+ * 이보다 낮으면 폰은 지금처럼 PC 비트 내원내역 창에 든 날만 고른다(AC-19603.2). 명령 이름 · 칸은 그대로다
+ */
+export const BIT_OPEN_HELPER = '0.34.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

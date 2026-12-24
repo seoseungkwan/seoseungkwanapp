@@ -3521,6 +3521,17 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     expect(stuck.of('phoneOpen')).toHaveLength(1)
   })
 
+  it.each([['0.34.0', true], ['0.33.0', false], [undefined, false]])('AC-19603.2 도우미 %s의 폰 상태에 비트를 저절로 여는지(opens) %s', async (version, opens) => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={live.make} helperVersion={version} />)
+    await screen.findByText('연결됨')
+    await live.say({ k: 'ask' })
+    await waitFor(() => expect(sealedLast(worker)).toMatchObject({ k: 'state' }))
+    expect('opens' in (sealedLast(worker) as object)).toBe(opens)
+  })
+
   it('AC-19109.3 날짜 칸에 머문 PC도 폰 글을 풀기 전에 메모 칸과 같은 특정내역 · 상병 설정(noteCodes)을 Worker에 알린다. 옛 도우미면 알리지 않는다', async () => {
     const link = bridge()
     const live = await livePhone()

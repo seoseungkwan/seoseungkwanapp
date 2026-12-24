@@ -121,7 +121,10 @@ function Home({ view, session }: Screen) {
   const today = todayInKorea(new Date(view.time))
   const yesterday = addDays(today, -1)
   const period = view.info?.period
-  const inside = (date: string) => !!period && date >= period.from && date <= period.to
+  /** 비트를 저절로 여는 PC: 내원내역 기간과 상관없이 오늘까지 고른다(bit-open AC-19603.3) */
+  const opens = view.info?.opens === true
+  const pickable = opens ? { to: today } : period
+  const inside = (date: string) => !!pickable && date !== '' && (opens || date >= period!.from) && date <= pickable.to
   const empty = view.page.kind === 'home' ? view.page.empty : undefined
   const [choice, setChoice] = useState<string | null>(empty?.day ?? null)
   /** 기간의 끝. 아직 고르지 않았으면 시작과 같다 */
@@ -135,8 +138,8 @@ function Home({ view, session }: Screen) {
   const ready = inside(day) && (span.to === undefined || (inside(span.to) && isListSpan(day, span.to)))
   const loading = view.waiting === 'list'
   const chip = (active: boolean) => `${phoneUi.chip} ${active ? 'border-accent bg-accent-soft font-semibold text-accent-strong' : 'border-line-strong bg-surface text-ink'}`
-  const dateInput = (value: string, set: (value: string) => void, label?: string) => period && (
-    <input type="date" className={ds.input} aria-label={label} min={period.from} max={period.to}
+  const dateInput = (value: string, set: (value: string) => void, label?: string) => pickable && (
+    <input type="date" className={ds.input} aria-label={label} min={opens ? undefined : period?.from} max={pickable.to}
       value={value} disabled={loading} onChange={(event) => set(event.target.value)} />
   )
 
@@ -147,7 +150,7 @@ function Home({ view, session }: Screen) {
         <Contact view={view} />
         <div className={row}>
           <span className="text-muted">비트 내원내역</span>
-          {period && <span>{monthDay(period.from)} ~ {monthDay(period.to)}</span>}
+          {period ? <span>{monthDay(period.from)} ~ {monthDay(period.to)}</span> : opens && <span>닫혀 있음 · 넣을 때 저절로 열어요</span>}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -158,7 +161,7 @@ function Home({ view, session }: Screen) {
           </button>
         ))}
         {([['day', '하루 고르기'], ['range', '기간 고르기']] as const).map(([kind, label]) => (
-          <button type="button" key={kind} className={chip(picking === kind)} aria-expanded={picking === kind} disabled={!period || loading}
+          <button type="button" key={kind} className={chip(picking === kind)} aria-expanded={picking === kind} disabled={!pickable || loading}
             onClick={() => { setPicking(picking === kind ? null : kind); setEnd(null) }}>{label}</button>
         ))}
       </div>
@@ -173,7 +176,7 @@ function Home({ view, session }: Screen) {
           <p className={phoneUi.note}>기간으로 부르면 자동 승인이 켜져 있어도 저절로 넣지 않아요. 보고 나서 직접 눌러 주세요.</p>
         </>
       )}
-      <p className={phoneUi.note}>PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.</p>
+      <p className={phoneUi.note}>{opens ? '비트가 꺼져 있거나 다른 날짜여도 PC가 저절로 열고 날짜를 맞춰요.' : 'PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.'}</p>
       {!loading && empty && sameSpan(empty, span) && <p role="status" className={phoneUi.note}>{span.to ? '그 기간에 넣을 메모가 없어요.' : '그날 넣을 메모가 없어요.'}</p>}
       <div className={phoneUi.dock}>
         <AutoRow view={view} session={session} />

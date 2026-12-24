@@ -392,7 +392,7 @@ export type ClaimView = Omit<CheckView, 'visits'> & {
 export type InputSelection = { mode: 'code' | 'date'; from: string; to: string; typed: string; chip: string; kind: 'day' | 'range'; day: string; rangeFrom: string; rangeTo: string }
 /** 폰에 보낼 글(specs/phone-memo design.md 3절). 목록 · 진행 · 끝은 Worker가 채운다 */
 export type PhoneSealWhat =
-  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean }
+  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true }
   | ({ k: 'list' } & PhoneSpan)
   | { k: 'error'; code: string; about: PhoneAbout }
   | { k: 'run'; done: number }

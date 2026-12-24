@@ -61,6 +61,8 @@ export type RelayDeps = {
   fresh?(): Promise<boolean>
   /** 폰 글을 Worker에 풀어 달라기 전에 PC 메모 칸과 같은 특정내역 · 상병 설정(noteCodes)을 알린다(MemoPanel.tellCodes와 같은 값) */
   prepare?(): void
+  /** 도우미가 비트를 저절로 열고 날짜를 맞추는 판인가(specs/bit-open, BIT_OPEN_HELPER) */
+  opensBit(): boolean
   /** ERP 마감(specs/phone-erp): 도우미가 새 명령을 아는 판인가 · 병원 이름과 코드 설정 읽기 */
   erpReady(): boolean
   readErp(): Promise<ErpPlace>
@@ -283,7 +285,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   /** 바쁨 · 설정 확인: 확인이 던지면 바뀐 것으로 본다(넣지 않는다) */
   const fresh = () => (deps.fresh ? deps.fresh().catch(() => false) : Promise.resolve(true))
 
-  /** 폰 [불러오기] 앞의 PC 상태(AC-19106.1): 비트 내원내역 기간 · 기관기호 · 준비됨 */
+  /** 폰 [불러오기] 앞의 PC 상태(AC-19106.1): 비트 내원내역 기간 · 기관기호 · 준비됨. 비트를 저절로 여는 도우미면 기간이 없어도 된다(bit-open AC-19603.2) */
   async function stateWhat(): Promise<PhoneSealWhat> {
     let period: { from: string; to: string } | null = null
     let institution = ''
@@ -301,7 +303,8 @@ export function createPhoneRelay(deps: RelayDeps) {
     } catch {
       // 도우미가 답하지 않는다: 준비 안 됨
     }
-    return { k: 'state', period, institution, ready: period !== null && registered }
+    const opens = deps.opensBit()
+    return { k: 'state', period, institution, ready: registered && (opens || period !== null), ...(opens ? { opens } : {}) }
   }
 
   /** 그 PC를 사람이 쓰는 중인가. 못 재면(도우미가 답하지 않음 · 내원내역 창 없음) 쓰는 중으로 본다 */

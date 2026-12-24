@@ -290,7 +290,8 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     }
     if (page.kind === 'away') return stalled ? askAgain() : undefined
     if (page.kind !== 'home' && page.kind !== 'done' && !(page.kind === 'list' && page.list.day === today && !page.byRange)) return
-    if (!info?.ready || !info.period || today < info.period.from || today > info.period.to) return askAgain()
+    // 비트를 저절로 여는 PC면 내원내역 기간을 보지 않는다(bit-open AC-19603.3)
+    if (!info?.ready || (!info.opens && (!info.period || today < info.period.from || today > info.period.to))) return askAgain()
     if (checkedAt !== null && time - checkedAt < AUTO_MS) return
     checkedAt = time
     void send({ k: 'list', day: today, auto: true })

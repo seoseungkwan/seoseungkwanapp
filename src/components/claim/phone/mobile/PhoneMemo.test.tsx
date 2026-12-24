@@ -1974,6 +1974,56 @@ describe('REQ-19120 기간으로 부르기', () => {
   })
 })
 
+describe('REQ-19603 비트를 저절로 여는 PC', () => {
+  const open = (period: PhonePeriod | null = null): PcSay => ({ k: 'state', period, ready: true, institution: INSTITUTION, opens: true })
+  async function openHome(period: PhonePeriod | null = null) {
+    const p = await phone(true)
+    await p.reply(open(period))
+    return p
+  }
+  const HELP = '비트가 꺼져 있거나 다른 날짜여도 PC가 저절로 열고 날짜를 맞춰요.'
+  const OLD = 'PC 비트의 내원내역 창에 들어 있는 날만 넣을 수 있어요. 다른 날은 PC에서 내원내역 기간을 바꿔 주세요.'
+
+  it('AC-19603.3 내원내역이 닫혀 있어도 오늘 · 어제 · 하루 · 기간을 골라 부르고, 안내가 바뀐다', async () => {
+    const p = await openHome()
+    expect(exact('닫혀 있음 · 넣을 때 저절로 열어요')).toBeTruthy()
+    expect(exact(HELP)).toBeTruthy()
+    expect(screen.queryByText(OLD)).toBeNull()
+    for (const name of ['오늘 12/23', '어제 12/22', '하루 고르기', '기간 고르기']) expect(button(name).disabled, name).toBe(false)
+    click('기간 고르기')
+    expect([start().min, start().max]).toEqual(['', TODAY])
+    pickSpan({ day: '2025-11-28', to: '2025-12-02' })
+    click('11월 28일 ~ 12월 2일 메모 불러오기')
+    await p.sent({ k: 'list', day: '2025-11-28', to: '2025-12-02' })
+  })
+
+  it('AC-19603.3 다른 기간이 떠 있으면 그 기간을 보이고 밖의 날도 부른다. 내일은 부르지 못한다', async () => {
+    const p = await openHome({ from: '2025-12-10', to: '2025-12-11' })
+    expect(exact('12월 10일 ~ 12월 11일')).toBeTruthy()
+    click('하루 고르기')
+    const day = screen.getByLabelText('하루 고르기', { selector: 'input' })
+    fireEvent.change(day, { target: { value: '2025-12-24' } })
+    expect(button(/메모 불러오기$/).disabled).toBe(true)
+    fireEvent.change(day, { target: { value: '2025-12-05' } })
+    click('12월 5일 메모 불러오기')
+    await p.sent({ k: 'list', day: '2025-12-05' })
+  })
+
+  it('AC-19603.3 자동 승인은 내원내역 기간을 보지 않고 오늘을 부른다', async () => {
+    const p = await openHome()
+    fireEvent.click(autoSwitch())
+    await p.sent(todayAsk)
+  })
+
+  it('AC-19603.3 opens가 없으면 지금과 같다: 기간이 없으면 고르지 못한다', async () => {
+    await home(null)
+    expect(button('오늘 12/23').disabled).toBe(true)
+    expect(button('기간 고르기').disabled).toBe(true)
+    expect(exact(OLD)).toBeTruthy()
+    expect(screen.queryByText('닫혀 있음 · 넣을 때 저절로 열어요')).toBeNull()
+  })
+})
+
 describe('REQ-19121 처방코드로 고르기', () => {
   const kimB = coded(kim, DAY, BLOCK)
   const parkH = coded(park, DAY, HEAT)

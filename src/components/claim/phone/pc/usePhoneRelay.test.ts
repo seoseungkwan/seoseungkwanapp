@@ -109,9 +109,11 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
       return reply
     }),
   }
-  const helper = { links: (options.helperLinks ?? [...(options.paired ? [LINK] : []), ...(options.tablet ? [TAB] : [])]).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, period: { from: '2026-12-01', to: '2026-12-23', idle: 600 } as { from: string | null; to: string | null; idle: number | null } }
+  const helper = { links: (options.helperLinks ?? [...(options.paired ? [LINK] : []), ...(options.tablet ? [TAB] : [])]).map((link) => ({ link, label: 'Android 폰', pairedAt: '2026-12-23T00:30:00.000Z' })), paired: true, registered: true, period: { from: '2026-12-01', to: '2026-12-23', idle: 600 } as { from: string | null; to: string | null; idle: number | null } }
   /** ERP 마감(specs/phone-erp): 도우미가 새 판인가 · 도우미가 채우는 중인 것 */
   const erp = { ready: false, run: null as ErpRun | null }
+  /** 비트를 저절로 여는 도우미인가(specs/bit-open AC-19603.2) */
+  const bit = { opens: false }
   let pairDone: ((value: { paired: boolean }) => void) | null = null
   let pairFail: ((error: unknown) => void) | null = null
   const call = vi.fn(async (cmd: string): Promise<unknown> => {
@@ -126,7 +128,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
       })
     if (cmd === 'phone.off') return { ok: true }
     if (cmd === 'bit.listPeriod') return helper.period
-    if (cmd === 'bit.check') return { registered: true, steps: [{ ok: true }], institutionCode: '12345678' }
+    if (cmd === 'bit.check') return { registered: helper.registered, steps: [{ ok: true }], institutionCode: '12345678' }
     if (cmd === 'erp.fillState') return erp.run ? { v: 1, state: 'run', run: erp.run } : { v: 1, state: 'none' }
     throw new Error(`모르는 명령 ${cmd}`)
   })
@@ -207,6 +209,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     fresh: vi.fn(async () => state.fresh),
     prepare: vi.fn(),
     erpReady: () => erp.ready,
+    opensBit: () => bit.opens,
     readErp: async () => ({ hospital: '가상의원', settings: null }),
     wait: vi.fn(async () => undefined),
     now: () => clock.now,
@@ -247,6 +250,7 @@ async function setup(options: { paired?: boolean; /** 태블릿도 이어져 있
     phone,
     helper,
     erp,
+    bit,
     get inputs() {
       return inputs
     },
@@ -544,6 +548,20 @@ describe('AC-19112.5 · AC-19107.1 폰 글 이어 주기', () => {
     await h.relay.start()
     await h.phoneSays({ k: 'ask' })
     expect(h.sealedWhat.at(-1)).toEqual({ k: 'state', period: null, institution: '12345678', ready: false })
+  })
+
+  it('AC-19603.2 비트를 저절로 여는 도우미면 opens를 더하고, 내원내역 기간이 없어도 등록이 끝났으면 준비됨이다', async () => {
+    const h = await setup({ paired: true })
+    h.bit.opens = true
+    await h.relay.start()
+    await h.phoneSays({ k: 'ask' })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'state', period: { from: '2026-12-01', to: '2026-12-23' }, institution: '12345678', ready: true, opens: true })
+    h.helper.period = { from: null, to: null, idle: 600 }
+    await h.phoneSays({ k: 'ask' })
+    expect(h.sealedWhat.at(-1)).toEqual({ k: 'state', period: null, institution: '12345678', ready: true, opens: true })
+    h.helper.registered = false
+    await h.phoneSays({ k: 'ask' })
+    expect(h.sealedWhat.at(-1)).toMatchObject({ ready: false, opens: true })
   })
 
   it('AC-19107.1 이미 불러온 날이어도 늘 비트에서 다시 읽은 뒤 목록을 잠가 보낸다', async () => {
