@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-always",
-  "approved_at": "2026-12-24T00:00:08Z",
+  "approved_at": "2026-12-24T01:47:53Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "95374b167d69d4c62496b9d8ed1322321bb3c9ef2b60e745d8ab90f53745af5f",
+  "spec_sha256": "e6d3cb912058bedce0a6c7f5e8a2e82ef71fb80d27faa1d0f95fd650a23c1977",
   "scope": [
     "docs/**",
     "docs/ADR.md",
@@ -28,6 +28,7 @@
     "src/components/claim/phone/pc/HostCard.test.tsx",
     "src/components/claim/phone/pc/usePhoneRelay.test.ts",
     "src/components/claim/setup/ClaimEntry.test.tsx",
+    "src/components/erp/phone/**",
     "src/lib/auth/**",
     "src/lib/bridge/**",
     "src/lib/bridge/protocol.test.ts",

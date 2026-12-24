@@ -28,8 +28,8 @@
 # Phase 3
 
 ## TASK-4: 웹 — 카드와 폰 글
-- REQ: REQ-19701, REQ-19704 (AC-19704.1 · .4 · .5), REQ-19706 (AC-19706.1 · .2)
-- Files: src/components/claim/**, src/lib/phoneMemo/**, src/lib/errors.ts, src/lib/errors.test.ts, src/types/**
+- REQ: REQ-19701, REQ-19704 (AC-19704.1 · .4 · .5), REQ-19706 (AC-19706.1 · .2 · .4)
+- Files: src/components/claim/**, src/components/erp/phone/**, src/lib/phoneMemo/**, src/lib/errors.ts, src/lib/errors.test.ts, src/types/**
 - Tests: src/components/claim/phone/pc/HostCard.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/phone/mobile/PhoneMemo.test.tsx, src/lib/phoneMemo/messages.test.ts
 - TDD: required
 

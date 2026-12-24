@@ -102,7 +102,7 @@ function Away({ view, session }: Screen) {
   return (
     <>
       <h1 className={phoneUi.heading}>병원 PC가 {awayMinutes(view.seen, view.time)}분째 답이 없어요</h1>
-      <p className={warn}>PC의 청구 탭이 닫혔거나, PC가 잠자기에 들어갔을 수 있어요. PC에서 청구 탭을 다시 열면 저절로 이어져요.</p>
+      <p className={warn}>병원 PC가 꺼졌거나 잠자기에 들어갔을 수 있어요. PC를 켜면 저절로 이어져요. 늘 연결을 켜지 않은 PC라면 청구 탭도 열어 주세요.</p>
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.secondary} onClick={session.recheck}>다시 확인</button>
       </div>

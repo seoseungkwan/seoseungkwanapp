@@ -2,6 +2,7 @@ import { RequestCookies } from 'next/dist/server/web/spec-extension/cookies'
 import { appendMutableCookies, MutableRequestCookiesAdapter } from 'next/dist/server/web/spec-extension/adapters/request-cookies'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { backCookie } from '@/lib/auth/backWay'
 import { GET } from './route'
 
 // 실제 Supabase에 붙지 않는다. 코드 → 세션 바꾸기가 성공·실패했을 때 어디로 보내는지만 본다
@@ -127,19 +128,39 @@ describe('AC-14001.4 체험 쿠키 지우기', () => {
   })
 })
 
-// phone-always AC-19702.3: 늘 연결 창에서 로그인하면 그 창으로 돌아온다. 받는 주소는 정해 둔 목록(/phone-host) 하나뿐이다
+// phone-always AC-19702.3: 늘 연결 창에서 로그인하면 그 창으로 돌아온다. 돌아올 곳은 그 창이 적어 둔 쿠키의 정해 둔 낱말 하나로만 안다
+// (로그인 서버는 /auth/callback 뒤에 무엇이 붙은 주소를 받지 않는다 — 2026-12-24 운영에서 확인)
 describe('AC-19702.3 돌아갈 곳', () => {
-  it('AC-19702.3: next=/phone-host면 로그인 뒤 같은 origin의 /phone-host로, 실패하면 /phone-host?error=1로 간다', async () => {
-    const response = await call('?code=abc&next=/phone-host')
+  const back = (query: string, cookie: string) => GET(new NextRequest(`${ORIGIN}/auth/callback${query}`, { headers: { cookie } }))
+  const gone = (response: Response) => response.headers.getSetCookie().filter((text) => text.startsWith('ssk_back='))
+
+  it('AC-19702.3: 그 창의 쿠키가 있으면 로그인 뒤 같은 origin의 /phone-host로, 실패하면 /phone-host?error=1로 가고 쿠키를 지운다', async () => {
+    const response = await back('?code=abc', 'ssk_back=phone-host')
     expect(response.headers.get('location')).toBe(`${ORIGIN}/phone-host`)
-    expect(response.headers.getSetCookie()[0]).toMatch(/^ssk_demo=;/)
-    expect((await call('?next=%2Fphone-host&error=access_denied')).headers.get('location')).toBe(`${ORIGIN}/phone-host?error=1`)
+    expect(response.headers.getSetCookie().some((text) => text.startsWith('ssk_demo=;'))).toBe(true)
+    expect(gone(response)).toHaveLength(1)
+    expect(gone(response)[0]).toMatch(/^ssk_back=;/)
+    expect(gone(response)[0]).toContain('Path=/auth/callback')
+    expect(gone(response)[0]).toContain('Expires=Thu, 01 Jan 1970 00:00:00 GMT')
+    const denied = await back('?error=access_denied', 'ssk_back=phone-host')
+    expect(denied.headers.get('location')).toBe(`${ORIGIN}/phone-host?error=1`)
+    expect(gone(denied)).toHaveLength(1)
     exchangeCodeForSession.mockResolvedValue({ data: { session: null, user: null }, error: new Error(SECRET) })
-    expect((await call('?code=abc&next=/phone-host')).headers.get('location')).toBe(`${ORIGIN}/phone-host?error=1`)
+    expect((await back('?code=abc', 'ssk_back=phone-host')).headers.get('location')).toBe(`${ORIGIN}/phone-host?error=1`)
   })
 
-  it.each(['/phone-host/', '/phone-host?x=1', '/phone-host/../admin', '//phone-host', 'https://evil.example/phone-host', '/phone-host@evil.example', 'phone-host', '/PHONE-HOST'])('AC-19702.3: 목록에 글자 그대로 없는 next(%s)는 버리고 /dashboard로 간다', async (next) => {
-    expect((await call(`?code=abc&next=${encodeURIComponent(next)}`)).headers.get('location')).toBe(`${ORIGIN}/dashboard`)
-    expect((await call(`?next=${encodeURIComponent(next)}`)).headers.get('location')).toBe(`${ORIGIN}/login?error=1`)
+  it.each(['/phone-host', 'phone-host/', 'phone-host?x=1', '//evil.example', 'https://evil.example', 'PHONE-HOST', 'constructor', ''])('AC-19702.3: 정해 둔 낱말이 아닌 쿠키 값(%s)은 버리고 /dashboard로 간다', async (value) => {
+    expect((await back('?code=abc', `ssk_back=${value}`)).headers.get('location')).toBe(`${ORIGIN}/dashboard`)
+    expect((await back('', `ssk_back=${value}`)).headers.get('location')).toBe(`${ORIGIN}/login?error=1`)
+  })
+
+  it('AC-19702.3: 주소의 next는 읽지 않는다', async () => {
+    expect((await call('?code=abc&next=/phone-host')).headers.get('location')).toBe(`${ORIGIN}/dashboard`)
+  })
+
+  it('AC-19702.3: 창이 적는 쿠키는 콜백이 알아듣는 그 낱말이고, 콜백 길에만 10분 간다', async () => {
+    const text = backCookie()
+    expect(text).toBe('ssk_back=phone-host; Path=/auth/callback; Max-Age=600; SameSite=Lax; Secure')
+    expect((await back('?code=abc', text.split(';')[0]!)).headers.get('location')).toBe(`${ORIGIN}/phone-host`)
   })
 })

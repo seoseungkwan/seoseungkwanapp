@@ -30,7 +30,7 @@
 - 새 `src/components/claim/phone/host/`: `PhoneHost.tsx`(로그인 · 막힘 · 도는 중), `hostSay.ts`(RelayView ↔ HostSay, 시킨 일), `newBuild.ts`(5분마다 제 주소를 다시 읽어 `/_next/static` 글 이름이 달라졌나 본다)
 - `usePhoneRelay`에 `always` 선택 칸: 부르기 · 넣기 앞에서 `store.load`로 그날이 든 달을 다시 읽게 하고(Worker 요청 하나 더함), 상태에 `always: true`를 싣는다
 - 청구 탭: `phone.host state`가 on이면 `phone` 부품을 주지 않고 `HostCard`를 그린다. 카드 그림은 `PcPhoneCard`를 함께 쓴다
-- 로그인 뒤 돌아올 길: `/auth/callback?next=/phone-host`. next는 정해 둔 목록(`/phone-host`)만 받는다
+- 로그인 뒤 돌아올 길: 로그인 서버에는 지금 로그인과 같은 `/auth/callback`만 맡긴다(2026-12-24 운영에서 확인: 주소 뒤에 `?next=`를 붙이면 허용 목록에 없어 다른 사이트로 보낸다). 돌아올 곳은 [Google로 로그인]을 누를 때 적는 쿠키 하나로 안다: 값은 정해 둔 낱말 `phone-host` 하나, 길 `/auth/callback`, 10분, SameSite=Lax. 콜백이 읽고 바로 지운다. 모르는 값이면 지금처럼 `/dashboard`다. 주소의 next는 읽지 않는다
 - 늘 연결을 처음 켜면 청구 탭이 제 짝을 모두 끊은 뒤(`phone.off` · 서버 줄) `phone.host on`을 부른다. 끊긴 폰에는 까닭 `always`를 남긴다: 서버 줄에 칸을 더하지 않고 마지막 잠긴 글 `bye`(always: true)로 보낸다. 옛 폰 화면은 이 글을 모르고 지금의 '끊김'이 된다
 
 ## 6. 결정 기록

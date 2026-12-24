@@ -45,6 +45,7 @@ vi.mock('@/lib/phoneLink/server', async (original) => ({ ...(await original<type
 vi.mock('@/workers/tickClient', () => ({ createTicker: () => ({ start: vi.fn(), stop: vi.fn() }) }))
 
 import { EMPTY_SAY } from './hostSay'
+import { backCookie } from '@/lib/auth/backWay'
 import { PhoneHost } from './PhoneHost'
 
 const LINK = '6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5'
@@ -206,8 +207,17 @@ describe('AC-19702.3 로그인', () => {
     expect(h1.closest('.app-ui')).not.toBeNull()
     expect(screen.getByText('웹앱을 닫아도 이 PC가 폰 · 태블릿과 이어져 있게 해요. 지금 쓰는 계정으로 로그인하면 이 창은 저절로 닫혀요.')).toBeTruthy()
     expect(screen.getByText('이 병원에 쓰는 PC에서만 켜 주세요.')).toBeTruthy()
+    // 로그인 서버에 맡기는 주소는 지금 로그인과 똑같다. 돌아올 곳은 넘어가기 전에 적는 쿠키로 안다
+    const wrote: string[] = []
+    const jar = vi.spyOn(document, 'cookie', 'set').mockImplementation((text) => void wrote.push(text))
+    mocks.signIn.mockImplementationOnce(async () => {
+      expect(wrote).toEqual([backCookie()])
+      return { error: null }
+    })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' })))
-    expect(mocks.signIn).toHaveBeenCalledExactlyOnceWith({ provider: 'google', options: { redirectTo: `${window.location.origin}/auth/callback?next=/phone-host` } })
+    jar.mockRestore()
+    expect(mocks.signIn).toHaveBeenCalledExactlyOnceWith({ provider: 'google', options: { redirectTo: `${window.location.origin}/auth/callback` } })
+    expect(wrote).toHaveLength(1)
     expect(screen.queryByRole('alert')).toBeNull()
   })
 

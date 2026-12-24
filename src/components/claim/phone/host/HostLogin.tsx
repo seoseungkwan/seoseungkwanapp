@@ -4,11 +4,10 @@ import { useEffect, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { GoogleMark } from '@/components/common/GoogleMark'
 import { ds } from '@/components/ui/classes'
+import { backCookie } from '@/lib/auth/backWay'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ErrorCode } from '@/types/errors'
 
-/** 돌아올 길은 콜백이 정해 둔 목록의 한 칸이다(app/auth/callback WAYS) */
-const BACK = '/auth/callback?next=/phone-host'
 // 시안 ②의 흰 단추. on-action(흰색) 바탕 + canvas 글자는 어두운 화면에서 18:1이다
 const google = `inline-flex h-13 w-full cursor-pointer items-center justify-center gap-2.5 rounded-float border border-transparent bg-on-action px-4 text-lead font-semibold text-canvas transition enabled:hover:opacity-90 enabled:active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 ${ds.focusRing}`
 
@@ -30,7 +29,8 @@ export function HostLogin({ failed }: { failed: boolean }) {
     setBusy(true)
     setCode(null)
     try {
-      const { error } = await supabaseBrowser().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}${BACK}` } })
+      document.cookie = backCookie() // 로그인 뒤 이 창으로 돌아오게
+      const { error } = await supabaseBrowser().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/auth/callback` } })
       if (!error) return // 구글로 넘어간다
     } catch {
       // 원래 오류 글은 보이지 않고 번호로만 알린다

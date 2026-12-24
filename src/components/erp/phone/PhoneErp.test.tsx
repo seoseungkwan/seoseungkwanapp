@@ -130,11 +130,11 @@ describe('날짜 고르기', () => {
     expect(p.asks().at(-1)).toEqual({ k: 'erpNums', from: '2026-12-18', to: '2026-12-22' })
   })
 
-  it('AC-19401.5: 답이 없으면 몇 분째인지와 까닭 · [다시 확인]을 보인다', async () => {
+  it('AC-19401.5 · AC-19706.4: 답이 없으면 몇 분째인지와 까닭 · [다시 확인]을 보인다', async () => {
     const p = await open()
     await p.tick(4 * MIN, false)
     expect(title()).toBe('병원 PC가 4분째 답이 없어요')
-    expect(text()).toContain('PC의 청구 탭이 닫혔거나, PC가 잠자기에 들어갔을 수 있어요. PC에서 청구 탭을 다시 열면 저절로 이어져요.')
+    expect(text()).toContain('병원 PC가 꺼졌거나 잠자기에 들어갔을 수 있어요. PC를 켜면 저절로 이어져요. 늘 연결을 켜지 않은 PC라면 청구 탭도 열어 주세요.')
     const before = p.asks().length
     await press('다시 확인')
     expect(p.asks()).toHaveLength(before + 1)
