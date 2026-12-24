@@ -5,6 +5,13 @@ import type { PhoneSpan } from '@/types/phoneMemo'
 // 시안 공통 모양. 줄 화면과 폰 탭이 함께 쓰는 글자와 모양만 둔다.
 export const monthDay = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`
 export const shortDay = (day: string) => day.slice(5).replace('-', '/')
+// 한국어 로캘이 없는 기기에서도 AM/PM 대신 오전 · 오후로 보인다.
+const clock = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+export function phoneTime(at: string | number) {
+  const [hour, minute] = clock.format(new Date(at)).split(':')
+  const h = Number(hour)
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${minute}`
+}
 /** "12월 14일(월)" */
 export const weekDay = (day: string) => `${monthDay(day)}(${'월화수목금토일'[weekdayOf(day) - 1]})`
 /** 하루면 "12월 14일", 기간이면 "12월 14일 ~ 19일"(달이 다르면 "11월 28일 ~ 12월 2일") */

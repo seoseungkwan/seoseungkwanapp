@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { phoneCode, uisWords, type PhoneEmr } from '@/components/erp/phone/words'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { ALWAYS_AWAY, ALWAYS_LOOK } from '@/lib/errors'
@@ -21,7 +22,7 @@ import { PhoneCodes } from '../../rows/PhoneCodes'
 import { DeskDetail, DeskRow } from '../../rows/PhoneDesk'
 import { DayLine, extraSummary, PhoneCard, PhoneDoneRow, PhoneEdit, PhoneRunName, swapsMemo, SwitchKnob, type PhoneChanges } from '../../rows/PhoneRows'
 import { PhoneDetail, PhoneRow } from '../../rows/PhoneSplit'
-import { monthDay, phoneUi, shortDay, spanText, weekDay } from './phoneUi'
+import { monthDay, phoneTime, phoneUi, shortDay, spanText, weekDay } from './phoneUi'
 import { createSession, isOn, isTablet, type PhonePorts, type PhoneSession, type PhoneView } from './session'
 
 const ROUND = { borderRadius: '50%' } as const
@@ -67,14 +68,14 @@ function Rejoin({ view, session }: Screen) {
   )
 }
 
-function Start({ view, session }: Screen) {
+function Start({ view, session, uis }: Screen & { uis: boolean }) {
   if (view.rejoin) return <Rejoin view={view} session={session} />
   return (
     <>
-      <h1 className={phoneUi.heading}>폰으로 청구메모 넣기</h1>
-      <p className="text-body leading-relaxed text-muted">비트 PC가 켜져 있으면, 폰에서 메모를 보고 [넣기]를 눌러 그 PC의 비트에 넣을 수 있어요. 처음 한 번만 PC 옆에서 짝을 지어 주세요.</p>
-      <Steps steps={steps} />
-      <p className={phoneUi.note}>환자 이름 · 메모는 잠근 채로만 서버를 지나요. 이 폰과 그 PC만 풀어 볼 수 있고, 폰에는 저장하지 않아요.</p>
+      <h1 className={phoneUi.heading}>{uis ? uisWords.pair : '폰으로 청구메모 넣기'}</h1>
+      <p className="text-body leading-relaxed text-muted">{uis ? uisWords.pairNote : '비트 PC가 켜져 있으면, 폰에서 메모를 보고 [넣기]를 눌러 그 PC의 비트에 넣을 수 있어요. 처음 한 번만 PC 옆에서 짝을 지어 주세요.'}</p>
+      <Steps steps={uis ? [<>{uisWords.pairAt} <b>[폰 연결하기]</b>를 누르세요.</>, ...steps.slice(1)] : steps} />
+      {!uis && <p className={phoneUi.note}>환자 이름 · 메모는 잠근 채로만 서버를 지나요. 이 폰과 그 PC만 풀어 볼 수 있고, 폰에는 저장하지 않아요.</p>}
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.primary} disabled={!!view.waiting} onClick={session.join}>이 폰 연결</button>
       </div>
@@ -82,7 +83,7 @@ function Start({ view, session }: Screen) {
   )
 }
 
-function Pair({ code, session }: { code: string; session: PhoneSession }) {
+function Pair({ code, session, uis }: { code: string; session: PhoneSession; uis: boolean }) {
   return (
     <>
       <h1 className={phoneUi.heading}>PC 화면의 숫자와 같은지 보세요</h1>
@@ -90,20 +91,12 @@ function Pair({ code, session }: { code: string; session: PhoneSession }) {
         <p className="mt-1.5 text-display font-semibold tracking-widest tabular-nums">{formatCode(code)}</p>
         <p className="text-muted">PC에서 [연결]을 누르기를 기다리는 중…</p>
       </div>
-      <p className={phoneUi.note}>숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요. 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.</p>
+      <p className={phoneUi.note}>숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요.{!uis && ' 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.'}</p>
       <div className={phoneUi.dock}>
         <button type="button" className={phoneUi.secondary} onClick={session.disconnect}>취소</button>
       </div>
     </>
   )
-}
-
-const clock = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-function lastAnswer(seen: string) {
-  // 한국어 로캘이 없는 기기에서도 AM/PM 대신 시안의 오전 · 오후로 보인다.
-  const [hour, minute] = clock.format(new Date(seen)).split(':')
-  const h = Number(hour)
-  return `마지막 답 ${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${minute}`
 }
 
 function Contact({ view }: { view: PhoneView }) {
@@ -115,7 +108,7 @@ function Contact({ view }: { view: PhoneView }) {
       {view.seen && (
         <span>
           <i className={`mr-1.5 inline-block size-2 rounded-float align-middle ${away ? 'bg-warning' : 'bg-positive'}`} />
-          {away ? lastAnswer(view.seen) : minutes ? `켜짐 · ${minutes}분 전 답함` : '켜짐 · 방금 답함'}
+          {away ? `마지막 답 ${phoneTime(view.seen)}` : minutes ? `켜짐 · ${minutes}분 전 답함` : '켜짐 · 방금 답함'}
         </span>
       )}
     </div>
@@ -587,11 +580,11 @@ function MemoList({ view, session, page }: Screen & { page: Extract<PhoneView['p
   )
 }
 
-function Content({ view, session }: Screen) {
+function Content({ view, session, uis }: Screen & { uis: boolean }) {
   const { page } = view
   switch (page.kind) {
-    case 'start': return <Start view={view} session={session} />
-    case 'pair': return <Pair code={page.code} session={session} />
+    case 'start': return <Start view={view} session={session} uis={uis} />
+    case 'pair': return <Pair code={page.code} session={session} uis={uis} />
     case 'home': return <Home view={view} session={session} />
     case 'away': return <Away view={view} session={session} />
     // 다른 날짜(기간)의 목록이면 거르기 · 고른 사람을 처음부터 둔다(AC-19121.7)
@@ -646,7 +639,7 @@ function PhoneError({ code, always }: { code: ErrorCode; always: boolean }) {
   return info ? <InfoError code={code} info={info} /> : <ErrorCard code={code} />
 }
 
-export function PhoneMemo({ keys, server, client, ticks, now, onPaired }: PhonePorts) {
+export function PhoneMemo({ keys, server, client, ticks, now, onPaired, emr = 'bit' }: PhonePorts & { emr?: PhoneEmr }) {
   const [screen, setScreen] = useState<Screen | null>(null)
   useEffect(() => {
     const session = createSession({ keys, server, client, ticks, now, onPaired }, (view) => setScreen({ view, session }))
@@ -657,8 +650,8 @@ export function PhoneMemo({ keys, server, client, ticks, now, onPaired }: PhoneP
   return (
     // 한 줄 모양은 720 너비로 가운데. 태블릿 두 칸은 앱 폭을 다 쓰고, 위에 붙는 묶음(117)과 위아래 8을 뺀 화면 높이를 꽉 채운다
     <section className="mx-auto flex min-h-[calc(100svh-12rem)] w-full max-w-180 min-w-0 flex-col gap-3.5 text-ink has-[[data-split]]:h-[max(22rem,calc(100dvh-133px))] has-[[data-split]]:min-h-0 has-[[data-split]]:max-w-none scroll-mt-[125px]" aria-busy={!screen}>
-      {screen?.view.error && <PhoneError code={screen.view.error} always={screen.view.always} />}
-      {screen && <Content {...screen} />}
+      {screen?.view.error && <PhoneError code={phoneCode(emr, screen.view.error)} always={screen.view.always} />}
+      {screen && <Content {...screen} uis={emr === 'uisarang'} />}
     </section>
   )
 }
