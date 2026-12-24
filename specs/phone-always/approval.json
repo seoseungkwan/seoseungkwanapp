@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-always",
-  "approved_at": "2026-12-24T01:47:53Z",
+  "approved_at": "2026-12-24T02:12:25Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "e6d3cb912058bedce0a6c7f5e8a2e82ef71fb80d27faa1d0f95fd650a23c1977",
+  "spec_sha256": "414f798ef9a3516994b474ea2aec110dae1bb074f951f22e3386d7f0221a581e",
   "scope": [
     "docs/**",
     "docs/ADR.md",
