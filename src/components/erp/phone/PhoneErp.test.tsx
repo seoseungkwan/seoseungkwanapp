@@ -46,7 +46,7 @@ async function open(first: PcSay | null = state(), pair = true) {
     close: vi.fn(),
   }
   const ports = {
-    keys: { load: async () => (has ? record : null), drop: async () => undefined },
+    keys: { phones: async () => (has ? [record] : []), drop: async () => undefined },
     server: {
       readLink: async () => ({ ...row }),
       send: async () => ++serial,

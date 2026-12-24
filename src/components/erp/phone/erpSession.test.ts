@@ -42,7 +42,7 @@ async function setup({ paired = true, old = [] as PcSay[] } = {}) {
     msgs.push({ id: serial, iv: 'iv', body })
   }
   old.forEach(put)
-  const keys = { load: vi.fn(async () => (paired ? record : null)), drop: vi.fn(async () => undefined) }
+  const keys = { phones: vi.fn(async () => (paired ? [record] : [])), drop: vi.fn(async () => undefined) }
   const server = {
     readLink: vi.fn(async () => ({ ...row })),
     send: vi.fn(async () => ++serial),
@@ -159,7 +159,7 @@ describe('여는 길', () => {
     p = await setup()
     p.row.state = 'off'
     await p.tick()
-    expect(p.keys.drop).toHaveBeenCalledWith('phone')
+    expect(p.keys.drop).toHaveBeenCalledWith('phone', LINK)
     expect(p.view.page).toEqual({ kind: 'pair' })
   })
 

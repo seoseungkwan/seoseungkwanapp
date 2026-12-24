@@ -75,7 +75,7 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
   const keys = createPhoneKeys(box, now)
   const pc = await keys.makePc()
   vi.stubGlobal('CryptoKey', pc.ecdh.constructor)
-  const record = paired ? await keys.finishPhone((await keys.makePhone()).draft, LINK, pc.pcKey) : null
+  const record = paired ? await keys.finishPhone(await keys.makePhone(), LINK, pc.pcKey) : null
   const row: LinkRow = {
     state: paired ? 'on' : 'wait', pcSeen: new Date(time).toISOString(), phoneSeen: null,
     pcKey: paired ? pc.pcKey : null, pcNonce: paired ? pc.pcNonce : null,
@@ -134,14 +134,14 @@ async function phone(paired: boolean, before: { auto: number; old: PcSay[] } | n
     const msg = sealed('pc-' + id)
     msgs.push({ id, ...msg })
     client.open.mockResolvedValueOnce(structuredClone(say))
-    const key = (await keys.load('phone'))?.key // 마지막 글(bye)을 받으면 열쇠를 지운다
+    const key = (await keys.load('phone', LINK))?.key // 마지막 글(bye)을 받으면 열쇠를 지운다
     await tick(elapsed)
     expect(client.open).toHaveBeenLastCalledWith(key, LINK, expect.objectContaining(msg))
   }
   async function sent(ask: PhoneAsk) {
     await waitFor(() => expect(client.seal.mock.calls.at(-1)?.[2]).toStrictEqual(ask))
     const last = client.seal.mock.calls.at(-1)!
-    expect(last[0]).toBe(((await keys.load('phone')) ?? record)?.key)
+    expect(last[0]).toBe(((await keys.load('phone', LINK)) ?? record)?.key)
     expect(last[1]).toBe(LINK)
     const locked = await client.seal.mock.results.at(-1)!.value
     await waitFor(() => expect(server.send).toHaveBeenLastCalledWith(LINK, 'phone', locked))
@@ -247,12 +247,12 @@ describe('① 처음 · ② 짝 숫자', () => {
     expect(exact('PC에서 [연결]을 누르기를 기다리는 중…')).toBeTruthy()
     expect(exact('숫자가 다르면 PC 창에서 [취소]를 누르고 처음부터 다시 해 주세요. 숫자가 같아야 이 폰과 그 PC만 메모를 풀어 볼 수 있어요.')).toBeTruthy()
     expect(button('취소')).toBeTruthy()
-    expect(await p.keys.load('phone')).toBeNull()
+    expect(await p.keys.load('phone', LINK)).toBeNull()
     p.row.state = 'on'
     p.row.pairedAt = new Date(p.now()).toISOString()
     await p.tick()
     await p.sent(ASK)
-    expect(await p.keys.load('phone')).toMatchObject({ link: LINK, phoneKey, signKey })
+    expect(await p.keys.load('phone', LINK)).toMatchObject({ link: LINK, phoneKey, signKey })
     expect(screen.getByText('어느 날 메모를 넣을까요?')).toBeTruthy()
   })
 
@@ -271,7 +271,7 @@ describe('① 처음 · ② 짝 숫자', () => {
     p.row.pairedAt = new Date(p.now()).toISOString()
     await p.tick()
     await waitFor(() => expect(onPaired).toHaveBeenCalledTimes(1))
-    expect(await p.keys.load('phone')).toMatchObject({ link: LINK })
+    expect(await p.keys.load('phone', LINK)).toMatchObject({ link: LINK })
     expect(p.server.send).not.toHaveBeenCalled()
   })
 
@@ -298,7 +298,7 @@ describe('① 처음 · ② 짝 숫자', () => {
     expect(alert.getByText('오류 번호 E-PHONE-BAD')).toBeTruthy()
     expect(screen.queryByText('PC 화면의 숫자와 같은지 보세요')).toBeNull()
     expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK)
-    expect(await p.keys.load('phone')).toBeNull()
+    expect(await p.keys.load('phone', LINK)).toBeNull()
     expect(button('이 폰 연결').disabled).toBe(false)
   })
 
@@ -327,7 +327,7 @@ describe('① 처음 · ② 짝 숫자', () => {
     fireEvent.click(await screen.findByRole('button', { name: '취소' }))
     expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
     expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK)
-    expect(await p.keys.load('phone')).toBeNull()
+    expect(await p.keys.load('phone', LINK)).toBeNull()
     expect(screen.queryByText('PC 화면의 숫자와 같은지 보세요')).toBeNull()
   })
 })
@@ -388,7 +388,7 @@ describe('③ 날짜 고르기 · ⑧ PC 답 없음', () => {
     click('이 폰 연결 끊기')
     expect(await screen.findByRole('button', { name: '이 폰 연결' })).toBeTruthy()
     expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK)
-    expect(await p.keys.load('phone')).toBeNull()
+    expect(await p.keys.load('phone', LINK)).toBeNull()
   })
 
   it('AC-19106.4 정확히 2분은 ③, 넘으면 ⑧을 보이고 PC가 답하면 누르지 않아도 ③으로 돌아온다', async () => {
@@ -881,13 +881,13 @@ describe('REQ-19116 자동 승인', () => {
     off()
     fireEvent.click(autoSwitch())
     await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
-    expect(await p.keys.load('phone')).toMatchObject({ link: LINK, auto: expect.any(Number) })
+    expect(await p.keys.load('phone', LINK)).toMatchObject({ link: LINK, auto: expect.any(Number) })
     p.view.unmount()
     render(<PhoneMemo server={p.server} keys={p.keys} client={p.client} ticks={p.ticks} now={p.now} />)
     await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'))
     click('이 폰 연결 끊기')
     await screen.findByRole('button', { name: '이 폰 연결' })
-    expect(await p.keys.load('phone')).toBeNull()
+    expect(await p.keys.load('phone', LINK)).toBeNull()
   })
 
   it('AC-19116.2 켜져 있으면 목록이 올 때 확인 창 없이 경고 없는 사람만(비트 메모를 바꾸는 사람도) 서명해 보낸다', async () => {
@@ -1052,7 +1052,7 @@ describe('REQ-19116 자동 승인', () => {
   })
 
   const isOff = async (p: Phone) => {
-    await waitFor(async () => expect(await p.keys.load('phone')).not.toHaveProperty('auto'))
+    await waitFor(async () => expect(await p.keys.load('phone', LINK)).not.toHaveProperty('auto'))
     expect(autoSwitch().getAttribute('aria-checked')).toBe('false')
   }
 
@@ -2822,7 +2822,7 @@ describe('AC-19706.2 늘 연결을 켜서 끊긴 폰(시안 ⑥)', () => {
     expect(only()).toEqual(SIX('폰'))
     expect(document.querySelector('h1 em')?.textContent).toBe('한 번만')
     await waitFor(() => expect(p.server.off).toHaveBeenCalledExactlyOnceWith(LINK))
-    expect(await p.keys.load('phone')).toBeNull()
+    expect(await p.keys.load('phone', LINK)).toBeNull()
   })
 
   it('AC-19706.2 닫아 둔 폰도 열면 남아 있던 bye를 읽고 시안 ⑥이다', async () => {

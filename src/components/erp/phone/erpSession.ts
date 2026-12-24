@@ -370,9 +370,10 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
       if (state === 'on') contact(otherSeen, null)
     },
     onOff() {
+      const link = current?.link
       reset({ kind: 'pair' })
       update({})
-      void keys.drop('phone').catch((error) => update({ error: errorOf(error) }))
+      if (link) void keys.drop('phone', link).catch((error) => update({ error: errorOf(error) }))
     },
     onError: (error) => contact(null, error),
   })
@@ -382,7 +383,7 @@ export function createErpSession(ports: ErpPorts, show: (view: ErpView) => void)
     try {
       const pair = await checkPair({ keys, server }, 'phone')
       if (closed) return
-      if (pair?.row?.state !== 'on') {
+      if (pair?.row.state !== 'on') {
         reset({ kind: 'pair' })
         return update({})
       }

@@ -438,9 +438,10 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
   /** 늘 연결을 켠 PC가 이 짝을 끊었다(AC-19706.2): 짝과 열쇠를 지우고 다시 연결을 권한다. 서버에 못 닿아도 PC가 그 짝을 정리한다 */
   async function leave() {
     always = rejoin = true
+    const link = current?.link
     reset()
     update({ waiting: 'off' })
-    await endPair(deps, 'phone').catch(() => undefined)
+    if (link) await endPair(deps, 'phone', link).catch(() => undefined)
     update({ waiting: null })
   }
 
@@ -519,9 +520,11 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
       autoCheck()
     },
     onOff() {
+      const link = current?.link
       reset()
+      if (!link) return update({})
       update({ waiting: 'off' })
-      void keys.drop('phone').then(() => update({ waiting: null }), (error) => update({ waiting: null, error: errorOf(error) }))
+      void keys.drop('phone', link).then(() => update({ waiting: null }), (error) => update({ waiting: null, error: errorOf(error) }))
     },
     onError: (error) => contact(null, error),
   })
@@ -540,6 +543,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
 
   async function disconnect() {
     const pair = joining
+    const link = current?.link
     reset()
     update({ waiting: 'off' })
     try {
@@ -548,9 +552,9 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
         try {
           await server.off(pair.link)
         } finally {
-          await keys.drop('phone')
+          await keys.drop('phone', pair.link)
         }
-      } else await endPair(deps, 'phone')
+      } else if (link) await endPair(deps, 'phone', link)
       update({ waiting: null })
     } catch (error) {
       update({ waiting: null, error: errorOf(error) })
@@ -602,7 +606,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
             if (closed) return
             if (joining !== pair) {
               // 열쇠를 만드는 사이 [취소]를 누른 경우 방금 저장한 그 짝만 지운다.
-              if ((await keys.load('phone'))?.link === pair.link) await keys.drop('phone')
+              await keys.drop('phone', pair.link)
               return
             }
             joining = null
@@ -630,7 +634,7 @@ export function createSession(ports: PhonePorts, show: (view: PhoneView) => void
     try {
       const pair = await checkPair(deps, 'phone')
       if (closed) return
-      if (pair?.row?.state === 'on') await connected(pair.record, pair.row.pcSeen ?? pair.row.pairedAt)
+      if (pair?.row.state === 'on') await connected(pair.record, pair.row.pcSeen ?? pair.row.pairedAt)
       else update({})
     } catch (error) {
       update({ error: errorOf(error) })

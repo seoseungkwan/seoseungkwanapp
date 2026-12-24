@@ -3,7 +3,7 @@ import { sampleDay } from '@/lib/erp/erp.test.data'
 import type { FillJob } from '@/lib/erp/fillJob'
 import { PhoneLinkError } from '@/lib/phoneLink/errors'
 import type { PhoneOn } from '@/lib/phoneLink/keys'
-import type { LinkRow, PolledMsg } from '@/lib/phoneLink/server'
+import type { LinkRow, PhoneServer, PolledMsg } from '@/lib/phoneLink/server'
 import { readPcSay } from '@/lib/phoneMemo/messages'
 import type { ErpEnd, ErpPull, ErpRun, PcSay, PhoneSealed } from '@/types/phoneMemo'
 import { PhoneWorkerError, type PhoneClient } from '@/workers/phoneClient'
@@ -21,6 +21,9 @@ const PULL_ID = 'c'.repeat(32)
 const key = {} as CryptoKey
 const sign = {} as CryptoKey
 const record = { role: 'phone', stage: 'on', link: LINK, key, sign } as PhoneOn
+// 같은 폰에 남아 있는 다른 병원의 짝: 이 계정으로는 서버 줄이 보이지 않는다(REQ-20008)
+const OTHER = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const other = { ...record, link: OTHER, key: {}, sign: {} } as PhoneOn
 
 const pull: ErpPull = { id: PULL_ID, ...SPAN, i: 1, of: 1, day: DAY, step: 'income' }
 const ready = { id: PULL_ID, ...SPAN }
@@ -51,10 +54,10 @@ async function setup(emr: 'uisarang' | 'bit' = 'uisarang') {
   const says = new Map<string, PcSay>()
   const msgs: PolledMsg[] = []
   let serial = 0
-  const keys = { load: vi.fn(async () => record), drop: vi.fn(async () => undefined) }
+  const keys = { phones: vi.fn(async () => [other, record]), drop: vi.fn(async () => undefined) }
   const server = {
-    readLink: vi.fn(async () => ({ ...row })),
-    send: vi.fn(async () => ++serial),
+    readLink: vi.fn(async (link: string) => (link === LINK ? { ...row } : null)),
+    send: vi.fn<PhoneServer['send']>(async () => ++serial),
     poll: vi.fn(async (_link: string, _side: string, after: number) => ({ state: row.state, otherSeen: row.pcSeen, msgs: msgs.filter(({ id }) => id > after) })),
   }
   const client = {
@@ -74,7 +77,7 @@ async function setup(emr: 'uisarang' | 'bit' = 'uisarang') {
   await session.start()
   await settle()
   return {
-    session, server, client,
+    session, server, client, keys,
     get view() { return views.at(-1)! },
     async tick(ms = 0) {
       time += ms
@@ -167,6 +170,18 @@ describe('의사랑에서 숫자 받기', () => {
     await p.reply(state())
     expect(p.view).toMatchObject({ page: { kind: 'home' }, waiting: null, error: null })
     expect(p.client.approveErp).not.toHaveBeenCalled()
+  })
+})
+
+describe('폰 한 대로 여러 병원', () => {
+  it('AC-20008.2: 로그인한 병원의 짝으로만 묻고 보내며, 다른 병원의 짝은 지우지 않는다', async () => {
+    const p = await shown()
+    p.session.fill()
+    await settle()
+    expect(p.server.send.mock.calls.map(([link]) => link)).toEqual([LINK, LINK, LINK])
+    expect(p.server.poll.mock.calls.every(([link]) => link === LINK)).toBe(true)
+    expect(p.client.seal.mock.calls.every(([used, link]) => used === key && link === LINK)).toBe(true)
+    expect(p.keys.drop).not.toHaveBeenCalled()
   })
 })
 

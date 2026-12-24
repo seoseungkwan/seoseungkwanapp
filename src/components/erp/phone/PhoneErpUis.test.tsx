@@ -13,7 +13,7 @@ import { PhoneErp } from './PhoneErp'
 
 // 짝이 없을 때 PhoneMemo가 직접 그린 글도 본다. 이때 따로 여는 열쇠와 서버도 가짜다.
 vi.mock('@/lib/phoneLink/keys', () => ({
-  createPhoneKeys: () => ({ load: async () => null, makePhone: async () => ({ draft: {}, dropped: null }) }),
+  createPhoneKeys: () => ({ phones: async () => [], makePhone: async () => ({}) }),
 }))
 vi.mock('@/lib/phoneLink/server', async (original) => ({
   ...(await original<typeof import('@/lib/phoneLink/server')>()),
@@ -75,7 +75,7 @@ async function open(first: PcSay | null = state(), paired = true) {
   }
   const send = vi.fn(async () => ++serial)
   const ports = {
-    keys: { load: async () => (paired ? record : null), drop: async () => undefined },
+    keys: { phones: async () => (paired ? [record] : []), drop: async () => undefined },
     server: {
       readLink: async () => ({ ...row }), send,
       poll: async (_l: string, _s: string, after: number) => ({ state: row.state, otherSeen: row.pcSeen, msgs: msgs.filter(({ id }) => id > after) }),
