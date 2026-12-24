@@ -398,13 +398,13 @@ export type PhoneSealWhat =
   | { k: 'run'; done: number }
   | { k: 'done' }
   | Extract<PcSay, { k: 'bye' }>
-  /** ERP 마감(specs/phone-erp): 화면이 만든 집계 글을 그대로 잠근다 */
-  | Extract<PcSay, { k: 'erpState' | 'erpNums' | 'erpRun' | 'erpEnd' }>
+  /** ERP 마감(specs/phone-erp): 화면이 만든 집계 글을 그대로 잠근다. erpPull(받는 걸음)은 의사랑 병원만 보낸다(specs/phone-erp-uis) */
+  | Extract<PcSay, { k: 'erpState' | 'erpNums' | 'erpPull' | 'erpRun' | 'erpEnd' }>
 /**
  * 푼 폰 글에서 화면이 할 일. 환자 글자가 없다(날짜 · 종류 · 수만). edit은 그 PC에 저장했다는 답이 온 뒤에 성공이고, 고치지 못했으면 번호다:
  * E-PHONE-BUSY(넣는 중 · 새로 불러오는 중) · E-PHONE-GONE(목록에 없는 사람) · E-STORE-FAILED 또는 도우미가 준 저장 번호
  */
-export type PhoneCmd = { k: 'ask' } | ({ k: 'list'; auto?: true } & PhoneSpan) | ({ k: 'edit'; ok: true } & PhoneSpan) | ({ k: 'edit'; ok: false; code: string } & PhoneSpan) | ({ k: 'input'; count: number } & PhoneSpan) | { k: 'stop' } | Extract<PhoneAsk, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' }>
+export type PhoneCmd = { k: 'ask' } | ({ k: 'list'; auto?: true } & PhoneSpan) | ({ k: 'edit'; ok: true } & PhoneSpan) | ({ k: 'edit'; ok: false; code: string } & PhoneSpan) | ({ k: 'input'; count: number } & PhoneSpan) | { k: 'stop' } | Extract<PhoneAsk, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' | 'erpDrop' }>
 /** 빠지는 까닭(AC-018.26): 이미 입력됨 · 메모 없음 · 확인 표시 · 직접 입력 · 다른 메모 · 읽지 못함 · 지난번 건너뜀 */
 export type LeftReason = 'done' | 'nomemo' | 'mark' | 'manual' | 'diff' | 'unread' | 'held'
 /** 증상 줄 종류: 메모 분석(memo/engine analyze의 k)이 본 것. 호소·검사·진단·영상·시술·처치·계획 */

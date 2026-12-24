@@ -15,7 +15,7 @@ import type { PhoneCmd, PhoneSealWhat, PrecheckToScreen } from '@/types/precheck
 import type { TickSource } from '@/workers/tickClient'
 import type { ClaimChannel } from '../../claimLoad'
 import type { UseBridge } from '../../useBridge'
-import { createErpRelay, type ErpCmd, type ErpPlace, type ErpRelay, type ErpRelayDeps, type ErpShown, type RelaySay } from './erpRelay'
+import { createErpRelay, type ErpCmd, type ErpPlace, type ErpRelay, type ErpRelayDeps, type ErpShown } from './erpRelay'
 
 // PC 청구 탭의 폰 이어 주기(specs/phone-memo design.md 4-4 · 4-5).
 // 이 화면 코드는 잠긴 글(iv · body)과 CryptoKey 손잡이만 다룬다. 푸는 것 · 목록 · 묶음은 precheck Worker가 하고(AC-19112.5),
@@ -67,7 +67,7 @@ export type RelayDeps = {
   erpReady(): boolean
   readErp(): Promise<ErpPlace>
   /** ERP 이어 주기를 바꿔 끼운다(의사랑 병원, specs/phone-erp-uis design.md 5절). 없으면 비트용이다 */
-  erp?(deps: ErpRelayDeps<RelaySay>): ErpRelay
+  erp?(deps: ErpRelayDeps): ErpRelay
   /** 거짓이면 청구메모 글을 하지 않고 E-PHONE-UIS로 답한다(AC-20002.5) */
   memo?: false
   /** 늘 연결(specs/phone-always): 도우미가 연 이어 주는 쪽이 돌린다. 폰에 알리는 상태에 always를 싣고, 넣기 앞에 저장된 작업을 다시 읽는다 */
@@ -95,7 +95,7 @@ const EDIT_FAILED = 'E-PHONE-CHANGED'
 const IDLE_SECONDS = 120
 /** 청구메모 글마다 거절할 때 알릴 일(멈추기는 넣기의 것이다) */
 const MEMO_ABOUT: Readonly<Record<Exclude<PhoneCmd['k'], ErpCmd['k']>, PhoneAbout>> = { ask: 'state', list: 'list', edit: 'edit', input: 'input', stop: 'input' }
-const isErp = (cmd: PhoneCmd | ErpCmd): cmd is ErpCmd => !(cmd.k in MEMO_ABOUT)
+const isErp = (cmd: PhoneCmd): cmd is ErpCmd => !(cmd.k in MEMO_ABOUT)
 
 export function createPhoneRelay(deps: RelayDeps) {
   const now = deps.now ?? Date.now
@@ -252,17 +252,16 @@ export function createPhoneRelay(deps: RelayDeps) {
   }
 
   /** 잠가 보낸다(보내기 차례 줄에 선다). Worker가 잠그지 못하면 그 번호를 오류 글로 보낸다 */
-  function say(device: Device, what: RelaySay, about: PhoneAbout): Promise<void> {
+  function say(device: Device, what: PhoneSealWhat, about: PhoneAbout): Promise<void> {
     const job = outbox.then(() => deliver(device, what, about))
     outbox = counted(job.catch(() => undefined))
     return job
   }
 
-  async function deliver(device: Device, what: RelaySay, about: PhoneAbout): Promise<void> {
+  async function deliver(device: Device, what: PhoneSealWhat, about: PhoneAbout): Promise<void> {
     if (!isOn(device)) return // 끊긴 기기에 다시 해 보느라 다른 기기의 답이 늦지 않게
     const { link, key } = device.record
-    // erpPull은 의사랑 Worker(uisPhone)만 받는다: 청구 Worker의 글 종류에는 없다
-    const answer = await deps.channel.ask<Sealed>({ type: 'phoneSeal', ask: deps.channel.nextAsk(), key, link, what: what as PhoneSealWhat })
+    const answer = await deps.channel.ask<Sealed>({ type: 'phoneSeal', ask: deps.channel.nextAsk(), key, link, what })
     if (!answer.ok) {
       if (what.k !== 'error') await deliver(device, { k: 'error', code: answer.code, about }, about)
       return
@@ -362,7 +361,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     if (!isOn(device)) return
     if (deps.memo === false && opened.ok) {
       // 의사랑 병원: 청구메모 글은 비트 길을 타기 전에 거절한다
-      const cmd: PhoneCmd | ErpCmd = opened.cmd
+      const cmd: PhoneCmd = opened.cmd
       return isErp(cmd) ? erp.handle(link, cmd) : refuse('E-PHONE-UIS', MEMO_ABOUT[cmd.k])
     }
     if (opened.ok && opened.cmd.k === 'edit' && !opened.cmd.ok && opened.cmd.code === 'E-PHONE-GONE' && !deps.has(opened.cmd.day, opened.cmd.to)) {

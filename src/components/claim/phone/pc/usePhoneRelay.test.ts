@@ -1705,8 +1705,8 @@ describe('의사랑 이어 주는 쪽(specs/phone-erp-uis design.md 5절): 청�
     const h = await setup({ paired: true, over: { memo: false, erp: mine.make } })
     await h.relay.start()
     expect(mine.erp.resume).toHaveBeenCalled()
-    const drop = { k: 'erpDrop', id: PULL.id }
-    await h.phoneSays({ k: 'erp' }, { k: 'erpNums', from: '2026-12-22', to: '2026-12-22', kept: true }, drop as unknown as PhoneCmd)
+    const drop: PhoneCmd = { k: 'erpDrop', id: PULL.id }
+    await h.phoneSays({ k: 'erp' }, { k: 'erpNums', from: '2026-12-22', to: '2026-12-22', kept: true }, drop)
     expect(mine.got).toEqual([[LINK, { k: 'erp' }], [LINK, { k: 'erpNums', from: '2026-12-22', to: '2026-12-22', kept: true }], [LINK, drop]])
     expect(h.sealedWhat).toEqual([])
     mine.erp.busy.mockReturnValue(true)
@@ -1728,7 +1728,7 @@ describe('의사랑 이어 주는 쪽(specs/phone-erp-uis design.md 5절): 청�
     const h = await setup({ paired: true })
     h.erp.ready = true
     await h.relay.start()
-    await h.phoneSays({ k: 'erpDrop', id: PULL.id } as unknown as PhoneCmd)
+    await h.phoneSays({ k: 'erpDrop', id: PULL.id })
     expect(h.sealedWhat).toEqual([])
     await h.phoneSays({ k: 'erp' })
     expect(h.sealedWhat.at(-1)).toMatchObject({ k: 'erpState' })

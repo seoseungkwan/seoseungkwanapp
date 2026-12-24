@@ -1,10 +1,11 @@
-import type { ErpCmd, ErpRelay, ErpRelayDeps, RelaySay } from '@/components/claim/phone/pc/erpRelay'
+import type { ErpCmd, ErpRelay, ErpRelayDeps } from '@/components/claim/phone/pc/erpRelay'
 import type { UisDoor } from '@/lib/bridge/uisDoor'
 import { uisErrorOf } from '@/lib/bridge/uisError'
 import { sha256Hex } from '@/lib/phoneMemo/crypto'
 import { readErpJob } from '@/lib/phoneMemo/messages'
 import type { ErrorCode } from '@/types/errors'
 import type { ErpEnd, ErpPull, ErpRun, PhoneAbout } from '@/types/phoneMemo'
+import type { PhoneSealWhat } from '@/types/precheck'
 import type { UisPhoneState } from '@/types/uisDoor'
 
 // 폰이 시킨 의사랑 ERP 마감일지(specs/phone-erp-uis design.md 5절). 비트용(erpRelay.ts)과 같은 자리에 끼우지만 하는 일은 더 적다:
@@ -50,7 +51,7 @@ type Watch<T> = { it: T; links: Set<string>; from: number; seen: boolean; said: 
 /** 폰에 보낸 쪽지: 채우기를 시작할 때 이름표와 기간을 안다 */
 type Sheet = Pick<ErpRun, 'id' | 'from' | 'to' | 'days'> & { hash: string }
 
-export function createUisErpRelay(deps: ErpRelayDeps<RelaySay>): ErpRelay {
+export function createUisErpRelay(deps: ErpRelayDeps): ErpRelay {
   const now = deps.now ?? Date.now
   // 이 쪽의 통로는 의사랑 창구다. 이어 주기(createPhoneRelay)는 비트 명령의 꼴로 받아 그대로 건넨다
   const call = deps.call as unknown as UisDoor['call']
@@ -71,7 +72,7 @@ export function createUisErpRelay(deps: ErpRelayDeps<RelaySay>): ErpRelay {
   let asking = false
   let heardAt = 0
 
-  const say = (link: string, what: RelaySay, about: PhoneAbout) => void deps.say(link, what, about).catch(() => undefined)
+  const say = (link: string, what: PhoneSealWhat, about: PhoneAbout) => void deps.say(link, what, about).catch(() => undefined)
   const refuse = (link: string, code: string, about: PhoneAbout) => say(link, { k: 'error', code: shownOf(code), about }, about)
 
   /** 한 줄로: 앞일이 끝난 뒤 한다. 실패는 부른 쪽이 다룬다 */

@@ -22,12 +22,10 @@ export type { ErpPlace }
 
 /** erpDrop은 의사랑 병원만 보낸다(specs/phone-erp-uis): 비트에는 도우미가 쥔 쪽지가 없어 할 일이 없다 */
 export type ErpCmd = Extract<PhoneAsk, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' | 'erpDrop' }>
-/** 폰에 보내는 글: 의사랑 이어 주기는 받는 걸음도 보낸다 */
-export type RelaySay = PhoneSealWhat | Extract<PcSay, { k: 'erpPull' }>
 /** PC 폰 카드에 보일 것: 채우는 중인 기간 */
 export type ErpShown = { from: string; to: string }
 
-export type ErpRelayDeps<Say = PhoneSealWhat> = {
+export type ErpRelayDeps = {
   call: UseBridge['call']
   ticks: TickSource
   read(): Promise<ErpPlace>
@@ -38,7 +36,7 @@ export type ErpRelayDeps<Say = PhoneSealWhat> = {
   /** PC 청구 탭이 비트 자료를 읽는 중이다. 여러 달이면 몇 분 걸리고 그동안 도우미는 다른 명령에 답하지 못한다 */
   reading(): boolean
   /** 그 짝에 잠가 보낸다. 끊긴 짝이면 버린다 */
-  say(link: string, what: Say, about: PhoneAbout): Promise<void>
+  say(link: string, what: PhoneSealWhat, about: PhoneAbout): Promise<void>
   onRun(run: ErpShown | null): void
   now?: () => number
 }

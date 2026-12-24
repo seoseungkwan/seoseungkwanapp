@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HOSPITAL, sayOf } from '@/components/erp/phone/phone.test.data'
-import type { ErpCmd, ErpPlace, RelaySay } from '@/components/claim/phone/pc/erpRelay'
+import type { ErpCmd, ErpPlace } from '@/components/claim/phone/pc/erpRelay'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { sampleDay } from '@/lib/erp/erp.test.data'
 import { ErpStorageError } from '@/lib/storage/erpSettings'
 import { sha256Hex } from '@/lib/phoneMemo/crypto'
 import { readPcSay } from '@/lib/phoneMemo/messages'
 import type { ErpEnd, ErpPull, ErpRun } from '@/types/phoneMemo'
+import type { PhoneSealWhat } from '@/types/precheck'
 import type { UisPhoneSheet, UisPhoneState } from '@/types/uisDoor'
 import { createUisErpRelay } from './uisErpRelay'
 
@@ -64,7 +65,7 @@ function setup(place: Partial<ErpPlace> = {}) {
         throw new Error(`모르는 명령 ${cmd}`)
     }
   })
-  const said: { link: string; what: RelaySay; about: string }[] = []
+  const said: { link: string; what: PhoneSealWhat; about: string }[] = []
   const onRun = vi.fn()
   const relay = createUisErpRelay({
     call: call as never,
