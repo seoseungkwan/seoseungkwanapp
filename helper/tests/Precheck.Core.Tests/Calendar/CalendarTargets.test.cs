@@ -543,7 +543,7 @@ public class CalendarTargetsTests
     // google-link AC-8511.1: 수납 명령 여덟(sheet.*)을 더했다. contact.targets 모양은 그대로
     // phone-memo AC-19115.1: 폰 짝 명령 셋(phone.*)과 bit.listPeriod를 더했다. contact.targets 모양은 그대로
     // phone-erp AC-19406.2: 폰에서 시킨 채우기 명령 셋(erp.fill · fillState · fillStop)을 더했다. contact.targets 모양은 그대로
-    [Fact(DisplayName = "AC-5903.4 AC-19115.1 명령 표: contact.targets kind 값에 calfind·calday(revisit-sync가 lastvisit을, kakao-alimtalk가 kakao와 선택 칸 ask를 더함), args에 선택 칸 q(글자 1~20)만 더했고 명령 이름 목록(13개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 폰 phone.* 3개 · bit.listPeriod + 폰으로 ERP 채우기 3개)·protocol 1은 그대로다")]
+    [Fact(DisplayName = "AC-5903.4 AC-19115.1 명령 표: contact.targets kind 값에 calfind·calday(revisit-sync가 lastvisit을, kakao-alimtalk가 kakao와 선택 칸 ask를 더함), args에 선택 칸 q(글자 1~20)만 더했고 명령 이름 목록(13개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 폰 phone.* 3개 · bit.listPeriod + 폰으로 ERP 채우기 3개 + 늘 연결 2개)·protocol 1은 그대로다")]
     public void CommandTableAddsKindsAndQ()
     {
         using var table = JsonDocument.Parse(CommandTable.EmbeddedBytes());
@@ -551,7 +551,7 @@ public class CalendarTargetsTests
         Assert.Equal(new[]
         {
             "bit.check", "bit.input", "bit.listPeriod", "bit.register", "claim.dates", "claim.memos", "claim.month", "closing.codes", "closing.day", "closing.findCodes", "contact.targets", "erp.fill", "erp.fillState", "erp.fillStop", "erp.open", "hello",
-            "phone.links", "phone.off", "phone.pair", "revenue.days",
+            "phone.host", "phone.hostSay", "phone.links", "phone.off", "phone.pair", "revenue.days",
             "revisit.link", "revisit.ping", "revisit.push", "revisit.status", "sam.latest",
             "sheet.catalog", "sheet.code", "sheet.fill", "sheet.import", "sheet.link", "sheet.months", "sheet.ping", "sheet.status",
             "stats.rows", "store.load", "store.save",

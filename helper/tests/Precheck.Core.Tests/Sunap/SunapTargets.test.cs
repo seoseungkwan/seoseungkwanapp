@@ -769,7 +769,7 @@ public class SunapTargetsTests
 
     // ── AC-4902.6 판 ───────────────────────────────────────────────
 
-    [Fact(DisplayName = "AC-4902.6 AC-6912.6 AC-10042.2 도우미 판은 0.33.0이고 명령 이름 목록은 그대로다(명령 36개·protocol 1, contact.targets 칸은 kind·from·to + 선택 q(clinic-calendar)·ask(kakao-alimtalk))")]
+    [Fact(DisplayName = "AC-4902.6 AC-6912.6 AC-10042.2 도우미 판은 0.33.0이고 명령 이름 목록은 그대로다(명령 38개·protocol 1, contact.targets 칸은 kind·from·to + 선택 q(clinic-calendar)·ask(kakao-alimtalk))")]
     public void SunapVersionAndCommandNamesStay()
     {
         Assert.Equal("0.33.0", HelperVersion.Value);
@@ -919,7 +919,7 @@ public class SunapTargetsTests
         Assert.Equal(new[] { "OrcAccDte", "OrcChtNum", "OrcCod", "OrcInf", "OrcNewAmt", "OrcOcmNum" }, columns);
     }
 
-    [Fact(DisplayName = "AC-5401.3 AC-6912.6 AC-10042.2 도우미 판은 0.33.0이고 답 v:3(clinic-calendar)·명령 이름 목록(명령 36개·protocol 1, contact.targets 칸 kind·from·to + 선택 q·ask)이다(웹 LATEST_HELPER 0.33.0·CAL_HELPER 0.10.0·MIN_HELPER·SUNAP_HELPER 그대로는 handshake.test.ts가 본다)")]
+    [Fact(DisplayName = "AC-5401.3 AC-6912.6 AC-10042.2 도우미 판은 0.33.0이고 답 v:3(clinic-calendar)·명령 이름 목록(명령 38개·protocol 1, contact.targets 칸 kind·from·to + 선택 q·ask)이다(웹 LATEST_HELPER 0.33.0·CAL_HELPER 0.10.0·MIN_HELPER·SUNAP_HELPER 그대로는 handshake.test.ts가 본다)")]
     public void HealthVersionAndShapeStay()
     {
         Assert.Equal("0.33.0", HelperVersion.Value);
@@ -978,7 +978,7 @@ public class SunapTargetsTests
         var commands = table.RootElement.GetProperty("commands");
         Assert.Equal(new[]
         {
-            "bit.check", "bit.input", "bit.listPeriod", "bit.register", "claim.dates", "claim.memos", "claim.month", "closing.codes", "closing.day", "closing.findCodes", "contact.targets", "erp.fill", "erp.fillState", "erp.fillStop", "erp.open", "hello", "phone.links", "phone.off", "phone.pair", "revenue.days",
+            "bit.check", "bit.input", "bit.listPeriod", "bit.register", "claim.dates", "claim.memos", "claim.month", "closing.codes", "closing.day", "closing.findCodes", "contact.targets", "erp.fill", "erp.fillState", "erp.fillStop", "erp.open", "hello", "phone.host", "phone.hostSay", "phone.links", "phone.off", "phone.pair", "revenue.days",
             "revisit.link", "revisit.ping", "revisit.push", "revisit.status", "sam.latest",
             "sheet.catalog", "sheet.code", "sheet.fill", "sheet.import", "sheet.link", "sheet.months", "sheet.ping", "sheet.status",
             "stats.rows", "store.load", "store.save",

@@ -14,7 +14,8 @@ namespace Precheck.Windows.Serve;
 /// 바로 잇기 창구(helper-direct design.md 4.2, AC-10801.1·.4·.5·AC-10803.1). 127.0.0.1의 표 번호(47613)에서만 혼자(ExclusiveAddressUse) 듣는다.
 /// 번호를 잡지 못하면 기록 E-DIRECT-PORT를 남기고 1분마다 다시 잡아 본다. 연결마다 스레드 하나:
 /// 같은 윈도 사용자 검사(아니면 손잡기 답 없이 닫기) → 손잡기 시간 한도(10초, 손잡기를 지나면 없앰) → 연결마다 새 신호(끊긴 뒤 30분)와
-/// 새 처리기 묶음(묻지 않기 같은 연결 상태가 다음 페이지로 넘어가지 않게) → DirectSession. 세션 자리는 하나: 붙은 세션이 있으면 바쁨으로 닫는다.
+/// 새 처리기 묶음(묻지 않기 같은 연결 상태가 다음 페이지로 넘어가지 않게) → DirectSession. 사람 자리는 하나: 붙은 세션이 있으면 바쁨으로 닫는다.
+/// 도우미가 켠 폰 전용 브라우저의 연결만 따로 두 번째 '폰 자리'에 앉는다(spec phone-always REQ-19703): 두 자리는 서로 막지 않고, 폰 자리는 웹 연결로 세지 않는다.
 /// 세션 자리는 그 연결의 처리기가 끝날 때 풀린다(끊긴 뒤에도 bit.input이 도는 동안은 바쁨, 확장의 AC-003.9와 같음).
 /// 세션이 뜻밖의 예외로 죽으면 crashed를 부른다(부르는 쪽이 창 없는 새 도우미를 켜고 끝난다).
 /// 새 판 바꾸기(TASK-9)는 HasActiveSession으로 '웹 연결 없음'을 보고, Stop/Start로 창구를 닫고 다시 연다.
@@ -42,7 +43,9 @@ public sealed class DirectServer : IDisposable
     private bool wanted;
     private bool disposed;
     private Seat? seat;
+    private Seat? phoneSeat;
     private volatile Func<TcpClient, bool>? quietPeer;
+    private volatile Func<TcpClient, object?>? phonePeer;
 
     // 1 = 사람에게 비키기로 했다: 새 브라우저를 알릴 때까지 조용한 쪽의 새 연결을 거절한다
     private int refusesQuiet;
@@ -93,7 +96,7 @@ public sealed class DirectServer : IDisposable
         }
     }
 
-    /// <summary>손잡기를 지나 자리를 잡은 연결이 있나(그 연결의 처리기가 끝날 때까지 참). 새 판 바꾸기의 '웹 연결 없음' 조건.</summary>
+    /// <summary>손잡기를 지나 자리를 잡은 연결이 있나(그 연결의 처리기가 끝날 때까지 참). 새 판 바꾸기의 '웹 연결 없음' 조건. 폰 자리는 세지 않는다(늘 앉아 있어 영영 참이 된다).</summary>
     public bool HasActiveSession => Volatile.Read(ref seat) != null;
 
     /// <summary>
@@ -110,7 +113,20 @@ public sealed class DirectServer : IDisposable
         }
     }
 
-    /// <summary>조용한 쪽이 아닌 연결이 자리를 청했다(잡았든 바쁨으로 닫혔든). 그 연결의 스레드에서 부른다.</summary>
+    /// <summary>
+    /// 폰을 이어 주는 전용 브라우저의 연결인가(spec phone-always AC-19703.1). 그러면 그 브라우저의 표를, 아니면 null을 준다. 없거나 던지면 사람으로 본다.
+    /// 표는 그 연결의 신호(HostSignal.PhoneSeat)로 처리기에 넘어간다.
+    /// </summary>
+    public Func<TcpClient, object?>? PhonePeer
+    {
+        get => phonePeer;
+        set => phonePeer = value;
+    }
+
+    /// <summary>폰 자리가 명령을 처리하는 중인가(다음 명령을 기다리는 중이면 거짓). 연결이 끊겨도 하던 명령이 끝날 때까지 참이다.</summary>
+    public bool PhoneIsWorking => Volatile.Read(ref phoneSeat) is Seat sitting && !sitting.IsWaiting;
+
+    /// <summary>조용한 쪽도 폰 자리도 아닌 연결이 자리를 청했다(잡았든 바쁨으로 닫혔든). 그 연결의 스레드에서 부른다.</summary>
     public event Action? VisitorCame;
 
     /// <summary>
@@ -249,18 +265,20 @@ public sealed class DirectServer : IDisposable
                 client.NoDelay = true;
                 var network = client.GetStream();
                 network.ReadTimeout = handshakeTimeoutMs;
-                var asked = new Seat(client, IsQuiet(client));
+                var phone = PhoneOf(client);
+                var asked = new Seat(client, phone == null && IsQuiet(client), phone);
                 var signal = HostSignal.KeepAfterLoss(HostSignal.InputKeep);
                 signal.QuietStop = asked.Stop;
+                signal.PhoneSeat = phone;
                 var dispatcher = newDispatcher(signal);
-                var stream = new LossWatchStream(network, signal.MarkConnectionLost);
+                var stream = new LossWatchStream(network, signal.MarkConnectionLost, waiting => asked.IsWaiting = waiting);
 
                 var end = DirectSession.Run(stream, table, dispatcher, log, () =>
                 {
                     // 손잡기를 지났다: 쉬는 연결을 닫지 않는다(크롬은 핑을 보내지 않는다)
                     network.ReadTimeout = Timeout.Infinite;
-                    if (Claim(asked)) mine = asked;
-                    if (!asked.IsQuiet) VisitorCame?.Invoke();
+                    if (asked.Phone != null ? ClaimPhone(asked) : Claim(asked)) mine = asked;
+                    if (!asked.IsQuiet && asked.Phone == null) VisitorCame?.Invoke();
                     return mine == null;
                 });
                 if (end == SessionEnd.Crashed) crashed?.Invoke();
@@ -273,7 +291,10 @@ public sealed class DirectServer : IDisposable
         }
         finally
         {
-            if (mine != null) Volatile.Write(ref seat, null);
+            if (mine != null)
+            {
+                if (mine.Phone != null) Volatile.Write(ref phoneSeat, null); else Volatile.Write(ref seat, null);
+            }
         }
     }
 
@@ -297,6 +318,30 @@ public sealed class DirectServer : IDisposable
             }
             if (!asked.IsQuiet || !holder.IsQuiet || waited.Elapsed >= HandoverWait) return false;
             Thread.Sleep(50);
+        }
+    }
+
+    /// <summary>폰 자리를 잡는다. 이어 주는 쪽이 다시 열리면 앞 연결이 풀리기를 잠깐 기다린다(조용한 쪽과 같다). 앞 연결의 명령이 아직 돌고 있으면 false(바쁨).</summary>
+    private bool ClaimPhone(Seat asked)
+    {
+        var waited = Stopwatch.StartNew();
+        while (Interlocked.CompareExchange(ref phoneSeat, asked, null) != null)
+        {
+            if (waited.Elapsed >= HandoverWait) return false;
+            Thread.Sleep(50);
+        }
+        return true;
+    }
+
+    private object? PhoneOf(TcpClient client)
+    {
+        try
+        {
+            return phonePeer?.Invoke(client);
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
@@ -324,16 +369,28 @@ public sealed class DirectServer : IDisposable
         }
     }
 
-    /// <summary>세션 자리 하나: 누구의 연결인가와, 조용한 쪽이면 그 연결의 멈춤 신호.</summary>
+    /// <summary>세션 자리 하나: 누구의 연결인가와, 조용한 쪽이면 그 연결의 멈춤 신호, 폰 자리면 그 브라우저의 표.</summary>
     private sealed class Seat
     {
         private readonly TcpClient client;
         private readonly CancellationTokenSource? stop;
+        private volatile bool waiting;
 
-        public Seat(TcpClient client, bool quiet)
+        public Seat(TcpClient client, bool quiet, object? phone)
         {
             this.client = client;
             stop = quiet ? new CancellationTokenSource() : null;
+            Phone = phone;
+        }
+
+        /// <summary>폰 자리를 청하는 연결이면 그 브라우저의 표.</summary>
+        public object? Phone { get; }
+
+        /// <summary>다음 명령을 읽느라 기다리는 중인가.</summary>
+        public bool IsWaiting
+        {
+            get => waiting;
+            set => waiting = value;
         }
 
         public bool IsQuiet => stop != null;
@@ -364,15 +421,18 @@ public sealed class DirectServer : IDisposable
     {
         private readonly Stream inner;
         private readonly Action lost;
+        private readonly Action<bool> waiting;
 
-        public LossWatchStream(Stream inner, Action lost)
+        public LossWatchStream(Stream inner, Action lost, Action<bool> waiting)
         {
             this.inner = inner;
             this.lost = lost;
+            this.waiting = waiting;
         }
 
         public override int Read(byte[] buffer, int offset, int count)
         {
+            waiting(true);
             try
             {
                 var read = inner.Read(buffer, offset, count);
@@ -383,6 +443,10 @@ public sealed class DirectServer : IDisposable
             {
                 lost();
                 throw;
+            }
+            finally
+            {
+                waiting(false);
             }
         }
 

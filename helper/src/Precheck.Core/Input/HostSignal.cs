@@ -21,6 +21,12 @@ public sealed class HostSignal
     /// </summary>
     public CancellationToken? QuietStop { get; set; }
 
+    /// <summary>
+    /// 폰을 이어 주는 전용 브라우저의 연결이면 그 브라우저의 표(spec phone-always AC-19703.1). 사람 연결 · 조용한 연결 · 네이티브 모드는 null이다.
+    /// 창구가 연결을 가린 뒤, 처리기를 만들기 전에 넣는다.
+    /// </summary>
+    public object? PhoneSeat { get; set; }
+
     private readonly TimeSpan keep;
     private readonly Func<DateTime> utcNow;
     private int closed;

@@ -60,7 +60,8 @@ public class CommandTableTests
     // erp-tab AC-11402.1: ERP 마감 명령 셋(closing.*)과 erp.open(모두 환자 자료 아님)을 더했다
     // phone-memo AC-19115.1: 폰 짝 명령 셋(phone.*)과 bit.listPeriod(모두 환자 자료 아님)를 더했다
     // phone-erp AC-19406.2: 폰에서 시킨 채우기 명령 셋(erp.fill · fillState · fillStop, 모두 환자 자료 아님)을 더했다
-    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 AC-19115.1 AC-19406.2 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open + 폰 phone.* 3개 · bit.listPeriod + 폰으로 ERP 채우기 erp.fill · fillState · fillStop이 있고 환자 자료 여부가 맞다")]
+    // phone-always AC-19704.3: 늘 연결 명령 둘(phone.host · phone.hostSay, 모두 환자 자료 아님)을 더했다
+    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 AC-19115.1 AC-19406.2 AC-19704.3 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open + 폰 phone.* 3개 · bit.listPeriod + 폰으로 ERP 채우기 erp.fill · fillState · fillStop + 늘 연결 phone.host · phone.hostSay가 있고 환자 자료 여부가 맞다")]
     public void TableHasTwelveCommands()
     {
         var patient = new[] { "claim.month", "claim.memos", "store.load", "store.save", "bit.input", "sam.latest", "contact.targets", "stats.rows",
@@ -71,7 +72,7 @@ public class CommandTableTests
             "revisit.status", "revisit.link", "revisit.ping",
             "closing.codes", "closing.day", "closing.findCodes", "erp.open",
             "erp.fill", "erp.fillState", "erp.fillStop",
-            "phone.pair", "phone.off", "phone.links", "bit.listPeriod" };
+            "phone.pair", "phone.off", "phone.links", "phone.host", "phone.hostSay", "bit.listPeriod" };
 
         Assert.Equal(patient.Concat(notPatient).OrderBy(n => n, StringComparer.Ordinal),
             Table.Names.OrderBy(n => n, StringComparer.Ordinal));
@@ -344,12 +345,12 @@ public class CommandTableTests
         Assert.Equal(expected, Check("store.save", Payload(inner)));
     }
 
-    [Fact(DisplayName = "AC-4902.5 commands.json store.save payload.fields의 sunap은 {type:'json', of:'object', optional:true}이고 다른 칸은 그대로다")]
+    [Fact(DisplayName = "AC-4902.5 commands.json store.save payload.fields의 sunap은 {type:'json', of:'object', optional:true}이고 다른 칸은 그대로다(phone-always가 visits를 더함)")]
     public void StoreSaveSunapFieldShape()
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
         var fields = doc.RootElement.GetProperty("commands").GetProperty("store.save").GetProperty("args").GetProperty("payload").GetProperty("fields");
-        Assert.Equal(new[] { "month", "drafts", "done", "journal", "sunap", "contact", "settings" }, Json.Keys(fields));
+        Assert.Equal(new[] { "month", "drafts", "done", "journal", "sunap", "contact", "settings", "visits" }, Json.Keys(fields));
         Assert.Equal("{\"type\":\"json\",\"of\":\"object\",\"optional\":true}", fields.GetProperty("sunap").GetRawText().Replace(" ", ""));
     }
 
@@ -674,12 +675,12 @@ public class CommandTableTests
         Assert.Equal(expected, Check("contact.targets", args));
     }
 
-    [Fact(DisplayName = "AC-11315.1 AC-19115.1 카톡 명령 이름은 없다: 명령 36개(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
+    [Fact(DisplayName = "AC-11315.1 AC-19115.1 카톡 명령 이름은 없다: 명령 38개(ERP 마감 넷 · 폰 넷 · 폰으로 ERP 채우기 셋 · 늘 연결 둘을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
     public void KakaoAddsNoCommandName()
     {
         using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var names = doc.RootElement.GetProperty("commands").EnumerateObject().Select(p => p.Name).ToList();
-        Assert.Equal(36, names.Count);
+        Assert.Equal(38, names.Count);
         Assert.DoesNotContain(names, name => name.IndexOf("kakao", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("solapi", StringComparison.OrdinalIgnoreCase) >= 0);
         Assert.False(Table.Has("kakao.send"));
         var ask = doc.RootElement.GetProperty("commands").GetProperty("contact.targets").GetProperty("args").GetProperty("ask");

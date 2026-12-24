@@ -1,6 +1,7 @@
 using System;
 using Precheck.Core.Input;
 using Precheck.Core.Phone;
+using Precheck.Helper.Serve;
 using Precheck.Windows;
 
 namespace Precheck.Helper.Commands;
@@ -23,6 +24,13 @@ internal static class PhoneHelperServices
     /// <summary>bit.input 폰 묶음과 erp.fill의 승인 검사(두 모드 같은 것).</summary>
     public static RemoteApprovals Approvals => SharedApprovals.Value;
 
+    /// <summary>이 PC 도우미의 짝을 모두 지운다([늘 연결 끄기], spec phone-always AC-19701.5). 못 쓰면 E-STORE-FAILED를 던진다.</summary>
+    public static void RemoveLinks() => SharedLinks.Value.RemoveAll();
+
     public static PhoneServices Create(HostSignal? signal) =>
-        new PhoneServices(SharedLinks.Value, new PhonePairWindow(), HelperServices.RegisteredInstitution, () => signal != null && (signal.StdinClosed || signal.ConnectionLost));
+        new PhoneServices(SharedLinks.Value, new PhonePairWindow(), HelperServices.RegisteredInstitution, () => signal != null && MustClosePairing(signal));
+
+    /// <summary>떠 있는 짝 숫자 창을 닫을 때인가: 연결이 끊겼거나, 폰을 이어 주는 쪽이 띄운 것인데 카드에서 [취소] · [끄기]를 눌렀다(phone-always AC-19704.2).</summary>
+    private static bool MustClosePairing(HostSignal signal) =>
+        signal.StdinClosed || signal.ConnectionLost || (signal.PhoneSeat is object seat && PhoneHostLoop.Host?.MayPair(seat) == false);
 }

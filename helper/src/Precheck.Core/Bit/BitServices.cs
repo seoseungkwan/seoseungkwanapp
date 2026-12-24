@@ -1,4 +1,5 @@
 using System;
+using Precheck.Core.Claim;
 using Precheck.Core.Quiet;
 using Precheck.Core.Registration;
 
@@ -20,7 +21,8 @@ public sealed class BitServices
         Func<string>? newProfileId = null,
         IStatsScreens? screens = null,
         IHospitalPick? pick = null,
-        UploadKeyStore? uploadKeys = null)
+        UploadKeyStore? uploadKeys = null,
+        StatsLogin? statsLogin = null)
     {
         Locator = locator ?? throw new ArgumentNullException(nameof(locator));
         Connector = connector ?? throw new ArgumentNullException(nameof(connector));
@@ -32,7 +34,11 @@ public sealed class BitServices
         Screens = screens;
         Pick = pick;
         UploadKeys = uploadKeys;
+        StatsLogin = statsLogin;
     }
+
+    /// <summary>claim.month의 비트 로그인 기억(spec phone-always AC-19702.1). 없으면 처리기 묶음마다 새로 기억한다.</summary>
+    public StatsLogin? StatsLogin { get; }
 
     /// <summary>올리기 열쇠 자리(spec quiet-upload REQ-18203). 없으면 bit.check의 uploadKey에 늘 빈 글자로 답한다.</summary>
     public UploadKeyStore? UploadKeys { get; }

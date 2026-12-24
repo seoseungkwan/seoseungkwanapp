@@ -53,14 +53,15 @@ public sealed class VendorGridExport : IStatsScreens
             present = false;
         }
         if (!present) throw Export();
-        return RunOnSta(() => Extract(installPath, user, screen, from.Date, to.Date), timeout);
+        return VendorTurn.Shared.Read(() => Extract(installPath, user, screen, from.Date, to.Date), timeout);
     }
 
     /// <summary>
     /// work를 STA 스레드(ko-KR, 원본 통계 스레드와 같음)에서 돌린다. timeout 안에 끝나지 않으면 기다리지 않고 E-BIT-READ-FAILED
     /// (비트 화면 스레드는 뒤에서 끝난다). BitException은 그 번호로, 다른 예외는 글을 버리고 E-BIT-EXPORT-FAILED.
     /// </summary>
-    public static T RunOnSta<T>(Func<T> work, TimeSpan timeout)
+    /// <param name="ended">그 스레드가 진짜 끝날 때 한 번(기다림을 그만둔 뒤일 수도 있다). 차례(VendorTurn)를 놓는 자리다.</param>
+    public static T RunOnSta<T>(Func<T> work, TimeSpan timeout, Action? ended = null)
     {
         if (work == null) throw new ArgumentNullException(nameof(work));
         T result = default!;
@@ -80,6 +81,10 @@ public sealed class VendorGridExport : IStatsScreens
             catch (Exception)
             {
                 code = BitErrors.ExportFailed;
+            }
+            finally
+            {
+                ended?.Invoke();
             }
         })
         {
