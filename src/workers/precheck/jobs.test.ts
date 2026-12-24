@@ -2202,7 +2202,7 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
   const decline = (made: Made, key: string) => made.jobs.fromScreen({ type: 'memoApprove', visitKey: key, approved: false } satisfies PrecheckFromScreen)
   const itemIn = (sent: { payload: { items: Item[] } | null }, key: string) => sent.payload?.items.find((item) => item.visitKey === key)
   /** 도우미가 쓰기를 시작해 저장을 확인하지 못한 줄(AC-018.16) */
-  const WRITE_STUCK = '입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.'
+  const WRITE_STUCK = '입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.'
   const CHECK_AGAIN = (check: number, settings: unknown = SETTINGS) => ({ type: 'check', check, load: 1, visible: DAY, settings }) as PrecheckFromScreen
   /** 자동 메모 글이 달라지는 설정 */
   const CHANGED: CheckSettings = (() => {
@@ -3816,7 +3816,7 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
     it('AC-018.16: 이번 입력에서 처음 쓰다 멈춘 사람(결과 줄로만 안다)도 띠에 들고 [비트에 입력]이 막힌다', async () => {
       const made = await threeOnly()
       const first = await press(made)
-      await finish(made, first.ticket, { status: 'stopped', code: 'E-INPUT-STOPPED', reason: '입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.', results: [line(C, '완료', '입력'), line(A, '확인 필요', '입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.'), line(B, '확인 필요', '미처리')] })
+      await finish(made, first.ticket, { status: 'stopped', code: 'E-INPUT-STOPPED', reason: '입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.', results: [line(C, '완료', '입력'), line(A, '확인 필요', '입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.'), line(B, '확인 필요', '미처리')] })
       const view = await viewOf(made)
       expect(view.stuck?.people).toEqual([expect.objectContaining({ key: A.key, state: 'known', date: DAY.from })])
       expect((await press(made)).payload).toBeNull()

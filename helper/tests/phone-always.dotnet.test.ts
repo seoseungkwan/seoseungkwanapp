@@ -39,10 +39,10 @@ const code = (...parts: string[]) =>
   readFileSync(path.join(HELPER_SRC, ...parts), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
 describe('REQ-19706 판', () => {
-  it('AC-19706.3 도우미 판은 0.34.0이고 웹의 LATEST_HELPER · PHONE_ALWAYS_HELPER와 같다', () => {
+  it('AC-19706.3 도우미 판은 0.34.1이고 웹의 LATEST_HELPER와 같으며 PHONE_ALWAYS_HELPER는 0.34.0 그대로다', () => {
     const props = readFileSync(path.join(HELPER_SRC, '..', 'Directory.Build.props'), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.34.0')
-    expect([LATEST_HELPER, PHONE_ALWAYS_HELPER]).toEqual(['0.34.0', '0.34.0'])
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.34.1')
+    expect([LATEST_HELPER, PHONE_ALWAYS_HELPER]).toEqual(['0.34.1', '0.34.0'])
   })
 })
 

@@ -133,12 +133,13 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.32.1 = 0.32.0 + 폰 묶음의 바꾸기 · 붙이기(phone-memo 2차 AC-19110.3): 비트 글이 승인 해시에 든다. 명령 · 답의 칸은 그대로, PHONE_HELPER만 0.32.1
   // 도우미 0.33.0 = 0.32.1 + 폰으로 ERP 마감일지 채우기(phone-erp): 명령 erp.fill · erp.fillState · erp.fillStop. 다른 명령 · 답의 칸은 그대로, 새 최소 판 PHONE_ERP_HELPER
   // 도우미 0.34.0 = 0.33.0 + 비트 저절로 열기(bit-open, 명령 · 칸 그대로)와 늘 연결(phone-always): 명령 phone.host · phone.hostSay, store.save 선택 칸 visits. 다른 최소 판은 그대로, 새 최소 판 BIT_OPEN_HELPER · PHONE_ALWAYS_HELPER
+  // 도우미 0.34.1 = 0.34.0 + 비트 새 판의 특정내역 창(dx-input AC-18507.5~.7, 전 판도 그대로). 명령 · 답의 칸과 다른 최소 판은 그대로
   // 도우미 0.31.5 = 0.30.0 + 청구메모와 함께 특정내역 · 상병 넣기(dx-input, bit.input 선택 칸 notes · dx · extraOnly). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 EXTRA_HELPER = 0.31.2
   // 도우미 0.31.6 = 0.31.5 + 청구메모를 넣기 전에 내원내역 날짜를 저절로 맞추기(input-period). 명령 · 답의 칸과 다른 최소 판은 그대로
   // 도우미 0.31.7 = 0.31.6 + 번호가 짧은 환자의 줄을 셈해 바로 열기(memo-input-speed REQ-18307). 명령 · 답의 칸과 다른 최소 판은 그대로
-  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1·AC-19406.2 지금 값은 도우미 최소 0.3.0·최신 0.34.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1·AC-19406.2 지금 값은 도우미 최소 0.3.0·최신 0.34.1, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.34.0')
+    expect(LATEST_HELPER).toBe('0.34.1')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -149,8 +150,8 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1·AC-19406.2 도우미 0.34.0: LATEST_HELPER는 0.34.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.34.0')
+  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1·AC-19115.1·AC-19406.2 도우미 0.34.1: LATEST_HELPER는 0.34.1(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.34.1')
     expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
@@ -166,10 +167,10 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
   })
 
-  // 비트 저절로 열기(bit-open) · 늘 연결(phone-always)이 보는 최소 판. 내보낼 때 둘 다 LATEST와 같다
-  it('AC-19706.3 AC-19604.4 BIT_OPEN_HELPER와 PHONE_ALWAYS_HELPER는 둘 다 0.34.0 = LATEST_HELPER = helper/Directory.Build.props 판이고, 다른 하한은 오르지 않는다', () => {
+  // 비트 저절로 열기(bit-open) · 늘 연결(phone-always)이 보는 최소 판. 0.34.0을 내보낼 때 둘 다 LATEST와 같았고 0.34.1부터는 이하다
+  it('AC-19706.3 AC-19604.4 BIT_OPEN_HELPER와 PHONE_ALWAYS_HELPER는 둘 다 0.34.0 그대로이고 LATEST_HELPER 0.34.1 = helper/Directory.Build.props 판이며, 다른 하한은 오르지 않는다', () => {
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
-    expect([BIT_OPEN_HELPER, PHONE_ALWAYS_HELPER, LATEST_HELPER, props.match(/<Version>([^<]+)<\/Version>/)?.[1]]).toEqual(['0.34.0', '0.34.0', '0.34.0', '0.34.0'])
+    expect([BIT_OPEN_HELPER, PHONE_ALWAYS_HELPER, LATEST_HELPER, props.match(/<Version>([^<]+)<\/Version>/)?.[1]]).toEqual(['0.34.0', '0.34.0', '0.34.1', '0.34.1'])
     expect([MIN_HELPER, PHONE_HELPER, PHONE_ERP_HELPER, QUIET_HELPER, EXTRA_HELPER]).toEqual(['0.3.0', '0.32.1', '0.33.0', '0.30.0', '0.31.2'])
     expect(checkVersions({ web: WEB_VERSIONS, link: 'direct', helper: ok(PHONE_ERP_HELPER) })).toEqual({ status: 'ok', helperUpdateAvailable: true })
   })

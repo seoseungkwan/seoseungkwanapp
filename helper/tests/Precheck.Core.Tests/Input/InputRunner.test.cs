@@ -889,10 +889,10 @@ public class InputRunnerTests
     }
 
     [Theory(DisplayName = "AC-017.5 쓰기 뒤 저장을 확인하지 못하면 우리 글이 칸에 남았을 수 있어 그 사람은 확인 필요(원본 문구)로 두고 바로 멈춘다. 목록을 다시 누르지 않고 남은 사람은 미처리")]
-    [InlineData("written-different", "청구메모 입력을 확인하지 못해 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", 0)]
-    [InlineData("changed-after", "입력 후 U차트 화면이 바뀌어 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", 0)]
-    [InlineData("save-not-pressed", "입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.", 1)]
-    [InlineData("save-differs", "임시저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.", 1)]
+    [InlineData("written-different", "청구메모 입력을 확인하지 못해 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", 0)]
+    [InlineData("changed-after", "입력 후 U차트 화면이 바뀌어 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", 0)]
+    [InlineData("save-not-pressed", "입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.", 1)]
+    [InlineData("save-differs", "저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.", 1)]
     public void UnconfirmedWriteStops(string kind, string reason, int saves)
     {
         var rig = new RunnerRig();
@@ -1051,7 +1051,7 @@ public class InputRunnerTests
         var rig = new RunnerRig { Ui = { ReplaceWorks = false, ValueWorks = false } };
         var outcome = rig.Run(new[] { Sample.Item(1) });
         Assert.Equal(InputResults.Check, Of(outcome, "v1").Result);
-        Assert.Equal("청구메모 입력을 확인하지 못해 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", Of(outcome, "v1").Reason);
+        Assert.Equal("청구메모 입력을 확인하지 못해 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", Of(outcome, "v1").Reason);
         Assert.Equal(0, rig.Ui.Saves);
     }
 
@@ -1065,7 +1065,7 @@ public class InputRunnerTests
         };
         var outcome = rig.Run(new[] { Sample.Item(1) });
         Assert.Equal(InputResults.Check, Of(outcome, "v1").Result);
-        Assert.Equal("입력 후 U차트 화면이 바뀌어 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", Of(outcome, "v1").Reason);
+        Assert.Equal("입력 후 U차트 화면이 바뀌어 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", Of(outcome, "v1").Reason);
         Assert.Equal(0, rig.Ui.Saves);
     }
 
@@ -1075,7 +1075,7 @@ public class InputRunnerTests
         var rig = new RunnerRig { Ui = { SaveWorks = false } };
         var outcome = rig.Run(new[] { Sample.Item(1) });
         Assert.Equal(InputResults.Check, Of(outcome, "v1").Result);
-        Assert.Equal("입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.", Of(outcome, "v1").Reason);
+        Assert.Equal("입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.", Of(outcome, "v1").Reason);
     }
 
     [Fact(DisplayName = "AC-017.6 저장 뒤 다시 읽은 값이 다르면 확인 필요(원본 문구)")]
@@ -1085,7 +1085,7 @@ public class InputRunnerTests
         rig.Ui.AfterSave = () => rig.Ui.Editor = "비트가 바꾼 글";
         var outcome = rig.Run(new[] { Sample.Item(1) });
         Assert.Equal(InputResults.Check, Of(outcome, "v1").Result);
-        Assert.Equal("임시저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.", Of(outcome, "v1").Reason);
+        Assert.Equal("저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.", Of(outcome, "v1").Reason);
     }
 
     [Fact(DisplayName = "AC-017.6 쓴 뒤 대조는 원본 Same: 비트가 앞뒤 공백만 다듬으면 완료")]
@@ -1313,9 +1313,9 @@ public class InputRunnerTests
     }
 
     [Theory(DisplayName = "AC-017.7 쓰다 멈춘 사람의 저장 잇기가 실패하면 쓰기 뒤 멈춤과 똑같이: 그 사람은 확인 필요, 다음 사람을 열지 않고 기록은 그대로")]
-    [InlineData("save-not-pressed", "입력은 했지만 임시저장 버튼을 누르지 못했습니다. 직접 임시저장을 눌러 주세요.", 1)]
-    [InlineData("save-differs", "임시저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.", 1)]
-    [InlineData("changed-after", "입력 후 U차트 화면이 바뀌어 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", 0)]
+    [InlineData("save-not-pressed", "입력은 했지만 청구메모 저장 단추를 누르지 못했습니다. 비트에서 직접 [저장](전 버전은 [임시저장])을 눌러 주세요.", 1)]
+    [InlineData("save-differs", "저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요.", 1)]
+    [InlineData("changed-after", "입력 후 U차트 화면이 바뀌어 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.", 0)]
     public void LeftoverSaveFails(string kind, string reason, int saves)
     {
         var rig = LeftOpen(Sample.Item(1), "가짜 메모 1", JournalState.WriteUnconfirmed);
@@ -1869,7 +1869,7 @@ public class InputRunnerTests
         var outcome = rig.Run(new[] { Appending(1, "직원이 쓴 메모"), Sample.Item(2) });
 
         Assert.Equal(InputStatus.Stopped, outcome.Status);
-        Assert.Equal((InputResults.Check, "임시저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요."), (Of(outcome, "v1").Result, Of(outcome, "v1").Reason));
+        Assert.Equal((InputResults.Check, "저장을 눌렀지만 메모 칸 내용이 달라 보입니다. U차트 화면을 확인해 주세요."), (Of(outcome, "v1").Result, Of(outcome, "v1").Reason));
         Assert.Equal(JournalState.WriteUnconfirmed, rig.Journal.Last("v1"));
         Assert.Equal(1, rig.Ui.Opens);
     }

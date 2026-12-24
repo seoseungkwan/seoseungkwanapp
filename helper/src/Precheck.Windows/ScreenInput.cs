@@ -348,6 +348,9 @@ internal static class ScreenInput
 
     public static bool LeftClick(IntPtr owner, int x, int y) => Click(owner, x, y, MouseLeftDown, MouseLeftUp);
 
+    /// <summary>두 번 누르기. 두 번째도 그 자리의 창과 마우스 자리를 다시 본다(사이 0.07초라 비트는 한 번의 두 번 누르기로 받는다).</summary>
+    public static bool DoubleClick(IntPtr owner, int x, int y) => LeftClick(owner, x, y) && LeftClick(owner, x, y);
+
     /// <summary>그 점의 창이 owner이거나 그 안일 때만 누른다: 다른 창이 가리고 있으면 누르지 않고 false다.</summary>
     private static bool Click(IntPtr owner, int x, int y, uint down, uint up)
     {
