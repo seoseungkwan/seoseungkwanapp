@@ -17,6 +17,9 @@ begin
     raise exception 'bad leave rows' using errcode = '22023';
   end if;
 
+  -- 두 PC가 같은 묶음을 같은 순간에 고치면 뒤에 온 쪽이 기다렸다가 앞이 넣은 줄까지 지운다(없으면 두 결과가 함께 남을 수 있다)
+  perform pg_advisory_xact_lock(hashtextextended('staff_leaves:' || p_group::text, 0));
+
   delete from public.staff_leaves l where l.group_id = p_group;
 
   return query

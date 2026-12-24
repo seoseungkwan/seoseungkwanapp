@@ -2,7 +2,7 @@
 
 ## 1. DB 함수 하나(`supabase/migrations/20261224200000_leave_keep.sql`)
 - `replace_staff_leaves(p_group uuid, p_rows jsonb) returns setof public.staff_leaves`, plpgsql, security invoker, `search_path = ''`
-- 인자 검사(22023) → `delete … where group_id = p_group` → `insert … select from jsonb_to_recordset(p_rows) returning *`. 함수 하나 = 거래 하나라 넣기가 실패하면 지우기도 되돌아간다
+- 인자 검사(22023) → 묶음마다 거래 잠금(`pg_advisory_xact_lock`, 검토 뒤 더함: 잠그지 않으면 뒤 PC의 지우기가 앞 PC의 새 줄을 못 본다) → `delete … where group_id = p_group` → `insert … select from jsonb_to_recordset(p_rows) returning *`. 함수 하나 = 거래 하나라 넣기가 실패하면 지우기도 되돌아간다
 - 부른 사람 권한이라 지금 표 권한(지우기 · 일곱 칸 넣기)과 RLS(승인된 내 병원만, 다른 의원 보는 중 쓰기 없음)가 그대로 지킨다. 병원 번호는 받지 않는다(표 기본값 `my_hospital_id()`)
 - 지우기 문장이 끝날 때 휴무 줄이 함께 지워지고(외래 키), 넣기 문장이 끝날 때 `staff_leave_link`가 새 휴무 줄을 넣는다 — 지금 두 요청과 같은 차례
 - 표 · 칸 · 정책 · 표 권한은 바꾸지 않는다. SQL을 먼저 넣고 사이트를 올린다(옛 사이트는 지금 길 그대로 돈다)

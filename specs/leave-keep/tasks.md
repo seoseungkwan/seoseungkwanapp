@@ -6,7 +6,7 @@
 ## TASK-1: DB 함수
 - Step: Phase 1
 - REQ: REQ-20201
-- AC: AC-20201.1, AC-20201.2, AC-20201.3, AC-20201.4, AC-20201.5
+- AC: AC-20201.1, AC-20201.2, AC-20201.3, AC-20201.4, AC-20201.5, AC-20201.6
 - Files: supabase/migrations/20261224200000_leave_keep.sql, supabase/leaveKeep.rls.test.ts
 - Tests: supabase/leaveKeep.rls.test.ts
 - TDD: required

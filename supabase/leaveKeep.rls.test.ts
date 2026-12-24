@@ -153,15 +153,18 @@ async function seed() {
   await put(HA, OTHER, [annual(ga, day(3))])
   await put(HA, FRIEND, [annual(na, day(0))])
   await db.query(`insert into public.calendar_allday (hospital_id, day, type, staff_id, staff_name) values ($1, $2, 'off', $3, '가직원')`, [HA, day(5), `m-${ga.replaceAll('-', '')}`])
+  // 구글에는 이미 다 보낸 때(다시 보낼 것 없음)
+  await db.query(`update public.gcal_off_days set wait = false, wait_at = null, g_event_id = 'sskoff' || to_char(day, 'YYYYMMDD') where hospital_id = $1`, [HA])
   return { ga, na }
 }
 
-/** 운영자 눈으로 본 그 병원 휴가와 예약 달력 휴무 줄 모두(번호까지) */
+/** 운영자 눈으로 본 그 병원 휴가 · 예약 달력 휴무 줄(번호까지) · 구글 off 날(다시 보낼 것인지, 이은 구글 줄) 모두 */
 async function stateOf(h: string) {
   await operator()
   return {
     leaves: await rows(`select id, group_id, staff_id, day::text as day, kind, part, paid, memo from public.staff_leaves where hospital_id = $1 order by staff_id, day`, [h]),
     offs: await rows(`select id, day::text as day, staff_name, part, leave_id from public.calendar_allday where hospital_id = $1 and type = 'off' order by staff_name, day`, [h]),
+    google: await rows(`select day::text as day, wait, wait_at, g_event_id from public.gcal_off_days where hospital_id = $1 order by day`, [h]),
   }
 }
 const daysOf = (state: Awaited<ReturnType<typeof stateOf>>, group: string) => state.leaves.filter((l) => l.group_id === group).map((l) => l.day)
@@ -215,6 +218,10 @@ describe('AC-20201.1 휴가 고치기', SLOW, () => {
     const hand = (state: typeof now) => state.offs.filter((o) => o.leave_id === null)
     expect(hand(now)).toHaveLength(1)
     expect(hand(now)).toEqual(hand(old))
+    // 옛 날 둘과 새로 하루 종일인 날만 구글에 다시 보낼 것이고, 이은 구글 줄은 그대로다
+    expect(old.google.map((g) => g.wait)).toEqual([false, false, false, false])
+    expect(now.google.filter((g) => g.wait).map((g) => g.day)).toEqual([day(0), day(1), day(2)])
+    expect(now.google.filter((g) => g.day !== day(2)).map((g) => g.g_event_id)).toEqual(old.google.map((g) => g.g_event_id))
   })
 
   it('AC-20201.1: 같은 날 그대로 종류만 바꿔도 된다', async () => {
@@ -260,18 +267,27 @@ describe('AC-20201.3 틀린 인자', SLOW, () => {
 })
 
 describe('AC-20201.4 남의 휴가 · 권한', SLOW, () => {
-  it.each<[string, Who, boolean]>([
-    ['다른 병원 원장', 'b', false],
-    ['데스크', 'desk', false],
-    ['승인 대기 원장', 'waiting', false],
-    ['병원 없음', 'nobody', false],
-    ['다른 의원을 보는 중인 관리자', 'admin', true],
-  ])('AC-20201.4: %s이 남의 묶음 번호와 그 병원 직원으로 부르면 오류이고 그 묶음은 그대로다', async (_name, who, viewing) => {
+  it.each<[string, string, Who, boolean]>([
+    ['다른 병원 원장', '23503', 'b', false],
+    ['데스크', '42501', 'desk', false],
+    ['승인 대기 원장', '42501', 'waiting', false],
+    ['병원 없음', '42501', 'nobody', false],
+    ['다른 의원을 보는 중인 관리자', '42501', 'admin', true],
+  ])('AC-20201.4: %s: 남의 묶음 번호와 그 병원 직원으로 부르면 %s이고 그 묶음은 그대로다', async (_name, code, who, viewing) => {
     const { ga } = await seed()
     const old = await stateOf(HA)
     await become(who, viewing)
-    expect(await codeOf(() => replace(TRIP, [annual(ga, day(2))]))).toMatch(/^(42501|23502|23503)$/)
+    expect(await codeOf(() => replace(TRIP, [annual(ga, day(2))]))).toBe(code)
     expect(await stateOf(HA)).toEqual(old)
+  })
+
+  it('AC-20201.4: 다른 의원을 보는 중인 관리자는 자기 병원 휴가도 고치지 못한다(42501)', async () => {
+    const own = await member(hospital('admin'), '라직원')
+    await put(hospital('admin'), FRIEND, [annual(own, day(0))])
+    const old = await stateOf(hospital('admin'))
+    await become('admin', true)
+    expect(await codeOf(() => replace(FRIEND, [annual(own, day(2))]))).toBe('42501')
+    expect(await stateOf(hospital('admin'))).toEqual(old)
   })
 
   it('AC-20201.4: 다른 병원 원장이 같은 묶음 번호와 자기 직원으로 불러도 남의 묶음은 그대로다', async () => {
@@ -288,5 +304,32 @@ describe('AC-20201.4 남의 휴가 · 권한', SLOW, () => {
     const { ga } = await seed()
     await become('anon')
     expect(await codeOf(() => replace(TRIP, [annual(ga, day(2))]))).toBe('42501')
+  })
+})
+
+describe('AC-20201.6 같은 순간에 고치기', SLOW, () => {
+  // 시험 DB는 연결이 하나라 두 PC를 겹쳐 돌릴 수 없다. 거래가 끝날 때까지 묶음마다 다른 잠금을 쥐는지로 본다
+  it('AC-20201.6: 고치는 거래는 그 묶음의 잠금을 끝날 때까지 쥐고, 묶음이 다르면 잠금도 다르다', async () => {
+    const { ga } = await seed()
+    const held = async (group: string, on: string) => {
+      await become('a')
+      await db.exec('begin')
+      await replace(group, [annual(ga, on)])
+      const locks = await rows(`select classid::text as a, objid::text as b, mode, granted from pg_locks where locktype = 'advisory'`)
+      await db.exec('commit')
+      return locks
+    }
+    const trip = await held(TRIP, day(2))
+    expect(trip).toEqual([{ a: expect.any(String), b: expect.any(String), mode: 'ExclusiveLock', granted: true }])
+    expect(await held(TRIP, day(4))).toEqual(trip)
+    expect(await held(OTHER, day(6))).not.toEqual(trip)
+    await operator()
+    expect(await rows(`select 1 from pg_locks where locktype = 'advisory'`)).toEqual([])
+  })
+
+  it('AC-20201.6: 잠금은 지우기보다 먼저다', () => {
+    const body = MIGRATION.replace(/--.*$/gm, '')
+    expect(body.indexOf('pg_advisory_xact_lock')).toBeGreaterThan(-1)
+    expect(body.indexOf('pg_advisory_xact_lock')).toBeLessThan(body.indexOf('delete from'))
   })
 })
