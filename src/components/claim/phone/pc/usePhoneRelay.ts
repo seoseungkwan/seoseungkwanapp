@@ -66,6 +66,12 @@ export type RelayDeps = {
   /** ERP 마감(specs/phone-erp): 도우미가 새 명령을 아는 판인가 · 병원 이름과 코드 설정 읽기 */
   erpReady(): boolean
   readErp(): Promise<ErpPlace>
+  /** 늘 연결(specs/phone-always): 도우미가 연 이어 주는 쪽이 돌린다. 폰에 알리는 상태에 always를 싣고, 넣기 앞에 저장된 작업을 다시 읽는다 */
+  always?: boolean
+  /** 불러온 기간의 저장된 작업만 도우미에서 다시 읽는다(AC-19705.2: 그새 청구 탭에서 고친 것). 되면 참 */
+  refresh?(): Promise<boolean>
+  /** 폰이 보낸 글을 받았다(AC-19702.6의 30분 셈) */
+  heard?(): void
   /** 다시 보내기 전 쉼(시험은 바로) */
   wait?(ms: number): Promise<void>
   now?: () => number
@@ -118,6 +124,12 @@ export function createPhoneRelay(deps: RelayDeps) {
   let queue: Promise<void> = Promise.resolve()
   /** 보내기 차례 줄: 진행 · 끝이 보낸 차례대로 나간다(U3) */
   let outbox: Promise<void> = Promise.resolve()
+  /** 처리하는 중인 폰 글과 보내는 중인 답의 수 */
+  let working = 0
+  const counted = (job: Promise<void>): Promise<void> => {
+    working++
+    return job.finally(() => void working--)
+  }
   const pause = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const inputOn = () => run !== null || starting !== null
   /** 비트에 넣는 중(폰이든 PC든)이거나 도우미 짝 창이 떠 있다. 도우미는 일을 하나씩 해서 그동안 부른 것은 그 일이 끝나야 답한다 */
@@ -183,7 +195,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       ticks: deps.makeTicks(),
       now,
       // 글은 모든 기기 것을 합쳐 차례로 하나씩 처리한다(비트 읽기가 겹치지 않게). 하나가 실패해도 다음 글은 그대로 받는다
-      onMsg: (msg) => void (queue = queue.then(() => take(device, msg)).catch(() => undefined)),
+      onMsg: (msg) => void (queue = counted(queue.then(() => take(device, msg)).catch(() => undefined))),
       onState: (state) => {
         if (device.seen !== state.otherSeen) device.metAt = now()
         device.seen = state.otherSeen
@@ -211,6 +223,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   async function take(device: Device, msg: PolledMsg) {
     if (left || !isOn(device)) return
     if (!(await deps.keys.markRead(device.record.link, msg.id).catch(() => false)) || !isOn(device)) return
+    deps.heard?.()
     await handle(device, msg)
   }
 
@@ -234,7 +247,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   /** 잠가 보낸다(보내기 차례 줄에 선다). Worker가 잠그지 못하면 그 번호를 오류 글로 보낸다 */
   function say(device: Device, what: PhoneSealWhat, about: PhoneAbout): Promise<void> {
     const job = outbox.then(() => deliver(device, what, about))
-    outbox = job.catch(() => undefined)
+    outbox = counted(job.catch(() => undefined))
     return job
   }
 
@@ -304,7 +317,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       // 도우미가 답하지 않는다: 준비 안 됨
     }
     const opens = deps.opensBit()
-    return { k: 'state', period, institution, ready: registered && (opens || period !== null), ...(opens ? { opens } : {}) }
+    return { k: 'state', period, institution, ready: registered && (opens || period !== null), ...(opens ? { opens } : {}), ...(deps.always ? { always: true as const } : {}) }
   }
 
   /** 그 PC를 사람이 쓰는 중인가. 못 재면(도우미가 답하지 않음 · 내원내역 창 없음) 쓰는 중으로 본다 */
@@ -372,12 +385,17 @@ export function createPhoneRelay(deps: RelayDeps) {
         }
         return say(device, { k: 'list', ...spanOf(cmd) }, 'edit')
       }
-      case 'input':
+      case 'input': {
         if (blocked() || (await erp.filling())) return refuse('E-PHONE-BUSY', 'input')
         if (!isOn(device)) return
+        const held = deps.has(cmd.day, cmd.to)
         if (!(await bring(device, cmd, 'input'))) return
+        // 폰이 본 뒤 청구 탭에서 고친 사람은 Worker가 새 글과 견줘 넣지 않는다(E-PHONE-CHANGED). 방금 비트에서 다시 읽었으면 저장된 작업도 이미 새것이다
+        if (deps.always && held && !(await deps.refresh?.().catch(() => false))) return refuse('E-CLAIM-PARTIAL', 'input')
+        if (!isOn(device)) return
         void runInput(device, spanOf(cmd), cmd.count) // 넣는 동안에도 멈추기 글을 받아야 해서 기다리지 않는다
         return
+      }
       case 'stop':
         // 다른 기기가 시킨 넣기는 멈추지 않는다(Worker도 같다, AC-19118.4)
         if (run?.link === link) {
@@ -541,6 +559,8 @@ export function createPhoneRelay(deps: RelayDeps) {
     deps,
     view: () => view,
     entering: () => entering,
+    /** 하던 일이 없다: 이때만 이어 주는 쪽을 다시 연다(specs/phone-always AC-19702.5) */
+    idle: () => working === 0 && waiting === null && !opening && !entering && !helperTaken() && !erp.busy(),
     subscribe(fn: (view: RelayView) => void) {
       subs.add(fn)
       return () => void subs.delete(fn)

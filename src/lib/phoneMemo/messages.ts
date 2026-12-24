@@ -228,10 +228,11 @@ export function readPcSay(x: unknown): PcSay | null {
   if (!isObj(x)) return null
   switch (x.k) {
     case 'state': {
-      if (!onlyKeys(x, ['k', 'period', 'institution', 'ready', 'opens']) || !isText(x.institution, 20) || typeof x.ready !== 'boolean' || (x.opens !== undefined && x.opens !== true)) return null
+      if (!onlyKeys(x, ['k', 'period', 'institution', 'ready', 'opens', 'always']) || !isText(x.institution, 20) || typeof x.ready !== 'boolean') return null
+      if ((x.opens !== undefined && x.opens !== true) || (x.always !== undefined && x.always !== true)) return null
       const p = x.period === null ? null : period(x.period)
       if (x.period !== null && p === null) return null
-      return { k: 'state', period: p, institution: x.institution, ready: x.ready, ...(x.opens ? { opens: true as const } : {}) }
+      return { k: 'state', period: p, institution: x.institution, ready: x.ready, ...(x.opens ? { opens: true as const } : {}), ...(x.always ? { always: true as const } : {}) }
     }
     case 'list': {
       const days = span(x)

@@ -96,8 +96,8 @@ export type PhoneAbout = 'list' | 'edit' | 'input' | 'state' | 'erp' | 'erpNums'
 
 /** PC → 폰 */
 export type PcSay =
-  /** opens = 도우미가 비트를 저절로 열고 날짜를 맞춘다(specs/bit-open): 폰은 내원내역 기간과 상관없이 날을 고른다 */
-  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true }
+  /** opens = 도우미가 비트를 저절로 열고 날짜를 맞춘다(specs/bit-open): 폰은 내원내역 기간과 상관없이 날을 고른다. always = 늘 연결(specs/phone-always): 웹앱이 닫혀 있어도 답한다 */
+  | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean; opens?: true; always?: true }
   | ({ k: 'list'; items: PhoneItem[]; counts: PhoneCounts } & PhoneSpan)
   | { k: 'run'; order: string[]; done: number; total: number }
   /** code = 멈춘 까닭 번호(E-PHONE-NEED-PC · E-STORE-FAILED 등, 없으면 null), left = 넣지 못하고 남은 사람 수(AC-19109.7) */

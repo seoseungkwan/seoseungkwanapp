@@ -281,3 +281,16 @@ describe("decideRoute() — 데스크 'desk' (desk-feedback AC-6305.2)", () => {
     }
   })
 })
+
+// specs/phone-always AC-19702.3: 비트 PC 도우미가 여는 이어 주는 쪽. 로그인이 없어도 열리고 로그인은 페이지가 스스로 본다
+describe('폰을 이어 주는 쪽 /phone-host (phone-always AC-19702.3)', () => {
+  it('AC-19702.3: 로그인 없이도, 로그인한 채(unknown)로도 그대로 연다. 정확히 그 주소 하나만이다', () => {
+    expect(isPublicPath('/phone-host')).toBe(true)
+    expect(decideRoute({ path: '/phone-host', signedIn: false, hospital: 'unknown', isAdmin: false })).toBeNull()
+    expect(decideRoute(signedIn('/phone-host', 'unknown'))).toBeNull()
+    for (const path of ['/phone-host/', '/phone-host/x', '/phone-hosts', '/Phone-Host']) {
+      expect(isPublicPath(path), path).toBe(false)
+      expect(decideRoute({ path, signedIn: false, hospital: 'unknown', isAdmin: false }), path).toBe('/login')
+    }
+  })
+})

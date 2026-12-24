@@ -555,3 +555,16 @@ describe('REQ-18511 특정내역 문구', { timeout: 60_000 }, () => {
     expect(made.sent).toEqual([])
   })
 })
+
+describe('AC-19705.1 진료마다 저장(specs/phone-always)', { timeout: 60_000 }, () => {
+  it('AC-19705.1: 특정내역을 쓰거나 상병을 고르면 그 진료의 내원번호를 visits로 싣는다(딸린 칸 열쇠가 아니다)', async () => {
+    const made = await ready()
+    await tell(made, { type: 'storeVisits', on: true })
+    const visits = () => (savedMonth(made) as unknown as { visits?: string[] }).visits
+    await note(made, A, 'LA247', '쓴 글')
+    expect(visits()).toEqual([A])
+    await made.jobs.fromPort({ type: 'sent', ticket: lastSend(made, 'store.save')!.ticket, ok: true })
+    await choose(made, B, 'M5456')
+    expect(visits()).toEqual([B])
+  })
+})

@@ -49,6 +49,7 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
     [{ k: 'state', period: { from: '2026-12-01', to: '2026-12-23' }, institution: '12345678', ready: true }],
     [{ k: 'state', period: null, institution: '', ready: false }],
     [{ k: 'state', period: null, institution: '12345678', ready: true, opens: true }], // AC-19603.2
+    [{ k: 'state', period: null, institution: '12345678', ready: true, opens: true, always: true }], // phone-always AC-19702.1
     [{ k: 'list', day: '2026-12-22', items: [ITEM], counts: { go: 1, check: 0, done: 2 } }],
     [{ k: 'list', day: '2026-12-22', items: [{ ...ITEM, only: true, memo: '', extra: { medicaid: false, notes: [{ code: 'MM421', name: '체외충격파', text: 'Rt' }], picks: [{ code: 'M7531', name: '석회성 건염', n: 41, on: true }] } }], counts: { go: 1, check: 0, done: 0 } }],
     // AC-19107.7 비트에 있는 메모: 바꾸거나 뒤에 붙인다
@@ -66,6 +67,7 @@ describe('AC-19112.5 PC → 폰 글 모양', () => {
   it.each([
     [{ k: 'state', period: { from: '2026-12-01' }, institution: '1', ready: true }],
     [{ k: 'state', period: null, institution: '1', ready: true, opens: false }],
+    [{ k: 'state', period: null, institution: '1', ready: true, always: false }],
     [{ k: 'done', entered: 1, lines: [], stopped: false }],
     [{ k: 'done', entered: 1, lines: [], stopped: true, code: 'not-a-code', left: 0 }],
     [{ k: 'done', entered: 1, lines: [], stopped: true, code: 'E-PHONE-NEED-PC', left: -1 }],

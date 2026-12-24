@@ -126,3 +126,20 @@ describe('AC-14001.4 체험 쿠키 지우기', () => {
     for (const query of ['?code=abc', '']) expect((await call(query)).headers.getSetCookie()).toEqual([])
   })
 })
+
+// phone-always AC-19702.3: 늘 연결 창에서 로그인하면 그 창으로 돌아온다. 받는 주소는 정해 둔 목록(/phone-host) 하나뿐이다
+describe('AC-19702.3 돌아갈 곳', () => {
+  it('AC-19702.3: next=/phone-host면 로그인 뒤 같은 origin의 /phone-host로, 실패하면 /phone-host?error=1로 간다', async () => {
+    const response = await call('?code=abc&next=/phone-host')
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/phone-host`)
+    expect(response.headers.getSetCookie()[0]).toMatch(/^ssk_demo=;/)
+    expect((await call('?next=%2Fphone-host&error=access_denied')).headers.get('location')).toBe(`${ORIGIN}/phone-host?error=1`)
+    exchangeCodeForSession.mockResolvedValue({ data: { session: null, user: null }, error: new Error(SECRET) })
+    expect((await call('?code=abc&next=/phone-host')).headers.get('location')).toBe(`${ORIGIN}/phone-host?error=1`)
+  })
+
+  it.each(['/phone-host/', '/phone-host?x=1', '/phone-host/../admin', '//phone-host', 'https://evil.example/phone-host', '/phone-host@evil.example', 'phone-host', '/PHONE-HOST'])('AC-19702.3: 목록에 글자 그대로 없는 next(%s)는 버리고 /dashboard로 간다', async (next) => {
+    expect((await call(`?code=abc&next=${encodeURIComponent(next)}`)).headers.get('location')).toBe(`${ORIGIN}/dashboard`)
+    expect((await call(`?next=${encodeURIComponent(next)}`)).headers.get('location')).toBe(`${ORIGIN}/login?error=1`)
+  })
+})

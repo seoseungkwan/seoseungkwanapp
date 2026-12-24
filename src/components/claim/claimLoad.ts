@@ -77,8 +77,8 @@ export type ClaimChannel = {
   ask<A extends Answer>(message: Asked): Promise<A>
   /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone(넣기를 시킨 짝 id)이면 그 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo) */
   startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: string }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
-  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick) */
-  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' }>): void
+  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick·storeVisits) */
+  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' | 'storeVisits' }>): void
   /** 폰 입력 묶음마다(inputPart)를 듣는다 */
   onPart(fn: (part: InputPart) => void): () => void
   /** 저장 결과(memoSave)를 듣는다 */
@@ -378,6 +378,23 @@ export async function pressClaimLoad(
   }
   if (channel.lastPress() !== press) return { status: 'replaced' }
   return runClaimLoad(channel, stream, visible, onStep, { keepEdits: options.keepEdits, keepChoices: options.keepChoices, onStart: (load) => options.hold(load, visits) })
+}
+
+/**
+ * 불러온 기간의 저장된 작업만 다시 읽는다(specs/phone-always AC-19705.2): 늘 연결이 넣기 앞에, 그새 청구 탭에서 고친 글 · 완료 표시를 받는다. 달과 점검 결과는 그대로다.
+ * 저장 답을 못 받은 고친 글은 Worker가 다시 얹는다. 읽지 못했거나 그새 새로 불러왔으면 거짓이다
+ */
+export async function reloadStore(channel: ClaimChannel, stream: ClaimStream, visible: DateRange): Promise<boolean> {
+  const load = channel.lastLoad()
+  if (load === null) return false
+  let id: string
+  try {
+    ;({ id } = await stream('store.load', { months: monthsIn(visible) }))
+  } catch {
+    return false
+  }
+  const answer = await channel.ask<Extract<Answer, { type: 'loadPart' }>>({ type: 'loadPart', part: 'store', id, load })
+  return answer.ok && channel.lastLoad() === load
 }
 
 export type MemoReloadResult = { status: 'ok' } | { status: 'failed'; code: string } | { status: 'replaced' }

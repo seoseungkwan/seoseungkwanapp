@@ -144,19 +144,19 @@ export function createExtras(deps: ExtraDeps) {
       entered.clear()
       if (!keep) unsaved.clear()
     },
-    /** 저장 못 한 것을 받아 둔 칸에 다시 얹고, 저장할 달을 돌려준다 */
-    apply(): string[] {
+    /** 저장 못 한 것을 받아 둔 칸에 다시 얹고, 저장할 진료와 달을 돌려준다 */
+    apply(): { month: string; visitKey: string }[] {
       for (const { key, month, value } of unsaved.values()) {
         for (const file of [deps.store(month).drafts, deps.file(month)?.drafts]) {
           if (value === '') file?.delete(key)
           else file?.set(key, value)
         }
       }
-      return [...new Set([...unsaved.values()].map(({ month }) => month))]
+      return [...unsaved.values()].map(({ month, visitKey }) => ({ month, visitKey }))
     },
-    /** 그 달이 저장되었다 */
-    saved(month: string) {
-      for (const [key, edit] of unsaved) if (edit.month === month) unsaved.delete(key)
+    /** 그 진료가 저장되었다 */
+    saved(visitKey: string) {
+      for (const [key, edit] of unsaved) if (edit.visitKey === visitKey) unsaved.delete(key)
     },
     isUnsaved: (visitKey: string) => [...unsaved.values()].some((edit) => edit.visitKey === visitKey),
 

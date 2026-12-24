@@ -3433,6 +3433,25 @@ describe('phone-memo 청구 탭 폰 카드(design.md 4-4)', () => {
     await waitFor(() => expect(worker.of('loadStart')).toHaveLength(loads + 1))
   })
 
+  it('AC-19702.1 · AC-19705.2 늘 연결의 이어 주는 쪽: 모습을 onPhone으로 알리고, 넣기 앞에 저장된 작업(store)만 다시 읽은 뒤 묶음을 만든다', async () => {
+    const link = bridge()
+    const live = await livePhone()
+    const worker = fakeWorker(live.answers)
+    const onPhone = vi.fn()
+    render(<ClaimScreen channel={claimChannel(worker)} call={phoneCall(link, [PHONE_LINK]) as never} stream={link.stream as never} phone={() => ({ ...live.make(), always: true })} onPhone={onPhone} />)
+    await screen.findByText('연결됨')
+    expect(onPhone).toHaveBeenLastCalledWith({ relay: expect.objectContaining({ idle: expect.any(Function) }), view: expect.objectContaining({ k: 'on' }), working: false, loaded: false })
+    await live.say({ k: 'list', day: '2026-10-28' })
+    await waitFor(() => expect(sealedLast(worker)).toEqual({ k: 'list', day: '2026-10-28' }))
+    await waitFor(() => expect(onPhone).toHaveBeenLastCalledWith(expect.objectContaining({ loaded: true, working: false })))
+    const stores = () => worker.of('loadPart').filter((m) => m.part === 'store').length
+    const before = { stores: stores(), loads: worker.of('loadStart').length }
+    await live.say({ k: 'input', day: '2026-10-28', count: 7 })
+    await waitFor(() => expect(worker.of('buildInputBatch')).toHaveLength(1))
+    expect({ stores: stores(), loads: worker.of('loadStart').length }).toEqual({ stores: before.stores + 1, loads: before.loads })
+    await waitFor(() => expect(onPhone).toHaveBeenLastCalledWith(expect.objectContaining({ working: true })))
+  })
+
   it('AC-19107.1 폰이 이미 불러온 기간 안의 날을 부르면 그 기간을 다시 읽고(PC에서 고른 것은 남긴다) 보던 칸으로 돌아온다', async () => {
     const link = bridge()
     const live = await livePhone()
