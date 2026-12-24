@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { cleanNote, noteSize, pendingExtra } from '@/lib/precheck/extras'
 import type { PhoneAsk, PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
-import { monthDay, phoneUi, shortDay } from '../phone/mobile/phoneUi'
+import { monthDay, phoneUi, shortDay, weekDay } from '../phone/mobile/phoneUi'
 import { dxRole } from './dxRole'
 import { ExtraBoxes } from './ExtraBoxes'
 
@@ -67,7 +67,7 @@ export function RxLines({ item }: { item: PhoneItem }) {
     <Lines title="처방내역" count={item.rx.length}>
       {item.rx.map((rx, i) => (
         <span key={i} className="flex justify-between gap-2.5 text-body text-ink">
-          <span className="min-w-0 break-words">{rx.name}</span>
+          <span className="min-w-0 break-words">{rx.code && `${rx.code} `}{rx.name}</span>
           <span className={`shrink-0 text-small tabular-nums ${rx.benefit ? 'text-muted' : 'text-warning'}`}>×{rx.qty ?? '?'}{!rx.benefit && ' · 비급여'}</span>
         </span>
       ))}
@@ -76,6 +76,11 @@ export function RxLines({ item }: { item: PhoneItem }) {
 }
 
 const VisitLines = ({ item }: { item: PhoneItem }) => <><ChartLines item={item} /><DxLines item={item} /><RxLines item={item} /></>
+
+/** 기간 목록의 날 줄(AC-19120.4) */
+export function DayLine({ day, count }: { day: string; count: number }) {
+  return <p data-day="" className="flex items-baseline gap-2 text-body text-ink"><b className="font-semibold">{weekDay(day)}</b><span className="text-small text-muted">{count}명</span></p>
+}
 
 export const ONLY_EXTRA = '청구메모는 비트에 넣었어요 · 특정내역 · 상병만 넣어요'
 

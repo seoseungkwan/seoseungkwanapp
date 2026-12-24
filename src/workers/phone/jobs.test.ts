@@ -119,6 +119,13 @@ describe('AC-19109.2 폰 Worker: 승인 서명', () => {
     expect(await verifyApproval(signKey, { ...approval, all: [`${ID_A}:${C_A}`] }, input.sig)).toBe(false)
   })
 
+  it('AC-19120.5: 기간 목록의 승인에는 그 기간(to)이 함께 실린다. 틀린 기간이면 글을 내지 않는다', async () => {
+    const ask = { type: 'approve' as const, ask: 6, key: phoneKey, sign: sign.privateKey, link: LINK, institution: '12345678', day: '2026-12-14', items: [{ id: ID_A, c: C_A }] }
+    const input = readPhoneAsk(await openSealed(pcKey, LINK, 'phone', sealedOf(await jobs({ ...ask, to: '2026-12-19' }))))
+    expect(input).toMatchObject({ k: 'input', day: '2026-12-14', to: '2026-12-19', all: [`${ID_A}:${C_A}`] })
+    expectCodeOnly(await jobs({ ...ask, to: '2026-12-13' }), 6, 'E-PHONE-BAD')
+  })
+
   it('AC-19109.2: 때는 그 기기 시계의 밀리초, 한 번 쓰는 값은 무작위 16바이트라 누를 때마다 다르다', async () => {
     const real = createPhoneJobs()
     const ask = { type: 'approve' as const, ask: 1, key: phoneKey, sign: sign.privateKey, link: LINK, institution: '12345678', day: '2026-12-22', items: [{ id: ID_A, c: C_A }] }

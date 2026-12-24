@@ -1,7 +1,7 @@
 // 청구 사전점검 모양(spec precheck). 원본은 양지바른 사전점검(seoseungkwan/shared@2a1069b)
 // 점검 표 네 개(src/lib/precheck/data, REQ-007): 원본에서 옮긴 그대로의 모양. 칸 이름도 원본 그대로(snake_case)
 // 계산 모양(ClaimMonth·Visit·Finding 등, design.md 6-3)과 도우미 claim.month JSON 모양은 TASK-9가 아래에 더했다
-import type { PcSay, PhoneAbout, PhoneAsk, PhonePeriod, PhoneSealed } from './phoneMemo'
+import type { PcSay, PhoneAbout, PhoneAsk, PhonePeriod, PhoneSealed, PhoneSpan } from './phoneMemo'
 import type { ClaimDayCountRow } from '@/types/db'
 import type { SamPair } from '@/types/sam'
 import type { ErrorCode } from '@/types/errors'
@@ -393,7 +393,7 @@ export type InputSelection = { mode: 'code' | 'date'; from: string; to: string; 
 /** 폰에 보낼 글(specs/phone-memo design.md 3절). 목록 · 진행 · 끝은 Worker가 채운다 */
 export type PhoneSealWhat =
   | { k: 'state'; period: PhonePeriod | null; institution: string; ready: boolean }
-  | { k: 'list'; day: string }
+  | ({ k: 'list' } & PhoneSpan)
   | { k: 'error'; code: string; about: PhoneAbout }
   | { k: 'run'; done: number }
   | { k: 'done' }
@@ -403,7 +403,7 @@ export type PhoneSealWhat =
  * 푼 폰 글에서 화면이 할 일. 환자 글자가 없다(날짜 · 종류 · 수만). edit은 그 PC에 저장했다는 답이 온 뒤에 성공이고, 고치지 못했으면 번호다:
  * E-PHONE-BUSY(넣는 중 · 새로 불러오는 중) · E-PHONE-GONE(목록에 없는 사람) · E-STORE-FAILED 또는 도우미가 준 저장 번호
  */
-export type PhoneCmd = { k: 'ask' } | { k: 'list'; day: string; auto?: true } | { k: 'edit'; day: string; ok: true } | { k: 'edit'; day: string; ok: false; code: string } | { k: 'input'; day: string; count: number } | { k: 'stop' } | Extract<PhoneAsk, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' }>
+export type PhoneCmd = { k: 'ask' } | ({ k: 'list'; auto?: true } & PhoneSpan) | ({ k: 'edit'; ok: true } & PhoneSpan) | ({ k: 'edit'; ok: false; code: string } & PhoneSpan) | ({ k: 'input'; count: number } & PhoneSpan) | { k: 'stop' } | Extract<PhoneAsk, { k: 'erp' | 'erpNums' | 'erpFill' | 'erpStop' }>
 /** 빠지는 까닭(AC-018.26): 이미 입력됨 · 메모 없음 · 확인 표시 · 직접 입력 · 다른 메모 · 읽지 못함 · 지난번 건너뜀 */
 export type LeftReason = 'done' | 'nomemo' | 'mark' | 'manual' | 'diff' | 'unread' | 'held'
 /** 증상 줄 종류: 메모 분석(memo/engine analyze의 k)이 본 것. 호소·검사·진단·영상·시술·처치·계획 */

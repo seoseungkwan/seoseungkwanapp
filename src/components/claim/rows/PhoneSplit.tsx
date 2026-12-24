@@ -8,18 +8,20 @@ import { ChartLines, DxLines, MemoArea, ONLY_EXTRA, PhoneWarns, RxLines, swapsMe
 // 태블릿 두 칸(REQ-19117, 시안 tablet.html): 왼쪽 사람 줄 · 오른쪽 자세히. 폰 카드와 같이 props로 받은 이름과 글만 그린다
 
 /** 왼쪽 한 줄: 누르면 오른쪽에 자세히, 켜기 단추는 따로 */
-export function PhoneRow({ item, on, selected, onSelect, onToggle }: {
+export function PhoneRow({ item, on, selected, follow, onSelect, onToggle }: {
   item: PhoneItem
   on: boolean
   selected: boolean
+  /** [앞 분] · [다음 분]으로 넘겨 온 줄 */
+  follow: boolean
   onSelect(): void
   onToggle(): void
 }) {
   const row = useRef<HTMLLIElement>(null)
-  // [다음 분]으로 넘기면 고른 줄이 목록 밖으로 나가지 않게 따라간다
+  // [다음 분]으로 넘기면 고른 줄이 목록 밖으로 나가지 않게 따라간다. 거르거나 목록이 올 때는 밀지 않는다: 위의 처방코드 칸이 가려진다
   useEffect(() => {
-    if (selected) row.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [selected])
+    if (follow) row.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [follow])
   return (
     <li ref={row} className={`flex items-center border-b border-l-3 border-b-line ${selected ? 'border-l-accent bg-accent-soft' : 'border-l-transparent'}`}>
       <button type="button" aria-current={selected || undefined} onClick={onSelect}

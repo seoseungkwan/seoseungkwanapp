@@ -6,7 +6,9 @@ import ts from 'typescript'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PhoneDoneLine, PhoneItem } from '@/types/phoneMemo'
 import type { VisitExtra } from '@/types/precheck'
-import { PhoneCard, PhoneDoneRow, PhoneEdit } from './PhoneRows'
+import { pickByCode } from '@/lib/phoneMemo/codes'
+import { PhoneCodes } from './PhoneCodes'
+import { DayLine, PhoneCard, PhoneDoneRow, PhoneEdit } from './PhoneRows'
 
 afterEach(cleanup)
 
@@ -59,6 +61,16 @@ describe('④ 메모 카드', () => {
     expect(onToggle).not.toHaveBeenCalled()
   })
 
+  it('AC-19121.8 처방내역 줄에 처방코드가 있으면 이름 앞에 보인다', () => {
+    render(<PhoneCard item={{ ...item, rx: [{ code: 'LA358', name: '신경차단술', qty: 1, benefit: true }, item.rx[0]] }} on onEdit={vi.fn()} onToggle={vi.fn()} />)
+    expect(sections()['처방내역2개']).toEqual(['LA358 신경차단술×1', '체외충격파×1 · 비급여'])
+  })
+
+  it('AC-19120.4 날 줄은 "{M}월 {D}일({요일})"과 "{n}명"이다', () => {
+    render(<DayLine day="2025-12-15" count={9} />)
+    expect(screen.getByText('12월 15일(월)').parentElement?.textContent).toBe('12월 15일(월)9명')
+  })
+
   it('AC-19107.2 없는 칸은 제목째 그리지 않는다', () => {
     const { container } = render(<PhoneCard item={{ ...item, rx: [], dx: [], chart: [] }} on onEdit={vi.fn()} onToggle={vi.fn()} />)
     expect(sections()).toEqual({})
@@ -106,6 +118,72 @@ describe('④ 메모 카드', () => {
     expect(screen.getByText('상병 1')).toBeTruthy()
     rerender(card({ medicaid: false, notes: [], picks: [] }))
     expect(screen.queryByText(/특정내역|상병/)).toBeNull()
+  })
+})
+
+describe('처방코드로 고르기', () => {
+  const name = (code: string) => `가상 ${code}`
+  /** 코드마다 n명 */
+  const people = (counts: Record<string, number>) => Object.entries(counts).flatMap(([code, n]) => Array.from({ length: n }, () => ({ rx: [{ code, name: name(code), qty: 1, benefit: true }] })))
+  function codes(items: { rx: PhoneItem['rx'] }[], pick: { code?: string; typed?: string } = {}) {
+    const actions = { onType: vi.fn(), onCode: vi.fn() }
+    const { code = null, typed = '' } = pick
+    render(<PhoneCodes total={items.length} typed={typed} found={pickByCode(items, { code, typed })} {...actions} />)
+    return actions
+  }
+  const chips = () => screen.getAllByRole('button').map((chip) => chip.textContent)
+  const six = { A1: 6, A2: 5, A3: 4, A4: 3, A5: 2, A6: 1 }
+
+  it('AC-19121.1 제목 · 안내 · 글 칸과 "모두 {n}명" · "{코드} {짧은 이름} {n}명" 칩이 있다', () => {
+    const { onCode } = codes(people({ LA358: 2, MM015: 3 }))
+    const box = within(screen.getByRole('group', { name: '처방코드로 고르기' }))
+    expect(box.getByText('코드를 적거나 단추를 누르면 그 처방이 있는 사람만 보여요')).toBeTruthy()
+    expect(box.getByPlaceholderText('처방코드나 이름 입력 (예: LA358)')).toBeTruthy()
+    expect(chips()).toEqual(['모두 5명', 'MM015 가상 MM015 3명', 'LA358 가상 LA358 2명'])
+    expect(button('모두 5명').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button('LA358 가상 LA358 2명'))
+    expect(onCode).toHaveBeenLastCalledWith('LA358')
+    fireEvent.click(button('모두 5명'))
+    expect(onCode).toHaveBeenLastCalledWith(null)
+  })
+
+  it('AC-19121.1 칩이 6개까지는 다 보이고, 넘으면 앞 6개와 [코드 더 보기]다. 누르면 다 보인다', () => {
+    codes(people({ A1: 6, A2: 5, A3: 4, A4: 3, A5: 2 }))
+    expect(chips()).toHaveLength(6)
+    expect(screen.queryByRole('button', { name: '코드 더 보기' })).toBeNull()
+    cleanup()
+    codes(people(six))
+    expect(chips()).toEqual(['모두 21명', 'A1 가상 A1 6명', 'A2 가상 A2 5명', 'A3 가상 A3 4명', 'A4 가상 A4 3명', 'A5 가상 A5 2명', '코드 더 보기'])
+    fireEvent.click(button('코드 더 보기'))
+    expect(chips()).toHaveLength(7)
+    expect(chips().at(-1)).toBe('A6 가상 A6 1명')
+  })
+
+  it('AC-19121.3 고른 칩이 뒤쪽이면 접지 않고 보인다', () => {
+    codes(people(six), { code: 'A6' })
+    expect(button('A6 가상 A6 1명').getAttribute('aria-pressed')).toBe('true')
+    expect(button('모두 21명').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('AC-19121.2 글을 적으면 그 글이 든 칩과 [지우기]만 있고, 맞는 처방이 없으면 까닭을 보인다', () => {
+    const { onType } = codes(people({ LA358: 2, LA357: 1, MM015: 3 }), { typed: 'la35' })
+    expect(chips()).toEqual(['지우기', 'LA358 가상 LA358 2명', 'LA357 가상 LA357 1명'])
+    fireEvent.click(button('지우기'))
+    expect(onType).toHaveBeenLastCalledWith('')
+    fireEvent.change(screen.getByRole('textbox', { name: '처방코드로 고르기' }), { target: { value: 'la358' } })
+    expect(onType).toHaveBeenLastCalledWith('la358')
+    cleanup()
+    codes(people({ LA358: 2 }), { typed: '도수 ' })
+    expect(screen.getByRole('status').textContent).toBe("'도수' 처방이 있는 사람이 없어요")
+    expect(chips()).toEqual(['지우기'])
+  })
+
+  it('AC-19121.8 코드 칸이 없는 옛 PC의 목록은 이름으로 거를 글 칸이 있고 칩은 "모두"뿐이다. 처방이 하나도 없으면 칸이 없다', () => {
+    codes([{ rx: item.rx }])
+    expect(chips()).toEqual(['모두 1명'])
+    cleanup()
+    codes([{ rx: item.rx }], { typed: '충격파' })
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
 

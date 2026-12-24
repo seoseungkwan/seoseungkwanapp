@@ -1,4 +1,4 @@
-import type { PcSay, PhoneAsk, PhoneSealed } from '@/types/phoneMemo'
+import type { PcSay, PhoneAsk, PhoneSealed, PhoneSpan } from '@/types/phoneMemo'
 import type { ApproveItem, PhoneJob, PhoneJobReply, PhoneWorkerCode } from './phone/jobs'
 
 // 폰 화면이 폰 Worker(phone.worker.ts)를 부르는 유일한 입구(specs/phone-memo design.md 5-3). 잠긴 글과 열쇠 손잡이(CryptoKey, structured clone)만 건넨다.
@@ -14,7 +14,7 @@ export class PhoneWorkerError extends Error {
   }
 }
 
-export type ApproveInput = { key: CryptoKey; sign: CryptoKey; link: string; institution: string; day: string; items: ApproveItem[] }
+export type ApproveInput = { key: CryptoKey; sign: CryptoKey; link: string; institution: string; items: ApproveItem[] } & PhoneSpan
 export type ApproveErpInput = { key: CryptoKey; sign: CryptoKey; link: string; institution: string; job: string }
 
 const createPhoneWorker = () => new Worker(new URL('./phone.worker.ts', import.meta.url), { type: 'module' })

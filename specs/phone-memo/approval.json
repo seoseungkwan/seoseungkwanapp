@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-memo",
-  "approved_at": "2026-12-23T23:23:26Z",
+  "approved_at": "2026-12-24T00:28:47Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "648e60627c65b69398b1d8906ecb31f1cffbd48b5fa36a3795fbf5cf40263e85",
+  "spec_sha256": "f0d0224a78883b88fb0b26add251e2e021d088730ea156f7d9b07ba437082bbd",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -68,6 +68,7 @@
     "src/lib/phoneLink/poll.test.ts",
     "src/lib/phoneLink/server.test.ts",
     "src/lib/phoneMemo/**",
+    "src/lib/phoneMemo/codes.test.ts",
     "src/lib/phoneMemo/crypto.test.ts",
     "src/lib/phoneMemo/crypto.ts",
     "src/lib/phoneMemo/list.test.ts",

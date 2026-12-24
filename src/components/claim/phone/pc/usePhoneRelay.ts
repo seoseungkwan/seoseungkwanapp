@@ -9,8 +9,9 @@ import { endPair, startPc } from '@/lib/phoneLink/pair'
 import { createPoller, NEAR_MS, POLL_MS, type Poller } from '@/lib/phoneLink/poll'
 import { WAIT_MS, type LinkRow, type PhoneServer, type PolledMsg } from '@/lib/phoneLink/server'
 import type { Progress } from '@/types/bridge'
-import type { PhoneAbout } from '@/types/phoneMemo'
-import type { InputSelection, PhoneSealWhat, PrecheckToScreen } from '@/types/precheck'
+import { spanOf, spanSelection } from '@/lib/phoneMemo/span'
+import type { PhoneAbout, PhoneSpan } from '@/types/phoneMemo'
+import type { PhoneSealWhat, PrecheckToScreen } from '@/types/precheck'
 import type { TickSource } from '@/workers/tickClient'
 import type { ClaimChannel } from '../../claimLoad'
 import type { UseBridge } from '../../useBridge'
@@ -21,8 +22,8 @@ import { createErpRelay, type ErpPlace, type ErpShown } from './erpRelay'
 // 여기에는 날짜 · 종류 · 수 · 폰 이름만 온다. 서버로 가는 것은 잠긴 글뿐이다(AC-19114.3). 오류는 번호만 남긴다(AC-19114.4)
 // 한 PC에 폰 · 태블릿을 여러 대 잇는다(REQ-19118): 기기마다 따로 묻고, 받은 글은 한 줄로 하나씩 처리하고, 답은 물은 기기에만 보낸다
 
-/** 넣는 중: 그날 · 넣은 수 · 모두 수 · 멈추는 중 */
-export type RelayRun = { day: string; done: number; total: number; stopping: boolean }
+/** 넣는 중: 그날(기간) · 넣은 수 · 모두 수 · 멈추는 중 */
+export type RelayRun = PhoneSpan & { done: number; total: number; stopping: boolean }
 /** 이어진 기기 하나: 짝 id · 이름 · 이은 때 · 마지막 연락 */
 export type RelayDevice = { link: string; label: string; pairedAt: string; seen: string | null }
 /**
@@ -52,10 +53,10 @@ export type RelayDeps = {
   busy(): boolean
   /** PC 청구 탭이 비트 자료를 읽는 중인가: 도우미가 그 일이 끝나야 ERP 진행에 답한다 */
   reading(): boolean
-  /** 그날이 지금 불러온 기간 안인가. 다른 기기가 다른 날을 불러 갔으면 거짓이다(AC-19118.5) */
-  has(day: string): boolean
-  /** [자료 불러오기]처럼 비트에서 다시 읽는다: 그날이 불러온 기간 안이면 그 기간, 아니면 그날만. 되면 참 */
-  load(day: string): Promise<boolean>
+  /** 그날(기간 전체)이 지금 불러온 기간 안인가. 다른 기기가 다른 날을 불러 갔으면 거짓이다(AC-19118.5) */
+  has(day: string, to?: string): boolean
+  /** [자료 불러오기]처럼 비트에서 다시 읽는다: 그날(기간 전체)이 불러온 기간 안이면 불러온 기간, 아니면 그날(기간)만. 되면 참 */
+  load(day: string, to?: string): Promise<boolean>
   /** PC [비트에 입력] 앞과 같은 설정 확인(ClaimScreen checkFresh): 불러온 뒤 설정이 그대로면 참. 없으면 늘 참 */
   fresh?(): Promise<boolean>
   /** 폰 글을 Worker에 풀어 달라기 전에 PC 메모 칸과 같은 특정내역 · 상병 설정(noteCodes)을 알린다(MemoPanel.tellCodes와 같은 값) */
@@ -80,7 +81,6 @@ const REDRAW_MS = 30_000
 const EDIT_FAILED = 'E-PHONE-CHANGED'
 /** 폰이 저절로 부른 목록은 그 PC의 마우스 · 키보드를 이만큼(초) 쓰지 않았을 때만(AC-19116.6): 청구 탭의 2분(PHONE_BUSY_MS)과 같다 */
 const IDLE_SECONDS = 120
-const daySelection = (day: string): InputSelection => ({ mode: 'date', from: day, to: day, typed: '', chip: '', kind: 'day', day, rangeFrom: day, rangeTo: day })
 
 export function createPhoneRelay(deps: RelayDeps) {
   const now = deps.now ?? Date.now
@@ -150,7 +150,7 @@ export function createPhoneRelay(deps: RelayDeps) {
         k: 'on',
         devices: [...devices.values()].map(({ record: { link, label, pairedAt }, seen }) => ({ link, label, pairedAt, seen })),
         adding: waiting !== null,
-        run: run ? { day: run.day, done: run.done, total: run.total, stopping: run.stopping } : null,
+        run: run ? { ...spanOf(run), done: run.done, total: run.total, stopping: run.stopping } : null,
         ...(erpShown ? { erp: erpShown } : {}),
         code,
       }
@@ -314,11 +314,11 @@ export function createPhoneRelay(deps: RelayDeps) {
    * 그 기기가 말한 날이 지금 불러온 기간에 없으면(다른 기기나 PC가 다른 날을 불러 감) 그날을 비트에서 다시 읽는다(AC-19118.5).
    * PC를 쓰는 중이거나 읽지 못하면 그 번호를 보내고 거짓. 저절로 부른 목록의 넣기는 첫 묶음 앞과 같이 PC를 쓰는 중인지도 본다
    */
-  async function bring(device: Device, day: string, about: 'edit' | 'input'): Promise<boolean> {
-    if (deps.has(day)) return true
+  async function bring(device: Device, { day, to }: PhoneSpan, about: 'edit' | 'input'): Promise<boolean> {
+    if (deps.has(day, to)) return true
     let failed: string | null = null
     if (blocked() || (about === 'input' && device.autoDay === day && (await inUse()))) failed = 'E-PHONE-BUSY'
-    else if (!(await deps.load(day).catch(() => false))) failed = 'E-CLAIM-PARTIAL'
+    else if (!(await deps.load(day, to).catch(() => false))) failed = 'E-CLAIM-PARTIAL'
     if (failed === null) return isOn(device)
     void say(device, { k: 'error', code: failed, about }, about)
     return false
@@ -335,9 +335,9 @@ export function createPhoneRelay(deps: RelayDeps) {
     }
     let opened = await open()
     if (!isOn(device)) return
-    if (opened.ok && opened.cmd.k === 'edit' && !opened.cmd.ok && opened.cmd.code === 'E-PHONE-GONE' && !deps.has(opened.cmd.day)) {
+    if (opened.ok && opened.cmd.k === 'edit' && !opened.cmd.ok && opened.cmd.code === 'E-PHONE-GONE' && !deps.has(opened.cmd.day, opened.cmd.to)) {
       // Worker는 불러온 기간 밖의 날을 저장하지 않고 돌려보낸다: 그날을 다시 읽고 같은 글을 한 번 더 연다
-      if (!(await bring(device, opened.cmd.day, 'edit'))) return
+      if (!(await bring(device, opened.cmd, 'edit'))) return
       opened = await open()
       if (!isOn(device)) return
     }
@@ -356,9 +356,9 @@ export function createPhoneRelay(deps: RelayDeps) {
         if (blocked()) return refuse('E-PHONE-BUSY', 'list')
         if (cmd.auto && (await inUse())) return refuse('E-PHONE-BUSY', 'list')
         // 늘 다시 읽는다: 그새 비트에 적힌 메모 · 새 환자 · 바뀐 설정이 든다(AC-19107.1)
-        if (!(await deps.load(cmd.day).catch(() => false))) return refuse('E-CLAIM-PARTIAL', 'list')
+        if (!(await deps.load(cmd.day, cmd.to).catch(() => false))) return refuse('E-CLAIM-PARTIAL', 'list')
         device.autoDay = cmd.auto ? cmd.day : null
-        return say(device, { k: 'list', day: cmd.day }, 'list')
+        return say(device, { k: 'list', ...spanOf(cmd) }, 'list')
       }
       case 'edit': {
         // 고친 것은 Worker가 그 PC에 저장했다(AC-19108.2). 새 목록을 보내면 폰이 목록으로 돌아간다.
@@ -367,13 +367,13 @@ export function createPhoneRelay(deps: RelayDeps) {
           const failed: unknown = 'code' in cmd ? cmd.code : undefined
           return refuse(typeof failed === 'string' && isErrorCode(failed) ? failed : EDIT_FAILED, 'edit')
         }
-        return say(device, { k: 'list', day: cmd.day }, 'edit')
+        return say(device, { k: 'list', ...spanOf(cmd) }, 'edit')
       }
       case 'input':
         if (blocked() || (await erp.filling())) return refuse('E-PHONE-BUSY', 'input')
         if (!isOn(device)) return
-        if (!(await bring(device, cmd.day, 'input'))) return
-        void runInput(device, cmd.day, cmd.count) // 넣는 동안에도 멈추기 글을 받아야 해서 기다리지 않는다
+        if (!(await bring(device, cmd, 'input'))) return
+        void runInput(device, spanOf(cmd), cmd.count) // 넣는 동안에도 멈추기 글을 받아야 해서 기다리지 않는다
         return
       case 'stop':
         // 다른 기기가 시킨 넣기는 멈추지 않는다(Worker도 같다, AC-19118.4)
@@ -392,7 +392,7 @@ export function createPhoneRelay(deps: RelayDeps) {
   }
 
   /** 폰 [넣기](AC-19109.4 · .5 · .6): 그날 고르기로 폰 입력을 시키고 진행 · 끝을 잠가 보낸다 */
-  async function runInput(device: Device, day: string, count: number) {
+  async function runInput(device: Device, span: PhoneSpan, count: number) {
     const { link } = device.record
     const refuse = (failed: string) => say(device, { k: 'error', code: failed, about: 'input' }, 'input')
     if (blocked()) return refuse('E-PHONE-BUSY')
@@ -402,7 +402,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     try {
       same = await fresh()
       // 목록을 읽는 사이 사람이 비트를 쓰기 시작했을 수 있다: 넣기는 비트 화면을 움직인다
-      used = device.autoDay === day && (await inUse())
+      used = device.autoDay === span.day && (await inUse())
     } finally {
       starting = null
     }
@@ -411,7 +411,7 @@ export function createPhoneRelay(deps: RelayDeps) {
     if (!same) return refuse('E-PHONE-CHANGED')
     if (used || blocked() || erp.busy()) return refuse('E-PHONE-BUSY')
     const number = deps.channel.nextRun()
-    const current = { link, day, done: 0, total: count, stopping: false, from: 0, sent: -1, at: Number.NEGATIVE_INFINITY, held: false }
+    const current = { link, ...span, done: 0, total: count, stopping: false, from: 0, sent: -1, at: Number.NEGATIVE_INFINITY, held: false }
     run = current
     entering = true
     // PC 청구 탭도 입력 중이다: [비트에 입력] · 떠날 때 맡긴 결과 버리기가 PC 입력과 같은 길을 쓴다(U5).
@@ -439,7 +439,7 @@ export function createPhoneRelay(deps: RelayDeps) {
       progress(part.from, true)
     })
     const offProgress = deps.onProgress?.(({ done }) => progress(current.from + done))
-    const { started, finished } = deps.channel.startInput(number, 'selection', daySelection(day), { phone: link })
+    const { started, finished } = deps.channel.startInput(number, 'selection', spanSelection(span), { phone: link })
     draw()
     try {
       const start = await started

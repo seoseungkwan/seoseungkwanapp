@@ -4,6 +4,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { isErrorCode } from '@/lib/errors'
+import { spanText } from '../mobile/phoneUi'
 import type { RelayView } from './usePhoneRelay'
 
 // PC 청구 탭 '폰으로 넣기' 카드(시안 PC ①~④, specs/phone-memo design.md 4-4 · '시안에 없는 글자').
@@ -104,7 +105,7 @@ export function PcPhoneCard({ view, now, onConnect, onCancel, onDisconnect, onSt
       )}
       {run && (
         <>
-          <p className={NOTE}>{`폰에서 누른 ${dayName(run.day)} 메모 ${run.total}명을 넣고 있어요.`}</p>
+          <p className={NOTE}>{`폰에서 누른 ${spanText(run)} 메모 ${run.total}명을 넣고 있어요.`}</p>
           {run.stopping ? (
             <button type="button" className={`${ds.button.danger} self-start`} disabled>
               멈추는 중…

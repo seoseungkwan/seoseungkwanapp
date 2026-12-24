@@ -1092,12 +1092,12 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     fix: '남은 사람은 다시 [넣기]를 누르거나 PC 청구 탭에서 [이어서 하기]를 눌러 주세요.',
   },
   'E-PHONE-TOO-BIG': {
-    what: '그날 메모가 너무 많아 폰으로 보내지 못했어요',
-    fix: 'PC 청구 탭에서 넣어 주세요.',
+    what: '메모가 너무 많아 폰으로 보내지 못했어요',
+    fix: '날짜를 줄이거나 PC 청구 탭에서 넣어 주세요.',
   },
   'E-PHONE-BAD': {
     what: 'PC와 주고받은 글을 풀지 못했어요',
-    fix: '폰 연결을 끊고 PC 옆에서 다시 지어 주세요.',
+    fix: '폰 화면과 PC 청구 탭을 새로 열어 주세요. 그래도 안 되면 폰 연결을 끊고 PC 옆에서 다시 지어 주세요.',
   },
   'E-PHONE-CHANGED': {
     what: '폰에서 본 뒤 PC에서 메모가 바뀌어 넣지 않았어요',

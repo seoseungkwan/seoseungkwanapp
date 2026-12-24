@@ -1,8 +1,14 @@
 import { ds } from '@/components/ui/classes'
+import { weekdayOf } from '@/lib/analytics/dates'
+import type { PhoneSpan } from '@/types/phoneMemo'
 
 // 시안 공통 모양. 줄 화면과 폰 탭이 함께 쓰는 글자와 모양만 둔다.
 export const monthDay = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`
 export const shortDay = (day: string) => day.slice(5).replace('-', '/')
+/** "12월 14일(월)" */
+export const weekDay = (day: string) => `${monthDay(day)}(${'월화수목금토일'[weekdayOf(day) - 1]})`
+/** 하루면 "12월 14일", 기간이면 "12월 14일 ~ 19일"(달이 다르면 "11월 28일 ~ 12월 2일") */
+export const spanText = ({ day, to }: PhoneSpan) => to === undefined ? monthDay(day) : `${monthDay(day)} ~ ${day.slice(0, 7) === to.slice(0, 7) ? `${Number(to.slice(8, 10))}일` : monthDay(to)}`
 
 const button = `inline-flex min-h-13 w-full cursor-pointer items-center justify-center rounded-float border px-4 text-lead font-semibold transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 ${ds.focusRing}`
 export const phoneUi = {
