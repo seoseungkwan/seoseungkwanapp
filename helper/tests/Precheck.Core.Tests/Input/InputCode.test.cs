@@ -20,7 +20,7 @@ public class InputCodeTests
     private const string ClearKk = "U차트 내원내역의 처방코드 칸(KK010)을 비워 주세요.";
     private const string NotAccepted = "메모 칸이 입력을 받지 않아 입력하지 못했습니다";
     private const string WriteUnknown = "입력 완료를 확인하지 못했습니다. 다시 실행하기 전에 비트의 실제 메모와 저장 여부를 확인해 주세요.";
-    private const string WriteNotConfirmed = "청구메모 입력을 확인하지 못해 임시저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.";
+    private const string WriteNotConfirmed = "청구메모 입력을 확인하지 못해 저장을 누르지 않았습니다. U차트 화면을 확인해 주세요.";
     private const string NoWrite = "청구메모 칸이 편집할 수 없는 상태입니다.";
 
     private static InputResult Of(InputOutcome outcome, string visitKey) => RunnerRig.ResultOf(outcome, visitKey);

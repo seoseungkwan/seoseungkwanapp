@@ -33,15 +33,11 @@ internal sealed class ChartExtras : IChartExtras
     private const string NoteWindow = "fLPrtInf";
     private const string NoteTitle = "특정내역입력";
     private const string NoteTab = "tabpLin";
-    private const string NoteKind = "cbxRefCod";
     private const string NoteText = "txtLinCmt";
     private const string AddButton = "btnAdd";
     private const string CloseButton = "btnClose";
-    private const string ModifyButton = "btnModify";
     private const string NoteList = "ctgPrtInf";
     private const string NoteListCaption = "특정내역";
-    private static readonly string[] NoteParts = { NoteTab, NoteKind, NoteText, AddButton, CloseButton };
-    private static readonly string[] ReplaceParts = { NoteTab, NoteKind, NoteText, ModifyButton, NoteList, CloseButton };
 
     private const string DialogClass = "#32770";
     private const string AutoCompleteMark = "AutoComplete";
@@ -112,7 +108,13 @@ internal sealed class ChartExtras : IChartExtras
     private const uint CbGetLbText = 0x0148;
     private const uint CbGetLbTextLen = 0x0149;
     private const uint CbSetCurSel = 0x014E;
-    private const int CbnSelChange = 1;
+    private const uint LbSetCurSel = 0x0186;
+    private const uint LbGetText = 0x0189;
+    private const uint LbGetTextLen = 0x018A;
+    private const uint LbGetCount = 0x018B;
+
+    /// <summary>펼침 칸(CBN_SELCHANGE)과 목록(LBN_SELCHANGE)의 '골랐음'은 번호가 같다.</summary>
+    private const int SelChange = 1;
     private const int MaxKinds = 200;
     private const uint SmtoAbortIfHung = 0x0002;
 
@@ -185,14 +187,16 @@ internal sealed class ChartExtras : IChartExtras
     }
 
     /// <summary>
-    /// 특정내역 창에 글을 넣고 [추가] · [종료]를 누른다. 비트에 다른 글(existing)이 있으면 목록에서 그 줄을 올려 [수정]으로 바꾼다.
+    /// 특정내역 창에 글을 넣고 [추가] · [종료]를 누른다. 비트에 다른 글(existing)이 있으면 그 글을 올려 [수정]으로 바꾼다.
+    /// 창 모양은 비트 판마다 둘이고(NoteLayout) 넣는 차례와 확인은 같다.
     /// 단추를 누르기 전이면 창을 닫고 Skip, 누른 뒤면 Stop이다.
     /// </summary>
     private ExtraStep FillNote(IntPtr window, IntPtr main, string code, string text, string? existing, Func<bool> samePatient)
     {
-        var parts = WaitNoteParts(window, existing == null ? NoteParts : ReplaceParts);
-        if (parts == null) return ExtraStep.Stop(Unknown);
+        var (layout, parts) = WaitNoteParts(window, existing != null);
+        if (layout == null || parts == null) return ExtraStep.Stop(Unknown);
         var box = parts[NoteText];
+        var enter = parts[existing == null ? AddButton : layout.Modify];
 
         ExtraStep Leave(string reason) => CloseNote(window, main, parts) ? ExtraStep.Skip(reason) : ExtraStep.Stop(NoteBroken);
 
@@ -202,16 +206,18 @@ internal sealed class ChartExtras : IChartExtras
 
         // 이 처방의 줄번호단위 JX999 창이고 칸이 비었나. 창이 채워지는 중일 수 있어 잠깐 기다린다
         bool ForThis() => NoteWindowRules.IsFor(ScreenInput.TextOf(parts[NoteTab]), code);
-        bool Plain() => NoteWindowRules.IsPlainNote(ScreenInput.TextOf(parts[NoteKind]));
+        bool Plain() => NoteWindowRules.IsPlainNote(ScreenInput.TextOf(parts[layout.Kind]));
         bool Empty() => ScreenInput.TextOf(box) == "";
         // 글을 쓰기 전 칸의 모습: 새로 넣으면 빈칸, 바꾸면 DB에서 읽은 그 글
         bool Before() => existing == null ? Empty() : SameNote(ScreenInput.TextOf(box), existing);
+        // 새 판은 단추 하나가 [추가] · [수정]을 겸한다: 넣을 때 [수정]이면 다른 글을 덮고, 바꿀 때 [추가]면 한 줄 더 생긴다
+        bool Pressable() => layout.CanPress(ScreenInput.TextOf(enter), existing != null);
         if (!Wait(NoteReadyWaitMs, ForThis)) return Leave(OtherNoteWindow);
-        // 바꾸는 때는 고칠 줄이 [수정]을 누를 때까지 골라져 있어야 한다: 비트는 골라진 줄을 고친다
-        var picked = existing == null ? () => true : PickOldNote(parts[NoteList], code, existing);
+        // 바꾸는 때는 고칠 글이 [수정]을 누를 때까지 그대로여야 한다: 전 판 비트는 골라진 줄을, 새 판은 글 칸에 올라온 것을 고친다
+        var picked = existing == null ? () => true : PickOldNote(parts[NoteList], code, existing, layout.OneButton ? () => ForThis() && Plain() && Before() && Pressable() : null);
         if (picked == null) return Leave(OldNoteLost);
-        if (!Wait(KindWaitMs, Plain) && (existing != null || !PickPlainKind(parts[NoteKind]) || !Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
-        if (!Wait(KindWaitMs, Before)) return Leave(existing == null ? NoteBoxFull : OldNoteLost);
+        if (!Wait(KindWaitMs, Plain) && (existing != null || !PickPlainKind(parts[layout.Kinds], layout) || !Wait(KindWaitMs, () => Plain() && ForThis() && IsWindowVisible(box)))) return Leave(OtherNoteKind);
+        if (!Wait(KindWaitMs, () => Before() && Pressable())) return Leave(existing == null ? NoteBoxFull : OldNoteLost);
 
         ReplaceText(box, ChartRules.ToWin(text));
         if (!MemoCompare.Matches(ScreenInput.TextOf(box), text))
@@ -219,10 +225,10 @@ internal sealed class ChartExtras : IChartExtras
             ReplaceText(box, existing == null ? "" : ChartRules.ToWin(existing));
             return Before() ? Leave(NoteRefused) : ExtraStep.Stop(NoteBroken);
         }
-        if (!samePatient() || !ForThis() || !Plain() || !picked()) return ExtraStep.Stop(NoteBroken);
+        if (!samePatient() || !ForThis() || !Plain() || !picked() || !Pressable()) return ExtraStep.Stop(NoteBroken);
 
         var before = Windows();
-        if (!ClickPart(window, parts[existing == null ? AddButton : ModifyButton])) return ExtraStep.Stop(NoteBroken);
+        if (!ClickPart(window, enter)) return ExtraStep.Stop(NoteBroken);
         // 들어가면 칸이 비워질 수 있다. 안 비워져도 넣은 뒤 DB로 확인하므로 [종료]까지 간다. 그사이 묻는 창이 뜨면 누르지 않고 멈춘다
         Wait(AddedWaitMs, () => ScreenInput.TextOf(box) == "" || Stranger(before) != IntPtr.Zero);
         ScreenInput.Settle(window);
@@ -237,7 +243,8 @@ internal sealed class ChartExtras : IChartExtras
     /// 창 아래 목록에서 그 처방코드이고 글이 existing과 같은 줄 하나를 눌러 고른다(2026-12-22 실제 비트: 목록에는 그날 특정내역이 처방 구분 없이 다 있고,
     /// 이 처방의 글은 열 때 글 칸에 올라와 있다). 돌려주는 것은 '그 줄이 아직 골라져 있나'. 같은 줄이 없거나 둘이거나 골라지지 않으면 null: 다른 처방의 글을 고칠 수 있다.
     /// </summary>
-    private static Func<bool>? PickOldNote(IntPtr list, string code, string existing)
+    /// <param name="loaded">새 판에서 그 글이 글 칸에 올라와 [수정]할 수 있나. 전 판이면 null. 새 판은 고른 줄과 고칠 글이 다를 수 있어 줄이 아니라 이것을 본다.</param>
+    private static Func<bool>? PickOldNote(IntPtr list, string code, string existing, Func<bool>? loaded)
     {
         GridColumn? notes = null;
         var rows = new List<int>();
@@ -249,30 +256,37 @@ internal sealed class ChartExtras : IChartExtras
             return rows.Count > 0;
         });
         if (notes == null || rows.Count != 1) return null;
+        if (loaded != null && Wait(KindWaitMs, loaded)) return () => true;
         var place = notes.Place(rows[0]);
+        if (loaded != null)
+        {
+            // 새 판: 목록 줄을 두 번 눌러야 글 칸에 올라온다('수정은 아래 목록 더블클릭')
+            var there = !place.IsEmpty && ScreenInput.ClientOnScreen(list).HasCenterOf(place) && ScreenInput.DoubleClick(list, place.CenterX, place.CenterY);
+            return there && Wait(NoteReadyWaitMs, loaded) ? () => true : null;
+        }
         if (place.IsEmpty || !ScreenInput.ClientOnScreen(list).HasCenterOf(place) || !ScreenInput.LeftClick(list, place.CenterX, place.CenterY)) return null;
         bool Picked() => notes.IsSelected(rows[0]);
         return Wait(KindWaitMs, Picked) ? Picked : null;
     }
 
-    /// <summary>구분 칸에서 JX999 하나를 고르고 비트에 '골랐음'을 알린다. 없거나 여럿이면 false.</summary>
-    private static bool PickPlainKind(IntPtr combo)
+    /// <summary>구분을 고르는 칸(전 판 펼침 칸, 새 판 목록)에서 JX999를 고르고 비트에 '골랐음'을 알린다. 어느 줄인지는 Core가 정하고, 없으면 false.</summary>
+    private static bool PickPlainKind(IntPtr kinds, NoteLayout layout)
     {
-        if (SendMessageTimeout(combo, CbGetCount, IntPtr.Zero, IntPtr.Zero, SmtoAbortIfHung, 1000, out var count) == IntPtr.Zero) return false;
-        int? plain = null;
+        var (getCount, getLength, getText, setCurrent) = layout.OneButton ? (LbGetCount, LbGetTextLen, LbGetText, LbSetCurSel) : (CbGetCount, CbGetLbTextLen, CbGetLbText, CbSetCurSel);
+        if (SendMessageTimeout(kinds, getCount, IntPtr.Zero, IntPtr.Zero, SmtoAbortIfHung, 1000, out var count) == IntPtr.Zero) return false;
+        var names = new List<string>();
         for (var index = 0; index < Math.Min(count.ToInt64(), MaxKinds); index++)
         {
-            if (SendMessageTimeout(combo, CbGetLbTextLen, new IntPtr(index), IntPtr.Zero, SmtoAbortIfHung, 500, out var length) == IntPtr.Zero || length.ToInt64() < 0 || length.ToInt64() > 1000) return false;
+            if (SendMessageTimeout(kinds, getLength, new IntPtr(index), IntPtr.Zero, SmtoAbortIfHung, 500, out var length) == IntPtr.Zero || length.ToInt64() < 0 || length.ToInt64() > 1000) return false;
             var name = new StringBuilder((int)length.ToInt64() + 1);
-            if (SendMessageTimeout(combo, CbGetLbText, new IntPtr(index), name, SmtoAbortIfHung, 500, out _) == IntPtr.Zero) return false;
-            if (!NoteWindowRules.IsPlainNote(name.ToString())) continue;
-            if (plain != null) return false;
-            plain = index;
+            if (SendMessageTimeout(kinds, getText, new IntPtr(index), name, SmtoAbortIfHung, 500, out _) == IntPtr.Zero) return false;
+            names.Add(name.ToString());
         }
+        var plain = layout.PlainRow(names);
         if (plain == null) return false;
-        SendMessageTimeout(combo, CbSetCurSel, new IntPtr(plain.Value), IntPtr.Zero, SmtoAbortIfHung, 1000, out _);
-        SendMessageTimeout(GetParent(combo), WmCommand, new IntPtr((CbnSelChange << 16) | (GetDlgCtrlID(combo) & 0xFFFF)), combo, SmtoAbortIfHung, 2000, out _);
-        return ScreenInput.Settle(combo);
+        SendMessageTimeout(kinds, setCurrent, new IntPtr(plain.Value), IntPtr.Zero, SmtoAbortIfHung, 1000, out _);
+        SendMessageTimeout(GetParent(kinds), WmCommand, new IntPtr((SelChange << 16) | (GetDlgCtrlID(kinds) & 0xFFFF)), kinds, SmtoAbortIfHung, 2000, out _);
+        return ScreenInput.Settle(kinds);
     }
 
     /// <summary>[종료]를 누르고 창이 닫혀 외래진료실로 돌아왔나.</summary>
@@ -282,19 +296,20 @@ internal sealed class ChartExtras : IChartExtras
         return Wait(CloseWaitMs, () => (!IsWindow(window) || !IsWindowVisible(window)) && IsWindowEnabled(main));
     }
 
-    /// <summary>특정내역 창의 칸. 창마다 새로 생기므로 이름 기억을 쓰지 않고 바로 묻는다. 하나라도 못 찾으면 null.</summary>
-    private Dictionary<string, IntPtr>? WaitNoteParts(IntPtr window, string[] ids)
+    /// <summary>특정내역 창의 모양과 칸. 창마다 새로 생기므로 이름 기억을 쓰지 않고 바로 묻는다. 모양을 못 가르거나 칸을 하나라도 못 찾으면 null.</summary>
+    private (NoteLayout? Layout, Dictionary<string, IntPtr>? Parts) WaitNoteParts(IntPtr window, bool replacing)
     {
+        NoteLayout? layout = null;
         Dictionary<string, IntPtr>? parts = null;
         Wait(NoteReadyWaitMs, () =>
         {
             var named = ScreenInput.ChildrenOf(window).Where(IsWindowVisible).Select(child => (Child: child, Name: nameOf(child) ?? "")).ToList();
-            var found = ids.ToDictionary(id => id, id => named.Where(part => part.Name == id).Select(part => part.Child).ToList(), StringComparer.Ordinal);
-            if (found.Values.Any(list => list.Count != 1)) return false;
-            parts = found.ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
+            layout = NoteLayout.Of(named.Select(part => part.Name).ToList(), replacing);
+            if (layout == null) return false;
+            parts = layout.Parts(replacing).ToDictionary(id => id, id => named.Single(part => part.Name == id).Child, StringComparer.Ordinal);
             return true;
         });
-        return parts;
+        return (layout, parts);
     }
 
     private static bool ClickPart(IntPtr window, IntPtr part)

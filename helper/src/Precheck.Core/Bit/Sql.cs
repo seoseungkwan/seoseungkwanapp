@@ -225,9 +225,9 @@ WHERE c.OcmNum=@visit
   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
               AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
 
-    /// <summary>줄번호단위(PrtRefTyp 2) JX999 특정내역.</summary>
+    /// <summary>처방 줄의 JX999 특정내역. 비트는 원외처방 약의 것을 PrtRefTyp 3으로, 나머지는 2로 저장한다(AC-18507.7).</summary>
     public const string ExtraNotesSql = @"SELECT p.PrtOdrSeq LineSeq,p.PrtRefCmt Note
-FROM dbo.OcmInf c JOIN dbo.PrtInf p ON p.PrtOcmNum=c.OcmNum AND p.PrtRefTyp='2' AND p.PrtRefCod='JX999'
+FROM dbo.OcmInf c JOIN dbo.PrtInf p ON p.PrtOcmNum=c.OcmNum AND p.PrtRefTyp IN('2','3') AND p.PrtRefCod='JX999'
 WHERE c.OcmNum=@visit
   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
               AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)";
@@ -252,7 +252,7 @@ WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to AND c.OcmInsCod IN('51','52')
     /// <summary>claim.month(새 SELECT, dx-input AC-18504.3): 기간의 처방 단위 JX999 특정내역.</summary>
     public const string MonthLineNotesSql = @"SELECT c.OcmNum VisitId,RTRIM(o.OdrCod) RxCode,p.PrtRefCmt Note
 FROM dbo.OcmInf c
-JOIN dbo.PrtInf p ON p.PrtOcmNum=c.OcmNum AND p.PrtRefTyp='2' AND p.PrtRefCod='JX999'
+JOIN dbo.PrtInf p ON p.PrtOcmNum=c.OcmNum AND p.PrtRefTyp IN('2','3') AND p.PrtRefCod='JX999'
 JOIN dbo.OdrInf o ON o.OdrOcmNum=p.PrtOcmNum AND o.OdrSeq=p.PrtOdrSeq AND o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99'
 WHERE c.OcmAcpDtm>=@from AND c.OcmAcpDtm<@to
   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital

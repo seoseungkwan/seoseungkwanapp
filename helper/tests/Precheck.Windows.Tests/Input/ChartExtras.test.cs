@@ -60,10 +60,12 @@ public class ChartExtrasTests
 
     private static string Told(ExtraStep step) => step.Kind + " " + step.Reason + " (" + ScreenInput.Trace + ")";
 
-    [Fact(DisplayName = "AC-18507.1 AC-18507.2 처방 줄 우클릭 → 특정내역 → 글 → [추가] → [종료], 그 처방에 그 글만")]
-    public void NoteEntered()
+    [Theory(DisplayName = "AC-18507.1 AC-18507.2 AC-18507.5 처방 줄 우클릭 → 특정내역 → 글 → [추가] → [종료], 그 처방에 그 글만(전 판 · 새 판)")]
+    [InlineData("extras")]
+    [InlineData("extras+new-bit")]
+    public void NoteEntered(string mode)
     {
-        using var rig = new Rig();
+        using var rig = new Rig(mode);
         var step = rig.Extras.EnterNote("eb422", "가짜 특정내역\n둘째 줄", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Equal(new[] { "menu 5", "note EB422 가짜 특정내역|둘째 줄", "close" }.OrderBy(line => line), rig.Log().OrderBy(line => line));
@@ -76,6 +78,10 @@ public class ChartExtrasTests
     [InlineData("extras+other-code", "EB422")]
     [InlineData("extras+old-note", "EB422")]
     [InlineData("extras+covered", "EB422")]
+    [InlineData("extras+new-bit+other-code", "EB422")]
+    [InlineData("extras+new-bit+old-note", "EB422")]
+    [InlineData("extras+new-bit+odd-label", "EB422")]
+    [InlineData("extras+new-bit+listed", "EB422")]
     public void NoteSkipped(string mode, string code)
     {
         using var rig = new Rig(mode);
@@ -96,11 +102,30 @@ public class ChartExtrasTests
         Assert.False(rig.Extras.NoteWindowOpen());
     }
 
+    [Theory(DisplayName = "AC-18506.7 AC-18507.5 AC-18507.6 새 판: 올라와 있는 글이면 목록을 누르지 않고, 안 올라와 있으면 목록 줄을 두 번 눌러 올린 뒤 [수정]으로 바꾼다")]
+    [InlineData("extras+new-bit+listed", false)]
+    [InlineData("extras+new-bit+listed+row-elsewhere", false)]
+    [InlineData("extras+new-bit+listed+not-loaded", true)]
+    public void NoteReplacedInNewBit(string mode, bool opened)
+    {
+        using var rig = new Rig(mode);
+        var step = rig.Extras.EnterNote("EB422", "가짜 특정내역\n둘째 줄", "old", Same);
+        Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
+        Assert.Equal(opened, rig.Log().Contains("open 1"));
+        Assert.Equal(new[] { "modify 1 가짜 특정내역|둘째 줄", "close" }, rig.Log().Where(line => line != "menu 5" && !line.StartsWith("list", StringComparison.Ordinal) && !line.StartsWith("open", StringComparison.Ordinal)));
+        Assert.False(rig.Extras.NoteWindowOpen());
+    }
+
     [Theory(DisplayName = "AC-18507.2 바꿀 줄이 목록에 하나로 보이지 않거나, 글이 DB와 다르거나, 눌러도 그 줄이 골라지지 않으면(같은 글인 다른 처방 줄이 골라져 있음) 고치지 않고 닫는다")]
     [InlineData("extras+listed", "다른 글")]
     [InlineData("extras+listed+twice", "old")]
     [InlineData("extras+listed+no-pick", "old")]
     [InlineData("extras", "old")]
+    [InlineData("extras+new-bit+listed", "다른 글")]
+    [InlineData("extras+new-bit+listed+twice", "old")]
+    [InlineData("extras+new-bit+listed+not-loaded+no-pick", "old")]
+    [InlineData("extras+new-bit+listed+odd-label", "old")]
+    [InlineData("extras+new-bit", "old")]
     public void NoteNotReplaced(string mode, string existing)
     {
         using var rig = new Rig(mode);
@@ -160,40 +185,48 @@ public class ChartExtrasTests
         Assert.Empty(rig.Log());
     }
 
-    [Fact(DisplayName = "AC-18507.2 구분이 다른 것으로 열리면 JX999로 고른 뒤 넣는다")]
-    public void KindPicked()
+    [Theory(DisplayName = "AC-18507.2 AC-18507.5 구분이 다른 것으로 열리면 JX999로 고른 뒤 넣는다(전 판 · 새 판)")]
+    [InlineData("extras+other-kind")]
+    [InlineData("extras+new-bit+other-kind")]
+    public void KindPicked(string mode)
     {
-        using var rig = new Rig("extras+other-kind");
+        using var rig = new Rig(mode);
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Done, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.Contains("kind 1", rig.Log());
         Assert.Contains("note EB422 가짜 특정내역", rig.Log());
     }
 
-    [Fact(DisplayName = "AC-18507.2 창이 뜬 뒤 환자가 바뀌어 있으면 [추가]하지 않고 닫는다")]
-    public void PatientChangedInNoteWindow()
+    [Theory(DisplayName = "AC-18507.2 창이 뜬 뒤 환자가 바뀌어 있으면 [추가]하지 않고 닫는다")]
+    [InlineData("extras")]
+    [InlineData("extras+new-bit")]
+    public void PatientChangedInNoteWindow(string mode)
     {
-        using var rig = new Rig();
+        using var rig = new Rig(mode);
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, () => false);
         Assert.True(step.Kind == ExtraStepKind.Skip, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal));
         Assert.False(rig.Extras.NoteWindowOpen());
     }
 
-    [Fact(DisplayName = "AC-18507.2 글을 쓴 뒤 환자가 바뀌어 있으면 [추가]를 누르지 않고 멈춘다")]
-    public void PatientChangedBeforeAdd()
+    [Theory(DisplayName = "AC-18507.2 글을 쓴 뒤 환자가 바뀌어 있으면 [추가]를 누르지 않고 멈춘다")]
+    [InlineData("extras")]
+    [InlineData("extras+new-bit")]
+    public void PatientChangedBeforeAdd(string mode)
     {
-        using var rig = new Rig();
+        using var rig = new Rig(mode);
         var asked = 0;
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, () => ++asked == 1);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step) + " / " + string.Join(", ", rig.Log()));
         Assert.DoesNotContain(rig.Log(), line => line.StartsWith("note", StringComparison.Ordinal));
     }
 
-    [Fact(DisplayName = "AC-18507.4 [추가] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]
-    public void UnknownWindowAfterAdd()
+    [Theory(DisplayName = "AC-18507.4 [추가] 뒤 모르는 창이 뜨면 아무 단추도 누르지 않고 멈춘다")]
+    [InlineData("extras+add-asks")]
+    [InlineData("extras+new-bit+add-asks")]
+    public void UnknownWindowAfterAdd(string mode)
     {
-        using var rig = new Rig("extras+add-asks");
+        using var rig = new Rig(mode);
         var step = rig.Extras.EnterNote("EB422", "가짜 특정내역", null, Same);
         Assert.True(step.Kind == ExtraStepKind.Stop, Told(step));
         Assert.DoesNotContain("close", rig.Log());
