@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { diffDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import { LEARN_KIND_KEY_MAX, LEARN_WAIT_MAX, neutralPhrases, validatePhrases } from '@/lib/precheck/memo'
-import { overLearnLimit, personalHit, type AutoRule, type StyleChange } from '@/lib/precheck/memo/learn'
+import { overLearnLimit, personalHit, styleValue, type AutoRule, type StyleChange } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, LearnRule, LearnWait, LearnWhen, Phrases } from '@/lib/precheck/memo/types'
 import type { ClaimHospitalSettingsRow, ClaimRuleSettingRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
@@ -760,23 +760,25 @@ const STYLE_FIELDS: ReadonlySet<string> = new Set<string>(['sideStyle', 'siteNam
 
 /**
  * 모양 고침 [모든 메모에](AC-9303.2): 서버 병원 문구를 다시 읽어 그 TPL 칸 하나만 바꿔 쓴다. 학습 저장과 같은 줄에 서서 그 사이 바뀐 학습·다른 칸을 덮지 않는다.
- * patch의 다른 칸(고친 그때의 TPL)은 쓰지 않는다. 상병 연결표는 보내지 않는다. 줄이 없으면 기본 문구에 그 칸을 얹어 처음 만든다(AC-9310.3).
- * 이미 그 값이면 쓰지 않는다. 바꿀 값이 없거나 STYLE_FIELDS 밖의 칸이거나 병원 문구 검사를 못 지나거나 실패하면 'failed'(던지지 않는다)
+ * patch의 다른 칸(고친 그때의 TPL)은 쓰지 않는다. 부위 표기 · 고정 문구는 목록이라 고친 한 줄만 서버 목록에 얹는다(styleValue, style-keep REQ-20301). 상병 연결표는 보내지 않는다. 줄이 없으면 기본 문구에 그 칸을 얹어 처음 만든다(AC-9310.3).
+ * 이미 그 값이면 쓰지 않는다. 바꿀 값이 없거나 STYLE_FIELDS 밖의 칸이거나 고친 줄이 서버에 없거나 병원 문구 검사를 못 지나거나 실패하면 'failed'(던지지 않는다)
  */
 export async function applyStyleChange(sb: SupabaseClient, change: StyleChange): Promise<'ok' | 'failed'> {
   // 바뀐 글이 전화 · 주민번호 · 메일 모양이면 서버에 가기 전에 멈춘다(memo-style-private AC-18001.2)
   if (typeof change?.to === 'string' && personalHit(change.to, [])) return 'failed'
   const field = change?.field
   const tpl = change?.patch?.TPL as Record<string, unknown> | undefined
-  const value = typeof field === 'string' && STYLE_FIELDS.has(field) ? tpl?.[field] : undefined
-  if (value === undefined) return 'failed'
+  if (typeof field !== 'string' || !STYLE_FIELDS.has(field) || tpl?.[field] === undefined) return 'failed'
   return oneAtATime(async () => {
+    let lost = false
     const result = await changePhrases(sb, (phrases) => {
-      const now = (phrases.TPL ?? {}) as Record<string, unknown>
-      if (JSON.stringify(now[field]) === JSON.stringify(value)) return { kind: 'same' }
+      const now = phrases.TPL ?? {}
+      const value = styleValue(change, now)
+      lost = value === undefined
+      if (lost || JSON.stringify(now[field]) === JSON.stringify(value)) return { kind: 'same' }
       return { kind: 'write', next: { ...phrases, TPL: { ...phrases.TPL, [field]: structuredClone(value) } } }
     }, 'style')
-    return result.kind === 'failed' ? 'failed' : 'ok'
+    return lost || result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
 

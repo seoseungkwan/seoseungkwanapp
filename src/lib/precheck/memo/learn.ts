@@ -25,8 +25,8 @@ export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<st
 /** 엔진 글과 고친 글의 줄 차이 하나. before = 엔진 글에서 그 자리 바로 앞 줄(없으면 '') */
 export type LineDiff = { kind: LearnKind; old: string; new: string; before: string }
 export type StyleField = 'sideStyle' | 'siteNames' | 'fixedPhrases' | 'levelSep' | 'levelTight'
-/** 모든 메모에 해당하는 모양 고침(AC-9303.1). label은 notes '전체에 적용'의 칸 이름, patch는 설정에 얹을 값 */
-export type StyleChange = { field: StyleField; label: string; from: string; to: string; patch: Partial<Phrases> }
+/** 모든 메모에 해당하는 모양 고침(AC-9303.1). label은 notes '전체에 적용'의 칸 이름, patch는 설정에 얹을 값. at = 목록 칸에서 고친 한 줄(부위 표기는 부위 이름, 고정 문구는 버튼 이름, style-keep AC-20301.6) */
+export type StyleChange = { field: StyleField; label: string; from: string; to: string; at?: string; patch: Partial<Phrases> }
 /** 보이는 메모 줄 하나(design.md 5-1절): 바탕 엔진 줄(학습이 더한 줄이면 null)과 그 줄을 만든 학습 번호(없으면 null) */
 export type LineOrigin = { line: string; engine: string | null; rule: string | null }
 /** 저절로 학습이 만든 학습: 번호·만든 날은 화면이 붙인다(saveLearned) */
@@ -477,7 +477,7 @@ function siteChange(old: string, next: string, tpl: PhraseTemplates): StyleChang
     const from = String(value ?? '').trim()
     if (from.length < 2) continue
     const to = solve(old, next, new RegExp(wordsOf([from])))
-    if (to !== null && to !== from && to === to.trim() && oneLineText(to, 40) && !otherSite(to, key)) return newValue(from, to, tpl, key) ? { value: to } : { field: 'siteNames', label: '부위 표기', from, to, patch: { TPL: { ...tpl, siteNames: { ...names, [key]: to } } } }
+    if (to !== null && to !== from && to === to.trim() && oneLineText(to, 40) && !otherSite(to, key)) return newValue(from, to, tpl, key) ? { value: to } : { field: 'siteNames', label: '부위 표기', from, to, at: key, patch: { TPL: { ...tpl, siteNames: { ...names, [key]: to } } } }
   }
   return null
 }
@@ -493,7 +493,7 @@ function fixedChange(old: string, next: string, tpl: PhraseTemplates): StyleChan
     const to = solve(old, next, text)
     if (to !== null && to !== text && to.trim() && oneLineText(to, 200)) {
       if (newValue(text, to, tpl, null)) return { value: to }
-      return { field: 'fixedPhrases', label: '고정 문구', from: text, to, patch: { TPL: { ...tpl, fixedPhrases: list.map((row, at) => (at === index ? { ...row, text: to } : { ...row })) } } }
+      return { field: 'fixedPhrases', label: '고정 문구', from: text, to, at: list[index].token, patch: { TPL: { ...tpl, fixedPhrases: list.map((row, at) => (at === index ? { ...row, text: to } : { ...row })) } } }
     }
   }
   return null
@@ -568,6 +568,19 @@ function levelTightChange(old: string, next: string, tpl: PhraseTemplates): Styl
 export function styleChange(old: string, next: string, phrases: Phrases): StyleChange | null {
   const found = styleFound(old, next, phrases)
   return isPersonValue(found) ? null : found
+}
+
+/**
+ * 모양 고침을 받은 설정(지금 서버 값)에 얹은 그 칸 값(style-keep REQ-20301). 부위 표기 · 고정 문구는 목록이라 고친 한 줄(at)만 바꾼다:
+ * patch의 목록은 메모를 볼 때의 것이라 통째로 쓰면 그사이 저장한 다른 줄이 옛 값으로 돌아간다. 그 줄이 없거나 at을 모르면 undefined(얹을 수 없음)
+ */
+export function styleValue({ field, to, at, patch }: StyleChange, tpl: PhraseTemplates): unknown {
+  if (field === 'siteNames') return at === undefined ? undefined : { ...siteNamesOf(tpl), [at]: to }
+  if (field === 'fixedPhrases') {
+    const list = fixedOf(tpl)
+    return at !== undefined && list.some((row) => row?.token === at) ? list.map((row) => (row?.token === at ? { ...row, text: to } : row)) : undefined
+  }
+  return patch.TPL?.[field]
 }
 
 /** styleChange의 셈. PersonValue면 모든 메모에 쓸 모양이 아니라 그 환자 값 고침이다(memo-style-value REQ-18901) */

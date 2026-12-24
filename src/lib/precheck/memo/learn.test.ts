@@ -416,6 +416,7 @@ describe('AC-9303.1 모양 고침 알아보기(styleChange)', () => {
       label: '부위 표기',
       from: 'knee',
       to: 'knee joint',
+      at: 'knee',
       patch: { TPL: { ...p.TPL, siteNames: { ...SITE_FALLBACK, knee: 'knee joint' } } },
     })
   })
@@ -427,6 +428,7 @@ describe('AC-9303.1 모양 고침 알아보기(styleChange)', () => {
       label: '고정 문구',
       from: 'C-arm guide 하에',
       to: 'C-arm guided',
+      at: 'C-arm',
       patch: { TPL: { ...p.TPL, fixedPhrases: FIXED_FALLBACK.map((row) => (row.token === 'C-arm' ? { ...row, text: 'C-arm guided' } : { ...row })) } },
     })
   })
@@ -436,6 +438,17 @@ describe('AC-9303.1 모양 고침 알아보기(styleChange)', () => {
     expect(styleChange('◈MBB L4,5,S1 both', '◈MBB L4-5-S1 both', p)).toEqual({ field: 'levelSep', label: '레벨 사이 글자', from: 'L4,5,S1', to: 'L4-5-S1', patch: { TPL: { ...p.TPL, levelSep: 'dash' } } })
     expect(styleChange('◈MBB L4,5,S1 both', '◈MBB L4, L5, S1 both', p)).toMatchObject({ field: 'levelSep', to: 'L4, L5, S1', patch: { TPL: { levelSep: 'repeat' } } })
     expect(styleChange('◈MBB L4-5 both', '◈MBB L4,5 both', P({ levelSep: 'dash' }))).toMatchObject({ field: 'levelSep', patch: { TPL: { levelSep: 'comma' } } })
+  })
+
+  it('AC-20301.6: 부위 표기는 부위 이름, 고정 문구는 버튼 이름이 at에 실리고 좌우 표기 · 레벨 고침에는 at이 없다', () => {
+    const p = P({ siteNames: { ...SITE_FALLBACK, knee: '슬관절' }, fixedPhrases: [{ token: '투시', text: 'C-arm guide 하에', on: true }] })
+    expect(styleChange('◈가상주사 Rt 슬관절', '◈가상주사 Rt 무릎관절', p)?.at).toBe('knee')
+    expect(styleChange(MBB, MBB.replace('C-arm guide 하에', 'C-arm 유도하에'), p)?.at).toBe('투시')
+    for (const [old, next] of [['◈Lt L3,4 MBB 시행', '◈좌측 L3,4 MBB 시행'], ['◈MBB L4,5,S1 both', '◈MBB L4-5-S1 both'], ['◈MBB L 4,5 both', '◈MBB L4,5 both']]) {
+      const change = styleChange(old, next, p)
+      expect(change).not.toBeNull()
+      expect(change).not.toHaveProperty('at')
+    }
   })
 
   it('AC-9303.1: 둘 이상이 다르거나 알아보는 고침이 아니면 묻지 않는다(null)', () => {
