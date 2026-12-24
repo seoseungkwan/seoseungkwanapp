@@ -218,6 +218,16 @@ describe('예시 하나의 좌우 · 레벨을 배우지 않는다(REQ-19801)', 
     ['양쪽', { ...LUMBAR, memo: '◈MBB L4,5 양쪽 시행\n◈SNB' }, 'LBP\nMBB L4,5 Rt 시행\nSNB 시행', 'LA358 1\nLA272 1'],
     ['(우)', { ...SSNB, memo: '◈SSNB(우) 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
     ['오른쪽', { ...SSNB, memo: 'sono 가이드하에 오른쪽 어깨 SSNB 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
+    ['오른쪽', { ...SSNB, memo: '◈오른쪽 어깨 통증으로 Rt shoulder SSNB 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
+    ['우견', { ...SSNB, memo: '◈우견 SSNB 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
+    ['우 SSNB', { ...SSNB, memo: '◈우 SSNB 시행함' }, 'Lt shoulder pain\nLt shoulder SSNB', 'LA247 1'],
+    ['(우)', { chart: 'Rt shoulder pain\nSSNB', rx: 'LA247 1', memo: '◈SSNB (우) 시행함' }, 'Lt knee pain\nLt knee IA', 'KK090 1'],
+    ['RIGHT', { chart: 'RIGHT shoulder pain\nSSNB', rx: 'LA247 1', memo: '◈RIGHT SSNB 시행함' }, 'LEFT shoulder pain\nSSNB', 'LA247 1'],
+    ['LEFT', { chart: 'LEFT knee pain\n신경차단', rx: 'LA274 1', memo: '◈LEFT 신경차단 시행함' }, 'Rt knee pain\nRt FNB', 'LA274 1'],
+    ['R-GNB', { chart: 'Rt knee pain\nR-GNB', rx: 'ZZ999 1', memo: '◈R-GNB 시행함' }, 'Lt knee pain\nGNB', 'ZZ999 1'],
+    ['MBBL4', { chart: 'LBP\nMBBL4', rx: 'LA358 1', memo: '◈MBBL4 시행함' }, 'LBP\nMBBL3', 'LA358 1'],
+    ['왼쪽', { chart: 'LBP\nLt MBB L4,5', rx: 'LA358 1', memo: '◈왼쪽 MBB L4,5 시행함' }, 'LBP\nRt MBB L3,4', 'LA358 1'],
+    ['L SSNB', { chart: 'LBP\nMBB L4,5 both\nLt shoulder pain\nLt shoulder SSNB', rx: 'LA358 1\nLA247 1', memo: '◈MBB L4,5 both 시행함\n◈L SSNB 시행함' }, 'Rt shoulder pain\nRt shoulder SSNB', 'LA247 1'],
   ])('AC-19801.1: %s — %o 는 배우지 않고 반대쪽 환자 메모에 나오지 않는다', (word, example, chart, rx) => {
     const out = make(example)
     expect(JSON.stringify(out.phrases)).not.toContain(word)
@@ -239,6 +249,24 @@ describe('예시 하나의 좌우 · 레벨을 배우지 않는다(REQ-19801)', 
     expect(site.results[0]).toMatchObject({ same: true, got: '◈무릎 관절강내 주사 시행함' })
     expect(memoFor(site.phrases, 'Lt knee pain\nLt knee IA', 'KK090 1')).toBe('◈무릎 관절강내 주사 시행함')
     expect(memoFor(site.phrases, 'Lt shoulder pain\nLt shoulder IA', 'KK090 1')).not.toContain('무릎')
+  })
+
+  it('AC-19801.1: 두 줄을 한 줄로 합친 예시에서 합친 줄을 배우지 않으면 줄 빼기도 배우지 않아 시술이 빠지지 않는다', () => {
+    const both = { chart: 'Rt shoulder pain\nRt shoulder SSNB\nSNB', rx: 'LA247 1\nLA272 1' }
+    const out = make({ ...both, memo: '◈오른쪽 어깨 SSNB 및 SNB' })
+    expect((out.phrases.learned ?? []).filter((rule) => rule.kind === 'remove')).toEqual([])
+    expect(memoFor(out.phrases, both.chart, both.rx)).toContain('SNB')
+    expect(memoFor(out.phrases, both.chart, both.rx)?.match(/SNB/g)).toHaveLength(2)
+  })
+
+  it.each(['허리 통증', '요통'])("AC-19801.3: 차트가 '%s'이고 'MBB 4,5 both'여도 'L MBB'를 전처럼 맞춘다", (chart) => {
+    const out = make({ chart: `${chart}\nMBB 4,5 both`, rx: 'LA358 2', memo: '◈C-arm guide하 L MBB 4,5 both 시행함' })
+    expect(out.results[0]).toMatchObject({ same: true, got: '◈C-arm guide하 L MBB 4,5 both 시행함' })
+  })
+
+  it("AC-19801.4: '붓기가 오른'은 좌우가 아니라 전처럼 배우고 까닭도 없다", () => {
+    const out = make({ ...SSNB, memo: '◈붓기가 오른 부위에 Rt shoulder SSNB 시행함' })
+    expect(out.results[0]).toMatchObject({ same: true, notes: [] })
   })
 
   it("AC-19801.3: 허리 줄의 홀로 선 L('L MBB')은 좌우가 아니라 전처럼 맞춘다", () => {

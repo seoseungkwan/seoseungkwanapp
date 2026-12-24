@@ -19,3 +19,11 @@
 - Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/examples.ts, src/lib/precheck/memo/examples.test.ts
 - Tests: src/lib/precheck/memo/examples.test.ts
 - TDD: required
+
+## TASK-3: 연골주사 약 문구
+- Step: Phase 3
+- REQ: REQ-19803
+- AC: AC-19803.3
+- Files: src/lib/precheck/memo/autoCodes.ts, src/lib/precheck/memo/autoCodes.test.ts
+- Tests: src/lib/precheck/memo/autoCodes.test.ts
+- TDD: required

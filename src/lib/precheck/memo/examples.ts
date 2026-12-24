@@ -2,7 +2,7 @@ import type { Visit } from '@/types/precheck'
 import { autoLearnId, fieldPath, parsePath } from './autoFields'
 import { siteKeyOf, templateFieldOf, toEngineTemplate } from './autoTemplate'
 import { createMemoEngine } from './engine'
-import { applyLearned, autoLearn, LEARN_REGIONS, leftValues, lineSlots, oddSides, overLearnLimit, personalTest, slotWords, styleChange, toPattern, type LineOrigin, type SlotWords } from './learn'
+import { applyLearned, autoLearn, backOnly, LEARN_REGIONS, leftValues, lineSlots, oddSides, overLearnLimit, personalTest, slotWords, styleChange, toPattern, type LineOrigin, type SlotWords } from './learn'
 import { activeGap } from './lineGap'
 import { answersOf, applyAnswers, KLG_TEMPLATES, MARK_CHOICES, type Answers } from './onboarding/answers'
 import { readMemo } from './onboarding/readMemo'
@@ -257,6 +257,11 @@ const nameCore = (name: unknown) =>
     .replace(/\([^)]*\)/g, '')
     .replace(/\s+/g, '')
     .toUpperCase()
+/** 낱말에 그 환자의 좌우 · 레벨이 들었나(RIGHT · R-GNB · MBBL4) — 시술 이름이 되면 그 처방의 다른 환자에게도 나온다(memo-learn-batch AC-19801.1) */
+const ownValueIn = (phrases: Phrases) => {
+  const words = slotWords(phrases)
+  return (word: string) => leftValues(word, words, phrases.TPL).some((slot) => slot !== '부위')
+}
 /**
  * 그 낱말이 다른 시술 코드의 이름인가: 이 코드 이름(n · templateKey)에 그 낱말이 없고, 다른 시술 코드의 이름 몸이 그 낱말과 같다.
  * 그러면 그 낱말은 다른 시술 몫이라 이 코드 이름으로 쓰지 않는다
@@ -300,6 +305,7 @@ function nameUnknownCodes(phrases: Phrases, examples: readonly Example[]): { phr
   } catch {
     return { phrases, added: [] }
   }
+  const ownValue = ownValueIn(phrases)
   examples.forEach((example, n) => {
     const { unknown } = codeNotes(phrases, example)
     if (!unknown.length) return
@@ -316,7 +322,7 @@ function nameUnknownCodes(phrases: Phrases, examples: readonly Example[]): { phr
       const row = Object.hasOwn(codemap, known) ? codemap[known] : undefined
       for (const name of [row?.n, row?.templateKey]) if (typeof name === 'string') for (const word of wordsOf(name)) explained.add(word.toUpperCase())
     }
-    const words = [...new Set(wordsOf(memoKey(example.memo)).filter((word) => isProcWord(word) && !explained.has(word.toUpperCase())))]
+    const words = [...new Set(wordsOf(memoKey(example.memo)).filter((word) => isProcWord(word) && !explained.has(word.toUpperCase()) && !ownValue(word)))]
     const inChart = words.filter((word) => wordIn(cleanChart(example.chart), word))
     const name = inChart.length === 1 ? inChart[0] : inChart.length === 0 && words.length === 1 ? words[0] : null
     const pick = name ? { code, n: name, rg: regionOf(name, example, phrases) } : null
@@ -535,9 +541,10 @@ function withMark(text: string, mark: string): string {
  */
 function nameFixes(phrases: Phrases, example: Example, rxCodes: readonly string[]): [string, string][] {
   const codemap = phrases.CODEMAP ?? {}
+  const ownValue = ownValueIn(phrases)
   const chartWords = new Set<string>()
   const memoParts = new Set(wordsOf(memoKey(example.memo)).flatMap((word) => [word, ...word.split('-')].map((part) => part.toUpperCase())))
-  for (const word of wordsOf(cleanChart(example.chart))) for (const part of [...word.split('-'), word]) if (isProcWord(part) && memoParts.has(part.toUpperCase())) chartWords.add(part)
+  for (const word of wordsOf(cleanChart(example.chart))) for (const part of [...word.split('-'), word]) if (isProcWord(part) && memoParts.has(part.toUpperCase()) && !ownValue(part)) chartWords.add(part)
   const out: [string, string][] = []
   for (const code of new Set(rxCodes)) {
     const row: MemoCode | undefined = Object.hasOwn(codemap, code) ? codemap[code] : undefined
@@ -666,12 +673,12 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
   const named = fixes.map((fix) => ({ pre: withName(fix), from: withName(fix)(phrases) }))
   /** 틀에 좌우 · 레벨 값이 글자로 남았나(오른쪽 {시술}). 부위 말은 frameFrozen처럼 둔다. 같은 틀은 한 번만 본다(memo-learn-batch AC-19801.3) */
   const leftFrames = new Map<string, boolean>()
-  let siteKeys: string[] | null = null
+  /** 원하는 메모의 홀로 선 L이 허리 표기인가 */
+  const back = backOnly(example.memo, `${example.chart}\n${drawn.text}`, words, phrases.TPL)
   const leavesValue = (template: string) => {
     let hit = leftFrames.get(template)
     if (hit === undefined) {
-      siteKeys ??= regionsOfExample(phrases, example, n, drawn)
-      hit = leftValues(template, words, phrases.TPL, { regions: siteKeys }).some((slot) => slot !== '부위')
+      hit = leftValues(template, words, phrases.TPL, { back }).some((slot) => slot !== '부위')
       leftFrames.set(template, hit)
     }
     return hit
@@ -738,7 +745,7 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
       if (!row || row.k === 'skip') continue
       const template = toEngineTemplate(line, { phrases, words }, fieldPath('CODEMAP', code, 'memo'))
       // 부위 글자도 그 코드의 부위가 아니면 넣지 않는다(다른 부위 환자에게 쓰인다). 부위 조건이 붙는 ⑤ 학습 줄이 이어서 맞춘다
-      if (!template || frozen(template, words) || leftValues(template, words, phrases.TPL, { regions: row.rg ? [row.rg] : [] }).length) continue
+      if (!template || frozen(template, words) || leftValues(template, words, phrases.TPL, { regions: row.rg ? [row.rg] : [], back }).length) continue
       steps.push({ apply: (base) => (Object.hasOwn(base.CODEMAP ?? {}, code) ? setAt(base, ['CODEMAP', code, 'memo'], template) : null), target: n })
     }
   }
@@ -775,7 +782,9 @@ function exampleSteps(phrases: Phrases, example: Example, n: number, drawn: Draw
       used: [],
       keepValues: true,
     })
-    const kept = seen.filter((rule) => !frozen(rule.to, words) && !frozen(rule.after, words) && !leftValues(rule.to, words, phrases.TPL, { from: rule.from, regions: rule.when.regions }).length)
+    const safe = seen.filter((rule) => !frozen(rule.to, words) && !frozen(rule.after, words) && !leftValues(rule.to, words, phrases.TPL, { from: rule.from, regions: rule.when.regions, back }).length)
+    // 버린 줄이 있으면 줄 빼기도 버린다: 두 줄을 한 줄로 합친 메모에서 합친 줄은 버리고 빼기만 남으면 시술 하나가 메모에서 빠진다(memo-learn-batch AC-19801.1)
+    const kept = safe.length === seen.length ? safe : safe.filter((rule) => rule.kind !== 'remove')
     if (kept.length) {
       steps.push({
         target: n,

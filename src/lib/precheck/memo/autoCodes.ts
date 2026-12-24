@@ -3,6 +3,7 @@ import { enough, share, type Draft, type FieldSet } from './autoBuild'
 import { fieldPath } from './autoFields'
 import type { AutoEngine, Evidence } from './autoMeasure'
 import { cartilageDrugNamed } from './engine'
+import { leftValues, slotWords, type SlotWords } from './learn'
 import type { Phrases } from './types'
 
 // 메모에 안 쓰는 코드 제외(specs/memo-auto REQ-10718, design.md 4-4절). 순수 함수다.
@@ -115,7 +116,7 @@ export function unusedCodeDraft(input: { evidence: readonly Evidence[]; phrases:
 // 비트 메모에 늘 같은 회차 조각('Rt 슬관절 콘쥬란 3회차')이 있으면 그 틀을 그 약 줄의 연골주사 문구로 넣고, 이름 짐작에 안 맞는 약(콘쥬란)은 이때만 고른다
 
 /** 연골주사 틀의 {좌우} 자리에 오는 말 */
-const SIDE_WORD = /(?<![A-Za-z가-힣])(?:Rt|Lt|Both|RT|LT|BOTH|rt|lt|both|우측|좌측|양측)\.?(?![A-Za-z가-힣])/
+const SIDE_WORD = /(?<![A-Za-z가-힣])(?:Rt|Lt|Both|RT|LT|BOTH|rt|lt|both|우측|좌측|양측|(?:오른|왼|양)[쪽편])\.?(?![A-Za-z가-힣])/
 const ROUND_WORD = /\d+(\s*회차)/
 /** K-L 줄(엔진 문장 모드와 같은 알아보기) */
 const KL_LINE = /^K-?L\s*grade/i
@@ -137,14 +138,14 @@ function procKey(phrases: Phrases, code: string): string | null {
   return row && row.k === 'proc' && row.pendingReview !== true ? upper(row.standardCode || code) : null
 }
 
-/** 비트 메모에서 그 약의 회차 조각을 틀로(첫 좌우 말 → {좌우}, 회차 앞 숫자 → {회차}). 없으면 null */
-function roundShape(bit: string, short: string, named: boolean): string | null {
+/** 비트 메모에서 그 약의 회차 조각을 틀로(첫 좌우 말 → {좌우}, 회차 앞 숫자 → {회차}). 없거나 좌우 · 레벨이 글자로 남으면(콘쥬란(우) — 다른 쪽 환자에게도 나온다, memo-learn-batch AC-19803.3) null */
+function roundShape(bit: string, short: string, named: boolean, phrases: Phrases, words: SlotWords): string | null {
   const word = flat(short)
   for (const piece of bit.split(/\n|,/)) {
     const text = piece.replace(/\s+/g, ' ').trim()
     if (!ROUND_WORD.test(text) || !((word.length >= 2 && flat(text).includes(word)) || (named && /연골/.test(text)))) continue
     const shape = text.replace(SIDE_WORD, '{좌우}').replace(ROUND_WORD, '{회차}$1')
-    return shape.length <= SHAPE_MAX ? shape : null
+    return shape.length <= SHAPE_MAX && !leftValues(shape, words, phrases.TPL).some((slot) => slot !== '부위') ? shape : null
   }
   return null
 }
@@ -182,6 +183,7 @@ function topShape(item: CartTally): string | null {
  */
 export function cartilageDrugDraft(input: { evidence: readonly Evidence[]; phrases: Phrases }): Draft | null {
   const { evidence, phrases } = input
+  const words = slotWords(phrases)
   const tally = new Map<string, CartTally>()
   for (const { visit, bit } of evidence) {
     const said = flat(bit)
@@ -200,7 +202,7 @@ export function cartilageDrugDraft(input: { evidence: readonly Evidence[]; phras
       item.visits.add(visit.key)
       item.charts.add(visit.chart)
       if (wordsOf(row).some((word) => said.includes(word))) item.said++
-      const shape = roundShape(bit, short, named)
+      const shape = roundShape(bit, short, named, phrases, words)
       if (shape) count(item.shapes, shape, visit)
       const kl = klLine(bit)
       if (kl) count(item.kls, kl, visit)

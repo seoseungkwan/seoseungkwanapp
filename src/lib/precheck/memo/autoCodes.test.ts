@@ -234,6 +234,27 @@ describe('AC-10721.7 회차 조각이 있는 약(콘쥬란)', () => {
     const sets = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() })!.sets as readonly FieldSet[]
     expect(sets.find((set) => set.path === '/CODEMAP/CONJ')!.after).toMatchObject({ cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차' })
   })
+  /** 좌우를 사람이 적는 글로 쓰는 의원: 오른쪽이 대부분, 왼쪽 9번 */
+  function sidedHospital(piece: (left: boolean, round: number) => string) {
+    const month = conjuranHospital()
+    month.visits.forEach((visit, i) => {
+      const left = i % 4 === 3
+      if (left) visit.lines = visit.lines.map((line) => line.replace('Rt', 'Lt'))
+      visit.memosInBit = [`${piece(left, (i % 3) + 1)} , FNB, SNB 시행함`]
+    })
+    return month
+  }
+  it("AC-19803.3: 회차 조각의 '오른쪽 · 왼쪽'도 {좌우} 칸이 되어, 왼쪽 환자 메모에 '오른쪽'이 나오지 않는다", () => {
+    const month = sidedHospital((left, round) => `${left ? '왼쪽' : '오른쪽'} 슬관절 콘쥬란 ${round}회차`)
+    const sets = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() })!.sets as readonly FieldSet[]
+    expect(sets.find((set) => set.path === '/CODEMAP/CONJ')!.after).toMatchObject({ cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차' })
+    const out = realEngine(month).render(sets.reduce((acc, set) => setAt(acc, set.path, set.after), clinic()))
+    for (const visit of month.visits) expect(out.get(visit.key), visit.key).toContain(`${visit.lines[0].startsWith('Lt') ? '좌측' : '우측'} 슬관절 콘쥬란`)
+  })
+  it("AC-19803.3: 칸이 되지 못한 좌우('콘쥬란(우)')가 글자로 남으면 그 문구를 만들지 않는다", () => {
+    const month = sidedHospital((left, round) => `슬관절 콘쥬란(${left ? '좌' : '우'}) ${round}회차`)
+    expect(JSON.stringify(cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() }))).not.toContain('(우)')
+  })
   it('AC-10721.7: 회차 조각이 없는 다른 약은 고르지 않는다', () => {
     const month = conjuranHospital()
     for (const visit of month.visits) visit.memosInBit = ['FNB, SNB 시행함']

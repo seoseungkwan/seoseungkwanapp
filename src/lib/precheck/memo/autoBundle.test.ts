@@ -9,7 +9,7 @@ import { evidenceVisits, measure, type AutoEngine } from './autoMeasure'
 import { applyPending, emptyState, revertChange } from './autoState'
 import { tuneLoad } from './autoTune'
 import { createMemoEngine, neutralPhrases, validatePhrases } from './index'
-import { applyLearned, slotWords } from './learn'
+import { applyLearned, leftValues, slotWords } from './learn'
 import type { LearnRule, LineFact, Phrases } from './types'
 
 // 묶음 한 문장(specs/memo-auto design.md 4-3절, REQ-10717). 진짜 엔진(createMemoEngine + 학습 덧씌우기)으로 잰다.
@@ -457,6 +457,18 @@ describe('REQ-19802 묶음 한 문장은 한 환자의 좌우를 배우지 않�
     const [draft] = draftsOf([...rows('p', 24, 6, tail), ...rows('m', 12, 4, mbb)], clinic())
     expect(setsOf(draft)[0]).toEqual({ path: '/TPL/sentence', after: '{좌우} {시술목록}' })
   })
+  it("AC-19802.2 'L4, 5'로 끝나는 묶음이 많아도 끝 숫자 '5'를 한 줄 문장 틀에 붙이지 않는다", () => {
+    const tail: Make = (i) => ({ ...pdnb(i), bit: `FNB,SNB, 관절강내 주사 Rt PDNB L${i % 5 === 4 ? '3, 4' : '4, 5'}` })
+    for (const draft of draftsOf([...rows('p', 24, 6, tail), ...rows('m', 12, 4, mbb)], clinic())) expect(setsOf(draft)[0]).toEqual({ path: '/TPL/sentence', after: '{좌우} {시술목록}' })
+  })
+  it("AC-19802.1 한 글자 '우 · 좌 · 양'으로 쓰는 묶음도 다른 쪽 환자 메모에 그 글자가 나오지 않는다", async () => {
+    const got = await madeOf((i) => {
+      const [chart] = mostlyRight(i)
+      return { ...rightSet(i), bit: `${{ Rt: '우', Lt: '좌', both: '양' }[chart]} FNB, SNB, 관절강내 주사 시행함` }
+    })
+    expect(JSON.stringify(got.made.phrases)).not.toMatch(/"[^"]*(?<![가-힣])[우좌양] FNB/)
+    for (const v of got.month.visits) expect(got.out.get(v.key), v.key).not.toMatch(/(?<![가-힣])[우좌양](?![가-힣])/)
+  })
   it('AC-19802.3 앱이 아는 좌우 표기로 쓴 묶음은 전처럼 학습 줄이 생긴다', () => {
     const [draft] = draftsOf(sentenceClinic('K-L Grade (2/2)'), clinic())
     expect(rulesOf(draft).some((rule) => covers(rule, PDNB_CODES) && rule.to.includes('{좌우}'))).toBe(true)
@@ -498,5 +510,57 @@ describe('REQ-19803 처방 문구는 한 환자의 좌우 · 레벨을 배우지
     const shoulder = await madeOf((i) => ({ lines: ['shoulder pain', `${i % 4 === 3 ? 'Lt' : 'Rt'} shoulder SSNB`], rx: [rx('LA247')], bit: `${i % 4 === 3 ? 'Lt' : 'Rt'} 어깨 SSNB 시행함` }))
     expect([...shoulder.out.values()].filter((text) => text.includes('어깨 SSNB 시행함'))).toHaveLength(40)
     expect(wrongSides(shoulder)).toEqual([])
+  })
+
+  /** 그 틀로 만든 설정(못 만들면 바탕)의 메모 */
+  const drawn = async (make: Make, phrases = neutralPhrases()) => {
+    const { result, month, engine } = await build(rows('a', 40, 14, make), phrases)
+    const used = result.kind === 'made' ? result.phrases : phrases
+    return { used, month, out: engine.render(used) }
+  }
+  it.each(['LBP', '요통', 'back pain', '다리 저림'])("AC-19803.2 차트에서 허리를 못 읽어도(%s) 'L MBB 4,5 both'의 L은 허리 표기라 전처럼 배운다", async (chart) => {
+    const got = await madeOf(() => ({ lines: [chart, 'MBB 4,5 both'], rx: [rx('LA358')], bit: 'C-arm guide하 L MBB 4,5 both 시행함' }))
+    expect([...got.out.values()].filter((text) => text.includes('C-arm guide하 L MBB'))).toHaveLength(40)
+  })
+  it('AC-19803.2 한 줄 모드에서도 허리 표기 L을 전처럼 배운다', async () => {
+    const got = await madeOf(() => ({ lines: ['LBP', 'Both MBB L4,5'], rx: [rx('LA358')], bit: 'C-arm guide하 L MBB L4,5 both 시행함' }), setAt(neutralPhrases(), '/TPL/lineJoin', 'oneLine'))
+    expect([...got.out.values()].filter((text) => text.includes('C-arm guide하 L MBB L4,5'))).toHaveLength(40)
+  })
+  it("AC-19803.1 좌우를 'L MBB · R MBB'로 쓰는 의원: 오른쪽 환자 메모가 'L MBB'가 되지 않는다", async () => {
+    const got = await drawn((i) => ({ lines: ['LBP', `${i % 4 === 3 ? 'Rt' : 'Lt'} MBB L4,5`], rx: [rx('LA358')], bit: `C-arm guide하 ${i % 4 === 3 ? 'R' : 'L'} MBB L4,5 시행함` }))
+    for (const v of got.month.visits.filter((row) => row.lines[1].startsWith('Rt'))) expect(got.out.get(v.key), v.key).not.toContain('L MBB')
+    expect(wrongSides({ made: null as never, ...got })).toEqual([])
+  })
+  it("AC-19803.1 지금 문구에 허리 표기 L이 있어도 '왼쪽'은 이미 있는 값이 아니다(다듬기)", async () => {
+    const phrases = setAt(neutralPhrases(), '/TPL/mainCentral', 'C-arm guide하 L MBB L{레벨} {좌우} 시행함')
+    const month = monthOf(rows('a', 40, 14, (i) => ({ lines: ['LBP', `${i % 5 === 3 ? 'Rt' : 'Lt'} MBB L4,5`], rx: [rx('LA358')], bit: `C-arm guide하 L MBB L4,5 ${i % 5 === 3 ? '오른쪽' : '왼쪽'} 시행함` })))
+    const tune = await tuneLoad({ month, phrases, state: emptyState(), on: true, today: TODAY, forbidden: [], stop: () => false }, realEngine(month))
+    expect(JSON.stringify([tune.pending, tune.asks])).not.toMatch(/오른쪽|왼쪽/)
+  })
+  it.each([
+    ['MBB 4.5', '4.5', '3.4'],
+    ['MBB 4 5', '4 5', '3 4'],
+    ['MBB L4 5', 'L4 5', 'L3 4'],
+    ['MBB 4번 5번', '4번 5번', '3번 4번'],
+  ])("AC-19803.1 레벨을 '%s'로 쓰는 의원: L3,4 환자 메모에 5번 레벨이 나오지 않는다", async (_, most, rest) => {
+    const got = await drawn((i) => ({ lines: ['LBP', `Both MBB L${i % 4 === 0 ? '3,4' : '4,5'}`], rx: [rx('LA358')], bit: `C-arm guide하 MBB ${i % 4 === 0 ? rest : most} both 시행함` }))
+    for (const v of got.month.visits.filter((row) => row.lines[1].includes('3,4'))) expect(got.out.get(v.key), v.key).not.toContain('5')
+  })
+  it("AC-19803.1 준말 '우견 · 좌견 · 양견'도 다른 쪽 환자 메모에 나오지 않는다", async () => {
+    const got = await drawn((i) => {
+      const [chart] = mostlyRight(i)
+      return { lines: ['shoulder pain', `${chart} shoulder SSNB`], rx: [rx('LA247')], bit: `${{ Rt: '우견', Lt: '좌견', both: '양견' }[chart]} SSNB 시행함` }
+    })
+    expect(JSON.stringify(got.used)).not.toMatch(/[우좌양]견 SSNB/)
+  })
+  it("AC-19803.2 레벨 · 좌우가 아닌 글('Vit C 500mg' · '붓기가 오른 부위에' · '10-12 J')은 그 환자 값이 아니다", async () => {
+    const values = (text: string) => leftValues(text, slotWords(neutralPhrases()), neutralPhrases().TPL)
+    for (const text of ['10-12 J로 시행함', 'lidocaine 2-3 bottle', '1-2 vial', '수액 양 조절', '0.5% 5 cc', 'NRS 7점', '우선 시행', 'L-SNRB 시행함']) expect(values(text), text).toEqual([])
+    for (const text of ['R-GNB 시행함', 'L-FNB 시행함', '양 SSNB 시행함', '좌슬에 시행함', 'SSNB (우) 시행함']) expect(values(text), text).toEqual(['좌우'])
+    for (const text of ['L345 MBB', 'MBB {레벨} 5', 'MBB 3·4']) expect(values(text), text).toContain('레벨')
+    for (const extra of ['Vit C 500mg 병용하여', '붓기가 오른 부위에', '수액 양 조절하며']) {
+      const got = await madeOf((i) => ({ lines: ['shoulder pain', `${i % 4 === 3 ? 'Lt' : 'Rt'} shoulder SSNB`], rx: [rx('LA247')], bit: `${extra} ${i % 4 === 3 ? 'Lt' : 'Rt'} shoulder SSNB 시행함` }))
+      expect([...got.out.values()].filter((text) => text.includes(extra)), extra).toHaveLength(40)
+    }
   })
 })

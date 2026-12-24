@@ -409,9 +409,9 @@ function sideChange(old: string, next: string, tpl: PhraseTemplates): StyleChang
   return null
 }
 
-/** 사람이 적는 좌우 글자(대소문자 어느 것)와 그 뜻 */
+/** 사람이 적는 좌우 글자(대소문자 어느 것)와 그 뜻. '붓기가 오른'의 오른은 좌우가 아니다 */
 const SIDE_ANY: readonly [RegExp, Side][] = [
-  [/(?<![A-Za-z])(?:rt|right)(?![A-Za-z])|우측|(?<![가-힣])오른(?:쪽|편)?|오른(?:쪽|편)/i, 'rt'],
+  [/(?<![A-Za-z])(?:rt|right)(?![A-Za-z])|우측|(?<!(?:부어|부풀어|달아|붓기|부기|붓기가|부기가|열이|열감이|수치가|혈압이)[ \t]*)(?<![가-힣])오른(?:쪽|편)?|오른(?:쪽|편)/i, 'rt'],
   [/(?<![A-Za-z])(?:lt|left)(?![A-Za-z])|좌측|왼(?:쪽|편)?/i, 'lt'],
   [/(?<![A-Za-z])(?:both|bil|bilat|bilateral|b\s*\/\s*l)(?![A-Za-z])|양측|양쪽/i, 'both'],
 ]
@@ -451,6 +451,8 @@ function newValue(from: string, to: string, tpl: PhraseTemplates, key: string | 
     const body = plain(value)
     const found = new Set<string>()
     for (const [re, side] of sides) if (re.test(value)) found.add(`side:${side}`)
+    // 괄호 속 · 홀로 선 한글 한 글자 좌우('(우) 시행함')는 고정 문구에서도 그 환자 값이다(memo-learn-batch AC-19801.1)
+    for (const re of [PAREN_SIDE, LONE_KO_SIDE]) for (const [, word] of body.matchAll(re)) found.add(`side:${sideOf(word)}`)
     for (const [level] of body.matchAll(LEVEL_HEAD)) found.add(`level:${level.replace(/\s+/g, '').toUpperCase()}`)
     if (key !== null) for (const [number] of body.matchAll(NUMBER)) found.add(`number:${number.replace(/\s+/g, '')}`)
     for (const [re, finger] of FINGER_RE) if (re.test(body)) found.add(`finger:${finger}`)
@@ -885,20 +887,35 @@ const sideOf = (word: string): Side => (/^[왼좌l]/i.test(word) ? 'lt' : /^[오
 
 /** 칸 셋에 없는 쉬운 부위 이름(REGION_SHORT의 두 글자 이상에 더한다) */
 const PLAIN_SITES: readonly [string, string][] = [['hand', '손가락'], ['foot', '발가락'], ['chest', '늑골']]
-/** 좌우를 붙여 쓸 때만 부위로 보는 말(좌하지 · 양손). 우발적 · 발생의 발은 아니다 */
-const SIDED_ONLY = '하지|상지|다리|팔|손|발(?!적|생)'
+/** 좌우를 붙여 쓸 때만 부위로 보는 말(좌하지 · 양손 · 우견). 우발적 · 발생의 발은 아니다 */
+const SIDED_ONLY = '하지|상지|다리|팔|손|발(?!적|생)|(?:견|슬|완|족)(?=[은는이가을를에의]?(?![가-힣]))'
 /** 괄호 속 한 글자 좌우: knee(R) · (우) */
 const PAREN_SIDE = /\([ \t]*([좌우양rlb])[ \t.]*\)/gi
+/** 홀로 선 한글 한 글자 좌우: 우 SSNB. 양은 '양 조절'(부피)이 있어 시술 이름 앞에서만 본다 */
+const LONE_KO_SIDE = /(?<![A-Za-z0-9가-힣])([좌우](?![A-Za-z0-9가-힣])|양(?=[ \t]+[A-Z]))/g
+/** 시술 이름에 붙임표로 붙인 좌우: R-SSNB · L-FNB. L-MBB · L-SNRB의 L은 허리 표기라, L은 팔다리 시술 앞에서만 본다 */
+const DASH_SIDE = /(?<![A-Za-z0-9/-])(?:R(?=-[A-Z]{2})|L(?=-(?:SSNB|FNB|SNB|GNB|CPB|IA)(?![A-Za-z])))/g
 /** 홀로 선 대문자 R · L. R/O · L-spine · L 4,5(레벨) · 1 L(부피)은 아니다 */
 const LONE_SIDE = /(?<![A-Za-z0-9/-])(?:R|(?<!\d[ \t]*)L(?![ \t]*(?:\d|\{레벨|S(?![A-Za-z])|spine)))(?![A-Za-z0-9/-])/g
 /** 시술 준말에 붙여 쓴 레벨: MBBL4,5 */
 const GLUED_LEVEL = /(?<=mbb|nrb|esi|anb|dnb|snb)[ctls]\d+(?:[ \t]*[.,/~-]?[ \t]*(?:[ctls][ \t]*)?\d+)*/gi
 /** 척추 글자 없는 숫자 묶음(4,5,6 · 2/2) */
 const BARE_LEVEL = /(?<![A-Za-z0-9.])\d+(?:[ \t]*[,/~-][ \t]*\d+)+(?![A-Za-z0-9]|\.\d|[ \t]*[,/~-][ \t]*\d)/g
+/** 점 · 빈칸으로 이은 레벨(4.5 · 4 5): 하나씩 느는 숫자만(0.5 · 2.5는 아니다) */
+const GAP_LEVEL = /(?<![A-Za-z0-9.,/~-])\d{1,2}(?:(?:[ \t]*[.·][ \t]*|[ \t]+)\d{1,2})+(?![A-Za-z0-9.])/g
+/** 4번 5번 */
+const NTH_LEVEL = /(?<!\d)\d{1,2}[ \t]*번(?:[ \t]*[,./~-]?[ \t]*\d{1,2}[ \t]*번)+/g
+/** 레벨 칸 바로 뒤에 남은 숫자: 레벨을 일부만 칸으로 바꾼 틀(L{레벨} 5) */
+const SPLIT_LEVEL = /\{레벨\}[ \t]*[.,/~·-]?[ \t]*\d+/g
+/** 허리에서 홀로 선 L 뒤에 오는 시술 이름(L MBB · L SNRB · L TFESI) */
+const BACK_PROC = /(?:MBB|NRB|PDNB|ESI|RFA?)(?![A-Za-z])/i
 /** 숫자 묶음 바로 뒤에 오면 레벨이 아닌 세는 말(2-3회 · 1~2주 뒤 · 1/2 amp). 회전 · 차단 · 주사 · 일측 · 분절 · 초음파는 세는 말이 아니다 */
-const COUNTED = /^[ \t]*(?:(?:회|차례|차|주|일|개월|년|시간|분|초|개|곳|군데|타)(?:간|씩|차|째|정도|이상|이내|마다|뒤|후|에|로|를|을|은|는|도|동안|만)?(?![가-힣])|(?:cc|ml|mg|g|cm|mm|amps?|vials?|shots?|points?|weeks?|wks?|days?|times?|hrs?|min)(?![A-Za-z])|%|앰플)/i
+const COUNTED = /^[ \t]*(?:(?:회|차례|차|주|일|개월|년|시간|분|초|개|곳|군데|타|병|알|정|봉|팩)(?:간|씩|차|째|정도|이상|이내|마다|뒤|후|에|로|를|을|은|는|도|동안|만)?(?![가-힣])|(?:cc|ml|mg|g|cm|mm|amps?|vials?|shots?|points?|weeks?|wks?|days?|times?|hrs?|min|bottles?|joules?|J|Hz|bar|kg)(?![A-Za-z])|%|앰플)/i
 /** 부위 번호: 3rd finger · 5th rib · index finger · 엄지 · 2지. 중지 · 약지는 '투약 중지' · '복약지도'와 헷갈려 보지 않는다 */
 const OWN_NUMBER = /(?<![A-Za-z0-9])\d+(?:st|nd|rd|th)(?:[ \t]*(?:finger|toe|rib|digit))?(?![A-Za-z])|(?<![A-Za-z])(?:thumb|(?:index|middle|ring|little)[ \t]+finger)(?![A-Za-z])|엄지|검지|(?<![0-9A-Za-z가-힣])제?[1-5]수?지(?![가-힣])/gi
+
+/** 1~12에서 하나씩 느는 숫자들(3 · 4 · 5) */
+const rising = (numbers: readonly number[]) => numbers.every((n, i) => n >= 1 && n <= 12 && (i === 0 || n === numbers[i - 1] + 1))
 
 /**
  * 글에 글자로 남은 그 환자 값(memo-learn-value design.md 1절). 칸 {좌우}·{레벨}·{부위}는 값이 아니고, 부위로 잘못 읽히는 말(NOT_VALUE)은 같은 길이의 빈칸으로 지우고 본다.
@@ -915,6 +932,7 @@ function ownHits(text: string, words: SlotWords, tpl: PhraseTemplates): OwnHit[]
   }
   const side = (word: string) => ({ value: `side:${sideOf(word)}` })
   const level = (word: string) => ({ value: `level:${squash(word)}` })
+  const counted = (hit: RegExpExecArray) => COUNTED.test(body.slice(hit.index + hit[0].length))
 
   // 좌우: 낱말(어느 표기든) · 병원 표기 · 부위에 붙여 쓴 한 글자 · 괄호 속 · 홀로 선 R · L. 부위가 이미 {부위}가 된 글에서도 본다(R {부위})
   for (const [re, meaning] of SIDE_ANY) add(text, new RegExp(re.source, 'gi'), '좌우', () => ({ value: `side:${meaning}` }))
@@ -929,14 +947,23 @@ function ownHits(text: string, words: SlotWords, tpl: PhraseTemplates): OwnHit[]
   add(body, new RegExp(`(?<![A-Za-z0-9가-힣])([좌우양]|rt|lt|both|bil|[rlb])[ \\t.)-]*(?=${anySite}|${SIDED_ONLY}|\\{부위\\})`, 'gi'), '좌우', (hit) => side(hit[1]))
   add(body, PAREN_SIDE, '좌우', (hit) => side(hit[1]))
   add(body, LONE_SIDE, '좌우', (hit) => side(hit[0]))
+  add(body, LONE_KO_SIDE, '좌우', (hit) => side(hit[1]))
+  add(body, DASH_SIDE, '좌우', (hit) => side(hit[0]))
 
   // 레벨: 척추 글자가 붙은 것 · 시술 준말에 붙은 것 · 글자 없는 묶음(1~12만: 2,000타 · 10-15분은 아니다)
-  add(body, LEVEL_HEAD, '레벨', (hit) => level(hit[0]))
+  add(body, LEVEL_HEAD, '레벨', (hit) => {
+    // Vit C 500mg은 레벨이 아니다. 붙여 쓴 L45 · L345는 레벨이다
+    const first = hit[0].match(/\d+/)![0]
+    return (Number(first) >= 1 && Number(first) <= 12) || rising([...first].map(Number)) ? level(hit[0]) : null
+  })
   add(body, GLUED_LEVEL, '레벨', (hit) => level(hit[0]))
   add(body, BARE_LEVEL, '레벨', (hit) => {
     const spine = hit[0].match(/\d+/g)!.every((n) => Number(n) >= 1 && Number(n) <= 12)
-    return spine && !COUNTED.test(body.slice(hit.index + hit[0].length)) ? level(hit[0]) : null
+    return spine && !counted(hit) ? level(hit[0]) : null
   })
+  add(body, GAP_LEVEL, '레벨', (hit) => (rising(hit[0].match(/\d+/g)!.map(Number)) && !counted(hit) ? level(hit[0]) : null))
+  add(body, NTH_LEVEL, '레벨', (hit) => level(hit[0]))
+  add(body, SPLIT_LEVEL, '레벨', (hit) => (counted(hit) ? null : level(hit[0])))
 
   // 부위: 이름(앞에 붙여 쓴 좌우는 위에서 보았다) · 번호
   add(body, new RegExp(`(?<![A-Za-z0-9가-힣-])(?:(?:[좌우양]|rt|lt|both|bil|[rlb])[ \\t.)-]*)?(${anySite})`, 'gi'), '부위', (hit) => {
@@ -947,20 +974,41 @@ function ownHits(text: string, words: SlotWords, tpl: PhraseTemplates): OwnHit[]
   return hits.sort((a, b) => a.at - b.at)
 }
 
-/** 글에 글자로 남은 그 환자 값에서 바꿀 틀(from)에 이미 있는 값과 조건에 있는 부위를 뺀 것 */
-function leftHits(text: string, from: string, regions: readonly string[], words: SlotWords, tpl: PhraseTemplates): OwnHit[] {
-  const had = new Set(ownHits(from, words, tpl).map((hit) => hit.value))
-  return ownHits(text, words, tpl).filter((hit) => !had.has(hit.value) && !(hit.region && regions.includes(hit.region)))
+/** 그 자리가 홀로 선 대문자 L인가(허리 표기일 수 있다) */
+const loneL = (text: string, hit: OwnHit) => hit.slot === '좌우' && text.slice(hit.at, hit.end) === 'L'
+
+/**
+ * 글에 글자로 남은 그 환자 값에서 바꿀 틀(from)에 이미 있는 값과 조건에 있는 부위를 뺀 것. back이면 홀로 선 L은 허리 표기라 뺀다.
+ * from의 홀로 선 L은 새 글의 L만 넘긴다: 'L MBB'를 이미 있는 왼쪽으로 세면 새로 적은 '왼쪽'이 넘어간다
+ */
+function leftHits(text: string, from: string, regions: readonly string[], words: SlotWords, tpl: PhraseTemplates, back = false): OwnHit[] {
+  const old = ownHits(from, words, tpl)
+  const had = new Set(old.filter((hit) => !loneL(from, hit)).map((hit) => hit.value))
+  const passL = back || old.some((hit) => loneL(from, hit))
+  return ownHits(text, words, tpl).filter((hit) => !(passL && loneL(text, hit)) && !had.has(hit.value) && !(hit.region && regions.includes(hit.region)))
 }
 
 /**
- * 다른 진료에도 쓸 글(문구 틀 · 학습 문장)에 글자로 남은 그 환자 값의 칸 종류(memo-learn-batch). 비면 써도 된다. from = 그 자리의 지금 글, regions = 그 글이 쓰일 부위.
- * 허리 줄(back, 안 주면 regions에 허리가 있을 때)의 홀로 선 L('L MBB')은 허리 표기라 좌우로 보지 않는다
+ * 다른 진료에도 쓸 글(문구 틀 · 학습 문장)에 글자로 남은 그 환자 값의 칸 종류(memo-learn-batch). 비면 써도 된다.
+ * from = 그 자리의 지금 글, regions = 그 글이 쓰일 부위, back = 홀로 선 L이 허리 표기인가(backOnly)
  */
 export function leftValues(text: string, words: SlotWords, tpl: PhraseTemplates, opts: { from?: string; regions?: readonly string[]; back?: boolean } = {}): SlotKey[] {
-  const { from = '', regions = [], back = regions.includes('lumbar') } = opts
-  const left = leftHits(text, from, regions, words, tpl).filter((hit) => !(back && hit.slot === '좌우' && text.slice(hit.at, hit.end) === 'L'))
-  return [...new Set(left.map((hit) => hit.slot))]
+  return [...new Set(leftHits(text, opts.from ?? '', opts.regions ?? [], words, tpl, opts.back).map((hit) => hit.slot))]
+}
+
+/**
+ * 사람이 적은 메모(memo)의 홀로 선 L이 모두 허리 표기인가: 쉼표로 끊은 그 조각에 레벨이나 허리 시술 이름이 있고, 그 조각에 좌우가 따로 있거나(L MBB both 4,5) 그 진료가 왼쪽이 아니다.
+ * visit = 그 진료의 차트 글 · 우리 메모. 왼쪽 진료의 'L MBB 4,5'는 왼쪽일 수 있어 아니라고 본다
+ */
+export function backOnly(memo: string, visit: string, words: SlotWords, tpl: PhraseTemplates): boolean {
+  const left = ownHits(visit, words, tpl).some((hit) => hit.value === 'side:lt' && !loneL(visit, hit))
+  return memo.split(/\n|,(?![ \t]*\d)|(?<=[ \t])및(?=[ \t])/).every((part) => {
+    const sides = ownHits(part, words, tpl).filter((hit) => hit.slot === '좌우')
+    const lone = sides.filter((hit) => loneL(part, hit))
+    if (!lone.length) return true
+    const level = BACK_PROC.test(part) || [...part.matchAll(/\d+/g)].some((hit) => Number(hit[0]) >= 1 && Number(hit[0]) <= 12 && !COUNTED.test(part.slice(hit.index + hit[0].length)))
+    return level && (sides.length > lone.length || !left)
+  })
 }
 
 /**

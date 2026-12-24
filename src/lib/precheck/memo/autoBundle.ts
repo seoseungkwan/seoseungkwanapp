@@ -3,7 +3,7 @@ import { badText, enough, share, type Draft, type FieldSet, type Reading } from 
 import { autoLearnId, blockKey, learnPath, ownerOf, setAt } from './autoFields'
 import { normMemo, type AutoEngine } from './autoMeasure'
 import { codeName, fillSample } from './autoTemplate'
-import { applyLearned, autoLearn, leftValues, lineSlots, overLearnLimit, slotWords, toPattern, type AutoRule, type SlotWords } from './learn'
+import { applyLearned, autoLearn, backOnly, leftValues, lineSlots, overLearnLimit, slotWords, toPattern, type AutoRule, type SlotWords } from './learn'
 import type { LearnRule, Phrases } from './types'
 
 // 묶음 한 문장(specs/memo-auto design.md 4-3절, REQ-10717). 순수 함수만 있다 [환자 자료 구역]
@@ -90,8 +90,8 @@ function sentenceOf(bundles: readonly Reading[], phrases: Phrases, engine: AutoE
     if (word) ends.set(word, (ends.get(word) ?? 0) + 1)
   }
   const [word, n] = [...ends].sort((a, b) => b[1] - a[1] || byKey(a[0], b[0]))[0] ?? ['', 0]
-  // 끝 낱말이 그 환자 값(양쪽 · 무릎)이면 모든 묶음에 그 값을 쓰게 된다(memo-learn-batch AC-19802.2)
-  const fits = !!word && share(n, packed.length, BUNDLE_RULES.ending) && !/[{}]/.test(word) && !badText([word], forbidden) && !leftValues(word, slotWords(phrases), phrases.TPL).length
+  // 끝 낱말이 그 환자 값(양쪽 · 무릎 · 'L4, 5'의 5)이면 모든 묶음에 그 값을 쓰게 된다(memo-learn-batch AC-19802.2)
+  const fits = !!word && share(n, packed.length, BUNDLE_RULES.ending) && !/[{}\d]/.test(word) && !badText([word], forbidden) && !leftValues(word, slotWords(phrases), phrases.TPL).length
   return fits ? `{좌우} {시술목록} ${word}` : '{좌우} {시술목록}'
 }
 
@@ -172,8 +172,8 @@ export function bundleDrafts(input: BundleInput): Draft[] {
     if (!kept.length || badText(kept, forbidden)) continue
     // 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남은 학습은 다른 쪽 · 다른 레벨 진료에 틀린 값을 쓴다(AC-10717.2)
     if (kept.some((rule) => frozen(rule.to, words) || frozen(rule.after, words))) continue
-    // 앱이 모르는 글로 적은 값(오른쪽 · 양쪽 · RT · L4.5 · 허리)도 같다. 비트 글 레벨이 허리(L4,5 · S1)면 홀로 선 L은 허리 표기다(memo-learn-batch AC-19802.1 · .3)
-    const back = /(?<![A-Za-z0-9])[LS][ \t]*\d/.test(rep.bit)
+    // 앱이 모르는 글로 적은 값(오른쪽 · 양쪽 · RT · L4.5 · 허리)도 같다. 허리 표기로 홀로 선 L은 아니다(memo-learn-batch AC-19802.1 · .3)
+    const back = backOnly(rep.bit, `${rep.visit.lines.join('\n')}\n${shown}`, words, base.TPL)
     if (kept.some((rule) => leftValues(rule.to, words, base.TPL, { from: rule.from, regions: rule.when.regions, back }).length)) continue
     // 칸이 아닌 숫자(K-L 등급 등)가 글자로 굳은 학습도 다른 진료에 틀린 값을 쓴다(AC-10717.2, 2026-12-10 독립 검토)
     if (kept.some(newNumber)) continue
