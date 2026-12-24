@@ -52,6 +52,18 @@ public interface IErpPort
     /// <summary>넣은 쪽지 스크립트를 지운다(쪽지 버림)</summary>
     void Drop();
 
+    /// <summary>폰으로 채우기(FillOptions.Steps)의 걸음. 브라우저 읽기 스레드에서 오므로 받는 쪽은 거기서 이 창을 부르지 않는다(spec phone-erp-uis AC-20006.2)</summary>
+    event Action<FillStep>? Stepped;
+
+    /// <summary>폰으로 채우기가 결과 없이 끊겼다(창 닫힘 · 화면 죽음). Stepped와 같은 스레드에서 온다</summary>
+    event Action? Lost;
+
+    /// <summary>폰으로 채우기에 멈추기를 부탁한다: 채우는 중이면 그날 저장까지 하고 멈춘다. 아무 스레드에서(읽기 스레드는 뺌)</summary>
+    void Halt();
+
+    /// <summary>ERP 창을 앞으로 부른다(사람이 로그인하게)</summary>
+    void ToFront();
+
     /// <summary>Target.getTargets의 탭 주소가 ERP로 시작하나. 창이 없으면 null</summary>
     bool? OnErp();
 

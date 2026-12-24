@@ -52,7 +52,8 @@ public sealed class PhoneHostAgentParts
     /// <summary>이 PC에 등록한 병원의 표(AC-19702.8). 등록이 없거나 못 읽으면 null.</summary>
     public Func<string?> Hospital { get; set; } = null!;
 
-    public Action<string?, string?> Log { get; set; } = null!;
+    /// <summary>명령 이름 · 오류 번호 기록. 의사랑 도우미는 기록하지 않는다(spec phone-erp-uis).</summary>
+    public Action<string?, string?> Log { get; set; } = (_, _) => { };
 }
 
 /// <summary>

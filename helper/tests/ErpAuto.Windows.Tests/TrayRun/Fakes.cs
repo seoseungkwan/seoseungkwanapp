@@ -105,8 +105,27 @@ internal sealed class FakeErp : IErpPort
     {
         LastWait = timeout;
         Order.Add("wait");
+        if (Waiting != null) return Waiting();
         return Reports.Count > 0 ? Reports.Dequeue() : null;
     }
+
+    // ---- 폰으로 채우기(spec phone-erp-uis) ----
+
+    public event Action<FillStep>? Stepped;
+    public event Action? Lost;
+    public int Halts;
+    public int Fronts;
+
+    /// <summary>보고를 기다릴 때마다(걸음 · 끊김을 넣는 자리). null = 아직 보고가 없음</summary>
+    public Func<ErpReport?>? Waiting;
+
+    public void Say(int i, int of, string day, string step) => Stepped?.Invoke(FillStep.Parse($"step:{i}:{of}:{day}:{step}") ?? throw new InvalidOperationException("걸음 모양"));
+
+    public void Cut() => Lost?.Invoke();
+
+    public void Halt() => System.Threading.Interlocked.Increment(ref Halts);
+
+    public void ToFront() => Fronts++;
 
     public void Drop()
     {

@@ -20,6 +20,7 @@ using Precheck.Core.Erp;
 using Precheck.Core.Quiet;
 using Precheck.Windows;
 using Precheck.Windows.Erp;
+using Precheck.Windows.PhoneHost;
 using Precheck.Windows.Quiet;
 using Precheck.Windows.Serve;
 
@@ -343,6 +344,8 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
     private ErpWindow? window;
     private TimeSpan skew = TimeSpan.Zero;
     private ErpReport? got;
+    /// <summary>지금 넣은 쪽지가 폰으로 채우기(FillOptions.Steps)다</summary>
+    private bool stepped;
 
     public ErpBrowserPort(string dataDir)
     {
@@ -370,7 +373,18 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
             lock (gate) got = r;
             signal.Set();
         };
+        window.Stepped += step => Stepped?.Invoke(step);
+        window.Lost += Cut;
         return true;
+    }
+
+    public event Action<FillStep>? Stepped;
+    public event Action? Lost;
+
+    private void Cut()
+    {
+        Lost?.Invoke();
+        signal.Set();
     }
 
     public string? Open(string jobJson, FillOptions options)
@@ -378,6 +392,7 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         if (!Ensure() || window == null) return ErpErrors.Open;
         lock (gate) got = null;
         signal.Reset();
+        stepped = options.Steps;
         return window.Open(jobJson, options);
     }
 
@@ -409,6 +424,10 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
         {
             if (signal.WaitOne(TimeSpan.FromSeconds(5))) break;
             window?.Tick();
+            // 사람이 창을 닫아 관이 끊기면 창에서는 아무 소식도 없다: 폰에는 바로 '결과 모름'으로
+            if (!stepped || IsOpen) continue;
+            Cut();
+            break;
         }
         lock (gate) return got;
     }
@@ -417,6 +436,11 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
     public void Drop()
     {
         if (window == null) return;
+        if (stepped)
+        {
+            window.Drop();
+            return;
+        }
         skew = ErpWindow.KeepJob + TimeSpan.FromMinutes(1);
         try
         {
@@ -427,6 +451,21 @@ internal sealed class ErpBrowserPort : IErpPort, IDisposable
             skew = TimeSpan.Zero;
         }
         if (window.HasJob) Close();
+    }
+
+    public void Halt()
+    {
+        try
+        {
+            window?.Halt();
+        }
+        catch (ObjectDisposedException) { } // 그새 창이 닫혔다: 멈출 것이 없다
+    }
+
+    public void ToFront()
+    {
+        window?.ToFront();
+        Raise();
     }
 
     public bool? OnErp()
@@ -539,6 +578,7 @@ public sealed class TrayRun : ITrayRun
             OnHello = () => update?.OnHello(),
             QuietLock = new DpapiProtector(UploadKeyStore.EntropyBytes),
             OpenQuiet = () => QuietBrowser.Start(BrowserFinder.ForThisPc().Find(), dir, DoorServer.Table, page: QuietBrowser.UisPagePath),
+            OpenPhone = (window, kind) => PhoneHostBrowser.Start(BrowserFinder.ForThisPc().Find(), kind, dir, DoorServer.Table, window, PhoneHostBrowser.UisPagePath),
         });
         update = new TrayUpdate(new TrayUpdateParts
         {
@@ -547,6 +587,8 @@ public sealed class TrayRun : ITrayRun
             Free = () => door.Free(TrayUpdate.QuietWeb) && !WindowInUse(idle),
             ErpOpen = () => erp.IsOpen,
             Hand = agent.HandUpdate,
+            Pause = door.Host.TryPause,
+            Resume = door.Host.Resume,
             Exit = Leave,
         });
         show = new EventWaitHandle(false, EventResetMode.AutoReset, TrayGate.ShowEvent);
@@ -569,6 +611,8 @@ public sealed class TrayRun : ITrayRun
         if (TrayUpdate.TakeErpMark(dir, DateTimeOffset.Now)) run.Post(e => e.ReopenErp(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1)));
         update.Start();
         door.Quiet.Start();
+        // 켜 둔 늘 연결이면 화면 없이 다시 켠다(spec phone-erp-uis AC-20002.2)
+        door.Host.Start();
         timer = new Timer(_ => run.Tick(), null, TimeSpan.FromSeconds(10), IdleGate.CheckEvery);
     }
 

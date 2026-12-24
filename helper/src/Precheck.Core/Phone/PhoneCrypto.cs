@@ -28,6 +28,10 @@ public static class PhonePrompt
     public const string PairTitle = "청구 도우미 · 폰 연결";
     public const string PairAsk = "폰에 보이는 숫자가 아래와 같으면 [연결]을 누르세요.";
     public const string PairNote = "연결하면, 이 PC의 청구 탭이 열려 있을 때 폰에서 [넣기]를 누른 메모를 이 PC가 비트에 넣습니다. 그때는 이 PC에서 다시 묻지 않습니다. 끊으려면 청구 탭의 [연결 끊기]를 누르세요.";
+
+    /// <summary>의사랑 도우미의 짝 창(spec phone-erp-uis AC-20001.3): 이 PC가 하게 될 일이 비트와 다르다.</summary>
+    public const string UisPairTitle = "의사랑 도우미 · 폰 연결";
+    public const string UisPairNote = "연결하면, 폰에서 [채우고 저장]을 누른 숫자를 이 PC가 ERP 마감일지에 채우고 저장합니다. 그때는 이 PC에서 다시 묻지 않습니다. 끊으려면 ERP 마감 탭의 [연결 끊기]를 누르세요.";
     public const string Connect = "연결";
     public const string Cancel = "취소";
 

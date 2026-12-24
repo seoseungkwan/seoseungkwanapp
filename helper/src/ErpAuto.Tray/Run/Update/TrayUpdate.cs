@@ -29,6 +29,10 @@ public sealed class TrayUpdateParts
     public Func<bool> ErpOpen { get; set; } = () => false;
     /// <summary>일꾼에게 넘기기(판 · 해시 · 서명 · zip). 받았으면 null, 아니면 까닭 번호</summary>
     public Func<string, string, string, byte[], string?> Hand { get; set; } = (_, _, _, _) => AutoErrors.Agent;
+    /// <summary>폰을 이어 주는 브라우저를 곱게 닫는다(spec phone-erp-uis AC-20002.6). 하던 일이 있거나 안 닫히면 거짓</summary>
+    public Func<bool> Pause { get; set; } = () => true;
+    /// <summary>못 넘겼다: 닫은 브라우저를 다시 켠다</summary>
+    public Action Resume { get; set; } = () => { };
     /// <summary>이 트레이를 끝낸다(일꾼이 기다렸다 바꾸고 다시 켠다)</summary>
     public Action Exit { get; set; } = () => { };
     /// <summary>회차 스레드가 집기를 기다리는 때. 넘으면 다음에</summary>
@@ -125,8 +129,21 @@ public sealed class TrayUpdate : IDisposable
                 }
                 engine.RunUpdate(() =>
                 {
-                    code = Hand(manifest, bytes);
-                    if (code == null) parts.Queue.Close();
+                    // 새 도우미가 같은 자리로 켜므로 폰을 이어 주는 브라우저가 먼저 끝나 있어야 한다
+                    if (!parts.Pause())
+                    {
+                        code = AutoErrors.Busy;
+                        return;
+                    }
+                    try
+                    {
+                        code = Hand(manifest, bytes);
+                        if (code == null) parts.Queue.Close();
+                    }
+                    finally
+                    {
+                        if (code != null) parts.Resume();
+                    }
                 });
             }
             finally { done.Set(); }
