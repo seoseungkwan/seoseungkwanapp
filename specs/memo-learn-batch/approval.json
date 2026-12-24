@@ -1,0 +1,17 @@
+{
+  "status": "approved",
+  "feature": "memo-learn-batch",
+  "approved_at": "2026-12-24T04:21:27Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "a7c098c567ff8a49da1318d3b23a7eaf790d45575890b3ca8d2ddec20c4ca2cb",
+  "scope": [
+    "src/lib/precheck/memo/autoBuild.test.ts",
+    "src/lib/precheck/memo/autoBuild.ts",
+    "src/lib/precheck/memo/autoBundle.test.ts",
+    "src/lib/precheck/memo/autoBundle.ts",
+    "src/lib/precheck/memo/examples.test.ts",
+    "src/lib/precheck/memo/examples.ts",
+    "src/lib/precheck/memo/learn.ts"
+  ]
+}
