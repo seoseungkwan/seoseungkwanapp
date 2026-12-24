@@ -189,9 +189,21 @@ function linkLeaves(db: DemoDb, member: Row | undefined, leaves: readonly Row[])
   db.insert('calendar_allday', days.map((leave) => ({ day: leave.day, type: 'off', staff_id: id, staff_name: name, part: leave.part, leave_id: leave.id })))
 }
 
+/** 휴가 묶음 고치기(replace_staff_leaves): 들어가지 못할 날이 있으면 아무것도 지우기 전에 막는다 */
+function replaceLeaves({ p_group: group, p_rows: given }: Row, db: DemoDb): Row[] {
+  if (group == null || !Array.isArray(given) || given.length === 0) throw new DemoError('22023', 'bad leave rows')
+  const list = given as Row[]
+  const slot = (row: Row) => `${row.staff_id}:${row.day}`
+  const taken = new Set(db.rows('staff_leaves').filter((row) => row.group_id !== group).map(slot))
+  if (list.some((row) => taken.has(slot(row))) || new Set(list.map(slot)).size !== list.length) throw new DemoError('23505', 'duplicate leave day')
+  db.remove('staff_leaves', (row) => row.group_id === group)
+  return db.insert('staff_leaves', list.map((row) => ({ ...row, group_id: group })))
+}
+
 const CHILDREN = ['staff_week_plans', 'staff_day_changes', 'staff_overtime', 'staff_leaves', 'staff_incentive_rules', 'staff_files']
 
 export const staffPack: DemoPack = {
+  rpc: { replace_staff_leaves: replaceLeaves },
   tables: (w) => ({
     get staff_members() {
       return people(w).map((person) => person.member)

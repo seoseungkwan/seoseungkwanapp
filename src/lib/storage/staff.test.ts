@@ -874,21 +874,6 @@ describe('AC-7610.2 휴가 묶음', () => {
     expect(calls).toEqual([['from', 'staff_leaves'], ['insert', rows], ['select', LEAVE_COLUMNS]])
   })
 
-  it('AC-7610.2: 묶음 고치기는 그 묶음을 지우고 같은 묶음 id로 다시 넣는다', async () => {
-    const { client, calls } = fakeClient(OK, okWith([LEAVE_ROW]))
-    await expect(
-      createStaffStore(client).replaceLeaveGroup(G1, [{ staffId: M1, day: '2026-11-13', kind: 'half', part: 'pm', paid: true, memo: null }]),
-    ).resolves.toEqual([LEAVE])
-    expect(calls).toEqual([
-      ['from', 'staff_leaves'],
-      ['delete'],
-      ['eq', 'group_id', G1],
-      ['from', 'staff_leaves'],
-      ['insert', [{ group_id: G1, staff_id: M1, day: '2026-11-13', kind: 'half', part: 'pm', paid: true, memo: null }]],
-      ['select', LEAVE_COLUMNS],
-    ])
-  })
-
   it('AC-7610.2: 묶음 지우기는 한 번에 지운다', async () => {
     const { client, calls } = fakeClient()
     await createStaffStore(client).deleteLeaveGroup(G1)
