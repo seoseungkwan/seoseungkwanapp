@@ -7,6 +7,7 @@ import { getGcalStatus, refreshGcalStatus, setGcalStatus, type SyncNowResult } f
 // 맞춤 돌기(spec google-link REQ-8525·REQ-8526, design.md 10-5): 한 PC에서는 잠금('ssk-gcal', ifAvailable)을 쥔 탭 하나만 돈다.
 // 켜자마자 받고, 1분마다 깨어 받아 오는 간격(pullMin)이 지났거나 실패 중이면 받기 + 보내기, 아니면 못 보낸 것만 보낸다.
 // 창이 다시 보이면 바로 받는다. 예약 탭에 들어오면 requestPull(이끄는 탭이 아니어도 한 번). 한 탭 안에서는 한 번에 하나씩 차례로
+// 이미 구글에 있는 예약을 고친 것은 늘 먼저 받고 보낸다(spec gcal-pull-first REQ-20801). 안 그러면 구글에서 방금 옮긴 시간을 옛 시간으로 덮는다
 
 export const TICK_MS = 60_000
 export const GCAL_LOCK = 'ssk-gcal'
@@ -19,7 +20,12 @@ export type VisibleDoc = {
 }
 export type LoopEnv = { locks?: LockLike | null; doc?: VisibleDoc | null }
 
-type Loop = { deps: GcalDeps; run(kind: 'pull' | 'push'): Promise<SyncNowResult> }
+type Loop = {
+  deps: GcalDeps
+  run(kind: 'pull' | 'push'): Promise<SyncNowResult>
+  /** 그 탭의 차례 줄에 넣는다(받기가 겹치지 않게) */
+  enqueue<T>(job: () => Promise<T>): Promise<T>
+}
 
 let active: Loop | null = null
 const pending = new Set<Promise<unknown>>()
@@ -46,6 +52,35 @@ function defaultEnv(): LoopEnv {
   }
 }
 
+/** 받고 보내기 한 번. 받지 못하면 보내지 않는다(보낼 것은 남는다) */
+export async function pullThenPush(deps: GcalDeps): Promise<SyncNowResult> {
+  const pulled = await pullOnce(deps)
+  if (!pulled.ok) return { ok: false, code: pulled.code }
+  const pushed = await pushWaiting(deps)
+  return pushed.ok ? { ok: true, changed: pulled.changed, sent: pushed.sent, at: pulled.at } : { ok: false, code: pushed.code }
+}
+
+/** 못 보낸 것 가운데 이미 구글에 있는 예약을 고친 것이 있나. 구글에 적지 않는 병원은 비우기만 하니 거짓 */
+async function editsWaiting(deps: GcalDeps): Promise<boolean> {
+  const link = await deps.store.loadLink()
+  if (!link || !link.calendarId || !link.linkedOn || !link.rules.send) return false
+  return (await deps.store.listWaitingAppts(link.linkedOn)).some((a) => a.gWait !== 'new')
+}
+
+/** 저장한 예약 하나: 고친 것이면 먼저 받고(새 예약은 받을 것이 없다), 지금 모습을 다시 읽어 보낸다. 받지 못하면 보내지 않고 남긴다 */
+async function sendSaved(deps: GcalDeps, appt: CalAppt): Promise<PushOutcome> {
+  if (appt.gWait !== 'new') {
+    const pulled = await pullOnce(deps)
+    if (!pulled.ok) return pulled.off ? { ok: true, did: 'none' } : { ok: false, code: pulled.code }
+  }
+  try {
+    const fresh = appt.gEventId === null ? appt : (await deps.store.findAppts([appt.gEventId]))[0]
+    return fresh ? await pushAppt(deps, fresh) : { ok: true, did: 'none' } // 없으면 구글에서 지워 웹앱도 지운 것
+  } catch {
+    return { ok: false, code: null }
+  }
+}
+
 /** 이은 병원에서 맞춤을 돌린다(GcalSync가 부름). 돌려준 함수로 멈춘다 — 잠금을 놓고 타이머·듣기를 거둔다 */
 export function startGcalLoop(deps: GcalDeps, env: LoopEnv = defaultEnv()): () => void {
   const locks = env.locks ?? null
@@ -61,14 +96,9 @@ export function startGcalLoop(deps: GcalDeps, env: LoopEnv = defaultEnv()): () =
     setGcalStatus({ running: true })
     let result: SyncNowResult
     try {
-      if (kind === 'pull') {
-        const pulled = await pullOnce(deps)
+      if (kind === 'pull' || (await editsWaiting(deps))) {
+        result = await pullThenPush(deps)
         lastPull = Date.now()
-        if (!pulled.ok) result = { ok: false, code: pulled.code }
-        else {
-          const pushed = await pushWaiting(deps)
-          result = pushed.ok ? { ok: true, changed: pulled.changed, sent: pushed.sent, at: pulled.at } : { ok: false, code: pushed.code }
-        }
       } else {
         const pushed = await pushWaiting(deps)
         result = pushed.ok ? { ok: true, changed: 0, sent: pushed.sent, at: deps.now().toISOString() } : { ok: false, code: pushed.code }
@@ -82,11 +112,12 @@ export function startGcalLoop(deps: GcalDeps, env: LoopEnv = defaultEnv()): () =
     return result
   }
 
-  const run = (kind: 'pull' | 'push'): Promise<SyncNowResult> => {
-    const next = queue.then(() => once(kind))
+  const enqueue = <T>(job: () => Promise<T>): Promise<T> => {
+    const next = queue.then(job)
     queue = next.catch(() => undefined)
     return track(next)
   }
+  const run = (kind: 'pull' | 'push'): Promise<SyncNowResult> => enqueue(() => once(kind))
 
   const lead = () => {
     if (stopped || leader || acquiring) return
@@ -136,7 +167,7 @@ export function startGcalLoop(deps: GcalDeps, env: LoopEnv = defaultEnv()): () =
     if (!stopped && leader && doc?.visibilityState === 'visible') void run('pull')
   }
 
-  const loop: Loop = { deps, run }
+  const loop: Loop = { deps, run, enqueue }
   active = loop
   const timer = setInterval(tick, TICK_MS)
   doc?.addEventListener('visibilitychange', onVisible)
@@ -169,11 +200,11 @@ export async function syncNow(): Promise<SyncNowResult> {
   return active ? active.run('pull') : { ok: false, code: null }
 }
 
-/** 저장한 예약 하나를 바로 보낸다(pushAppt + 상태 다시 읽기). 맞춤이 돌고 있지 않으면 보내지 않는다 */
+/** 저장한 예약 하나를 바로 보낸다(고친 것은 먼저 받고 + 상태 다시 읽기). 맞춤이 돌고 있지 않으면 보내지 않는다 */
 export async function sendAppt(appt: CalAppt): Promise<PushOutcome> {
   const loop = active
   if (!loop) return { ok: false, code: null }
-  const out = await track(pushAppt(loop.deps, appt))
+  const out = await loop.enqueue(() => sendSaved(loop.deps, appt))
   await track(refreshGcalStatus(loop.deps).catch(() => getGcalStatus()))
   return out
 }

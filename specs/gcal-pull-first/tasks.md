@@ -14,7 +14,7 @@
 ## TASK-2: 고친 것은 먼저 받고 보내기
 - Step: Phase 2
 - REQ: REQ-20801
-- AC: AC-20801.1, AC-20801.2, AC-20801.3, AC-20801.4, AC-20801.5, AC-20801.6, AC-20801.7
-- Files: src/lib/gcal/loop.ts, src/lib/gcal/loop.test.ts, src/components/gcalSettings/GcalSettingsScreen.tsx, src/components/gcalSettings/GcalSettingsScreen.test.tsx
-- Tests: src/lib/gcal/loop.test.ts, src/components/gcalSettings/GcalSettingsScreen.test.tsx
+- AC: AC-20801.1, AC-20801.2, AC-20801.3, AC-20801.4, AC-20801.5, AC-20801.6, AC-20801.7, AC-20801.8
+- Files: src/lib/gcal/loop.ts, src/lib/gcal/loop.test.ts, src/lib/gcal/push.ts, src/lib/gcal/push.test.ts, src/components/gcalSettings/GcalSettingsScreen.tsx, src/components/gcalSettings/GcalSettingsScreen.test.tsx
+- Tests: src/lib/gcal/loop.test.ts, src/lib/gcal/push.test.ts, src/components/gcalSettings/GcalSettingsScreen.test.tsx
 - TDD: required

@@ -42,7 +42,7 @@ const { rpc, CLIENT, gcal, profileStore, calendarStore, gcalCall, loop, pullOnce
     profileStore: { loadClinicProfile: vi.fn() },
     calendarStore: { loadCalendarSettings: vi.fn() },
     gcalCall: vi.fn(),
-    loop: { syncNow: vi.fn(), activeGcalDeps: vi.fn(() => null) },
+    loop: { syncNow: vi.fn(), activeGcalDeps: vi.fn(() => null), pullThenPush: vi.fn(async (_deps?: unknown) => ({ ok: true, changed: 0, sent: 0, at: '' })) },
     pullOnce: vi.fn(),
     pushWaiting: vi.fn(async (_deps?: unknown) => ({ ok: true, sent: 0 })),
     makeGcalDeps: vi.fn((_args: Record<string, unknown>) => DEPS),
@@ -113,7 +113,7 @@ const shownPart = async () => screen.findByTestId(/^(connect|colors|import|rules
 
 beforeEach(() => {
   replaceState = vi.spyOn(window.history, 'replaceState')
-  for (const fn of [...Object.values(parts), ...Object.values(gcal), gcalCall, pullOnce, pushWaiting, makeGcalDeps, colorsDeps, loop.syncNow, rpc]) fn.mockClear()
+  for (const fn of [...Object.values(parts), ...Object.values(gcal), gcalCall, pullOnce, pushWaiting, makeGcalDeps, colorsDeps, loop.syncNow, loop.pullThenPush, rpc]) fn.mockClear()
   gcal.loadGcalView.mockReset().mockResolvedValue(null)
   gcal.loadGcalState.mockReset().mockResolvedValue(STATE)
   gcal.loadGcalLink.mockReset().mockResolvedValue({ ...FIRST, secret: STORED_SECRET })
@@ -382,7 +382,7 @@ describe('AC-8540.4 칸마다 잇는 것', () => {
     expect(flowNow()).toBe('① 잇기')
   })
 
-  it('AC-8540.4: 시행자·종류 저장 묶음은 colorsDeps(client, 바뀐 색 보내기 = pushWaiting(맞춤 deps))다', async () => {
+  it('AC-8540.4·AC-20801.6: 시행자·종류 저장 묶음은 colorsDeps(client, 바뀐 색 보내기 = 먼저 받고 보내는 pullThenPush(맞춤 deps))다', async () => {
     gcal.loadGcalView.mockResolvedValue(LINKED)
     renderScreen('colors')
     await screen.findByTestId('colors')
@@ -390,7 +390,8 @@ describe('AC-8540.4 칸마다 잇는 것', () => {
     const [client, push] = colorsDeps.mock.calls.at(-1)!
     expect(client).toBe(CLIENT)
     await push()
-    expect(pushWaiting).toHaveBeenCalledWith(DEPS)
+    expect(loop.pullThenPush).toHaveBeenCalledWith(DEPS)
+    expect(pushWaiting).not.toHaveBeenCalled()
   })
 })
 

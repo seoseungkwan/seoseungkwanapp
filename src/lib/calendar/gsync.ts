@@ -1,7 +1,7 @@
 import { compareYmd } from '@/lib/analytics/dates'
 import { apptPaint, settingColor } from './gpaint'
 import { colorFromId } from './gshapes'
-import type { GAppt, GApptPatch, GDecision, GEvent, GHow, PaintCtx, SyncCtx, TargetAppt } from './gshapes'
+import type { GAppt, GApptPatch, GDecision, GEvent, GHow, GWait, PaintCtx, SyncCtx, TargetAppt } from './gshapes'
 import { eventTimes, formatGoogleTitle, parseGoogleEvent, stripArrival } from './gtitle'
 
 // 구글 → 웹앱 받기 판단(spec google-link design.md 12-1·REQ-8523)과 색 바꿈 대상(AC-8521.3). 순수 함수다.
@@ -11,6 +11,8 @@ import { eventTimes, formatGoogleTitle, parseGoogleEvent, stripArrival } from '.
 const MAX_LEN = 240
 const NOTE_MAX = 100
 const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000 // 한국은 일광 절약 시간이 없다
+// 구글에 색만 보내는 일: 웹앱에서 고친 칸이 없으니 제목·시간은 구글 것이 맞다(gcal-pull-first AC-20802.4)
+const COLOR_ONLY: readonly (GWait | null)[] = ['cancel', 'uncancel', 'color']
 const UNREAD_NOTE = '구글 제목을 알아보지 못해 이름·종류·시행자는 그대로 뒀어요'
 const ISO = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$/
 
@@ -40,7 +42,7 @@ const sameHow = (a: GHow | null, b: GHow | null) =>
 
 /**
  * 구글 일정 하나를 받았을 때 할 일. mapped = 같은 g_event_id 예약(없으면 null).
- * 이은 날 전 → 없음 · 짝 있음: 늦지 않으면 건너뜀 → 지움(규칙대로 취소·지우기) → 웹앱이 나중이면 덮인 줄만 → 구글을 따름
+ * 이은 날 전 → 없음 · 짝 있음: 늦지 않으면 건너뜀 → 지움(규칙대로 취소·지우기) → 웹앱이 나중이면 웹앱이 고친 칸만 웹앱(REQ-20802) → 구글을 따름
  * · 짝 없음: 알아보면 넣기, 못 알아보면 고쳐야 할 것('가져오지 않기'는 제목이 바뀔 때만 다시) · 하루 종일은 이은 날부터의 날마다
  */
 export function decideEvent(ev: GEvent, mapped: GAppt | null, ctx: SyncCtx): GDecision {
@@ -96,18 +98,18 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
     return { do: 'update', wins: 'google', patch }
   }
 
-  // 양쪽 고침: 웹앱이 나중이면 덮인 줄만 남기고 보내기는 그대로(구글에 적지 않는 병원은 늘 구글이 이김, gcal-send AC-14303.1)
-  if (ctx.send !== false && mapped.gWait !== null && waitAt !== null && upd !== null && waitAt > upd) {
-    return { do: 'update', wins: 'web', patch: { gNote: `구글에서 ${koreaHm(upd)}에 고친 내용을 웹앱 내용으로 덮었어요`, gUpdated: ev.updated } }
-  }
+  // 양쪽 고침: 웹앱이 나중이면 웹앱이 이기고 보내기는 그대로(구글에 적지 않는 병원은 늘 구글이 이김, gcal-send AC-14303.1).
+  // 그때도 웹앱이 손대지 않은 것은 구글을 따른다(gcal-pull-first REQ-20802): 색만 보내는 일이면 제목·시간·길이, 'edit'면 날짜·시작
+  const webWins = ctx.send !== false && mapped.gWait !== null && waitAt !== null && upd !== null && waitAt > upd
+  const takeAll = !webWins || COLOR_ONLY.includes(mapped.gWait)
+  const takeTime = takeAll || mapped.gWait === 'edit'
 
-  // 구글 이김
   const patch: GApptPatch = {}
   const set = <K extends keyof GApptPatch>(key: K, value: GApptPatch[K]) => {
     if ((mapped as GApptPatch)[key] !== value) patch[key] = value
   }
   const notes: string[] = []
-  if (mapped.gWait !== null) {
+  if (!webWins && mapped.gWait !== null) {
     patch.gWait = null
     if (webNote) notes.push(webNote)
   }
@@ -117,7 +119,7 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
   const newTitle = ev.summary !== mapped.gTitle
   // 구글에 적지 않는 병원(send 거짓)에서 웹앱이 칸을 고친 줄은 제목이 그대로여도 다시 알아봐 구글 제목대로 되돌린다(gcal-send AC-14303.1)
   const webEdited = ctx.send === false && !mapped.gKeepTitle && stripArrival(ev.summary) !== formatGoogleTitle(mapped, ctx.look, ctx.kinds, ctx.staff)
-  if (newTitle || webEdited) {
+  if (takeAll && (newTitle || webEdited)) {
     const parsed = parseGoogleEvent(ev, ctx)
     if (parsed.type === 'appt') {
       const a = parsed.appt
@@ -141,14 +143,14 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
 
   // 시간: 날짜·시작이 바뀌면 웹앱에서 옮긴 것처럼(처음 자리는 DB 트리거), 길이는 4시간까지만
   const t = eventTimes(ev)
-  let movedTime = false
-  let backToOrig = false // 받은 날·시작이 그 줄의 처음 자리(orig_day·orig_start)와 같음 = 원래 자리로 되돌림
-  if (t) {
-    movedTime = t.day !== mapped.day || t.start !== mapped.start
-    backToOrig = t.day === mapped.origDay && t.start === mapped.origStart
+  const movedTime = t !== null && (t.day !== mapped.day || t.start !== mapped.start)
+  const newLen = t !== null && t.len <= MAX_LEN && t.len !== mapped.len
+  // 받은 날·시작이 그 줄의 처음 자리(orig_day·orig_start)와 같음 = 원래 자리로 되돌림
+  const backToOrig = t !== null && t.day === mapped.origDay && t.start === mapped.origStart
+  if (t && takeTime) {
     set('day', t.day)
     set('start', t.start)
-    if (t.len <= MAX_LEN) set('len', t.len)
+    if (takeAll && newLen) set('len', t.len)
     if (how) how = { ...how, gStart: t.gStart, gEnd: t.gEnd }
   }
   if (how && !sameHow(how, mapped.gHow)) patch.gHow = how
@@ -158,6 +160,18 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
   const color = colorFromId(ev.colorId)
   const isCancel = color !== null && color === ctx.look.cancel
   const isChange = !isCancel && color !== null && color === ctx.look.change
+
+  // 웹앱이 이김: 색·취소 상태·보낼 것은 웹앱 것. 받아들인 것이 없거나 구글 고침을 버렸으면 덮인 줄을 남긴다(AC-20802.2)
+  if (webWins) {
+    if (takeTime && movedTime) set('gMoved', !backToOrig)
+    const took = (takeTime && movedTime) || (takeAll && (newLen || newTitle))
+    const lost = (!takeAll && (newTitle || newLen)) || (isCancel && mapped.status !== 'cancel' && mapped.gWait !== 'uncancel')
+    if (!took || lost) notes.push(`구글에서 ${koreaHm(upd)}에 고친 내용을 웹앱 내용으로 덮었어요`)
+    if (notes.length) patch.gNote = clip(notes.join(' · '), NOTE_MAX)
+    patch.gUpdated = ev.updated
+    return { do: 'update', wins: 'web', patch }
+  }
+
   set('status', isCancel ? 'cancel' : mapped.status === 'cancel' ? 'auto' : mapped.status)
   if (mapped.gGone) patch.gGone = false
   // 구글에 적지 않는 병원(send 거짓)은 구글 색이 변경 색이 되지 않으니, 옮긴 자리(처음 자리가 아님) 그대로면 '변경'을 남긴다(gcal-send AC-14303.3)

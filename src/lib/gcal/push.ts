@@ -12,7 +12,8 @@ import { GcalCallError, readEvent, type GcalErrorCode } from './client'
 import { localStamp, maskText, type GcalDeps, type GcalParts } from './deps'
 
 // 웹앱 → 구글 보내기(spec google-link REQ-8526, design.md 12-2). 저장이 g_wait(·g_wait_at)를 적은 뒤 보낸다.
-// 보낸 뒤 g_wait는 보낼 때 읽은 g_wait_at 글자가 그대로일 때만 비운다(그 사이 또 고쳤으면 남겨 다음에 또 보낸다).
+// 보낸 뒤 g_wait는 보낼 때 읽은 g_wait_at 글자가 그대로일 때만 비운다(그 사이 또 고쳤으면 남겨 다음에 또 보낸다). 그때도 우리가 쓴 구글 '고친 때'는
+// 적어 둔다: 안 적으면 다음 받기가 우리가 쓴 것을 '구글이 나중에 고침'으로 보고 두 번째 고침을 되돌린다(gcal-pull-first AC-20801.8)
 // 이은 날 0시 전 예약·지움 줄·off 날은 구글에 보내지 않고 버린다(AC-8526.7). 도착은 맞춤 방법이 'title'일 때만 제목 앞 글로
 // 맞춤 방법 send가 거짓(구글에서 받아 오기만, gcal-send REQ-14302)이면 모든 것을 같은 길로 버린다: 구글을 부르지 않고 보낼 것만 비운다.
 // 구글 쓰기(put·off·remove·dropDay)는 모두 여기 Sender를 지나고 연결은 보낼 때마다 다시 읽으므로, 다른 PC에서 꺼도 다음 보내기부터 멈춘다
@@ -102,11 +103,9 @@ class Sender {
       reply = await this.put(id, await this.fullFields(appt))
     }
     const ev = readEvent(reply.event)
-    const done = await store.markApptSent(
-      appt.id,
-      ev ? { gUpdated: ev.updated, gTitle: maskText(ev.summary, TITLE_MAX), gGone: false } : { gGone: false },
-      appt.gWaitAt as string,
-    )
+    const wrote = ev ? { gUpdated: ev.updated, gTitle: maskText(ev.summary, TITLE_MAX) } : null
+    const done = await store.markApptSent(appt.id, { ...wrote, gGone: false }, appt.gWaitAt as string)
+    if (!done && wrote) await store.updateAppt(appt.id, wrote).catch(() => undefined) // 그새 지운 예약이면 던진다 — 할 일 없음
     return { ok: true, did: done ? 'sent' : 'again' }
   }
 

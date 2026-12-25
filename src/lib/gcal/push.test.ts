@@ -95,7 +95,7 @@ describe('AC-8526.1·AC-8526.2 저장하면 바로 put, 되면 g_wait 비움', (
     expect(app.store.live()).toHaveLength(1)
   })
 
-  it('AC-8526.2: 보낸 뒤 g_wait는 보낼 때 읽은 g_wait_at(저장소 글자 그대로)이 그대로일 때만 비운다 — 그 사이 또 고쳤으면 남겨 다음에 또 보낸다', async () => {
+  it('AC-8526.2: 보낸 뒤 g_wait는 보낼 때 읽은 g_wait_at(저장소 글자 그대로)이 그대로일 때만 비운다 — 그 사이 또 고쳤으면 남겨 다음에 또 보낸다(AC-20801.8)', async () => {
     const { app, mem, deps, call } = rig()
     const appt = mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait: 'new', gFrom: 'web' })
     const editing: GcalDeps = {
@@ -110,6 +110,10 @@ describe('AC-8526.1·AC-8526.2 저장하면 바로 put, 되면 g_wait 비움', (
     const sent = mem.calls.find((c) => c.fn === 'markApptSent')
     expect(sent?.args[2]).toBe(appt.gWaitAt)
     expect(find(mem, appt.id)).toMatchObject({ gWait: 'edit', memo: '그 사이 고침' })
+    // gcal-pull-first AC-20801.8: 우리가 쓴 구글 '고친 때'·제목은 적어 두고(다음 받기가 구글 고침으로 보지 않게) 고친 때(g_wait_at)는 그대로
+    const again = find(mem, appt.id)
+    expect(again).toMatchObject({ gUpdated: app.store.event(NEW_ID)?.updated, gTitle: '1234 홍길동 도수 30분 (호)' })
+    expect(again.gWaitAt).not.toBe(appt.gWaitAt)
     await pushWaiting(deps)
     expect(app.store.event(NEW_ID)?.description).toBe('그 사이 고침')
     expect(find(mem, appt.id).gWait).toBeNull()

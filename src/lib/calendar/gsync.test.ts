@@ -517,3 +517,63 @@ describe('AC-14303.1 꺼짐: 웹앱에서 고친 칸도 구글 제목대로 되�
     expect(patchOf({ status: 'cancel' })).toMatchObject({ status: 'auto', start: 660 })
   })
 })
+
+// 웹앱 고침 05:20(한국 14:20) > 구글 고침 05:10(14:10): 웹앱이 나중이어도 웹앱이 손대지 않은 것은 구글을 따른다(spec gcal-pull-first REQ-20802)
+describe('REQ-20802 양쪽이 고쳤고 웹앱이 나중 — 웹앱이 손대지 않은 것은 구글을 따른다', () => {
+  const WEB_AT = '2026-11-26T05:20:00.123456+00:00'
+  const LOST = '구글에서 14:10에 고친 내용을 웹앱 내용으로 덮었어요'
+  const MOVED: Partial<GEvent> = { start: '2026-11-26T14:00', end: '2026-11-26T14:30' }
+  const OTHER = '1234 홍길동 자보도수 30분 (원)'
+  const row = (gWait: GAppt['gWait'], over: Partial<GAppt> = {}) => mapped({ gWait, gWaitAt: WEB_AT, memo: '새 메모', ...over })
+  const decided = (event: Partial<GEvent>, appt: GAppt, ctx: SyncCtx = CTX) => decideEvent(ev(event), appt, ctx)
+
+  it("AC-20802.1·AC-20802.2: 'edit'이면 날짜·시작은 구글을 따르고 '변경'을 붙인다 — 메모·보낼 것 그대로, 덮인 줄 없음", () => {
+    expect(decided(MOVED, row('edit'))).toEqual({ do: 'update', wins: 'web', patch: { start: 840, gMoved: true, gUpdated: T('05:10') } })
+    expect(decided({ start: '2026-11-28T14:00', end: '2026-11-28T14:30' }, row('edit'))).toEqual({
+      do: 'update',
+      wins: 'web',
+      patch: { day: '2026-11-28', start: 840, gMoved: true, gUpdated: T('05:10') },
+    })
+  })
+
+  it("AC-20802.1: 구글에서 처음 자리로 되돌렸으면 '변경'이 풀린다", () => {
+    const away = row('edit', { start: 660, origDay: '2026-11-26', origStart: 600, gMoved: true })
+    expect(patchOf(decided({}, away))).toEqual({ start: 600, gMoved: false, gUpdated: T('05:10') })
+  })
+
+  it('AC-20802.1·AC-20802.2: 웹앱에서 고친 길이는 그대로 두고 옮긴 시간만 받는다(길이가 다르면 덮인 줄을 남긴다)', () => {
+    const patch = patchOf(decided(MOVED, row('edit', { len: 50 })))
+    expect(patch).toEqual({ start: 840, gMoved: true, gNote: LOST, gUpdated: T('05:10') })
+  })
+
+  it('AC-20802.2: 제목도 바뀌었거나 구글에서 취소 색이 됐으면 옮긴 시간은 받고 덮인 줄을 남긴다', () => {
+    expect(patchOf(decided({ ...MOVED, summary: OTHER }, row('edit')))).toEqual({ start: 840, gMoved: true, gNote: LOST, gUpdated: T('05:10') })
+    expect(patchOf(decided({ ...MOVED, colorId: ID.tomato }, row('edit')))).toEqual({ start: 840, gMoved: true, gNote: LOST, gUpdated: T('05:10') })
+  })
+
+  it("AC-20802.3: 웹앱에서 날짜·시작을 옮겼거나('move') 새 예약('new')이면 전처럼 웹앱이 모두 이기고 덮인 줄", () => {
+    for (const wait of ['move', 'new'] as const)
+      expect(decided(MOVED, row(wait, { start: 900 }))).toEqual({ do: 'update', wins: 'web', patch: { gNote: LOST, gUpdated: T('05:10') } })
+  })
+
+  it('AC-20802.4: 취소·되돌리기·색만 보내는 줄은 제목·날짜·시작·길이를 모두 구글에서 받고, 취소 상태·보낼 것은 그대로, 덮인 줄 없음', () => {
+    const event = { start: '2026-11-26T14:00', end: '2026-11-26T14:45', summary: OTHER }
+    for (const [wait, status] of [['cancel', 'cancel'], ['uncancel', 'auto'], ['color', 'auto']] as const) {
+      const d = decided(event, row(wait, { status, memo: '' }))
+      expect(d).toMatchObject({ do: 'update', wins: 'web' })
+      const patch = patchOf(d)
+      expect(patch).toMatchObject({ start: 840, len: 45, gMoved: true, kindId: 'jabo', staffId: 'won', gTitle: OTHER, gUpdated: T('05:10') })
+      for (const key of ['status', 'gWait', 'gNote', 'gColor', 'colorFrom']) expect(patch).not.toHaveProperty(key)
+    }
+  })
+
+  it('AC-20802.4: 색만 보내는 줄에서 받을 것이 없으면 전처럼 덮인 줄만(구글 색을 덮음)', () => {
+    expect(patchOf(decided({ colorId: ID.tangerine }, row('color')))).toEqual({ gNote: LOST, gUpdated: T('05:10') })
+  })
+
+  it("AC-20802.5: 구글이 나중이거나 '구글에도 적기'가 꺼져 있으면 전처럼 구글이 이긴다", () => {
+    const later = decided({ ...MOVED, updated: T('05:30') }, row('edit'))
+    expect(later).toMatchObject({ do: 'update', wins: 'google', patch: { start: 840, gMoved: true, gWait: 'color', gNote: '웹앱에서 14:20에 고친 내용을 구글 내용으로 덮었어요' } })
+    expect(decided(MOVED, row('edit'), { ...CTX, send: false })).toMatchObject({ do: 'update', wins: 'google', patch: { start: 840, gWait: null } })
+  })
+})
