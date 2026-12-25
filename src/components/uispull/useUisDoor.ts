@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { openUisDoor, uisPairOf, type UisDoor, type UisDoorState } from '@/lib/bridge/uisDoor'
 import { queryLoopback } from '@/lib/helperLink/loopback'
+import { keepUisNoted } from '@/lib/storage/helperSeen'
 import type { UisState } from '@/types/uisDoor'
 
 // 의사랑 도우미에 붙는 단 하나의 갈고리(spec uis-helper AC-18107.1 · .4 · .5). 앱 틀의 UisPullProvider 한 곳만 부른다.
@@ -77,10 +78,14 @@ export function useUisDoor({ on, hospitalId }: { on: boolean; hospitalId: string
     }
   }, [door, state, reads])
 
+  // 관리자 › 가입 승인의 '도우미' 칸이 읽을 판(spec uis-helper-status AC-20502.1). 짝까지 맞은 뒤(ready)에만 적는다
+  const version = state === 'ready' ? (door?.version() ?? null) : null
+  useEffect(() => (version === null ? undefined : keepUisNoted(version)), [door, version])
+
   return {
     state: on && hospitalId !== null ? state : 'off',
     door,
-    version: state === 'ready' ? (door?.version() ?? null) : null,
+    version,
     status,
     canAsk: on && prompt && asked === 0,
     connect: useCallback(() => setAsked((n) => n + 1), []),

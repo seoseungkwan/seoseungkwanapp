@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SEEN_WAIT_MS } from '@/lib/autoUpload/helperSeen'
-import { noteHelperSeen, noteQuietHelper } from './helperSeen'
+import { keepUisNoted, noteHelperSeen, noteQuietHelper } from './helperSeen'
 
 // 도우미 판 적기 (specs/helper-status REQ-18402). 실제 Supabase에 붙지 않는다
 const { rpc, supabaseBrowser } = vi.hoisted(() => {
@@ -56,5 +56,36 @@ describe('도우미 판 적기', () => {
     expect(done).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(done).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('의사랑 도우미 판 적기 (specs/uis-helper-status REQ-20502)', () => {
+  const HOUR = 3_600_000
+
+  it('AC-20502.1: 바로 한 번, 이어져 있는 동안 한 시간마다 판만 보내고, 멈추면 더 보내지 않는다', async () => {
+    vi.useFakeTimers()
+    const stop = keepUisNoted('1.2.0')
+    expect(rpc.mock.calls).toEqual([['note_uis_helper_seen', { p_version: '1.2.0' }]])
+    await vi.advanceTimersByTimeAsync(HOUR - 1)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(rpc).toHaveBeenCalledTimes(4)
+    stop()
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    expect(rpc).toHaveBeenCalledTimes(4)
+  })
+
+  it('AC-20502.3: 거절 · 끊김 · 던짐이어도 던지지 않고 다음 때에 다시 적는다', async () => {
+    vi.useFakeTimers()
+    rpc
+      .mockResolvedValueOnce({ data: null, error: { code: '42501' } })
+      .mockRejectedValueOnce(new Error('끊김'))
+      .mockImplementationOnce(() => { throw new Error('클라이언트 없음') })
+    const stop = keepUisNoted('1.2.0')
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    expect(rpc).toHaveBeenCalledTimes(4)
+    stop()
   })
 })

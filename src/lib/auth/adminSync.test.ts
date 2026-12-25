@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SEEN_WAIT_MS } from '@/lib/autoUpload/helperSeen'
-import { AdminSyncError, listHelperSeen, listUploadStatus, readCompareFirstMonth, setUploadMonths } from './adminSync'
+import { AdminSyncError, listHelperSeen, listUisHelperSeen, listUploadStatus, readCompareFirstMonth, setUploadMonths } from './adminSync'
 
 // 저절로 올리기 — 관리자 쪽 브라우저 함수(spec admin-view REQ-8020 AC-8020.3, design.md '저절로 올리기 — 셈 · 글 · 브라우저 함수').
 // 본보기 lib/auth/admin.ts·adminView.ts. 실제 Supabase에 붙지 않는다. 어느 rpc에 어떤 값이 몇 번 나가는지와 답을 바꾼 모양만 본다.
@@ -191,5 +191,26 @@ describe('실패: Supabase 글 없이 AdminSyncError · 다시 부르지 않음'
   it('AC-8020.3: setUploadMonths 실패 글은 E-AUTO-MONTHS의 무엇이(채울 기간을 바꾸지 못했어요)다', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: RAW } })
     expect((await caught(() => setUploadMonths(H1, 5))).message).toBe('채울 기간을 바꾸지 못했어요')
+  })
+})
+
+describe('listUisHelperSeen(): rpc admin_uis_helper_seen_list → Map<병원 id, HelperSeen> (specs/uis-helper-status)', () => {
+  const ROW = { hospital_id: H1, version: '1.2.0', seen_at: '2026-12-25T01:58:00+00:00' }
+
+  it('AC-20503.1: admin_uis_helper_seen_list를 인자 없이 한 번만 부르고 병원 id마다 판과 때를 준다. 없으면 빈 Map', async () => {
+    rpc.mockResolvedValue({ data: [ROW], error: null })
+    expect([...(await listUisHelperSeen())]).toEqual([[H1, { version: '1.2.0', seenAt: ROW.seen_at }]])
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('admin_uis_helper_seen_list')
+    rpc.mockResolvedValue({ data: [], error: null })
+    expect((await listUisHelperSeen()).size).toBe(0)
+  })
+
+  it('AC-20503.1: 줄 하나라도 모양이 틀리거나 부르기가 실패하면 실패다', async () => {
+    for (const data of [{ hospital_id: H1 }, [ROW, ROW], [{ ...ROW, version: '1.2' }], [{ ...ROW, seen_at: '언젠가' }]]) {
+      rpc.mockResolvedValue({ data, error: null })
+      await caught(listUisHelperSeen)
+    }
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: RAW } })
+    await caught(listUisHelperSeen)
   })
 })

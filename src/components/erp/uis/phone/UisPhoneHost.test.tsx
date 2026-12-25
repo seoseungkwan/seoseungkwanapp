@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   pcs: vi.fn(),
   place: vi.fn(),
   emr: vi.fn(),
+  rpc: vi.fn(),
   ticks: [] as { fn: (() => void) | null }[],
   opened: [] as unknown[],
   sealed: [] as Record<string, unknown>[],
@@ -30,6 +31,7 @@ vi.mock('@/lib/bridge/uisDoor', () => ({ openUisDoor: mocks.openUisDoor, uisPair
 vi.mock('@/lib/helperLink/loopback', () => ({ queryLoopback: mocks.loopback, canAskLoopback: () => true }))
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
+    rpc: mocks.rpc,
     auth: {
       signInWithOAuth: mocks.signIn,
       signOut: mocks.signOut,
@@ -138,6 +140,7 @@ beforeEach(() => {
   mocks.pcs.mockReset().mockResolvedValue([{ role: 'pc', stage: 'on', link: LINK, key: {}, label: 'Android 폰', pairedAt: '2026-12-24T00:30:00.000Z', read: 0 }])
   mocks.place.mockReset().mockResolvedValue({ hospital: '샘플정형외과의원', settings: null })
   mocks.emr.mockReset().mockResolvedValue('uisarang')
+  mocks.rpc.mockReset().mockResolvedValue({ data: null, error: null })
   mocks.ticks.length = mocks.opened.length = mocks.sealed.length = 0
 })
 afterEach(() => {
@@ -251,6 +254,48 @@ describe('AC-20002.1 · AC-20002.3 붙기와 병원 확인', () => {
     await phoneSays({ k: 'erp' })
     expect(asked().filter((cmd) => cmd === 'uis.phone.state')).toHaveLength(before)
     expect(said.at(-1)?.say.code).toBe('E-UIS-OTHER-CLINIC')
+  })
+})
+
+describe('REQ-20502 이어진 도우미의 판 적기 (specs/uis-helper-status)', () => {
+  const NOTE = ['note_uis_helper_seen', { p_version: '1.2.0' }]
+
+  it('AC-20502.2: 로그인한 병원과 짝이 맞으면 판을 한 번 적고, 이어져 있는 동안 한 시간마다 다시 적는다', async () => {
+    await open()
+    expect(mocks.rpc.mock.calls).toEqual([NOTE])
+    await settle(3_600_000)
+    expect(mocks.rpc.mock.calls).toEqual([NOTE, NOTE])
+  })
+
+  it('AC-20502.2: 짝이 맞지 않거나 문이 막혔으면 적지 않는다. 나중에 맞으면 그때 적는다', async () => {
+    door.pair.mockRejectedValue(new BridgeError('E-UIS-OTHER-CLINIC'))
+    await open()
+    await settle(2000)
+    expect(mocks.rpc).not.toHaveBeenCalled()
+    door.pair.mockResolvedValue(undefined)
+    await settle(30_000)
+    expect(mocks.rpc.mock.calls).toEqual([NOTE])
+    cleanup()
+    mocks.rpc.mockClear()
+    await open({ door: { k: 'blocked', code: 'E-VIEW-READONLY' } })
+    expect(mocks.rpc).not.toHaveBeenCalled()
+  })
+
+  it('AC-20502.2: 끊기면 멈추고, 다시 붙어 병원을 확인하면 다시 적는다', async () => {
+    await open()
+    await act(async () => door.go('disconnected'))
+    await settle(3 * 3_600_000)
+    expect(mocks.rpc.mock.calls).toEqual([NOTE])
+    await act(async () => door.go('ready'))
+    await settle()
+    expect(mocks.rpc.mock.calls).toEqual([NOTE, NOTE])
+  })
+
+  it('AC-20502.3: 적기가 실패해도 폰은 그대로 이어진다', async () => {
+    mocks.rpc.mockRejectedValue(new Error('끊김'))
+    await open()
+    await settle(2000)
+    expect(said.at(-1)?.say).toMatchObject({ code: null, devices: [{ link: LINK }] })
   })
 })
 

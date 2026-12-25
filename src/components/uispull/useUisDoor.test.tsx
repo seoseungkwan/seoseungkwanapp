@@ -5,6 +5,9 @@ import { answerBy, fakeLoopback, installFakeHelper } from '@/lib/helperLink/fake
 import type { UisState } from '@/types/uisDoor'
 import { useUisDoor } from './useUisDoor'
 
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ rpc }) }))
+
 // 화면이 의사랑 도우미에 붙는 단 하나의 갈고리(spec uis-helper AC-18107.4 · .5). 가짜 창구만 쓴다
 
 const STATE: UisState = {
@@ -29,6 +32,7 @@ const flush = async () => {
 }
 beforeEach(() => {
   loopback = fakeLoopback('granted')
+  rpc.mockReset().mockResolvedValue({ data: null, error: null })
 })
 afterEach(() => {
   cleanup()
@@ -82,5 +86,51 @@ describe('REQ-18107 useUisDoor', () => {
     expect(result.current.state).toBe('ready')
     unmount()
     expect(helper.sockets[1].phase).toBe('closed')
+  })
+})
+
+describe('REQ-20502 이어진 도우미의 판 적기 (specs/uis-helper-status)', () => {
+  const refuse = (code: string) => ({ answer: answerBy({ hello: [{ type: 'result', data: { helperVersion: '1.1.0', protocol: 1, link: 'direct' } }], 'uis.pair': [{ type: 'error', code }] }) })
+
+  it('AC-20502.1: 병원 짝까지 맞아 이어지면 그 판을 한 번 적는다. 병원 번호 · 짝 값은 보내지 않는다', async () => {
+    installFakeHelper(script)
+    const { result } = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    await flush()
+    expect(result.current.state).toBe('ready')
+    expect(rpc.mock.calls).toEqual([['note_uis_helper_seen', { p_version: '1.1.0' }]])
+  })
+
+  it('AC-20502.1: 꺼져 있거나 · 다른 병원과 짝이거나 · 크롬이 막았으면 적지 않는다', async () => {
+    installFakeHelper(script)
+    renderHook(() => useUisDoor({ on: false, hospitalId: 'h-1' }))
+    await flush()
+    installFakeHelper(refuse('E-UIS-OTHER-CLINIC'))
+    const other = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    await flush()
+    expect(other.result.current.state).toBe('other-clinic')
+    loopback.set('denied')
+    const denied = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    await flush()
+    expect(denied.result.current.state).toBe('not-allowed')
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('AC-20502.1: 떠나면 한 시간마다 적기도 멈춘다', async () => {
+    const stop = vi.spyOn(globalThis, 'clearInterval')
+    installFakeHelper(script)
+    const { unmount } = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    await flush()
+    const before = stop.mock.calls.length
+    unmount()
+    expect(stop.mock.calls.length).toBe(before + 1)
+    stop.mockRestore()
+  })
+
+  it('AC-20502.3: 적기가 거절돼도 이어짐과 상태 읽기는 그대로다', async () => {
+    rpc.mockRejectedValue(new Error('끊김'))
+    installFakeHelper(script)
+    const { result } = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    await flush()
+    expect([result.current.state, result.current.status]).toEqual(['ready', STATE])
   })
 })

@@ -1,13 +1,17 @@
 import { diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
+import { LATEST_UIS_HELPER } from '@/lib/bridge/uisVersions'
 import { AUTO_HELPER, LATEST_HELPER } from '@/lib/bridge/versions'
 import type { EmrKind } from '@/types/clinicProfile'
 
-// 가입 승인 '승인' 표의 '도우미' 칸 셈과 글 (specs/helper-status REQ-18403, 시안 docs/mockups/helper-status).
+// 가입 승인 '승인' 표의 '도우미' 칸 셈과 글 (specs/helper-status REQ-18403, 시안 docs/mockups/helper-status · 의사랑은 specs/uis-helper-status REQ-20503).
 // 네트워크 · 저장소를 쓰지 않는다. 날짜는 dates.ts, 시각은 Asia/Seoul로 읽어 PC 시간대와 상관없다
 
-/** 그 병원 비트 PC가 마지막으로 연결됐을 때의 도우미 판과 때(DB가 준 ISO 글자) */
+/** 그 병원 PC가 마지막으로 연결됐을 때의 도우미 판과 때(DB가 준 ISO 글자) */
 export type HelperSeen = { version: string; seenAt: string }
+
+/** 도우미가 있는 프로그램. 도우미도 판 번호도 서로 다르다 */
+export type HelperEmr = Extract<EmrKind, 'bit' | 'uisarang'>
 
 /** new = 가장 새 판, old = 저절로 바뀌는 옛 판, manual = 손으로 한 번 설치해야 하는 판 */
 export type HelperKind = 'new' | 'old' | 'manual'
@@ -35,12 +39,15 @@ export function inTime<T>(work: PromiseLike<T>): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
-const kindOf = (version: string): HelperKind =>
-  compareVersions(version, LATEST_HELPER) >= 0 ? 'new' : compareVersions(version, AUTO_HELPER) >= 0 ? 'old' : 'manual'
+// 의사랑에는 '손으로 설치'가 없다: 창구가 생긴 첫 판(1.1.0)부터 저절로 바뀐다
+const kindOf = (version: string, emr: HelperEmr): HelperKind => {
+  if (compareVersions(version, emr === 'bit' ? LATEST_HELPER : LATEST_UIS_HELPER) >= 0) return 'new'
+  return emr === 'uisarang' || compareVersions(version, AUTO_HELPER) >= 0 ? 'old' : 'manual'
+}
 
 /** 칸의 판 종류와 둘째 줄. today = 한국 오늘 */
-export function helperStatus({ version, seenAt }: HelperSeen, today: string): { kind: HelperKind; when: string; stale: boolean } {
-  const kind = kindOf(version)
+export function helperStatus({ version, seenAt }: HelperSeen, today: string, emr: HelperEmr): { kind: HelperKind; when: string; stale: boolean } {
+  const kind = kindOf(version, emr)
   const at = new Date(seenAt)
   const day = todayInKorea(at)
   const days = diffDays(day, today)
@@ -49,13 +56,13 @@ export function helperStatus({ version, seenAt }: HelperSeen, today: string): { 
   return { kind, when: `${name} ${clockText(at)} 연결`, stale: false }
 }
 
-/** 안내 줄의 곳 수. 비트를 쓰는 의원만 세고, 옛 판에는 손으로 설치할 판도 든다 */
-export function helperCounts(rows: readonly { id: string; emr: EmrKind }[], list: ReadonlyMap<string, HelperSeen>) {
-  const kinds = rows.filter((row) => row.emr === 'bit').map((row) => {
+/** 안내 줄의 곳 수. 그 프로그램을 쓰는 의원만 세고, 옛 판에는 손으로 설치할 판도 든다 */
+export function helperCounts(rows: readonly { id: string; emr: EmrKind }[], list: ReadonlyMap<string, HelperSeen>, emr: HelperEmr) {
+  const kinds = rows.filter((row) => row.emr === emr).map((row) => {
     const seen = list.get(row.id)
-    return seen === undefined ? null : kindOf(seen.version)
+    return seen === undefined ? null : kindOf(seen.version, emr)
   })
   const none = kinds.filter((kind) => kind === null).length
   const fresh = kinds.filter((kind) => kind === 'new').length
-  return { bit: kinds.length, fresh, old: kinds.length - fresh - none, none }
+  return { all: kinds.length, fresh, old: kinds.length - fresh - none, none }
 }

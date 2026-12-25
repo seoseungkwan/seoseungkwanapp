@@ -60,6 +60,7 @@ const RPC: Record<string, unknown> = {
     { hospital_id: 'h1', version: '0.30.0', seen_at: '2026-12-20T04:58:00+00:00' },
     { hospital_id: 'h2', version: '0.28.0', seen_at: '2026-12-19T09:12:00+00:00' },
   ],
+  admin_uis_helper_seen_list: [{ hospital_id: 'h5', version: '1.2.0', seen_at: '2026-12-20T02:31:00+00:00' }],
   admin_memo_auto_list: [
     { hospital_id: 'h1', auto_on: true, last_eval: { at: '2026-12-09', from: '2026-11-10', to: '2026-12-09', visits: 412, same: 305, first: null, warns: [] }, months: { [MONTH]: { v: 100, e: 10 } }, auto_month: 2, undone_month: 0, asks_open: 0 },
     { hospital_id: 'h2', auto_on: true, last_eval: { at: '2026-12-09', from: '2026-11-10', to: '2026-12-09', visits: 388, same: 210, first: null, warns: [] }, months: { [MONTH]: { v: 188, e: 78 } }, auto_month: 6, undone_month: 0, asks_open: 1 },

@@ -57,10 +57,10 @@ export async function listUploadStatus(): Promise<Map<string, UploadRow>> {
 
 const HELPER_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/
 
-/** '도우미' 칸. rpc('admin_helper_seen_list') 한 번 → 한 번이라도 연결된 승인된 병원 id마다 판과 때 */
-export async function listHelperSeen(): Promise<Map<string, HelperSeen>> {
+/** '도우미' 칸. 한 번이라도 연결된 승인된 병원 id마다 판과 때 */
+async function readSeen(name: 'admin_helper_seen_list' | 'admin_uis_helper_seen_list'): Promise<Map<string, HelperSeen>> {
   const message = '도우미 현황을 읽지 못했어요'
-  const data = await call(message, (client) => inTime<Reply>(client.rpc('admin_helper_seen_list')))
+  const data = await call(message, (client) => inTime<Reply>(client.rpc(name)))
   if (!Array.isArray(data)) throw new AdminSyncError(message)
   const map = new Map<string, HelperSeen>()
   for (const value of data as unknown[]) {
@@ -72,6 +72,11 @@ export async function listHelperSeen(): Promise<Map<string, HelperSeen>> {
   }
   return map
 }
+
+/** 비트 도우미. rpc('admin_helper_seen_list') 한 번 */
+export const listHelperSeen = () => readSeen('admin_helper_seen_list')
+/** 의사랑 도우미. rpc('admin_uis_helper_seen_list') 한 번 (specs/uis-helper-status) */
+export const listUisHelperSeen = () => readSeen('admin_uis_helper_seen_list')
 
 /** 채울 기간 바꾸기. rpc('set_auto_upload_months') 한 번, 허용한 값·병원인지는 함수가 본다(줄여도 저장된 숫자는 지우지 않음) */
 export async function setUploadMonths(hospitalId: string, months: number): Promise<void> {

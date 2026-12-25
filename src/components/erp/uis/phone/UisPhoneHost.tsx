@@ -10,6 +10,7 @@ import type { PhoneHostDoor } from '@/lib/auth/phoneHostDoor.server'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { openUisDoor, uisPairOf, type UisDoor, type UisDoorState } from '@/lib/bridge/uisDoor'
 import { queryLoopback } from '@/lib/helperLink/loopback'
+import { keepUisNoted } from '@/lib/storage/helperSeen'
 import type { BridgeState } from '@/types/bridge'
 import { createUisPhoneClient } from '@/workers/uisPhoneClient'
 import { createUisErpRelay } from './uisErpRelay'
@@ -52,6 +53,8 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
   const [state, setState] = useState<BridgeState>('connecting')
   const [version, setVersion] = useState<string>()
   const [turn, setTurn] = useState(0)
+  /** 병원 확인이 된 연결의 도우미 판. 끊기면 null */
+  const [mine, setMine] = useState<string | null>(null)
   const door = useRef<UisDoor | null>(null)
   /** 이 연결의 병원 확인. 실패하면 다음에 다시 한다 */
   const pairing = useRef<Promise<void> | null>(null)
@@ -67,6 +70,7 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
         const take = (next: UisDoorState) => {
           if (gone) return
           pairing.current = null
+          setMine(null)
           if (next === 'ready') {
             setVersion(opened.version() ?? undefined)
             setTurn((n) => n + 1)
@@ -87,11 +91,16 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
     const now = door.current
     if (now === null || hospitalId === undefined) return Promise.reject(new BridgeError('E-UIS-OTHER-CLINIC'))
     if (pairing.current === null) {
-      const mine = readUisClinic().then(() => uisPairOf(hospitalId)).then((clinic) => now.pair(clinic))
-      pairing.current = mine
-      mine.catch(() => {
-        if (pairing.current === mine) pairing.current = null
-      })
+      const asked = readUisClinic().then(() => uisPairOf(hospitalId)).then((clinic) => now.pair(clinic))
+      pairing.current = asked
+      asked.then(
+        () => {
+          if (pairing.current === asked) setMine(now.version())
+        },
+        () => {
+          if (pairing.current === asked) pairing.current = null
+        },
+      )
     }
     return pairing.current
   }, [hospitalId])
@@ -111,6 +120,8 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
       ),
     [paired],
   )
+  // 관리자 › 가입 승인의 '도우미' 칸이 읽을 판(spec uis-helper-status AC-20502.2)
+  useEffect(() => (mine === null ? undefined : keepUisNoted(mine)), [mine])
   const close = useCallback(() => door.current?.close(), [])
   return { line: { state, helloError: null, version, turn, call, close, retry: NOTHING }, check }
 }
