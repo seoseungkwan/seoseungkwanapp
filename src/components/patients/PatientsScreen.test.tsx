@@ -163,7 +163,7 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
-function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: { hospitalId: string; name: string } } = {}) {
+function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: { hospitalId: string; name: string }; share?: boolean } = {}) {
   const streams: { cmd: string; args: Record<string, unknown>; ok(id: string): void; fail(code: string): void }[] = []
   const stream = vi.fn(
     (cmd: string, args: Record<string, unknown>) =>
@@ -189,7 +189,7 @@ function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: 
   const onTool = vi.fn<(tool: PatientsTool) => void>()
   const screenOf = (now: PatientsTool) => (
     <ViewingProvider viewing={options.viewing ?? null}>
-      <Screen tool={now} bridge={bridge} worker={worker} helperVersion={options.helperVersion} onTool={onTool} />
+      <Screen tool={now} bridge={bridge} worker={worker} helperVersion={options.helperVersion} share={options.share} onTool={onTool} />
     </ViewingProvider>
   )
   const view = render(screenOf(tool))
@@ -218,6 +218,24 @@ function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: 
   const storeLoads = () => stream.mock.calls.filter(([cmd]) => cmd === 'store.load').length
   return { ...view, onTool, stream, streams, posted, reply, emitError, emitMessageError, answer, toViews, show, slot, storeLoads }
 }
+
+describe('PatientsScreen: 컴퓨터끼리 연락 표시 맞추기 (account-share)', () => {
+  it('AC-20901.7: 맞추지 못해도(가짜 서버에는 표가 없다) 명단은 그대로 보이고 안내 한 줄만 더 보인다. 맞추지 않는 화면에는 없다', async () => {
+    const NOT_SHARED = '다른 컴퓨터와 연락 표시를 맞추지 못했어요. 이 컴퓨터에서 한 표시는 그대로 있어요.'
+    const t = setup('followup', { share: true })
+    expect(screen.queryByText(NOT_SHARED)).toBeNull()
+    await t.toViews({ followup: FOLLOWUP_VIEW, recall: null, counts: null, codes: { recall: 'E-STORE-FAILED' } })
+    expect(screen.getByText(NOT_SHARED).closest('p')?.getAttribute('role')).toBe('status')
+    expect(t.slot('followup')?.hidden).toBe(false)
+    t.show('messages')
+    expect(screen.queryByText(NOT_SHARED)).toBeNull()
+    cleanup()
+    const off = setup('followup')
+    await off.toViews({ followup: FOLLOWUP_VIEW, recall: null, counts: null, codes: { recall: 'E-STORE-FAILED' } })
+    expect(screen.queryByText(NOT_SHARED)).toBeNull()
+    expect(off.posted.filter(({ type }) => type.startsWith('share-'))).toEqual([])
+  })
+})
 
 describe('PatientsScreen: 불러오는 중', () => {
   it('AC-610.2: F/U 도구 — 도구 머리(목업 글자)와 읽는 중 글, plan 전에는 숫자가 없다', () => {

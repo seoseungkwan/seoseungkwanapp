@@ -1,4 +1,4 @@
-import { diffDays, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { diffDays, isMonth, isYmd, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
 import { expectMonth, laterSeen, peopleMonths, planMarkFrom } from '@/lib/patients/expect'
 import { CHART_WORDS_DEFAULT, readInjections, rulesOf, wordsOf, type ChartWords } from '@/lib/patients/injections'
@@ -38,6 +38,7 @@ import {
   buildRecall,
   contactCounts,
   doctorsIn,
+  dropPend,
   filterFollowup,
   filterRecall,
   fitStore,
@@ -50,6 +51,7 @@ import {
   lapsedListView,
   listExcelSheet,
   mergeRecall,
+  notePend,
   planPeople,
   pruneMarks,
   readRevisitRows,
@@ -60,8 +62,10 @@ import {
   reservationsExcel,
   reservationsHead,
   reservationsListView,
+  sameMarks,
   setMark,
   storePayload,
+  takeMarks,
   withMarks,
   withPeopleMarks,
   withRecallMarks,
@@ -70,6 +74,7 @@ import {
   type TargetsTables,
 } from './jobs'
 import { canExpect, expectPieces, followupPlan, isPastPiece, MAX_PIECE_DAYS, PAST_FOLLOWUP, pastPiece, recallPlan } from './plan'
+import { createContactShare, type MarkTake } from './share'
 
 // 환자 탭 Worker 메시지(design.md 'Worker 메시지 약속') [환자 자료 구역]. patients.worker.ts가 잇기만 하고 시험은 이 함수를 바로 부른다.
 // 화면으로 가는 것은 보기 모양·복사 글·건수·오류 번호뿐이다. 조각 글자와 store.save 글자는 포트로만 오간다(AC-604.4).
@@ -109,11 +114,13 @@ function readPlanInjections(x: unknown): Injections {
 type Port = { postMessage(message: unknown): void }
 type Piece = TargetsTables & { range: PatientsRange }
 type ViewKind = 'followup' | 'recall'
-// marks: [보냄으로 표시 (N명)](mark-many)의 열쇠 여럿. 저장 한 번에 넣고 열쇠마다 marked로 답한다
+// at: 누른 때(컴퓨터끼리 맞출 때만). marks: [보냄으로 표시 (N명)](mark-many)의 열쇠 여럿. 저장 한 번에 넣고 열쇠마다 marked로 답한다
 type Job =
-  | { kind: 'mark'; key: string; on: boolean; today: string }
-  | { kind: 'marks'; keys: string[]; on: boolean; today: string }
+  | { kind: 'mark'; key: string; on: boolean; today: string; at?: number }
+  | { kind: 'marks'; keys: string[]; on: boolean; today: string; at?: number }
   | { kind: 'history'; cycle: number }
+  // 다른 컴퓨터에서 받은 표시(spec account-share). 화면이 누른 것이 아니라 marked로 답하지 않는다
+  | { kind: 'merge'; takes: readonly MarkTake[]; done(ok: boolean): void }
 // base: 글자를 만들 때의 메모리 기록. 답을 기다리는 사이 build가 기록을 합쳤으면 그 답으로 되돌리지 않는다
 type Flight = { ticket: number; batch: Job[]; store: ContactStoreData; base: RecallHistory; trimmed: number; epoch: number }
 // 읽은 비트 명단과 그 기간을 정한 오늘(화면이 list에 실어 보낸 날)
@@ -282,6 +289,19 @@ export function createHandler(deps: { post(message: unknown): void }) {
 
   const answerKakao = createKakaoAnswer({ take: takeInTime, post })
 
+  // 컴퓨터끼리 연락 표시 맞추기(spec account-share, ADR-113). 받은 것도 사람이 누른 것과 같은 저장 줄에 선다
+  const share = createContactShare({
+    post,
+    take: takeInTime,
+    store: () => (saveState === 'loaded' ? store : null),
+    today: () => markDay() || todayInKorea(),
+    merge: (takes) =>
+      new Promise((resolve) => {
+        queue.push({ kind: 'merge', takes, done: resolve })
+        pump()
+      }),
+  })
+
   const counts = () =>
     saveState === 'loaded' && today && views.followup?.marksLoaded && views.recall ? contactCounts(views.followup, views.recall, today) : null
 
@@ -369,7 +389,10 @@ export function createHandler(deps: { post(message: unknown): void }) {
   function failQueued(code: string) {
     const jobs = queue
     queue = []
-    for (const job of jobs) for (const key of jobKeys(job)) replyMark(key, false, code)
+    for (const job of jobs) {
+      if (job.kind === 'merge') job.done(false)
+      else for (const key of jobKeys(job)) replyMark(key, false, code)
+    }
   }
 
   function pump() {
@@ -383,12 +406,21 @@ export function createHandler(deps: { post(message: unknown): void }) {
     try {
       let current = store
       for (const job of batch) {
-        if (job.kind === 'mark') current = setMark(current, job.key, job.on, job.today)
-        else if (job.kind === 'marks') for (const key of job.keys) current = setMark(current, key, job.on, job.today)
+        if (job.kind === 'merge') current = takeMarks(current, job.takes)
+        if (job.kind !== 'mark' && job.kind !== 'marks') continue
+        for (const key of jobKeys(job)) current = setMark(current, key, job.on, job.today)
+        if (job.at !== undefined) current = notePend(current, jobKeys(job), { on: job.on ? job.today : null, at: job.at })
       }
       // 92일을 다 읽기 전의 F/U 명단에 없다고 표시를 지우지 않는다: 멀리 잡은 예정에 해 둔 표시일 수 있다(AC-14905.4)
       const shown = { followup: views.followup?.full ? views.followup : null, recall: views.recall, lapsed: lists.lapsed?.data ?? null }
-      const fit = fitStore({ ...current, marks: pruneMarks(current.marks, shown, markDay()) })
+      const marks = pruneMarks(current.marks, shown, markDay())
+      // 받은 것뿐이고 이 PC에 둘 것이 달라지지 않으면 저장하지 않는다: 기록까지 든 큰 파일이다(spec account-share AC-20901.6)
+      if (batch.every((job) => job.kind === 'merge') && sameMarks(marks, pruneMarks(store.marks, shown, markDay()))) {
+        flight = null
+        for (const job of batch) if (job.kind === 'merge') job.done(true)
+        return pump()
+      }
+      const fit = fitStore(dropPend({ ...current, marks }, share.landed))
       flight = { ...flight, store: fit.store, trimmed: fit.trimmed }
       if (!port) throw new BridgeError(DISCONNECTED)
       port.postMessage({ type: 'send', ticket, cmd: 'store.save', payload: storePayload(fit.store) })
@@ -414,7 +446,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const current = done.epoch === epoch
     if (current && ok && store) {
       const sameHistory = store.recall === done.base
-      store = { ...store, marks: done.store.marks, recall: sameHistory ? done.store.recall : store.recall }
+      store = { ...done.store, recall: sameHistory ? done.store.recall : store.recall }
       if (sameHistory) {
         historyDirty = false
         trimmed += done.trimmed
@@ -426,10 +458,15 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const history = done.batch.filter((job) => job.kind === 'history')
     if (current && !ok && history.length) codes.store = code
     for (const key of keys) replyMark(key, ok, code)
+    // 명단을 만들기 전에 받은 것은 곧 올 build가 보인다
+    const merged = views.followup || views.recall ? done.batch.flatMap((job) => (job.kind === 'merge' ? job.takes.map((take) => take.key) : [])) : []
+    const changed = [...keys, ...merged]
     const owedBuild = current && history.some((job) => job.cycle === cycle)
     // 비트 명단 표시(s|·l|)만 바뀌었으면 F/U·정기 주사 보기 모양은 그대로라 views를 다시 보내지 않는다(AC-2806.1)
-    if (owedBuild || (current && ok && keys.some((key) => !isListKey(key)))) postViews()
-    if (current && ok) for (const tool of BIT_LIST_TOOLS) if (keys.some((key) => key.startsWith(LIST_PREFIX[tool]))) postList(tool)
+    if (owedBuild || (current && ok && changed.some((key) => !isListKey(key)))) postViews()
+    if (current && ok) for (const tool of BIT_LIST_TOOLS) if (changed.some((key) => key.startsWith(LIST_PREFIX[tool]))) postList(tool)
+    for (const job of done.batch) if (job.kind === 'merge') job.done(current && ok)
+    if (current && ok) share.saved(keys)
     pump()
   }
 
@@ -874,7 +911,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const replyKey = typeof key === 'string' ? key : ''
     if (saveState !== 'loaded') return replyMark(replyKey, false, storeCode ?? STORE_FAILED)
     if (typeof key !== 'string' || typeof on !== 'boolean' || !isDay(day) || !knownKey(key)) return replyMark(replyKey, false, REJECTED)
-    queue.push({ kind: 'mark', key, on, today: day })
+    queue.push({ kind: 'mark', key, on, today: day, at: share.stamp([key]) })
     pump()
   }
 
@@ -890,7 +927,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     if (saveState !== 'loaded') return failAll(storeCode ?? STORE_FAILED)
     if (!unique.length || on !== true || !isDay(day) || !unique.every((key) => isListKey(key) && knownKey(key))) return failAll(REJECTED)
-    queue.push({ kind: 'marks', keys: unique, on: true, today: day })
+    queue.push({ kind: 'marks', keys: unique, on: true, today: day, at: share.stamp(unique) })
     pump()
   }
 
@@ -914,7 +951,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     if (saveState !== 'loaded') return failAll(storeCode ?? STORE_FAILED)
     if (!unique.length || unique.length > MAX_REVISIT_KEYS || typeof on !== 'boolean' || !isDay(day)) return failAll(REJECTED)
     if (!unique.every((key) => key.startsWith(prefix) && knownKey(key))) return failAll(REJECTED)
-    queue.push({ kind: 'marks', keys: unique, on, today: day })
+    queue.push({ kind: 'marks', keys: unique, on, today: day, at: share.stamp(unique) })
     pump()
   }
 
@@ -1017,6 +1054,15 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onGcalList(message)
       case 'kakao':
         return answerKakao(message)
+      // 컴퓨터끼리 맞추기. 읽지 못한 답은 화면이 시간으로 끝낸다
+      case 'share-on':
+        return share.start()
+      case 'share-key':
+        return void share.readKey(message as Parameters<typeof share.readKey>[0]).catch(noop)
+      case 'share-pull':
+        return void share.pull(message as Parameters<typeof share.pull>[0]).catch(noop)
+      case 'share-pushed':
+        return share.pushed(message as Parameters<typeof share.pushed>[0])
     }
   }
 

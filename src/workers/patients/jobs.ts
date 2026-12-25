@@ -22,6 +22,7 @@ import type {
   LapsedListFilters,
   LapsedListView,
   LapsedRow,
+  MarkChange,
   PatientsRange,
   PlanPerson,
   PreparedSchedule,
@@ -40,6 +41,7 @@ import type {
   VisitDoctor,
 } from '@/types/patients'
 import { FOLLOWUP_DAYS, type Range } from './plan'
+import { isMarkChange, type MarkTake } from './share'
 
 // 보기 모양·건수·저장 글자 만들기(AC-604.3·604.5·604.6·604.7) [환자 자료 구역]. 계산은 lib/patients(원본 옮김)가 하고 여기서는 잇기만 한다.
 // 도우미·저장에서 온 값을 열쇠로 쓰는 표는 모두 원형 없는 객체다: 열쇠가 __proto__·constructor여도 그냥 값이다
@@ -139,10 +141,23 @@ export function readStore(json: unknown): ContactStoreData {
     marks[key] = day
   }
   try {
-    return { v: 1, marks, recall: validateHistory(json.recall) }
+    return { v: 1, marks, recall: validateHistory(json.recall), ...readPend(json.pend) }
   } catch {
     throw new BridgeError(STORE_BROKEN)
   }
+}
+
+// 못 올린 바꿈(spec account-share). 모양이 틀리면 없는 것으로 친다: 이것 때문에 표시까지 버리지 않는다
+function readPend(json: unknown): Pick<ContactStoreData, 'pend'> {
+  if (!isRecord(json) || !Object.values(json).every(isMarkChange)) return {}
+  return pendCell(Object.entries(json as Record<string, MarkChange>).map(([key, { on, at }]) => [key, { on, at }]))
+}
+
+function pendCell(entries: readonly (readonly [string, MarkChange])[]): Pick<ContactStoreData, 'pend'> {
+  if (!entries.length) return {}
+  const pend = Object.create(null) as Record<string, MarkChange>
+  for (const [key, change] of entries) pend[key] = change
+  return { pend }
 }
 
 // 도우미 store.load {contact: true}의 답 {contact: {…}}(도우미 0.3.0). contact만 읽고 밖의 칸은 보지 않는다.
@@ -212,6 +227,30 @@ export function setMark(store: ContactStoreData, key: string, on: boolean, today
   else delete marks[key]
   return { ...store, marks }
 }
+
+/** 누른 바꿈을 못 올린 것으로 남긴다(표시와 같은 저장에 함께 간다) */
+export function notePend(store: ContactStoreData, keys: readonly string[], change: MarkChange): ContactStoreData {
+  const added = new Set(keys)
+  return { ...store, ...pendCell([...Object.entries(store.pend ?? {}).filter(([key]) => !added.has(key)), ...keys.map((key) => [key, change] as const)]) }
+}
+
+/** 더 남겨 둘 까닭이 없는 바꿈을 뺀다. 비면 칸도 없다 */
+export function dropPend({ pend, ...store }: ContactStoreData, landed: (key: string, change: MarkChange) => boolean): ContactStoreData {
+  return { ...store, ...pendCell(Object.entries(pend ?? {}).filter(([key, change]) => !landed(key, change))) }
+}
+
+/** 다른 컴퓨터에서 받은 표시를 넣는다. 그새 이 PC에서 더 나중에 누른 줄은 지나친다 */
+export function takeMarks(store: ContactStoreData, takes: readonly MarkTake[]): ContactStoreData {
+  const marks = copyTable(store.marks)
+  for (const { key, on, at } of takes) {
+    if (store.pend && Object.hasOwn(store.pend, key) && store.pend[key].at > at) continue
+    if (on === null) delete marks[key]
+    else marks[key] = on
+  }
+  return { ...store, marks }
+}
+
+export const sameMarks = (a: Marks, b: Marks) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => hasMark(b, key) && a[key] === b[key])
 
 // 예약 보냄 표시(s|)는 예약 날이 오늘에서 이만큼 전보다 앞이면 지운다(AC-2806.4. 예약은 오늘−30일부터 읽는다)
 export const RESERVATION_MARK_DAYS = 31

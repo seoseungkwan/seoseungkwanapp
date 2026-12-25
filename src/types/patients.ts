@@ -3,6 +3,7 @@
 
 import type { RevisitColumn } from '@/lib/patients/revisit'
 import type { KakaoScreenMessage, KakaoWorkerMessage } from '@/workers/kakao/messages'
+import type { ShareHead, SharePush, ShareRow } from './claimShare'
 
 // ── F/U 계산(lib/patients/followup.ts, 원본 revisit_schedule.html 옮김) ─────────────
 
@@ -299,7 +300,11 @@ export type ContactStoreData = {
   v: 1
   marks: Record<string /* 줄 열쇠 */, string /* 연락한 날 YYYY-MM-DD */>
   recall: RecallHistory
+  /** 다른 컴퓨터에 아직 못 올린 바꿈(spec account-share, 줄 열쇠마다). 없으면 칸이 없다 */
+  pend?: Record<string, MarkChange>
 }
+/** 표시 바꿈 하나: on = 표시한 날(null이면 풀었다), at = 바꾼 때(ms) */
+export type MarkChange = { on: string | null; at: number }
 
 // ── 화면 고르기(다시 읽지 않고 Worker가 거른다, AC-611.1·612.1) ─────────────────────
 
@@ -414,6 +419,11 @@ export type PatientsScreenMessage =
   | { type: 'gcal-list'; ask: number; day: string; appts: RevisitGcalAppt[] }
   // 환자 탭 안의 카톡알림(spec kakao-alimtalk AC-11301.5): 통로가 하나라 환자 Worker가 함께 받는다. 답은 같은 표 번호의 kakao
   | KakaoScreenMessage
+  // 컴퓨터끼리 연락 표시 맞추기(spec account-share, ADR-113). 잠긴 줄과 '다음에 할 일'만 오간다: 켜기 · 열쇠 묻기 · 받은 줄 합치기 · 올라간 줄 알림
+  | { type: 'share-on' }
+  | { type: 'share-key'; ask: number; head: ShareHead | null; target: string; id: string | null; month: string | null }
+  | { type: 'share-pull'; ask: number; rows: ShareRow[]; all: boolean }
+  | { type: 'share-pushed'; ivs: string[]; dropped: string[] }
 
 export type FilteredFollowup = {
   type: 'filtered'
@@ -466,6 +476,11 @@ export type PatientsWorkerMessage =
   | { type: 'gcal-view'; ask: number; ok: false; code: string }
   // 환자 탭 안의 카톡알림 답(spec kakao-alimtalk AC-11301.5). 명단 화면은 지나치고 components/kakao/useKakaoHelper만 듣는다
   | KakaoWorkerMessage
+  // 연락 표시 맞추기 답(spec account-share). components/patients/share만 듣는다. share-push는 저장된 바꿈을 Worker가 스스로 내놓은 것
+  | { type: 'share-key'; ask: number; ok: boolean; kid?: string; need?: string; start?: ShareHead; add?: ShareHead; why?: 'few' | 'key' | 'bad' }
+  | { type: 'share-pull'; ask: number; ok: true; changed: number; push: SharePush[] }
+  | { type: 'share-pull'; ask: number; ok: false }
+  | { type: 'share-push'; rows: SharePush[] }
 
 // 리비짓 칸(RevisitPanel)이 쓰는 좁은 형: usePatientsWorker의 ToolRequest를 기다리지 않게 둔다
 export type RevisitRequest = Extract<PatientsScreenMessage, { type: 'revisit-excel' | 'revisit-mark' }>

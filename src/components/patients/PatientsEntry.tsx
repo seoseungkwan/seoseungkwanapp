@@ -6,10 +6,12 @@ import { useEffect, useState } from 'react'
 import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
+import { useDemo } from '@/components/demo/useDemo'
 import { helperGate } from '@/components/erp/gate'
 import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
 import { useHandheld } from '@/components/shell/handheld'
 import { useHiddenTabs } from '@/components/shell/role'
+import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { PageHeadline } from '@/components/ui/PageHeadline'
 import { useUisPull } from '@/components/uispull/PullContext'
@@ -135,6 +137,8 @@ function ListBody({ tool, worker, revisitSettings, bridge, clinicKnown }: { tool
   const router = useRouter()
   const [countsOnly, setCountsOnly] = useState(false)
   const handheld = useHandheld()
+  const readOnly = useReadOnly()
+  const demo = useDemo()
 
   // 비트 명단 두 도구는 hello의 도우미 버전으로 읽을 수 있는지 본다(AC-2802.5)
   if (state === 'ready') {
@@ -146,6 +150,7 @@ function ListBody({ tool, worker, revisitSettings, bridge, clinicKnown }: { tool
         helperVersion={hello?.helperVersion}
         gate={helperGate({ state, hello, helloError })}
         revisitSettings={revisitSettings}
+        share={!readOnly && !demo}
         onTool={(next) => router.push(toolHref(next))}
       />
     )

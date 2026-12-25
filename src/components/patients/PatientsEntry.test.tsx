@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useBridge } from '@/components/claim/useBridge'
+import { DemoContext } from '@/components/demo/useDemo'
 import { useKakao } from '@/components/kakao/useKakao'
 import type { MenuPath } from '@/components/shell/menu'
 import { HiddenTabsProvider } from '@/components/shell/role'
+import { ViewingProvider } from '@/components/shell/viewing'
 import { BUSY_RETRY_MS } from '@/lib/bridge/busyRetry'
 import { PROTOCOL } from '@/lib/bridge/protocol'
 import { LATEST_HELPER, LIST_HELPER, MIN_EXTENSION } from '@/lib/bridge/versions'
@@ -429,6 +431,25 @@ describe('PatientsEntry: 연결 중·연결됨', () => {
     expect(screen.getByRole('status').textContent).toContain('비트에서 F/U 명단을 읽는 중이에요')
   })
 
+  it('AC-20902.3: 연락 표시 맞추기는 비트 병원 화면에서만 켠다. 체험판 · 관리자가 다른 의원을 보는 중에는 켜지 않는다', () => {
+    withState('ready')
+    render(<PatientsEntry tool="followup" />)
+    expect(made[0]!.posted).toEqual([{ type: 'share-on' }])
+    cleanup()
+    render(
+      <DemoContext.Provider value={true}>
+        <PatientsEntry tool="followup" />
+      </DemoContext.Provider>,
+    )
+    render(
+      <ViewingProvider viewing={{ hospitalId: 'h-2', name: '다른의원' }}>
+        <PatientsEntry tool="followup" />
+      </ViewingProvider>,
+    )
+    expect(made).toHaveLength(3)
+    expect([made[1]!.posted, made[2]!.posted]).toEqual([[], []])
+  })
+
   it('AC-604.8: 도구를 바꾸고 문자 문구로 가도 store.load는 한 번이다(화면을 새로 만들지 않는다)', () => {
     withState('ready')
     const { rerender, container } = render(<PatientsEntry tool="followup" />)
@@ -527,7 +548,8 @@ describe('PatientsEntry: Worker 오류 (AC-610.6)', () => {
     expect(made[1]!.terminate).not.toHaveBeenCalled()
     expect(bridge.mock.calls[bridge.mock.calls.length - 1]![0]?.worker).toBe(made[1])
     // 스크립트를 못 불러온 Worker는 다시 쓰지 않는다: 옛 Worker에도 새 Worker에도 reload를 보내지 않는다
-    expect(made[0]!.posted).toEqual([])
+    // (연락 표시 맞추기 켜기는 명단 자리를 그릴 때 한 번 간다, spec account-share)
+    expect(made[0]!.posted).toEqual([{ type: 'share-on' }])
     expect(made[1]!.posted).toEqual([])
     expect(screen.getByRole('status').textContent).toBe(CONNECTING)
     expect(storeLoads()).toBe(1)
@@ -610,7 +632,7 @@ describe('PatientsEntry: Worker 오류 (AC-610.6)', () => {
       const ports = await connectedWithDeadWorker()
       expect(made).toHaveLength(2)
       expect(made[0]!.terminate).toHaveBeenCalledTimes(1)
-      expect(made[0]!.posted).toEqual([{ type: 'bridge-port' }])
+      expect(made[0]!.posted).toEqual([{ type: 'share-on' }, { type: 'bridge-port' }])
       expect(made[1]!.posted).toEqual([{ type: 'bridge-port' }])
       expect(ports).toHaveLength(2)
       expect(ports[0]!.disconnected).toBe(true)

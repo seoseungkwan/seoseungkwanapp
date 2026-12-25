@@ -27,6 +27,7 @@ import { RecallHead, recallDesc, shotLabels } from './RecallHead'
 import { RecallTool } from './RecallTool'
 import { ReservationTool } from './ReservationTool'
 import { ErrorLine } from './rows/FollowupRows'
+import { useContactShare } from './share/useContactShare'
 import type { PatientsTool } from './tools'
 import { useBitList, type BitListState } from './useBitList'
 import { useCountsUpload } from './useCountsUpload'
@@ -77,6 +78,9 @@ const KEEP_OPEN = '다 읽을 때까지 이 창을 열어 두세요.'
 
 // 불러오는 중 줄: 위 1px line + 20(목업 .ld)
 const loadingBox = 'mt-4 border-t border-line pt-5'
+
+// 컴퓨터끼리 연락 표시 맞추기(spec account-share AC-20901.7). 저절로 다시 맞추므로 누를 것이 없다
+const NOT_SHARED = '다른 컴퓨터와 연락 표시를 맞추지 못했어요. 이 컴퓨터에서 한 표시는 그대로 있어요.'
 
 const COUNTS_FAILED = '휴대폰에서 볼 남은 건수를 올리지 못했어요. 명단은 그대로 쓸 수 있어요.'
 
@@ -227,6 +231,16 @@ function CountsFailedLine({ code, onRetry }: { code: string; onRetry(): void }) 
   )
 }
 
+/** 못 맞춤 줄. 건수 올리기 실패 줄과 같은 자리 · 같은 모양이다 */
+function NotSharedLine() {
+  return (
+    <p role="status" className="-mt-3 mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-2 max-md:-mt-1 max-md:mb-4">
+      <Icon name="stop" size={14} className="shrink-0 text-negative" />
+      <span>{NOT_SHARED}</span>
+    </p>
+  )
+}
+
 // 지금 도구의 불러오는 중·오류·빈 자리. 문자 문구·카톡알림은 이 화면이 그리지 않고, 비트 명단 두 도구는 BitState가 그린다.
 // 구글 예약 명단 · 예정 인원은 F/U 읽기를 기다린다: 머리는 자기 것, 진행·번호는 F/U(AC-9001.4).
 // 정기 주사의 머리는 여기 없다(RecallHead가 늘 같은 자리에 그린다). 정기 주사 설정을 못 읽은 번호는 errors.ts 글이 리비짓 설정이라 이 설정의 글로 보이고 설정만 다시 읽는다
@@ -259,6 +273,7 @@ export function PatientsScreen({
   helperVersion,
   gate,
   revisitSettings,
+  share,
   onTool,
 }: {
   tool: PatientsTool
@@ -270,11 +285,14 @@ export function PatientsScreen({
   revisitSettings: RevisitSettings
   /** 도우미에 처방코드를 물을 수 있는지([정기 주사 정하기]의 코드 찾기) */
   gate: HelperGate
+  /** 같은 병원 컴퓨터끼리 연락 표시를 맞추는가(체험판 · 관리자 보기 중에는 아니다) */
+  share?: boolean
   /** 다른 도구로 간다(예정 인원의 [오실 분 명단 보기]) */
   onTool(tool: PatientsTool): void
 }) {
   const injections = useInjectionSettings()
   const load = usePatientsWorker(bridge, worker, injections.plan)
+  const notShared = useContactShare({ worker, bridge, on: share === true, ready: load.status === 'done' && load.views !== null })
   const bits = useBitList({ stream: bridge.stream, worker, tool, helperVersion, renew: load.reload })
   const { reservations, lapsed } = bits
   const views = load.status === 'done' ? load.views : null
@@ -321,6 +339,7 @@ export function PatientsScreen({
   return (
     <>
       {upload.error && tool !== 'kakao' && <CountsFailedLine code={upload.error} onRetry={upload.retry} />}
+      {notShared && tool !== 'kakao' && tool !== 'messages' && <NotSharedLine />}
       {/* 명단 도구는 다 읽은 뒤에는 다른 도구로 가도 살아 있다(숨기기만): 고른 기간·늦게 온 저장 답·오류 줄을 잃지 않는다 */}
       {followup && (
         <ToolSlot tool="followup" hidden={tool !== 'followup'}>
