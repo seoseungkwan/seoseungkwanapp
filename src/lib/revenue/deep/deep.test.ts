@@ -7,7 +7,7 @@ import { closedRow, madeRow, madeYears } from './fixture'
 import { crowdOf, thirdsOf } from './groups'
 import { BASE_COLUMNS, extremeOf, MONEY_COLUMNS, monthRows, monthsTsv } from './months'
 import { rollOf, shiftOf } from './shift'
-import { changeOf, feeOf, sumDeep } from './sum'
+import { changeOf, feeOf, perDay, sumDeep } from './sum'
 import { talkOf } from './talk'
 import { whyOf } from './why'
 
@@ -46,6 +46,13 @@ describe('하루 숫자 (REQ-20902)', () => {
     expect(got.map((d) => [d.day, d.visits, d.fresh, d.revenue, d.work])).toEqual([['2026-12-01', 70, 4, null, true], ['2026-12-02', 80, 5, 3, true]])
     const sum = sumDeep(got, { from: '2026-12-01', to: '2026-12-02' }, true)
     expect([sum.visits, sum.revenue, sum.noRevenue, sum.workDays]).toEqual([150, 3, 1, 2])
+  })
+
+  it('AC-20902.2 하루 평균은 그 숫자를 아는 날로만 나눠 매출을 모르는 날이 평균을 낮추지 않는다', () => {
+    const got = toDeepDays([madeRow('2026-12-02', 80, 6, { insurer: 900, copay: 100, noncovered: 0, other: 0 })], [{ day: '2026-12-01', visits: 70, fresh: 4 }])
+    const sum = sumDeep(got, { from: '2026-12-01', to: '2026-12-02' }, true)
+    expect([perDay(sum, 'visits'), perDay(sum, 'fresh'), perDay(sum, 'revenue')]).toEqual([75, 5, 1_000])
+    expect(perDay(sumDeep([], { from: '2026-12-01', to: '2026-12-02' }, true), 'visits')).toBeNull()
   })
 
   it('AC-20902.3 비트 병원은 줄이 없는 날을 빠진 날로 세고 견주지 않는다. 의사랑은 세지 않는다', () => {

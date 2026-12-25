@@ -8,6 +8,9 @@ import type { DeepDay, DeepSplit, Measure } from './days'
 
 export type DeepSum = {
   workDays: number
+  /** 진료한 날 가운데 접수를 아는 날 · 매출을 아는 날(하루 평균을 나누는 수) */
+  visitDays: number
+  wonDays: number
   visits: number | null
   fresh: number | null
   /** 재진 = 내원 − 신환 */
@@ -44,6 +47,8 @@ const add = (sum: number | null, value: number | null) => (value === null ? sum 
 export function addUp(list: readonly DeepDay[], strict = true): DeepSum {
   const sum: DeepSum = {
     workDays: 0,
+    visitDays: 0,
+    wonDays: 0,
     visits: null,
     fresh: null,
     back: null,
@@ -63,7 +68,11 @@ export function addUp(list: readonly DeepDay[], strict = true): DeepSum {
   }
   const split: DeepSplit = { insurer: 0, selfPay: 0, noncovered: 0, other: 0, total: 0 }
   for (const day of list) {
-    if (day.work) sum.workDays++
+    if (day.work) {
+      sum.workDays++
+      if (day.visits !== null) sum.visitDays++
+      if (day.revenue !== null) sum.wonDays++
+    }
     sum.visits = add(sum.visits, day.visits)
     sum.fresh = add(sum.fresh, day.fresh)
     sum.revenue = add(sum.revenue, day.revenue)
@@ -111,8 +120,12 @@ export const feeOf = ({ feeWon, feeVisits }: Pick<DeepSum, 'feeWon' | 'feeVisits
 
 export const measureOf = (sum: DeepSum, measure: Measure): number | null => (measure === 'fee' ? feeOf(sum) : sum[measure])
 
-/** 진료한 날 하루 평균(실수). 진료한 날이 없으면 null */
-export const perDay = (value: number | null, { workDays }: Pick<DeepSum, 'workDays'>): number | null => (value === null || workDays === 0 ? null : value / workDays)
+/** 진료한 날 하루 평균(실수). 그 숫자를 아는 날로만 나눠, 모르는 날이 평균을 낮추지 않는다. 아는 날이 없으면 null */
+export function perDay(sum: DeepSum, what: 'visits' | 'fresh' | 'revenue'): number | null {
+  const days = what === 'revenue' ? sum.wonDays : sum.visitDays
+  const value = sum[what]
+  return value === null || days === 0 ? null : value / days
+}
 
 /** 비율 %(실수). 나눌 값이 0 · 모름이면 null */
 export const rateOf = (part: number | null, whole: number | null): number | null => (part === null || whole === null || whole === 0 ? null : (part / whole) * 100)

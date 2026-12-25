@@ -14,7 +14,7 @@
 ## TASK-2: 읽기 · 맞춰 보기 · 화면 칸
 - Step: Phase 2
 - REQ: REQ-20901, REQ-20903, REQ-20904, REQ-20905, REQ-20906, REQ-20907, REQ-20908, REQ-20909
-- AC: AC-20901.2, AC-20901.4, AC-20903.3, AC-20903.4, AC-20904.2, AC-20908.1, AC-20908.2, AC-20908.3, AC-20908.4, AC-20908.5, AC-20909.2
+- AC: AC-20901.2, AC-20901.4, AC-20903.3, AC-20903.4, AC-20904.2, AC-20908.1, AC-20908.2, AC-20908.3, AC-20908.4, AC-20908.5, AC-20908.6, AC-20909.2
 - Files: src/components/stats/deep/**
 - Tests: src/components/stats/deep/hooks.test.tsx, src/components/stats/deep/DeepTab.test.tsx
 - TDD: required

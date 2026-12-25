@@ -1,0 +1,109 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { ErrorCard } from '@/components/common/ErrorCard'
+import { ds } from '@/components/ui/classes'
+import { deepEnd, toDeepDays, type Measure } from '@/lib/revenue/deep/days'
+import { monthRows } from '@/lib/revenue/deep/months'
+import { sumDeep } from '@/lib/revenue/deep/sum'
+import type { DayPayload } from '@/types/payload'
+import type { RevenueDayRow } from '@/types/revenue'
+import { CheckBar } from './CheckBar'
+import { CrowdCard, RankCard, ThirdsCard } from './GroupCards'
+import { RollCard, ShiftCard } from './Lines'
+import { MonthTable } from './MonthTable'
+import { fullDay, MEASURES, NOTE, Seg } from './parts'
+import { TalkCard } from './TalkCard'
+import type { BitCheck } from './useBitCheck'
+import type { DeepDaysState } from './useDeepDays'
+import { WhyCard } from './WhyCard'
+import { YearCalendar } from './YearCalendar'
+
+// 통계 탭 [깊이 보기](spec stats-deep REQ-20901 ~ REQ-20909): 저장된 날마다 숫자 25달치로 세는 칸 아홉. 위에서 고른 기간과 상관없다.
+// 셈은 모두 lib/revenue/deep(순수)이고 여기는 그리기만 한다. 환자 줄은 없다(날마다 합계만)
+
+export type DeepTabProps = {
+  state: DeepDaysState
+  sales: readonly RevenueDayRow[]
+  /** 통계 날 숫자(접수 · 신환). 매출 줄이 없는 날만 메운다 */
+  wide: readonly DayPayload[]
+  lastDay: string
+  uis: boolean
+  hospitalName: string
+  /** 비트를 불러올 수 있는 PC만 있다 */
+  check: BitCheck | null
+  /** 다른 불러오기가 도는 중 */
+  busy: boolean
+  onRetry: () => void
+  onToast: (text: string) => void
+}
+
+const MONEY: ReadonlySet<Measure> = new Set<Measure>(['revenue', 'fee'])
+const PAIR = 'grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2'
+
+export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, busy, onRetry, onToast }: DeepTabProps) {
+  const [picked, setPicked] = useState<Measure>('visits')
+  const days = useMemo(() => {
+    const visits = wide.filter(({ partial }) => !partial).map(({ day, totals }) => ({ day, visits: totals.patients, fresh: totals.newPatients }))
+    return toDeepDays(sales, visits).filter(({ day }) => day <= lastDay)
+  }, [sales, wide, lastDay])
+  const end = deepEnd(days, lastDay)
+  const gaps = !uis
+  const rows = useMemo(() => (end === null ? [] : monthRows(days, end, gaps)), [days, end, gaps])
+  const holes = useMemo(() => (end === null ? 0 : sumDeep(days, { from: days[0]!.day, to: end }, gaps).holes), [days, end, gaps])
+
+  if (state === 'reading')
+    return (
+      <p role="status" className="py-8 text-body text-st-ink-2">
+        읽는 중이에요
+      </p>
+    )
+  if (state === 'failed')
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <ErrorCard code="E-STATS-READ-FAILED" />
+        <button type="button" onClick={onRetry} className={ds.button.secondary}>
+          다시 읽기
+        </button>
+      </div>
+    )
+  if (end === null) return <p className="py-8 text-body text-st-ink-2">아직 저장된 숫자가 없어요</p>
+
+  const money = days.some(({ revenue }) => revenue !== null)
+  const measures = MEASURES.filter(({ id }) => money || !MONEY.has(id))
+  const measure = measures.some(({ id }) => id === picked) ? picked : 'visits'
+  const view = { days, end, gaps, measure }
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="rounded-st bg-surface px-6 py-5 shadow-st-card">
+        <p className="text-body text-st-ink-2">
+          <b className="font-semibold text-st-ink">{`${fullDay(end)}까지`}</b> 저장된 하루 숫자로 셌어요.
+          {holes > 0 && <span className="text-st-warn-ink">{` 저장 안 된 날이 ${holes}일 있어요. 그날이 든 기간은 견주지 않아요.`}</span>}
+        </p>
+        {check !== null ? <CheckBar end={end} check={check} busy={busy} /> : uis ? null : <p className={`mt-1 ${NOTE}`}>비트 PC에서 열면 비트와 맞춰 볼 수 있어요</p>}
+      </div>
+      <div className={PAIR}>
+        <TalkCard days={days} end={end} gaps={gaps} hospitalName={hospitalName} onToast={onToast} />
+        <WhyCard days={days} end={end} gaps={gaps} months={rows.map(({ month }) => month)} />
+      </div>
+      <MonthTable rows={rows} money={money} onToast={onToast} />
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <span aria-hidden="true" className="text-st-15 font-semibold text-st-ink">
+          볼 숫자
+        </span>
+        <Seg label="볼 숫자" items={measures} value={measure} onPick={setPicked} />
+        <span className={NOTE}>아래 달력 · 달라진 때 · 흐름 · 많고 적었던 날이 함께 바뀌어요</span>
+      </div>
+      <YearCalendar {...view} />
+      <div className={PAIR}>
+        <ShiftCard {...view} />
+        <RollCard {...view} />
+      </div>
+      <div className={PAIR}>
+        <RankCard days={days} end={end} measure={measure} />
+        <ThirdsCard days={days} end={end} />
+      </div>
+      <CrowdCard days={days} end={end} />
+    </div>
+  )
+}
