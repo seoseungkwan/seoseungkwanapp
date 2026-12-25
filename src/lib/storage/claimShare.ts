@@ -1,0 +1,91 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { isYmd } from '@/lib/analytics/dates'
+import { isSealedText, readHead } from '@/lib/precheck/share/keys'
+import type { ShareHead, ShareRow } from '@/types/claimShare'
+import type { DateRange } from '@/types/precheck'
+
+// 컴퓨터끼리 고친 청구메모 · 완료 표시 맞추기의 서버 읽기 · 쓰기(specs/claim-share design.md 6절, ADR-111). 브라우저 → Supabase, 권한은 RLS가 막는다.
+// 잠긴 글과 알아볼 수 없는 번호만 지난다: 여기서는 풀지 못한다(열쇠는 Worker에만 있다). 보내는 몸통은 정해 둔 칸을 골라 새로 만든다.
+// 곁일이라 던지지 않는다: 못 읽으면 { ok: false }, 못 올리면 올라간 것만. Supabase 문구는 옮기지 않는다.
+// 읽기는 라이브러리가 몇 초씩 기다렸다 다시 묻지 않게 한다(retry(false)): 점검을 붙잡지 않고, 다음 맞추기가 다시 읽는다
+
+const HEADS = 'claim_share_heads'
+const ITEMS = 'claim_share_items'
+const HEAD_COLUMNS = 'kid,wraps,updated_at'
+const ITEM_COLUMNS = 'item,visit_date,iv,body,updated_at'
+/** Supabase 한 번 답의 줄 한도 */
+const PAGE = 1000
+const PUT = 500
+/** 서버 시각은 문장이 시작한 때라, 늦게 끝난 저장을 놓치지 않게 이만큼 겹쳐 읽는다 */
+const OVERLAP_MS = 5000
+
+type Client = Pick<SupabaseClient, 'from' | 'rpc'>
+type Reply = { data: unknown; error: unknown }
+type Rec = Record<string, unknown>
+const isRecord = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x)
+
+async function ask(run: () => PromiseLike<Reply>): Promise<{ data: unknown } | null> {
+  try {
+    const { data, error } = await run()
+    return error ? null : { data }
+  } catch {
+    return null
+  }
+}
+
+/** 병원 열쇠 머리. at = 마지막으로 고친 때(ms) */
+export type HeadRead = { ok: true; head: ShareHead | null; at: number | null } | { ok: false }
+export async function readShareHead(sb: Client): Promise<HeadRead> {
+  const reply = await ask(() => sb.from(HEADS).select(HEAD_COLUMNS).limit(1).retry(false))
+  if (!reply || !Array.isArray(reply.data)) return { ok: false }
+  const row = (reply.data as unknown[])[0]
+  if (row === undefined) return { ok: true, head: null, at: null }
+  const head = readHead(row)
+  const at = isRecord(row) && typeof row.updated_at === 'string' ? Date.parse(row.updated_at) : NaN
+  return head && !Number.isNaN(at) ? { ok: true, head, at } : { ok: false }
+}
+
+/** 맞추기 시작(AC-20601.3): 다른 PC가 먼저 만들었으면 그 열쇠가 온다 */
+export async function startShare(sb: Client, head: ShareHead): Promise<ShareHead | null> {
+  const reply = await ask(() => sb.rpc('claim_share_start', { p_kid: head.kid, p_wraps: head.wraps }))
+  return reply && Array.isArray(reply.data) ? readHead(reply.data[0]) : null
+}
+
+/** 자리 더하기(AC-20601.5). 그새 열쇠가 바뀌었으면 고치지 않는다 */
+export async function putShareWraps(sb: Client, head: ShareHead): Promise<boolean> {
+  return (await ask(() => sb.from(HEADS).update({ wraps: head.wraps }).eq('kid', head.kid))) !== null
+}
+
+export type ItemsRead = { ok: true; rows: ShareRow[]; /** 받은 줄 가운데 가장 늦은 서버 시각. 다음에 이때부터 읽는다 */ last: string | null } | { ok: false }
+
+/** 기간의 잠긴 줄. since가 있으면 그 뒤에 바뀐 줄만 읽는다. 모양이 틀린 줄은 뺀다 */
+export async function readShareItems(sb: Client, range: DateRange, since: string | null = null): Promise<ItemsRead> {
+  const rows: ShareRow[] = []
+  let last = since
+  for (let from = 0; ; from += PAGE) {
+    const reply = await ask(() => {
+      const query = sb.from(ITEMS).select(ITEM_COLUMNS).gte('visit_date', range.from).lte('visit_date', range.to)
+      const fresh = since === null ? query : query.gte('updated_at', new Date(Date.parse(since) - OVERLAP_MS).toISOString())
+      return fresh.order('item', { ascending: true }).range(from, from + PAGE - 1).retry(false)
+    })
+    if (!reply || !Array.isArray(reply.data)) return { ok: false }
+    for (const row of reply.data as unknown[]) {
+      if (!isRecord(row) || typeof row.item !== 'string' || typeof row.visit_date !== 'string' || !isYmd(row.visit_date) || !isSealedText(row)) continue
+      rows.push({ item: row.item, date: row.visit_date, iv: row.iv, body: row.body })
+      const at = row.updated_at
+      if (typeof at === 'string' && !Number.isNaN(Date.parse(at)) && (last === null || Date.parse(at) > Date.parse(last))) last = at
+    }
+    if (reply.data.length < PAGE) return { ok: true, rows, last }
+  }
+}
+
+/** 잠긴 줄 올리기. 올라간 줄의 번호를 돌려준다(중간에 실패하면 앞의 것만, 나머지는 다음에 다시 올린다) */
+export async function putShareItems(sb: Client, kid: string, rows: readonly ShareRow[]): Promise<string[]> {
+  const sent: string[] = []
+  for (let from = 0; from < rows.length; from += PUT) {
+    const part = rows.slice(from, from + PUT).map(({ item, date, iv, body }) => ({ kid, item, visit_date: date, iv, body }))
+    if (!(await ask(() => sb.from(ITEMS).upsert(part, { onConflict: 'hospital_id,item' })))) break
+    for (const { item } of part) sent.push(item)
+  }
+  return sent
+}
