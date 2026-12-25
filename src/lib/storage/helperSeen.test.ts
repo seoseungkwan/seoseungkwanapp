@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SEEN_WAIT_MS } from '@/lib/autoUpload/helperSeen'
-import { keepUisNoted, noteHelperSeen, noteQuietHelper } from './helperSeen'
+import { keepUisNoted, noteHelperSeen, noteQuietHelper, noteQuietUis } from './helperSeen'
 
 // 도우미 판 적기 (specs/helper-status REQ-18402). 실제 Supabase에 붙지 않는다
 const { rpc, supabaseBrowser } = vi.hoisted(() => {
@@ -52,6 +52,27 @@ describe('도우미 판 적기', () => {
     rpc.mockImplementationOnce(never)
     const done = vi.fn()
     void Promise.all([noteHelperSeen('0.30.0', MARK), noteQuietHelper({ rpc: vi.fn(never) } as never, '0.30.0')]).then(done)
+    await vi.advanceTimersByTimeAsync(SEEN_WAIT_MS - 1)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('로그인하지 않은 의사랑 PC의 판 적기 (specs/uis-helper-status REQ-20504)', () => {
+  it('AC-20504.4: 준 열쇠 클라이언트로 판만 보내고 로그인 세션을 쓰지 않는다', async () => {
+    const quiet = vi.fn().mockResolvedValue({ data: null, error: null })
+    await noteQuietUis({ rpc: quiet } as never, '1.2.0')
+    expect(quiet.mock.calls).toEqual([['uis_key_helper_seen', { p_version: '1.2.0' }]])
+    expect(supabaseBrowser).not.toHaveBeenCalled()
+  })
+
+  it('AC-20504.3: 거절 · 끊김 · 던짐이어도 던지지 않고, 답이 끝없이 안 와도 정한 시간만 기다린다', async () => {
+    const fails = [() => Promise.resolve({ data: null, error: { code: '42501' } }), () => Promise.reject(new Error('끊김')), () => { throw new Error('클라이언트 없음') }]
+    for (const fail of fails) await expect(noteQuietUis({ rpc: vi.fn(fail) } as never, '1.2.0')).resolves.toBeUndefined()
+    vi.useFakeTimers()
+    const done = vi.fn()
+    void noteQuietUis({ rpc: vi.fn(() => new Promise(() => {})) } as never, '1.2.0').then(done)
     await vi.advanceTimersByTimeAsync(SEEN_WAIT_MS - 1)
     expect(done).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)

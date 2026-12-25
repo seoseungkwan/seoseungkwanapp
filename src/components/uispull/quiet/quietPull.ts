@@ -1,5 +1,6 @@
 import { openUisDoor, type UisDoor, type UisDoorState } from '@/lib/bridge/uisDoor'
 import { todayInKorea } from '@/lib/analytics/dates'
+import { noteQuietUis } from '@/lib/storage/helperSeen'
 import { uisKeyClient, type UisKeyClient } from '@/lib/storage/uisKeyClient'
 import type { UisPullEnd } from '@/types/uisPull'
 import { createUisPullClient } from '@/workers/uisPullClient'
@@ -9,7 +10,7 @@ import { keyPublishDeps, readPullCodes } from '../pullInputs'
 import { quietMonths, quietSpan } from './plan'
 
 // 의사랑 조용한 쪽이 하는 일(spec uis-helper AC-18118.2, design.md 8-1절). 도우미가 창 없는 전용 브라우저로 /uis-pull을 열면 한 번 돈다:
-// 도우미에서 올리기 열쇠 받기 → 그 열쇠의 설정과 병원 짝 값 → 짝짓기 → 지난 31일부터 오늘까지 불러오기 → 이번 달 · 지난달 합계 올리기 → 끝 알리기.
+// 도우미에서 올리기 열쇠 받기 → 그 열쇠의 설정과 병원 짝 값 → 짝짓기 → 도우미 판 적기(uis-helper-status AC-20504.3) → 지난 31일부터 오늘까지 불러오기 → 이번 달 · 지난달 합계 올리기 → 끝 알리기.
 // 열쇠가 없거나 병원이 다르거나 도중에 끊기면 묻지 않고 끝난다. 열쇠는 이 함수의 메모리에만 있다. 화면 · 주소 · 저장소 · console에 쓰지 않는다
 
 const WAITING: ReadonlySet<UisDoorState> = new Set(['connecting', 'asking'])
@@ -47,7 +48,10 @@ export async function runQuietPull(): Promise<void> {
   try {
     if (!(await readyOf(door)) || client === null) return
     const mine: UisKeyClient = client
-    const codes = await readPullCodes({ client: mine, stockCodes: (await mine.settings()).stockCodes })
+    const { stockCodes } = await mine.settings()
+    const version = door.version()
+    // 판 적기는 곁일이다(던지지 않고 정한 시간까지만). 불러오기가 도중에 끊겨도 남도록 먼저 적는다
+    const [codes] = await Promise.all([readPullCodes({ client: mine, stockCodes }), version === null ? undefined : noteQuietUis(mine, version)])
     const today = todayInKorea()
     const span = quietSpan(today)
     const ended = new Promise<UisPullEnd | null>((resolve) => {
