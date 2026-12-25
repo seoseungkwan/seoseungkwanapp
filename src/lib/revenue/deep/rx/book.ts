@@ -65,7 +65,8 @@ export function rxSpanOf(sales: readonly SavedRevenueDay[], lastDay: string): Rx
   return end === null || start === null ? null : { end, first: monthOf(start) }
 }
 
-const monthsOf = ({ end, first }: RxSpan) => Array.from({ length: MONTHS_READ }, (_, i) => addMonths(monthOf(end), -i)).filter((month) => month >= first)
+/** 저장된 첫 달까지, 새 달부터 25달까지 */
+export const monthsOf = ({ end, first }: RxSpan) => Array.from({ length: MONTHS_READ }, (_, i) => addMonths(monthOf(end), -i)).filter((month) => month >= first)
 
 /** 읽을 범위: 달마다 하나 + 덜 끝난 달을 견줄 작년 같은 달 · 지난달의 같은 날까지(AC-21101.2) */
 export function rxRanges(span: RxSpan): DateRange[] {
@@ -78,7 +79,7 @@ export function rxRanges(span: RxSpan): DateRange[] {
 }
 
 /** 쉰 날은 처방 줄이 없는 것이 맞다 */
-const isClosed = (row: SavedRevenueDay) => row.visits === 0 && REVENUE_MONEY_KEYS.every((key) => row[key] === 0)
+export const isClosed = (row: SavedRevenueDay) => row.visits === 0 && REVENUE_MONEY_KEYS.every((key) => row[key] === 0)
 
 export function makeBook(sales: readonly SavedRevenueDay[], span: RxSpan, totals: ReadonlyMap<DateRange, readonly RevenueCodeTotal[]>): RxBook {
   const sums = new Map<string, RxLines>()

@@ -8,7 +8,8 @@ import { addUp, type DeepSum } from './sum'
 const within = (days: readonly DeepDay[], { from, to }: DateRange) => days.filter(({ day, work }) => work && day >= from && day <= to)
 
 export type CrowdGroup = { name: string; min: number; max: number; sum: DeepSum }
-const CROWD = ['한산한 날', '보통보다 적은 날', '보통보다 많은 날', '붐비는 날'] as const
+/** 하루 치료량(daily/spread.ts)도 같은 이름 · 같은 나눔을 쓴다 */
+export const CROWD = ['한산한 날', '보통보다 적은 날', '보통보다 많은 날', '붐비는 날'] as const
 
 /** 내원 수로 네 묶음. 같은 내원 수는 같은 묶음이라 묶음 크기가 조금씩 다르고, 빈 묶음은 없다 */
 export function crowdOf(days: readonly DeepDay[], range: DateRange): CrowdGroup[] {
