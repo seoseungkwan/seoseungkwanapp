@@ -121,6 +121,26 @@ describe('합치기 (REQ-20603)', () => {
     expect([mergeShare(V, edited, base, entered).news, mergeShare(V, entered, base, edited).news, mergeShare(V, A, printOf(A), DONE).news, mergeShare(V, A, printOf(A), B).news]).toEqual([true, false, true, false])
   })
 
+  it('AC-20603.7: 글은 그대로 두고 완료만 푼(넣은) PC가, 다른 PC가 새로 고친 글을 옛 글로 덮지 않는다: 새 글에 풀림이 얹힌다', () => {
+    // 완료한 사람을 한쪽은 새 글로 고치고, 한쪽은 [완료 풀기]만 눌렀다
+    const done = printOf(state({ [V]: '처음 글' }, { [V]: '처음 글' }))
+    const edited = state({ [V]: '새 글' }, { [V]: false })
+    const released = state({ [V]: '처음 글' }, { [V]: false })
+    expect(act(V, released, done, edited)).toEqual({ take: edited, lost: '처음 글' })
+    expect(act(V, edited, done, released)).toEqual({ push: edited })
+    // 고친 글이 없던 완료(자동 메모)를 한쪽은 고쳐 넣고, 한쪽은 풀기만 했다
+    const auto = printOf(state({}, { [V]: true }))
+    const entered = state({ [V]: '새 글' }, { [V]: '새 글', [` appendedFrom:${V}`]: '비트에 있던 글' })
+    const both = state({ [V]: '새 글' }, { [V]: false, [` appendedFrom:${V}`]: '비트에 있던 글' })
+    expect(act(V, state({}, { [V]: false }), auto, entered)).toEqual({ take: both, push: both })
+    expect(act(V, entered, auto, state({}, { [V]: false }))).toEqual({ take: both, push: both })
+    // 둘 다 넣었으면 글을 고친 쪽이다
+    const same = state({ [V]: '처음 글' }, { [V]: '처음 글' })
+    const base = printOf(state({ [V]: '처음 글' }))
+    expect(act(V, same, base, entered)).toEqual({ take: entered, lost: '처음 글' })
+    expect(act(V, entered, base, same)).toEqual({ push: entered })
+  })
+
   it('AC-20603.8: 올렸는데 답을 못 받은 PC의 옛 글은, 다른 PC가 그 위에 고친 것을 덮지 않는다. 일부러 앞 글로 되돌린 것은 남는다', () => {
     const [one, two, three] = ['글 1', '글 2', '글 3'].map((text) => state({ [V]: text }))
     const past = pastOf(pastOf({}, one, two), two, three)

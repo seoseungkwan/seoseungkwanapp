@@ -57,11 +57,11 @@ begin
 end
 $$;
 
--- 줄 바꾸기(upsert가 겹친 줄을 고칠 때): 올리는 PC가 본 줄이 지금 줄일 때만. 아니면 그 줄은 그대로 둔다. 비트에서 진료일이 바뀐 진료는 옛 날짜 줄을 보지 못하므로 새 날짜로 바꾼다
+-- 줄 바꾸기(upsert가 겹친 줄을 고칠 때): 올리는 PC가 본 줄이 지금 줄일 때만. 아니면 그 줄은 그대로 둔다(비트에서 진료일이 바뀐 진료는 PC가 번호로 읽어 본 뒤 새 날짜로 바꾼다)
 create or replace function public.claim_share_swap() returns trigger language plpgsql security invoker set search_path = ''
 as $$
 begin
-  if new.prev is distinct from old.iv and new.visit_date = old.visit_date then
+  if new.prev is distinct from old.iv then
     return null;
   end if;
   new.updated_at := clock_timestamp();

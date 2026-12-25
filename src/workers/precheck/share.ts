@@ -50,7 +50,7 @@ export function createShare(deps: ShareDeps) {
   /** 이 PC에도 서버에도 아무것도 없는 것을 본 진료: 그 뒤에 생긴 것은 처음 맞추는 것이 아니라 저마다 바꾼 것이다(AC-20603.7) */
   const bare = new Set<string>()
   /** 올리는 줄(IV → 그 진료와 올린 것). 올라갔다는 답이 오면 서버 줄이고 맞춘 표시가 된다 */
-  const sending = new Map<string, { visit: VisitAt; row: Known }>()
+  const sending = new Map<string, { visit: VisitAt; row: Known; /** 잠글 때의 맞춘 표시 */ mark: string | undefined }>()
   const waiting = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -113,9 +113,10 @@ export function createShare(deps: ShareDeps) {
     return Promise.all(
       list.map(async ({ visit, state }) => {
         const before = known.get(visit.key)
+        const mark = markOf(visit)
         const past = before ? pastOf(before.past, before.state, state) : {}
         const row = await sealRow(by, visit.key, visit.date, state, past)
-        sending.set(row.iv, { visit, row: { iv: row.iv, state, past } })
+        sending.set(row.iv, { visit, row: { iv: row.iv, state, past }, mark })
         return { ...row, prev: before?.iv ?? null }
       }),
     )
@@ -158,6 +159,8 @@ export function createShare(deps: ShareDeps) {
       if (merged.push) push.push({ visit, state: merged.state })
       if (theirs && merged.take) taken.push({ visit, state: merged.state, print: printOf(theirs.state), memo: merged.memo, news: merged.news, ...(merged.lost === undefined ? {} : { lost: merged.lost }) })
       else if (merged.mark !== null) marks.push({ visit, print: merged.mark })
+      // 아무것도 없는 것도 맞춘 것이다: 넣거나 고치고 올리기 전에 탭을 닫아도 다음에 '처음 맞추는 진료'로 보지 않게 도우미에 남긴다(AC-20603.7)
+      else if (mark === undefined && !merged.push) marks.push({ visit, print: NOTHING })
     }
     if (taken.length + marks.length > 0) deps.apply(taken, marks)
     deps.post({ type: 'sharePull', ask: m.ask, ok: true, changed: taken.length, push: await sealAll(by, push), ...(held ? { held: true as const } : {}) })
@@ -199,7 +202,8 @@ export function createShare(deps: ShareDeps) {
         const sent = typeof iv === 'string' ? sending.get(iv) : undefined
         if (!sent) continue
         known.set(sent.visit.key, sent.row)
-        marks.push({ visit: sent.visit, print: printOf(sent.row.state) })
+        // 그새 도우미 파일을 다시 읽어 이 PC 것이 옛것으로 돌아갔으면(맞춘 표시도 옛것) 두지 않는다: 다음 맞추기가 서버 것을 다시 받는다
+        if (markOf(sent.visit) === sent.mark) marks.push({ visit: sent.visit, print: printOf(sent.row.state) })
       }
       for (const iv of [...ivs, ...dropped]) if (typeof iv === 'string') sending.delete(iv)
       if (marks.length > 0) deps.apply([], marks)

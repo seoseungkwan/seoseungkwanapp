@@ -48,12 +48,12 @@ export async function unlock(key: CryptoKey, aad: string, sealed: ShareSealed): 
 /** 지난 청구메모 줄에서 열쇠에 쓰는 것. 메모 글은 쓰지 않는다: 나중에 고친 메모 하나로 열쇠가 달라지지 않게 */
 export type SeedRow = { visit: string; chart: string; date: string }
 
-/** 풀린 claim.memos 답 → 줄. 잘렸거나 못 읽은 줄이 있거나 모양이 틀리면 null: 다른 PC와 다른 열쇠가 된다 */
+/** 풀린 claim.memos 답 → 줄. 잘렸거나 모양이 틀린 답이면 null이다. 못 읽은 줄(너무 긴 메모 등)은 뺀다: 같은 비트면 같은 줄이 빠지고, 달라져도 그 주만 안 맞아 다른 주로 연다 */
 export function readSeedRows(raw: unknown): SeedRow[] | null {
-  if (!isRecord(raw) || raw.version !== 1 || raw.truncated !== false || raw.invalidRows !== 0 || !Array.isArray(raw.rows)) return null
+  if (!isRecord(raw) || raw.version !== 1 || raw.truncated !== false || !Array.isArray(raw.rows)) return null
   const rows: SeedRow[] = []
   for (const row of raw.rows as unknown[]) {
-    if (!isRecord(row) || typeof row.v !== 'string' || typeof row.p !== 'string' || typeof row.d !== 'string') return null
+    if (!isRecord(row) || typeof row.v !== 'string' || typeof row.p !== 'string' || typeof row.d !== 'string') continue
     rows.push({ visit: row.v.trim(), chart: row.p.trim(), date: row.d.trim() })
   }
   return rows

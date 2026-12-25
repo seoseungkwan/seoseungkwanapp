@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { claimChannel, rereadStore, runClaimLoad, type ClaimStream } from '@/components/claim/claimLoad'
 import { claimShare } from '@/components/claim/share/lane'
 import { ourClinicPhrases } from '@/lib/precheck/memo'
-import { putShareItems, putShareWraps, readShareHead, readShareItems, startShare } from '@/lib/storage/claimShare'
+import { putShareItems, putShareWraps, readShareHead, readShareItems, readShareRows, startShare } from '@/lib/storage/claimShare'
 import { createPrecheckJobs } from '@/workers/precheck/jobs'
 import { loadTables } from '@/workers/precheck/tables'
 
@@ -88,6 +88,7 @@ function computer(sb: ReturnType<typeof fakeServer>['sb']) {
       start: (head, mark) => startShare(sb, head, mark),
       putWraps: (head) => putShareWraps(sb, head),
       readItems: (range, since, settled) => readShareItems(sb, range, since, settled),
+      readRows: (items) => readShareRows(sb, items),
       putItems: (kid, rows) => putShareItems(sb, kid, rows),
     },
     stream,

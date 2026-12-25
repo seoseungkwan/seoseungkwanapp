@@ -1,7 +1,7 @@
 import { addDays, addMonths, compareYmd, monthOf, todayInKorea } from '@/lib/analytics/dates'
-import { putShareItems, putShareWraps, readShareHead, readShareItems, startShare, type HeadRead, type ItemsPut, type ItemsRead } from '@/lib/storage/claimShare'
+import { putShareItems, putShareWraps, readShareHead, readShareItems, readShareRows, startShare, type HeadRead, type ItemsPut, type ItemsRead } from '@/lib/storage/claimShare'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import type { ShareHead, SharePush } from '@/types/claimShare'
+import type { ShareHead, SharePush, ShareRow } from '@/types/claimShare'
 import type { DateRange } from '@/types/dates'
 import type { PrecheckToScreen } from '@/types/precheck'
 import type { UseBridge } from '../useBridge'
@@ -22,6 +22,8 @@ const TURNS = 3
 /** 서버가 진료일이 이만큼 넘게 지난 줄을 지운다(claim_share_prune). 이만큼 지난 날까지는 있다 */
 const KEEP_DAYS = 120
 const DAY_MS = 86_400_000
+/** 도우미에 물어도 열쇠를 못 얻었으면 저절로 맞추기가 쉬는 시간: 20초마다 물으면 통로를 다른 창(저절로 올리기)에 비켜 주지 못한다 */
+const KEY_REST_MS = 5 * 60_000
 /** 풀리는 머리를 새로 고쳐 두는 날 수 · 아무도 못 푸는 머리를 새로 시작하는 날 수(서버 claim_share_start와 같다) */
 const REFRESH_DAYS = 20
 const RESTART_DAYS = 45
@@ -37,6 +39,8 @@ export type ShareDeps = {
     start(head: ShareHead, mark: string): Promise<ShareHead | null>
     putWraps(head: ShareHead): Promise<boolean>
     readItems(range: DateRange, since: string | null, settled: boolean): Promise<ItemsRead>
+    /** 번호로 읽기: 비트에서 진료일이 바뀌어 그 기간에 없는 줄 */
+    readRows(items: readonly string[]): Promise<{ ok: true; rows: ShareRow[] } | { ok: false }>
     putItems(kid: string, rows: readonly SharePush[]): Promise<ItemsPut>
   }
   stream: ClaimStream
@@ -66,6 +70,7 @@ export const shareDeps = (call: UseBridge['call'], stream: ClaimStream): ShareDe
     start: (head, mark) => startShare(supabaseBrowser(), head, mark),
     putWraps: (head) => putShareWraps(supabaseBrowser(), head),
     readItems: (range, since, settled) => readShareItems(supabaseBrowser(), range, since, settled),
+    readRows: (items) => readShareRows(supabaseBrowser(), items),
     putItems: (kid, rows) => putShareItems(supabaseBrowser(), kid, rows),
   },
   stream,
@@ -111,6 +116,10 @@ function createLane(channel: ClaimChannel) {
   let settled = false
   /** 마지막으로 맞춘 기간 */
   let last: DateRange | null = null
+  /** 못 올린 줄의 번호: 그새 다른 PC가 바꿨다 */
+  let missed: string[] = []
+  /** 이때까지 저절로 맞추기는 열쇠를 다시 묻지 않는다 */
+  let restUntil = 0
   let editing: () => string | null = () => null
   let queue: Promise<void> = Promise.resolve()
   let waiting = 0
@@ -147,12 +156,15 @@ function createLane(channel: ClaimChannel) {
         const next = answer.add ?? (old ? head : null)
         if (next) await within(deps.db.putWraps(next), DB_MS)
         kid = answer.kid ?? null
+        restUntil = 0
         return kid === null ? 'failed' : 'ok'
       }
       if (answer.need) {
         month = answer.need
+        restUntil = deps.now() + KEY_REST_MS
         ;({ id } = await deps.stream('claim.memos', { from: `${month}-01`, to: `${month}-28` }))
       } else if (answer.start) {
+        restUntil = deps.now() + KEY_REST_MS
         const mark = await deps.mark()
         if (mark === null) return 'failed'
         head = await within(deps.db.start(answer.start, mark), DB_MS)
@@ -177,15 +189,21 @@ function createLane(channel: ClaimChannel) {
     const put: ItemsPut = kid === null || list.length === 0 ? { ok: true, items: [] } : ((await within(deps.db.putItems(kid, list), DB_MS)) ?? { ok: false, items: [] })
     const sent = new Set(put.items)
     channel.tell({ type: 'sharePushed', ivs: list.filter((row) => sent.has(row.item)).map((row) => row.iv), dropped: rows.filter((row) => !list.includes(row) || !sent.has(row.item)).map((row) => row.iv) })
-    if (put.ok) return list.every((row) => sent.has(row.item)) ? 'ok' : 'stale'
+    if (put.ok) {
+      missed = list.filter((row) => !sent.has(row.item)).map((row) => row.item)
+      return missed.length === 0 ? 'ok' : 'stale'
+    }
     kid = null // 다른 PC가 새 열쇠로 다시 시작했을 수 있다: 다음에 머리부터 본다. 못 올린 것은 Worker가 다시 내놓는다(AC-20605.2)
     return 'failed'
   }
 
-  async function run(visible: DateRange) {
+  async function run(visible: DateRange, auto = false) {
     const now = channel.lastLoad()
     if (now === null) return
-    if (load !== now) kid = null
+    if (load !== now) {
+      kid = null
+      restUntil = 0
+    }
     load = now
     const oldest = oldestDay()
     if (compareYmd(visible.to, oldest) < 0) return settle(false)
@@ -193,6 +211,7 @@ function createLane(channel: ClaimChannel) {
     if (last?.from !== range.from || last.to !== range.to) since = null
     last = range
     if (kid === null) {
+      if (auto && deps.now() < restUntil) return
       since = null
       const got = await getKey()
       if (got !== 'ok') return settle(got === 'failed')
@@ -201,8 +220,13 @@ function createLane(channel: ClaimChannel) {
     for (let turn = 0; turn < TURNS; turn++) {
       const items = await within(deps.db.readItems(range, since, since !== null && settled), DB_MS)
       if (!items?.ok) return settle(true, changed)
+      const there = new Set(items.rows.map((row) => row.item))
+      const far = missed.filter((item) => !there.has(item))
+      const moved = far.length === 0 ? { ok: true as const, rows: [] } : await within(deps.db.readRows(far), DB_MS)
+      if (!moved?.ok) return settle(true, changed)
+      missed = []
       const held = editing()
-      const answer = await channel.ask<PullAnswer>({ type: 'sharePull', ask: channel.nextAsk(), load: now, range, rows: items.rows, all: since === null, ...(held === null ? {} : { hold: held }) })
+      const answer = await channel.ask<PullAnswer>({ type: 'sharePull', ask: channel.nextAsk(), load: now, range, rows: [...items.rows, ...moved.rows], all: since === null, ...(held === null ? {} : { hold: held }) })
       // 그새 새로 불러왔거나 넣는 중이거나 저장이 막혔다: 다음에 같은 자리부터 다시 맞춘다
       if (!answer.ok) return changed ? settle(state.failed, true) : undefined
       changed ||= answer.changed > 0
@@ -235,7 +259,7 @@ function createLane(channel: ClaimChannel) {
       await within(enqueue(() => run(visible)), WAIT_MS)
     },
     poll(visible) {
-      if (waiting === 0) void enqueue(() => run(visible))
+      if (waiting === 0) void enqueue(() => run(visible, true))
     },
     hold(next) {
       editing = next

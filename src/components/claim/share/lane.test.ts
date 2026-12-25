@@ -41,6 +41,7 @@ function setup() {
     start: vi.fn<ShareDeps['db']['start']>(async (head) => head),
     putWraps: vi.fn<ShareDeps['db']['putWraps']>(async () => true),
     readItems: vi.fn<ShareDeps['db']['readItems']>(async () => ({ ok: true, rows: [], last: null })),
+    readRows: vi.fn<ShareDeps['db']['readRows']>(async () => ({ ok: true, rows: [] })),
     putItems: vi.fn<ShareDeps['db']['putItems']>(async (_kid, rows) => ({ ok: true, items: rows.map(({ item }) => item) })),
   }
   const stream = vi.fn(async () => ({ id: 'memos-1', count: 1 }))
@@ -178,6 +179,24 @@ describe('맞추기 차례 (REQ-20604)', () => {
     expect(share.snapshot().failed).toBe(true)
   })
 
+  it('AC-20603.9: 못 올린 줄이 그 기간에 없으면(비트에서 진료일이 바뀜) 번호로 읽어 함께 합친다', async () => {
+    const { share, db, worker, of } = setup()
+    const far: ShareRow = { ...row(7), date: '2026-12-20' }
+    db.readItems.mockResolvedValue({ ok: true, rows: [row(1)], last: 't1' })
+    db.readRows.mockResolvedValue({ ok: true, rows: [far] })
+    worker.pull = (m) => ({ ok: true, changed: 0, push: m.rows.length === 1 ? [out(1), out(7)] : [] })
+    db.putItems.mockResolvedValueOnce({ ok: true, items: [] })
+    await share.sync(VISIBLE)
+    expect(db.readRows.mock.calls).toEqual([[['item7']]])
+    expect(of('sharePull').map((m) => m.rows)).toEqual([[row(1)], [row(1), far]])
+    expect(share.snapshot().failed).toBe(false)
+    db.readRows.mockResolvedValue({ ok: false })
+    db.putItems.mockResolvedValueOnce({ ok: true, items: [] })
+    worker.pull = () => ({ ok: true, changed: 0, push: [out(7)] })
+    await share.sync(VISIBLE)
+    expect(share.snapshot().failed).toBe(true)
+  })
+
   it('AC-20603.9: 스스로 올리다 그새 바뀐 줄을 만나도 바로 다시 맞춘다', async () => {
     const { share, db, emit, of } = setup()
     await share.sync(VISIBLE)
@@ -273,6 +292,56 @@ describe('안 될 때는 지금처럼 (REQ-20605)', () => {
     await flush()
     expect(db.putItems).toHaveBeenCalledWith('kid-a', [out(2, '2026-08-27'), out(3, '2026-08-28')])
     expect(of('sharePushed').at(-1)).toEqual({ type: 'sharePushed', ivs: ['iv2', 'iv3'], dropped: ['iv1'] })
+    expect(share.snapshot().failed).toBe(false)
+  })
+
+  it('AC-20605.5: 도우미에 물어도 열쇠를 못 얻었으면 저절로 맞추기는 5분 쉰다. 새 불러오기 · [비트에 입력]은 바로 다시 해 본다', async () => {
+    const { share, db, stream, mark, clock, channel, worker } = setup()
+    const poll = async (seconds: number) => {
+      clock.now += seconds * 1000
+      share.poll(VISIBLE)
+      await flush()
+    }
+    // 묶인 비트가 없는 병원: 서버가 거절한다
+    db.readHead.mockResolvedValue({ ok: true, head: null, at: null })
+    db.start.mockResolvedValue(null)
+    await share.sync(VISIBLE)
+    expect(share.snapshot().failed).toBe(true)
+    for (let n = 0; n < 9; n++) await poll(20)
+    expect(mark).toHaveBeenCalledTimes(1)
+    await share.sync(VISIBLE)
+    expect(mark).toHaveBeenCalledTimes(2)
+    await poll(299)
+    expect(mark).toHaveBeenCalledTimes(2)
+    await poll(2)
+    expect(mark).toHaveBeenCalledTimes(3)
+    channel.startLoad()
+    await poll(1)
+    expect(mark).toHaveBeenCalledTimes(4)
+    // 지난 청구메모를 못 쓰는 병원: 한 달치를 되풀이해 읽지 않는다
+    db.readHead.mockResolvedValue({ ok: true, head: HEAD, at: NOW })
+    worker.key = (m) => (m.id ? { ok: false, why: 'bad' } : { ok: false, need: '2026-10' })
+    channel.startLoad()
+    for (let n = 0; n < 9; n++) await poll(20)
+    expect(stream).toHaveBeenCalledTimes(1)
+    // 되면 맞춘다. 그 뒤 올리기가 끊겨도 쉬지 않는다
+    worker.key = (m) => ({ ok: true, kid: m.head!.kid })
+    await share.sync(VISIBLE)
+    expect(share.snapshot().failed).toBe(false)
+    db.readItems.mockClear()
+    worker.pull = () => ({ ok: true, changed: 0, push: [out(1)] })
+    db.putItems.mockResolvedValueOnce({ ok: false, items: [] })
+    await poll(20)
+    await poll(20)
+    expect(db.readItems).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-20605.1: 서버만 끊긴 것이면 저절로 맞추기가 20초 뒤 바로 다시 해 본다', async () => {
+    const { share, db } = setup()
+    db.readHead.mockResolvedValueOnce({ ok: false })
+    await share.sync(VISIBLE)
+    share.poll(VISIBLE)
+    await flush()
     expect(share.snapshot().failed).toBe(false)
   })
 

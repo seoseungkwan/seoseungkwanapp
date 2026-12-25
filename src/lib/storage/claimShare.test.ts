@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SharePush } from '@/types/claimShare'
-import { putShareItems, putShareWraps, readShareHead, readShareItems, startShare } from './claimShare'
+import { putShareItems, putShareWraps, readShareHead, readShareItems, readShareRows, startShare } from './claimShare'
 
 // 컴퓨터끼리 맞추기 서버 저장(specs/claim-share design.md 6절). 실제 Supabase에 붙지 않는다. 잠긴 글은 아무 뜻 없는 base64다
 
@@ -85,6 +85,17 @@ describe('claimShare 저장', () => {
     const last = '2026-12-25T01:00:10.250123+00:00'
     expect(await readShareItems(sb, { from: '2026-12-22', to: '2026-12-22' }, last, true)).toEqual({ ok: true, rows: [], last })
     expect(sent[0].url.searchParams.get('updated_at')).toBe(`gt.${last}`)
+  })
+
+  it('AC-20603.9: 못 올린 줄은 날짜와 상관없이 번호로 읽는다(비트에서 진료일이 바뀐 진료). 50개씩 나눈다', async () => {
+    const { sb, sent } = server(() => ({ body: [dbRow(0)] }))
+    const items = Array.from({ length: 51 }, (_, n) => rowOf(n).item)
+    const read = await readShareRows(sb, items)
+    expect(read).toEqual({ ok: true, rows: [readOf(0), readOf(0)] })
+    expect(sent).toHaveLength(2)
+    expect(sent[0].url.searchParams.get('item')).toBe(`in.(${items.slice(0, 50).join(',')})`)
+    expect(sent[0].url.searchParams.get('visit_date')).toBeNull()
+    expect(await readShareRows(server(() => 'down').sb, items)).toEqual({ ok: false })
   })
 
   /** 받은 줄의 번호를 돌려주는 서버. skip은 그새 다른 PC가 바꿔 받지 않은 줄 */

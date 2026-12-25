@@ -290,8 +290,9 @@ describe('REQ-20606 시작 · 지우기', () => {
     expect(await swap(IV2, IV)).toEqual([{ item: ITEM }])
     expect(await swap(IV3, IV)).toEqual([])
     expect(await peek('select iv from public.claim_share_items')).toEqual([{ iv: IV2 }])
-    // 비트에서 진료일이 바뀐 진료는 옛 날짜의 줄을 보지 못한다: 새 날짜로 바꾼다
-    expect(await swap(IV3, null, await dayAgo(1))).toEqual([{ item: ITEM }])
+    // 비트에서 진료일이 바뀐 진료도 같다: 옛 날짜의 줄을 본 뒤에만 새 날짜로 바꾼다
+    expect(await swap(IV3, null, await dayAgo(1))).toEqual([])
+    expect(await swap(IV3, IV2, await dayAgo(1))).toEqual([{ item: ITEM }])
   })
 
   it('AC-20606.3: 비트 표시가 이 병원에 묶인 것과 같을 때만 시작한다. 묶인 것이 없거나 보내지 않거나 다르면 거절한다', async () => {

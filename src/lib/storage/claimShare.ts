@@ -58,6 +58,10 @@ export async function putShareWraps(sb: Client, head: ShareHead): Promise<boolea
 
 export type ItemsRead = { ok: true; rows: ShareRow[]; /** 받은 줄 가운데 가장 늦은 서버 시각. 다음에 이때부터 읽는다 */ last: string | null } | { ok: false }
 
+/** DB 줄 → 잠긴 줄. 모양이 틀리면 null */
+const rowOf = (row: unknown): ShareRow | null =>
+  isRecord(row) && typeof row.item === 'string' && typeof row.visit_date === 'string' && isYmd(row.visit_date) && isSealedText(row) ? { item: row.item, date: row.visit_date, iv: row.iv, body: row.body } : null
+
 /** 기간의 잠긴 줄. since가 있으면 그 뒤에 바뀐 줄만 읽는다(5초 겹쳐서, settled면 겹쳐 읽기까지 끝났으니 그 뒤만). 모양이 틀린 줄은 뺀다 */
 export async function readShareItems(sb: Client, range: DateRange, since: string | null = null, settled = false): Promise<ItemsRead> {
   const rows: ShareRow[] = []
@@ -70,13 +74,27 @@ export async function readShareItems(sb: Client, range: DateRange, since: string
     })
     if (!reply || !Array.isArray(reply.data)) return { ok: false }
     for (const row of reply.data as unknown[]) {
-      if (!isRecord(row) || typeof row.item !== 'string' || typeof row.visit_date !== 'string' || !isYmd(row.visit_date) || !isSealedText(row)) continue
-      rows.push({ item: row.item, date: row.visit_date, iv: row.iv, body: row.body })
-      const at = row.updated_at
+      const sealed = rowOf(row)
+      if (!sealed) continue
+      rows.push(sealed)
+      const at = (row as Rec).updated_at
       if (typeof at === 'string' && !Number.isNaN(Date.parse(at)) && (last === null || Date.parse(at) > Date.parse(last))) last = at
     }
     if (reply.data.length < PAGE) return { ok: true, rows, last }
   }
+}
+
+/** 번호로 읽을 때 한 번에 묻는 줄 수(주소 길이) */
+const ASK = 50
+/** 번호로 읽는 잠긴 줄. 못 올린 줄이 그 기간에 없을 때(비트에서 진료일이 바뀌어 서버 줄은 옛 날짜다) 쓴다(AC-20603.9) */
+export async function readShareRows(sb: Client, items: readonly string[]): Promise<{ ok: true; rows: ShareRow[] } | { ok: false }> {
+  const rows: ShareRow[] = []
+  for (let from = 0; from < items.length; from += ASK) {
+    const reply = await ask(() => sb.from(ITEMS).select(ITEM_COLUMNS).in('item', items.slice(from, from + ASK)).retry(false))
+    if (!reply || !Array.isArray(reply.data)) return { ok: false }
+    rows.push(...(reply.data as unknown[]).flatMap((row) => rowOf(row) ?? []))
+  }
+  return { ok: true, rows }
 }
 
 /** ok = 서버가 답했다(거짓이면 끊김 · 거절). items = 올라간 줄의 번호 */

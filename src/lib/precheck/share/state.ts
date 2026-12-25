@@ -72,6 +72,8 @@ const HAND = ' hand:'
 const APPENDED = ' appendedFrom:'
 /** 청구메모 묶음: 글 · 직접 씀 표시 · 붙임 기록 · 완료는 함께 맞춘다. 특정내역마다 · 상병은 저마다 한 묶음이다(두 PC가 다른 칸을 고치면 둘 다 남게, AC-20603.3) */
 const MEMO = 'memo'
+/** 청구메모 묶음에서 글(직접 씀 표시까지)만의 지문: 글을 고친 것과 넣거나 완료를 풀기만 한 것을 가른다(AC-20603.7) */
+const TEXT = 'text'
 const groupOf = (key: string) => (!key.startsWith(' ') || key.startsWith(HAND) || key.startsWith(APPENDED) ? MEMO : key)
 
 /** 한 번에 53비트를 섞는 셈(cyrb53). 같은가만 보는 값이라 암호 해시가 아니어도 된다 */
@@ -92,11 +94,13 @@ const sorted = (cells: Record<string, string | boolean>) => Object.entries(cells
 /** 묶음마다의 지문. 빈 묶음은 없다. 기다리지 않는 셈이라 합치는 동안 다른 고침이 끼지 않는다 */
 function printsOf(state: ShareState): Prints {
   const groups = groupsOf(state)
+  const text = groups.get(MEMO)?.d ?? {}
+  if (Object.keys(text).length > 0) groups.set(TEXT, { d: text, x: {} })
   return Object.fromEntries(
     [...groups.keys()].sort().map((group) => {
       const { d, x } = groups.get(group)!
-      const text = JSON.stringify([sorted(d), sorted(x)])
-      return [group, mix(text, 1) + mix(text, 2)]
+      const cells = JSON.stringify([sorted(d), sorted(x)])
+      return [group, mix(cells, 1) + mix(cells, 2)]
     }),
   )
 }
@@ -132,7 +136,7 @@ const PAST = 8
 export function pastOf(past: SharePast, before: ShareState, next: ShareState): SharePast {
   const [was, now] = [printsOf(before), printsOf(next)]
   const made: SharePast = { ...past }
-  for (const group of new Set([...Object.keys(was), ...Object.keys(now)])) if (was[group] !== now[group]) made[group] = [...(past[group] ?? []), was[group] ?? ''].slice(-PAST)
+  for (const group of new Set([...Object.keys(was), ...Object.keys(now)])) if (group !== TEXT && was[group] !== now[group]) made[group] = [...(past[group] ?? []), was[group] ?? ''].slice(-PAST)
   return made
 }
 
@@ -186,10 +190,13 @@ export function mergeShare(visitKey: string, local: ShareState, mark: string | u
   const [mine, theirs, base] = [printsOf(local), printsOf(remote), readPrints(mark)]
   const [here, there] = [groupsOf(local), groupsOf(remote)]
   const state = blank()
+  const [wrote, theyWrote] = [mine[TEXT] !== base?.[TEXT], theirs[TEXT] !== base?.[TEXT]]
+  const writer = wrote === theyWrote ? null : wrote ? 'own' : 'other'
   for (const group of new Set([...here.keys(), ...there.keys()])) {
     const own = here.get(group) ?? blank()
     const other = there.get(group) ?? blank()
-    const kept = mine[group] === theirs[group] ? own : pick(own, other, sideOf(mine[group], base, base?.[group], theirs[group], past[group]), group === MEMO ? visitKey : null)
+    const side = sideOf(mine[group], base, base?.[group], theirs[group], past[group])
+    const kept = mine[group] === theirs[group] ? own : group === MEMO ? pickMemo(own, other, side, writer, visitKey) : side === 'own' || side === 'both' ? own : other
     Object.assign(state.d, kept.d)
     Object.assign(state.x, kept.x)
   }
@@ -222,15 +229,17 @@ function sideOf(mine: string | undefined, base: Prints | undefined, was: string 
   return mine === undefined ? 'other' : theirs === undefined ? 'own' : 'first'
 }
 
-/** 한 묶음에서 남길 것. visitKey는 청구메모 묶음일 때만 */
-function pick(own: ShareState, other: ShareState, side: Side, visitKey: string | null): ShareState {
+/** 청구메모 묶음에서 남길 것. writer = 맞춘 뒤 글을 바꾼 쪽이 하나뿐이면 그쪽 */
+function pickMemo(own: ShareState, other: ShareState, side: Side, writer: 'own' | 'other' | null, visitKey: string): ShareState {
   if (side === 'own' || side === 'other') return side === 'own' ? own : other
-  if (visitKey === null) return side === 'both' ? own : other
-  const [ownDone, otherDone] = [own.x[visitKey], other.x[visitKey]]
-  if (side === 'first') return isDone(ownDone) && !isDone(otherDone) ? own : other
-  if (isDone(ownDone) === isDone(otherDone)) return own
+  const [ownDone, otherDone] = [isDone(own.x[visitKey]), isDone(other.x[visitKey])]
+  if (side === 'first') return ownDone && !otherDone ? own : other
+  // 글은 한쪽만 바꿨다(다른 쪽은 넣거나 완료를 풀기만 했다): 그 글이 남고, 어느 쪽이 풀었으면 풀림도 남는다
+  const [mine, theirs] = writer === 'other' ? [other, own] : [own, other]
+  if (ownDone === otherDone) return mine
+  if (writer !== null && isDone(mine.x[visitKey])) return { d: mine.d, x: { ...mine.x, [visitKey]: false } }
   // 한쪽만 비트에 넣었다: 같은 글이면 완료, 다른 글로 고쳤으면 고친 글이 남고 완료를 푼다(AC-20603.3 · AC-20603.7)
-  const [done, edited] = isDone(ownDone) ? [own, other] : [other, own]
+  const [done, edited] = isDone(mine.x[visitKey]) ? [mine, theirs] : [theirs, mine]
   const mark = done.x[visitKey]
   const text = edited.d[visitKey]
   const put = typeof mark === 'string' ? mark : done.d[visitKey]

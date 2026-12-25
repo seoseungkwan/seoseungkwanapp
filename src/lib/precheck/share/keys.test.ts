@@ -41,8 +41,9 @@ describe('병원 열쇠 (REQ-20601)', () => {
   it('AC-20601.2: 잘렸거나 못 읽은 줄이 있거나 모양이 틀린 답으로는 만들지 않는다', () => {
     const rows = rowsOf('2026-10', 30)
     expect(readSeedRows(payload(rows, { truncated: true }))).toBeNull()
-    expect(readSeedRows(payload(rows, { invalidRows: 1 }))).toBeNull()
-    expect(readSeedRows(payload([{ ...rows[0], p: 3 as never }]))).toBeNull()
+    // 못 읽은 줄(너무 긴 메모 하나 등)은 빼고 쓴다: 그 줄이 든 주만 달라질 수 있고 다른 주로 연다. 한 줄 때문에 그 병원이 아예 못 맞추지 않게
+    expect(readSeedRows(payload(rows, { invalidRows: 1 }))).toHaveLength(rows.length)
+    expect(readSeedRows(payload([...rows, { ...rows[0], p: 3 as never }]))).toHaveLength(rows.length)
     expect(readSeedRows(null)).toBeNull()
   })
 
