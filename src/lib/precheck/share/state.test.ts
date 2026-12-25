@@ -64,9 +64,11 @@ describe('합치기 (REQ-20603)', () => {
   const EMPTY = state()
 
   it('AC-20603.1: 이 PC가 그대로면 서버 것을 받는다(완료 풀림 · 고친 글 지움도)', () => {
-    expect(mergeShare(A, printOf(A), B)).toEqual({ act: 'take' })
+    expect(mergeShare(A, printOf(A), state({ [V]: 'A 글' }, { [V]: true }))).toEqual({ act: 'take' })
     expect(mergeShare(DONE, printOf(DONE), state({ [V]: 'B 글' }, { [V]: false }))).toEqual({ act: 'take' })
-    expect(mergeShare(A, printOf(A), EMPTY)).toEqual({ act: 'take' })
+    // 받아 사라지는 이 PC의 글은 남긴다(AC-20603.4)
+    expect(mergeShare(A, printOf(A), B)).toEqual({ act: 'take', lost: 'A 글' })
+    expect(mergeShare(A, printOf(A), EMPTY)).toEqual({ act: 'take', lost: 'A 글' })
   })
 
   it('AC-20603.2: 이 PC만 바뀌었으면 올린다. 지운 것도 올린다', () => {

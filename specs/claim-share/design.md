@@ -16,8 +16,8 @@
 ## 3. 한 진료의 것 (`ShareState`)
 - `{ v: 1, k: 내원번호, d: { 열쇠: 글 }, x: { 열쇠: 글 | 참거짓 } }` — d = drafts, x = done에서 그 진료에 딸린 칸. 맞춘 표시 ` sync:` · 진 글 ` was:`는 뺀다. journal이 done이고 풀림이 아니며 x에 완료가 없으면 `x[k] = true`
 - 비어 있어도 담는다(지운 것도 퍼지게). 단 서버에 없던 빈 것은 올리지 않는다
-- 지문 = 열쇠 차례로 줄 세운 글의 SHA-256 앞 32자. 마지막으로 맞춘 지문을 drafts의 ` sync:내원번호`에 둔다
-- 서버 줄: `item` = HMAC(번호 열쇠, 내원번호) hex 64자 · `visit_date` · `iv` · `body`. AAD = `item|visit_date`
+- 지문 = 열쇠 차례로 줄 세운 글을 섞은 값(cyrb53 둘, 106비트). 같은가만 보는 값이고 그 PC에만 둔다. SHA-256은 기다림이 있어 합치는 사이 다른 고침이 끼므로 쓰지 않는다. 마지막으로 맞춘 지문을 drafts의 ` sync:내원번호`에 둔다
+- 서버 줄: `kid` · `item` = HMAC(번호 열쇠, 내원번호) hex 64자 · `visit_date` · `iv` · `body`. AAD = `item|visit_date`. (병원, kid)가 열쇠 줄의 외래 키라 옛 열쇠로 잠근 줄은 들어가지 않고, 열쇠를 바꾸면 함께 지워진다
 
 ## 4. 합치기 (`mergeShare(local, base, remote)`)
 | 이 PC | 서버 | 답 |
@@ -25,15 +25,19 @@
 | 지문 같음 | — | 맞춘 표시만 |
 | 지문 = base | 다름 | 서버 것 받기 |
 | 다름 | 지문 = base 또는 없음 | 올리기 |
-| 둘 다 base와 다름(base 있음) | | 올리기(이 PC 것) |
+| 둘 다 base와 다름(base 있음) | | 올리기(이 PC 것). 서버 것이 이 PC와 같은 글의 완료면 받기 |
 | base 없음, 이 PC 빈 것 | 있음 | 받기 |
-| base 없음, 둘 다 있음 | | 완료 있는 쪽, 같으면 서버 것. 진 것이 이 PC 것이면 ` was:내원번호`에 글을 남김 |
+| base 없음, 이 PC 있음 | 빈 것 | 올리기 |
+| base 없음, 둘 다 있음 | | 완료 있는 쪽, 같으면 서버 것 |
+
+- 받기로 사라지는 이 PC의 고친 글은 늘 ` was:내원번호`에 마지막 하나를 남긴다(먼저 맞춘 PC가 나중에 맞춘 PC에 지는 때도 같게)
 
 ## 5. 메시지 (화면 ↔ Worker)
-- `shareKey { ask, load, head: { kid, wraps } | null, id, month }` → `{ ok: true, kid, wraps?: 올릴 것 }` 또는 `{ ok: false, why: 'few' | 'key' | 'bad' }`. `id`는 `claim.memos` 묶음 번호
-- `sharePull { ask, load, rows, all }` → `{ ok, changed: 바뀐 사람 수, push: 올릴 줄 }`. `all`이면 서버에 없는 이 PC 것도 올린다(첫 맞추기)
-- Worker가 스스로: `sharePush { rows }` — 고친 글 · 완료가 도우미에 저장된 뒤. `sharePushed { items }`(화면 → Worker) — 올라간 것의 맞춘 표시
-- 받은 것은 달 칸에 적용해 `loadPart store`와 같은 길로 `work`를 다시 만들고(`keepDone` · `applyUnsaved` · `releaseEdited`), 바뀐 진료를 저장한 뒤 `postDayCounts`
+- `shareKey { ask, head | null, target: 자리 달, id, month }` → 화면이 할 다음 일 하나: `need`(이 달 `claim.memos`를 달라 → 묶음 번호를 `id` · `month`로 다시 물음) · `start`(이 머리를 서버에 새로 만들어 달라 → 서버에 남은 머리로 다시 물음) · `{ ok: true, kid, add?: 자리를 더한 머리 }` · `why: 'few' | 'key' | 'bad'`
+- `sharePull { ask, load, range, rows, all }` → `{ ok, changed: 받아 바뀐 진료 수, push: 올릴 줄 }`. `all`이면 기간의 모든 줄(서버에 없는 이 PC 것도 올림), 아니면 새로 바뀐 줄만
+- Worker가 스스로: `sharePush { rows }` — 고친 글 · 완료가 도우미에 저장된 뒤 1초 모아. `sharePushed { ivs }`(화면 → Worker) — 올라간 줄의 맞춘 표시(잠글 때마다 IV가 달라 그새 또 바뀐 것과 섞이지 않음)
+- 받은 것은 그 진료 칸을 통째로 바꾸고 `loadPart store`와 같은 셈(`takeCells`)으로 다시 읽어 도우미에 저장한 뒤 `postDayCounts`. 잠그기 · 풀기는 먼저 끝내고 합치기부터 적용까지는 기다림이 없다
+- 이미 점검한 화면에서 새로 완료가 된 사람은 비트에 든 글을 모르는 것이라, 여기서 고쳐 완료를 풀면 비트 메모를 다시 읽을 때까지 '조회 못함'이다
 
 ## 6. 화면
 - `src/lib/storage/claimShare.ts`: 두 표 읽기 · 올리기 · `claim_share_start`. 몸통은 정해 둔 칸만 새로 만든다. 실패는 번호 없이 거짓으로 돌리고 원래 글을 싣지 않는다

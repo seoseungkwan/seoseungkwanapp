@@ -23,10 +23,12 @@ import type { SamPair } from '@/types/sam'
 import { createAssembler } from './assemble'
 import { loadForbidden, runBuild, runTune, type AutoClock } from './autoJobs'
 import { createExtras, extraStoreOf, readExtraResults, takeExtra, type ExtraStores } from './extras'
+import { createShare, type SharedMark, type SharedTake } from './share'
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
 import { draftLines, drugTablesOf, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, valueKindsOf, visitCodes, visitDrugs, visitRegions, type DrugTables, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
 import { itemId, openSealed, seal } from '@/lib/phoneMemo/crypto'
+import { isShareMark, ownerOf, putState, syncKey, wasKey } from '@/lib/precheck/share/state'
 import { phoneItems, type PhoneSource } from '@/lib/phoneMemo/list'
 import { CHUNK, mergeEnds } from '@/lib/phoneMemo/merge'
 import { isPhoneCode, MAX_ITEMS, readPcSay, readPhoneAsk, readPhoneItem } from '@/lib/phoneMemo/messages'
@@ -157,25 +159,7 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
     const { drafts, done, journal } = file
     if (!isRecord(drafts) || !isRecord(done) || !isRecord(journal) || !allStrings(drafts) || !allStrings(journal)) return PARTIAL
     if (!Object.values(done).every((value) => typeof value === 'string' || typeof value === 'boolean')) return PARTIAL
-    const extraStore = extraStoreOf(work.extras, month)
-    for (const [key, value] of Object.entries(done)) {
-      // 붙임 기록은 완료 표시·고친 메모가 아니다(AC-6611.3). 달 칸에는 그대로 두어 다시 보낼 때 남는다. 글자가 아닌 값은 기록으로 보지 않는다
-      if (key.startsWith(APPEND_RECORD)) {
-        if (typeof value === 'string') work.appendedFrom.set(key.slice(APPEND_RECORD.length), value)
-        continue
-      }
-      // 특정내역 · 상병을 넣은 표시도 메모 완료가 아니다(specs/dx-input AC-18509.2). 달 칸에는 그대로 둔다
-      if (takeExtra(extraStore.done, key, value)) continue
-      // false는 완료 표시가 아니다: 완료한 뒤 고쳐 푼 사람이다(AC-2202.5). 달 칸에는 그대로 두어 다시 보낼 때 남는다
-      if (value === false) work.released.add(key)
-      else work.done.add(key)
-      if (typeof value === 'string') work.saved.set(key, value)
-    }
-    for (const [key, value] of Object.entries(drafts)) {
-      if (takeExtra(extraStore.drafts, key, value)) continue
-      if (!key.startsWith(HAND_RECORD)) work.saved.set(key, value as string)
-      else if (value === '1') work.byHand.add(key.slice(HAND_RECORD.length))
-    }
+    takeCells(work, month, Object.entries(drafts) as [string, string][], Object.entries(done) as [string, string | boolean][])
     for (const [key, value] of Object.entries(journal)) {
       work.journal.set(key, value as string)
       work.journalMonths.set(key, month)
@@ -183,6 +167,30 @@ export function loadStore(text: string): Outcome<{ work: StoredWork | null; sett
     work.months.set(month, { drafts: new Map(Object.entries(drafts) as [string, string][]), done: new Map(Object.entries(done) as [string, string | boolean][]) })
   }
   return { ok: true, value: { work, ...settings } }
+}
+
+/** 달 칸의 done · drafts를 뜻에 따라 나눠 담는다. 달 칸 자체는 부르는 쪽이 그대로 둔다 */
+function takeCells(work: StoredWork, month: string, drafts: Iterable<[string, string]>, done: Iterable<[string, string | boolean]>) {
+  const extraStore = extraStoreOf(work.extras, month)
+  for (const [key, value] of done) {
+    // 붙임 기록은 완료 표시·고친 메모가 아니다(AC-6611.3). 달 칸에는 그대로 두어 다시 보낼 때 남는다. 글자가 아닌 값은 기록으로 보지 않는다
+    if (key.startsWith(APPEND_RECORD)) {
+      if (typeof value === 'string') work.appendedFrom.set(key.slice(APPEND_RECORD.length), value)
+      continue
+    }
+    // 특정내역 · 상병을 넣은 표시도 메모 완료가 아니다(specs/dx-input AC-18509.2). 달 칸에는 그대로 둔다
+    if (takeExtra(extraStore.done, key, value)) continue
+    // false는 완료 표시가 아니다: 완료한 뒤 고쳐 푼 사람이다(AC-2202.5). 달 칸에는 그대로 두어 다시 보낼 때 남는다
+    if (value === false) work.released.add(key)
+    else work.done.add(key)
+    if (typeof value === 'string') work.saved.set(key, value)
+  }
+  for (const [key, value] of drafts) {
+    // 맞춘 표시 · 진 글(specs/claim-share AC-20603.6)도 고친 메모가 아니다
+    if (isShareMark(key) || takeExtra(extraStore.drafts, key, value)) continue
+    if (!key.startsWith(HAND_RECORD)) work.saved.set(key, value)
+    else if (value === '1') work.byHand.add(key.slice(HAND_RECORD.length))
+  }
 }
 
 /** 설정 화면 '점검 규칙' 칸에 보일 것만(TASK-12). 환자 자료가 아니다 */
@@ -650,6 +658,23 @@ export function createPrecheckJobs(deps: {
     saveMonth(month)
   }
 
+  /** 컴퓨터끼리 맞추기(specs/claim-share, ADR-111) */
+  const share = createShare({
+    post: deps.post,
+    take: async (id) => {
+      const taken = await assembler.take(id)
+      return taken.ok ? { ok: true, value: taken.text } : PARTIAL
+    },
+    // 늘 연결의 넣기가 묶음 사이에 다시 읽는 때는 넣는 중이 아니다(specs/phone-always AC-19705.2)
+    ready: (load) => load === latestLoad && current !== null && !storeBlocked && (inputRun === null || inputRun.phone?.reread?.wait === true),
+    visits: ({ from, to }) => (current?.visits ?? []).filter((visit) => compareYmd(visit.date, from) >= 0 && compareYmd(visit.date, to) <= 0),
+    visit: (key) => current?.visits.find((visit) => visit.key === key),
+    file: (month) => work.months.get(month),
+    finished: (key) => work.journal.get(key) === 'done' && !work.released.has(key),
+    touched: (key) => unsaved.has(key) || editedHere.has(key) || doneChanged.has(key) || extras.isUnsaved(key),
+    apply: applyShared,
+  })
+
   /** 조각이 다 오지 않았다(AC-009.2): 그 id의 조각은 assemble이 버렸다. 화면에 알리기만 한다 */
   const postPartial = (id: string) => deps.post({ type: 'partial', id, code: 'E-CLAIM-PARTIAL' })
 
@@ -737,6 +762,7 @@ export function createPrecheckJobs(deps: {
   /** 실은 진료(sent, 없으면 모두)가 그 차례까지 저장됐다: 싣지 않았거나 그 뒤 또 바뀐 진료만 남긴다 */
   function settleVisits(month: string, version: number, sent?: readonly string[]) {
     const visits = dirtyVisits.get(month) ?? new Map<string, number>()
+    const settled: string[] = []
     for (const key of sent ?? [...visits.keys()]) {
       const at = visits.get(key)
       if (at === undefined || at > version) continue
@@ -744,7 +770,9 @@ export function createPrecheckJobs(deps: {
       doneChanged.delete(key)
       unsaved.delete(key)
       extras.saved(key)
+      settled.push(key)
     }
+    share.saved(settled) // 다른 컴퓨터에도 보이게 올린다(specs/claim-share AC-20603.2)
     if (visits.size === 0) dirtyMonths.delete(month)
   }
   /** 새 도우미에 실을 수 없는 진료(명령 표 한도보다 긴 번호)가 저장을 기다린다: 달 전체로 보내 다른 쪽 글을 덮지 않고, 저장하지 못했다고 알린다(AC-19705.6) */
@@ -873,6 +901,41 @@ export function createPrecheckJobs(deps: {
     viewsCache = null
   }
 
+  /**
+   * 다른 컴퓨터에서 온 것을 받아 둔 작업에 두고 도우미에 저장한다(specs/claim-share AC-20603.1 · AC-20603.6): 그 진료 칸을 통째로 바꾸고 다시 읽는다.
+   * 이미 점검한 화면에서 새로 완료가 된 사람은 비트에 든 글이 받은 사본과 달라졌다: 여기서 고쳐 완료를 풀면 비트 메모를 다시 읽을 때까지 '조회 못함'이다(withUnread, AC-20604.4)
+   */
+  function applyShared(taken: readonly SharedTake[], marks: readonly SharedMark[]) {
+    const wasDone = finishedKeys()
+    const months = new Set<string>()
+    const mark = (key: string, month: string, print: string) => {
+      work.months.get(month)?.drafts.set(syncKey(key), print)
+      markVisit(month, key)
+      months.add(month)
+    }
+    for (const { visit, state, print, lost } of taken) {
+      const { key, month } = visit
+      const file = work.months.get(month)
+      if (!file) continue
+      putState(file, key, state)
+      if (lost !== undefined) file.drafts.set(wasKey(key), lost)
+      for (const kept of [work.saved, work.byHand, work.done, work.released, work.appendedFrom, approved, editedHere, unsaved, doneChanged]) kept.delete(key)
+      extras.saved(key)
+      const store = extraStoreOf(work.extras, month)
+      for (const cells of [store.drafts, store.done]) for (const cell of cells.keys()) if (ownerOf(cell) === key) cells.delete(cell)
+      takeCells(work, month, Object.entries(state.d), Object.entries(state.x))
+      mark(key, month, print)
+    }
+    for (const { visit, print } of marks) if (work.months.has(visit.month)) mark(visit.key, visit.month, print)
+    if (taken.length > 0) {
+      const finished = finishedKeys()
+      if (checkedLoad === latestLoad) for (const { visit } of taken) if (finished.has(visit.key) && !wasDone.has(visit.key)) afterEntry.set(visit.key, null)
+      viewsCache = null
+    }
+    for (const month of months) saveMonth(month)
+    if (taken.length > 0) postDayCounts()
+  }
+
   /** 완료를 푼다(AC-2202.1): 완료 표시를 지우고 달 칸 done에 false를 둔다. journal의 done은 도우미 것이라 그대로이고 released가 앞선다 */
   function releaseDone(key: string, month: string) {
     work.done.delete(key)
@@ -913,7 +976,7 @@ export function createPrecheckJobs(deps: {
   /** 사람이 고친 글이 있는 진료(달 칸 drafts·저장 답을 못 받은 고친 글, claim-learn AC-9318.1) */
   function draftedKeys(): ReadonlySet<string> {
     const keys = new Set(unsaved.keys())
-    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key) && !key.startsWith(HAND_RECORD)) keys.add(key)
+    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key) && !key.startsWith(HAND_RECORD) && !isShareMark(key)) keys.add(key)
     return keys
   }
 
@@ -2395,6 +2458,7 @@ export function createPrecheckJobs(deps: {
         }
         held.clear()
         foundByPc.clear()
+        share.reset()
         afterEntry.clear()
         copiedNow.clear() // 새 불러오기에서는 복사로 한 완료도 지금 규칙대로 '이미 입력됨'에 든다(AC-3104.4)
         // 폰이 부른 다시 읽기는 앞 입력의 결과 · [이어서 하기] · [다시 하기]도 남긴다: 폰 끝 화면이 "PC 청구 탭의 입력 결과에도 그대로 남아요"라고 한다
@@ -2615,6 +2679,12 @@ export function createPrecheckJobs(deps: {
         else deps.post({ type: 'drugHole', visitKey: m.visitKey, ok: false })
       } else if (m.type === 'learnRules') {
         applyLearnRules(m.learned, m.learnWait, m.autoLearn)
+      } else if (m.type === 'shareKey' && isLoad(m.ask) && isMonth(m.target)) {
+        await share.readKey({ ask: m.ask, head: m.head ?? null, target: m.target, id: isId(m.id) ? m.id : null, month: isMonth(m.month) ? m.month : null })
+      } else if (m.type === 'sharePull' && isLoad(m.ask) && isLoad(m.load) && isRange(m.range) && Array.isArray(m.rows)) {
+        await share.pull({ ask: m.ask, load: m.load, range: m.range, rows: m.rows, all: m.all === true })
+      } else if (m.type === 'sharePushed' && Array.isArray(m.ivs)) {
+        share.pushed(m.ivs)
       }
     },
 

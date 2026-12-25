@@ -134,18 +134,19 @@ export function mergeShare(local: ShareState, base: string | undefined, remote: 
   const now = printOf(local)
   if (!remote) return { act: isBlank(local) && (base === undefined || base === now) ? 'none' : 'push' }
   const theirs = printOf(remote)
+  // 받으면 사라질 이 PC의 글은 작업 파일에 남겨 둔다(AC-20603.4): 처음 맞출 때 이겨 올린 PC의 것을 나중에 받는 PC도 같다
+  const mine = plain(local.d)
+  const take: ShareMerge = mine === undefined || mine === plain(remote.d) ? { act: 'take' } : { act: 'take', lost: mine }
   if (now === theirs) return { act: base === now || (base === undefined && isBlank(local)) ? 'none' : 'mark' }
   if (base !== undefined) {
-    if (now === base) return { act: 'take' }
+    if (now === base) return take
     // 둘 다 바뀌었다: 다른 PC가 이 PC와 같은 글을 이미 비트에 넣었으면 그 완료를 받는다. 아니면 나중에 고친 이 PC 것이 남는다(AC-20603.3)
-    const text = plain(local.d)
     const entered = plain(remote.x)
-    const same = theirs !== base && plain(local.x) === undefined && typeof text === 'string' && typeof entered === 'string' && sameTyped(text, entered)
-    return { act: same ? 'take' : 'push' }
+    const same = theirs !== base && plain(local.x) === undefined && mine !== undefined && typeof entered === 'string' && sameTyped(mine, entered)
+    return same ? take : { act: 'push' }
   }
-  if (isBlank(local)) return { act: 'take' }
+  if (isBlank(local)) return take
   // 다른 PC가 비운 것이 처음 맞추는 이 PC의 글을 지우지 않게 한다
   if (isBlank(remote) || (isDone(local) && !isDone(remote))) return { act: 'push' }
-  const lost = plain(local.d)
-  return lost === undefined || lost === plain(remote.d) ? { act: 'take' } : { act: 'take', lost }
+  return take
 }
