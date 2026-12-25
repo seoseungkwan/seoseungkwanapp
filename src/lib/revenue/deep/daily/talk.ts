@@ -15,7 +15,7 @@ export function talkDaily(view: DailyView, key: string, period: DailyPeriod): st
   const { avg, ago, rate, best, share, zero } = averageRow(view.book, row, period)
   const span = spanText(period.months)
   if (avg === null) return []
-  if (best === null) return [`${row.name}: ${span}에는 한 건도 없었어요.`]
+  if (best === null) return [`${row.name}: ${span}에는 한 건도 없었어요${period.lack === 0 ? '' : `(모르는 날 ${period.lack}일은 뺐어요)`}.`]
 
   const lack = period.lack === 0 ? '' : `(모르는 날 ${period.lack}일을 뺀 값)`
   const lines = [
@@ -24,17 +24,17 @@ export function talkDaily(view: DailyView, key: string, period: DailyPeriod): st
   ]
   const { columns, rows, more } = weekdayView(view, period, 'avg')
   const week = [...rows, ...more].find((one) => one.key === key)
-  if (week !== undefined && week.high !== null && week.low !== null) {
-    const say = (i: number) => `${columns[i]!.name}요일(${one(week.values[i]!)}건)`
+  if (week !== undefined && week.high.length > 0) {
+    const say = (list: readonly number[]) => `${list.map((i) => columns[i]!.name).join(' · ')}요일(${one(week.values[list[0]!]!)}건)`
     lines.push(`하루 평균이 가장 많은 요일은 ${say(week.high)}, 가장 적은 요일은 ${say(week.low)}이에요.`)
   }
   const crowd = crowdView(view, period)
   const mine = crowd === null ? undefined : [...crowd.rows, ...crowd.more].find((one) => one.key === key)
   if (crowd !== null && crowd.head.times !== null && mine !== undefined && mine.times !== null)
     lines.push(`환자가 몰리는 날은 한산한 날보다 내원이 ${one(crowd.head.times)}배, 이 치료는 ${one(mine.times)}배예요.`)
-  if (zero > 0) lines.push(`진료한 ${period.at.length}일 가운데 한 건도 없던 날은 ${zero}일이에요.`)
+  if (zero !== null && zero > 0) lines.push(`진료한 ${period.at.length}일 가운데 한 건도 없던 날은 ${zero}일이에요.`)
   const months = gridMonths(view)
-  const { peak, values } = gridRow(row, months, 'avg')
-  if (peak !== null) lines.push(`최근 ${months.length}달 가운데 하루 평균이 가장 높은 달은 ${spanText([peak])}(${one(values[months.findIndex(({ month }) => month === peak)]!)}건)이에요.`)
+  const { peak, among, values } = gridRow(row, months, 'avg')
+  if (peak !== null) lines.push(`빠짐없이 저장된 끝난 ${among}달 가운데 하루 평균이 가장 높은 달은 ${spanText([peak])}(${one(values[months.findIndex(({ month }) => month === peak)]!)}건)이에요.`)
   return lines
 }

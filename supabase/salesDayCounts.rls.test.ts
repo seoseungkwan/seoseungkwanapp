@@ -197,10 +197,17 @@ describe('AC-21302.1 내 병원 줄만 하루 한 줄로', SLOW, () => {
     expect(await counts()).toEqual([{ day: '2026-10-01', counts: { MT030: 77 } }])
   })
 
-  it('AC-21302.1 승인 대기 · 데스크 · 병원 없는 사람은 빈 답이다', async () => {
+  it('AC-21302.1 승인 대기 · 거절 · 데스크 · 병원 없는 사람은 빈 답이다', async () => {
     for (const who of ['waiting', 'desk', 'nobody'] as const) {
       await become(who)
       expect(await counts(), who).toEqual([])
     }
+    // 저장된 줄이 있던 병원이 거절되면 그 줄도 나오지 않는다
+    await become('b')
+    expect(await counts()).toHaveLength(1)
+    await operator()
+    await db.query(`update public.hospitals set status = 'rejected' where id = $1`, [HB])
+    await become('b')
+    expect(await counts()).toEqual([])
   })
 })

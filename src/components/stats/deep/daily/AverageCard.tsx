@@ -39,7 +39,7 @@ const cellsOf = ({ avg, ago, rate, best, share, zero }: AverageRow): NumberCell[
       ),
   },
   { text: share === null ? NONE : `${truncatedOne(share)}%` },
-  { text: `${formatCount(zero)}일` },
+  { text: zero === null ? NONE : `${formatCount(zero)}일` },
 ]
 
 export function AverageCard({ view, period, onToast }: DailyCardProps) {

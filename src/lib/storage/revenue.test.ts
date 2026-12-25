@@ -402,7 +402,7 @@ describe('AC-21302.1 dayCounts', () => {
   })
 
   it('AC-21302.1 서버가 한 번에 주는 줄이 적어도 빈 쪽까지 읽는다', async () => {
-    const rows = Array.from({ length: 1200 }, (_, i) => rowDb(`d${i}`, { AA100: i }))
+    const rows = Array.from({ length: 1200 }, (_, i) => rowDb(addDays('2023-01-01', i), { AA100: i }))
     const { client } = pagedClient({ sales_day_counts: rows }, 500)
     expect((await createRevenueStore(client).dayCounts(RANGE)).map((row) => row.counts.AA100)).toEqual(rows.map((_, i) => i))
   })
@@ -415,6 +415,11 @@ describe('AC-21302.1 dayCounts', () => {
     ['음수 건수', { AA100: -1 }],
   ])('AC-21302.1 건수 모양이 다르면(%s) 일부만 돌려주지 않고 E-STATS-READ-FAILED다', async (_name, counts) => {
     const { client } = pagedClient({ sales_day_counts: [rowDb('2026-09-01', { AA100: 7 }), rowDb('2026-09-02', counts)] })
+    expectFailure(await failure(() => createRevenueStore(client).dayCounts(RANGE)), 'E-STATS-READ-FAILED')
+  })
+
+  it.each([['없음', undefined], ['날짜가 아님', '2026-9'], ['같은 날 두 줄', '2026-09-01']])('AC-21302.1 날이 이상하면(%s) 일부만 돌려주지 않고 E-STATS-READ-FAILED다', async (_name, day) => {
+    const { client } = pagedClient({ sales_day_counts: [rowDb('2026-09-01', { AA100: 7 }), { ...rowDb('', { AA100: 6 }), day }] })
     expectFailure(await failure(() => createRevenueStore(client).dayCounts(RANGE)), 'E-STATS-READ-FAILED')
   })
 

@@ -88,6 +88,14 @@ describe('AC-21302.2 · AC-21302.3 날마다 처방 건수의 바탕', () => {
     expect(fog.rows[0]!.peak).not.toBe(best)
   })
 
+  it('AC-21302.2 하루 처방이 300가지를 넘어 일부가 합쳐진 날은 처방을 모르는 날이다. 코드가 특이해 합친 줄만 있는 날은 아는 날이다', () => {
+    const many = (kinds: number) => Object.fromEntries(Array.from({ length: kinds }, (_, i) => [`C${i}`, 1]))
+    const counts = NOV.filter(open).map((day) => (day === '2026-11-02' ? { day, counts: { ...many(299), _REST: 40 } } : day === '2026-11-03' ? { day, counts: { ...many(298), _REST: 40 } } : novCounts(day)))
+    const book = small(undefined, counts)
+    const period = periodOf(book, 1)!
+    expect([period.lack, period.at.length, book.known.has('2026-11-02'), book.known.has('2026-11-03')]).toEqual([1, 23, false, true])
+  })
+
   it('AC-21302.3 대소문자만 다른 코드는 한 처방으로 더한다', () => {
     const mixed = NOV.filter(open).map((day) => ({ day, counts: { DOSU: 1, dosu: DOSU[nameOf(day)]! + 2 } }))
     const row = dailyView(small(undefined, mixed), EACH).rows.find(({ key }) => key === 'DOSU')!
@@ -170,10 +178,10 @@ describe('REQ-21303 치료마다 하루 평균', () => {
     expect([...rows, ...more].find(({ key }) => key === 'OLDC3')).toMatchObject({ avg: 0, best: null, share: null, rate: -100 })
     // 9월 전에는 없던 처방: 작년 0건이라 %가 없다
     expect([...rows, ...more].find(({ key }) => key === 'NEWA1')).toMatchObject({ ago: 0, rate: null })
-    // 올해 0건이고 작년을 모르면 줄이 없다
+    // 올해 0건이고 작년에 했으면, 작년에 모르는 날이 있어 견주지 못해도 줄은 있다
     const fog = dailyView(big(['2025-11-05']), codeUnit(RX_NAMES))
     const month = averageView(fog, periodOf(fog.book, 1)!)
-    expect([...month.rows, ...month.more].some(({ key }) => key === 'OLDC3')).toBe(false)
+    expect([...month.rows, ...month.more].find(({ key }) => key === 'OLDC3')).toMatchObject({ avg: 0, ago: null, rate: null, zero: 25 })
     const lines = averageTsv(averageView(view, periodOf(BIG, 3)!)).split('\n').map((line) => line.split('\t'))
     expect(lines[0]).toEqual(['치료', '하루 평균', '작년 같은 때', '달라진 %', '가장 많이 한 건수', '가장 많이 한 날', '하루 평균 ÷ 가장 많은 날 %', '한 건도 없던 날'])
     expect(lines).toHaveLength(2 + rows.length + more.length)
@@ -195,14 +203,22 @@ describe('REQ-21304 요일마다 하루 평균', () => {
     near(per.rows[1]!.values[0]!, (12 / 160) * 100)
   })
 
-  it('AC-21304.2 가장 많은 요일과 가장 적은 요일을 주고, 모두 같으면 없다', () => {
+  it('AC-21304.2 가장 많은 요일과 가장 적은 요일을 주고(같은 숫자로 보이는 요일은 모두), 모두 같으면 없다', () => {
     const view = dailyView(small(), EACH)
     const [dosu, jusa] = weekdayView(view, periodOf(small(), 1)!, 'avg').rows
-    expect([dosu!.high, dosu!.low]).toEqual([0, 2])
-    expect([jusa!.high, jusa!.low]).toEqual([0, 1])
+    expect([dosu!.high, dosu!.low]).toEqual([[0], [2]])
+    expect([jusa!.high, jusa!.low]).toEqual([[0], [1, 2, 3, 4, 5]])
     const flat = small(undefined, NOV.filter(open).map((day) => ({ day, counts: { DOSU: 2 } })))
     const row = weekdayView(dailyView(flat, EACH), periodOf(flat, 1)!, 'avg').rows[0]!
-    expect([row.high, row.low]).toEqual([null, null])
+    expect([row.high, row.low]).toEqual([[], []])
+    // 한 달에 한 번뿐이라 어느 요일도 0.1건이 안 된다: 화면에는 모두 0.0이라 표시가 없다
+    const long = dailyView(BIG, codeUnit(RX_NAMES))
+    const once = { ...long, rows: [{ key: 'ONE', name: '드문 치료', values: BIG.days.map(({ day }) => (day === '2026-05-06' ? 1 : 0)) }] }
+    const rare = weekdayView(once, periodOf(BIG, 12)!, 'avg').rows[0]!
+    expect(rare.values[2]).toBeGreaterThan(0)
+    expect([rare.high, rare.low]).toEqual([[], []])
+    expect(dailyGrid(once, 'avg').rows[0]!.peak).toBeNull()
+    expect(talkDaily(once, 'ONE', periodOf(BIG, 12)!).join(' ')).not.toMatch(/0\.0건\).*0\.0건\)|가장 높은 달/)
   })
 
   it('AC-21304.1 내원을 모르는 날이 든 요일은 내원 100건당이 없고, 내원 평균은 아는 날로만 센다', () => {
@@ -292,6 +308,11 @@ describe('REQ-21306 하루 치료량 성적표', () => {
     const at = grid.months.findIndex(({ month }) => month === '2026-10')
     expect(grid.months[at]!.lack).toBe(blank.length)
     expect(grid.rows.every(({ values }) => values[at] === null)).toBe(true)
+    // 하루도 모르는 기간은 0일이 아니라 모름이다(표 글에서는 빈칸)
+    const dark = dailyView(big(eachDay({ from: '2026-11-01', to: '2026-11-30' }).filter((day) => nameOf(day) !== '일')), GROUPS)
+    const none = averageView(dark, periodOf(dark.book, 1)!)
+    expect(none.head).toMatchObject({ avg: null, best: null, share: null, zero: null })
+    expect(averageTsv(none).split('\n')[1]).toBe(`내원${'\t'.repeat(7)}`)
     const lines = gridTsv(grid).split('\n').map((line) => line.split('\t'))
     expect(lines[0]!.slice(0, 4)).toEqual(['치료', '2026-12 (24일까지)', '2026-11', `2026-10 (모르는 날 ${blank.length}일)`])
     expect(lines[1]![3]).toBe('')
@@ -371,8 +392,16 @@ describe('REQ-21308 말할 거리', () => {
     expect(said[0]).toMatch(/^도수치료: 2026년 9월 ~ 11월 하루 평균 \d+\.\d건이에요\. 작년 같은 때 \d+\.\d건보다 \d+\.\d% (늘었어요|줄었어요)\.$/)
     const { peak, values } = dailyGrid(BIG_VIEW, 'avg').rows[0]!
     const at = dailyGrid(BIG_VIEW, 'avg').months.findIndex(({ month }) => month === peak)
-    expect(said.at(-1)).toBe(`최근 13달 가운데 하루 평균이 가장 높은 달은 ${peak!.slice(0, 4)}년 ${Number(peak!.slice(5))}월(${(Math.trunc(values[at]! * 10) / 10).toFixed(1)}건)이에요.`)
+    expect(said.at(-1)).toBe(`빠짐없이 저장된 끝난 12달 가운데 하루 평균이 가장 높은 달은 ${peak!.slice(0, 4)}년 ${Number(peak!.slice(5))}월(${(Math.trunc(values[at]! * 10) / 10).toFixed(1)}건)이에요.`)
     expect(said.join(' ')).not.toMatch(/하세요|좋겠|예상|늘리|줄이/)
+    // 모르는 날이 든 달은 견준 달 수에도 들지 않는다
+    const fog = dailyView(big(['2026-05-06', '2026-07-07']), GROUPS)
+    expect(talkDaily(fog, row.key, periodOf(fog.book, 3)!).at(-1)).toContain('빠짐없이 저장된 끝난 10달 가운데')
+  })
+
+  it('AC-21308.1 가장 많은 · 가장 적은 요일이 여럿이면 모두 말한다', () => {
+    const book = small(undefined, NOV.filter(open).map((day) => ({ day, counts: { DOSU: '월화수'.includes(nameOf(day)) ? 2 : 0 } })))
+    expect(lines(book)).toContain('하루 평균이 가장 많은 요일은 월 · 화 · 수요일(2.0건), 가장 적은 요일은 목 · 금 · 토요일(0.0건)이에요.')
   })
 
   it('AC-21308.1 모르는 날을 뺐으면 그렇게 말하고, 한 건도 없는 기간은 그 말만 한다', () => {
@@ -381,5 +410,22 @@ describe('REQ-21308 말할 거리', () => {
     expect(lines(fog)[0]).toBe('도수 (DOSU): 2026년 11월 하루 평균 2.0건이에요(모르는 날 1일을 뺀 값).')
     const none = small(undefined, NOV.filter(open).map((day) => ({ day, counts: { DOSU: 0, JUSA: 1 } })))
     expect(lines(none)).toEqual(['도수 (DOSU): 2026년 11월에는 한 건도 없었어요.'])
+    const gone = small(rows, NOV.filter((day) => open(day) && day !== '2026-11-02').map((day) => ({ day, counts: { DOSU: 0, JUSA: 1 } })))
+    expect(lines(gone)).toEqual(['도수 (DOSU): 2026년 11월에는 한 건도 없었어요(모르는 날 1일은 뺐어요).'])
+  })
+})
+
+describe('AC-21308.2 표 글', () => {
+  it('AC-21308.2 치료 이름에 줄바꿈이나 탭이 들어 있어도 칸이 밀리지 않는다', () => {
+    const names = codeUnit(new Map([['DOSU', '도수\n치료\t30분']]))
+    const view = dailyView(small(), names)
+    const period = periodOf(small(), 1)!
+    const texts = [averageTsv(averageView(view, period)), weekdayTsv(weekdayView(view, period, 'avg')), crowdTsv(crowdView(view, period)!), gridTsv(dailyGrid(view, 'avg'))]
+    for (const text of texts) {
+      const table = text.split('\n').map((line) => line.split('\t'))
+      expect(table).toHaveLength(4)
+      expect(new Set(table.map((line) => line.length)).size).toBe(1)
+      expect(table[2]![0]).toBe('도수 치료 30분 (DOSU)')
+    }
   })
 })

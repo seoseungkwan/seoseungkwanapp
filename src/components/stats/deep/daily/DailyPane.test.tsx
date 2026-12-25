@@ -7,7 +7,7 @@ import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { dailyGrid } from '@/lib/revenue/deep/daily/grid'
 import { crowdView, detailOf, weekdayView } from '@/lib/revenue/deep/daily/spread'
 import { talkDaily } from '@/lib/revenue/deep/daily/talk'
-import { madeYears } from '@/lib/revenue/deep/fixture'
+import { closedRow, madeYears } from '@/lib/revenue/deep/fixture'
 import { codeUnit, groupUnit, rxSpanOf } from '@/lib/revenue/deep/rx/book'
 import { madeSaved, madeTotals, RX_GROUPS, RX_NAMES } from '@/lib/revenue/deep/rx/fixture'
 import { DailyPane, type DailyPaneProps } from './DailyPane'
@@ -102,6 +102,38 @@ describe('REQ-21301 읽는 중 · 실패 · 없음 · 칸 여섯', () => {
     expect(screen.getAllByRole('region')).toHaveLength(6)
   })
 
+  it('AC-21301.3 코드가 특이해 합친 처방뿐이면 처방 숫자가 없다고 적는다(없는 단추를 누르라고 하지 않는다)', () => {
+    const codes = CODES.map(([day, , count, amount]) => [day, '_REST', count, amount] as (typeof CODES)[number])
+    for (const groups of [null, RX_GROUPS]) {
+      draw({ groups }, { book: bookOf({ codes }) })
+      expect(screen.getByText('아직 저장된 처방 숫자가 없어요')).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('AC-21302.2 볼 기간을 하루도 모르면 0으로 그리지 않고 어디서 채우는지 적는다. 성적표는 그대로 보인다', () => {
+    const blank = YEARS.filter(({ date, visits }) => date >= '2026-11-01' && date <= '2026-11-30' && visits !== 0).map(({ date }) => date)
+    draw({}, { book: bookOf({ blank }) })
+    pick('볼 기간', '끝난 1달')
+    expect(screen.getByText('이 기간은 처방을 아는 날이 없어요. 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.')).toBeTruthy()
+    expect(screen.getAllByRole('region')).toEqual([card('하루 치료량 성적표')])
+    expect(screen.queryByRole('combobox', { name: '볼 치료' })).toBeNull()
+    pick('볼 기간', '끝난 3달')
+    expect(screen.getAllByRole('region')).toHaveLength(6)
+    cleanup()
+    // 한 달 내내 쉰 의원
+    const rows = YEARS.map((row) => (row.date.startsWith('2026-11') ? closedRow(row.date) : row))
+    draw({}, { book: bookOf({ rows, codes: CODES.filter(([day]) => !day.startsWith('2026-11')) }) })
+    pick('볼 기간', '끝난 1달')
+    expect(screen.getByText('이 기간에는 진료한 날이 없어요')).toBeTruthy()
+  })
+
+  it('AC-21302.2 작년 같은 때에만 모르는 날이 있으면 며칠인지 적는다', () => {
+    draw({}, { book: bookOf({ blank: ['2025-10-07', '2025-10-08'] }) })
+    expect(screen.getByText('작년 같은 때는 처방을 모르는 날이 2일 있어 견주지 않아요.')).toBeTruthy()
+    expect(screen.queryByText(/은 뺐어요/)).toBeNull()
+  })
+
   it('AC-21302.2 모르는 날을 뺐으면 며칠인지 적고 작년 칸이 비어 있다', () => {
     draw({}, { book: bookOf({ blank: ['2026-10-07', '2026-10-08'] }) })
     expect(screen.getByText('처방을 모르는 날 2일은 뺐어요. 작년 같은 때와는 견주지 않아요.')).toBeTruthy()
@@ -149,7 +181,7 @@ describe('REQ-21304 요일마다', () => {
     expect(heads(title)).toEqual(['치료', ...view.columns.map(({ name, days }) => `${name}${days}일`)])
     const shock = view.rows.find(({ name }) => name === '충격파')!
     const row = rowOf('충격파', title)
-    expect(cells(row)).toEqual(shock.values.map((value, i) => `${one(value!)}${i === shock.high ? '최고' : i === shock.low ? '최저' : ''}`))
+    expect(cells(row)).toEqual(shock.values.map((value, i) => `${one(value!)}${shock.high.includes(i) ? '최고' : shock.low.includes(i) ? '최저' : ''}`))
     expect(within(row).getByText('최저').closest('td')!.textContent).toBe('0.0최저')
     expect(rowOf('내원', title)).toBeTruthy()
     pick('요일 숫자', '내원 100건당')

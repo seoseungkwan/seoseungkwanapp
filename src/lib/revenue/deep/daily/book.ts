@@ -1,13 +1,16 @@
 import { addMonths, eachDay, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { RevenueCodeTotal, RevenueDayCounts, SavedRevenueDay } from '@/types/revenue'
+import { REVENUE_REST_CODE, type RevenueCodeTotal, type RevenueDayCounts, type SavedRevenueDay } from '@/types/revenue'
 import { isClosed, isOneRx, isWhole, monthsOf, type RxSpan, type RxUnit } from '../rx/book'
+import { one } from '../sum'
 
 // 하루 치료량의 바탕(spec stats-deep-daily REQ-21302, design.md 3절). 순수 함수: 저장된 날마다 처방 건수 + 날 줄 → 치료마다 날 차례 숫자 줄.
-// 진료한 날만 센다. 처방을 모르는 날(저장 안 됨 · 처방 없이 저장됨)은 평균에서 빼고 며칠인지 함께 준다. 환자 값은 없다
+// 진료한 날만 센다. 처방을 모르는 날(저장 안 됨 · 처방 없이 저장됨 · 처방이 너무 많아 일부가 합쳐짐)은 평균에서 빼고 며칠인지 함께 준다. 환자 값은 없다
 
 export const MONTHS_SHOWN = 13
 const ROWS_SHOWN = 15
+/** 도우미가 하루에 주는 처방 줄 수 한도(RevenueDays.cs MaxDayCodesPerDay). 넘으면 금액이 작은 처방을 _REST 한 줄로 합쳐, 그날 어떤 처방이 0건인지 알 수 없다 */
+const MOST_KINDS = 300
 
 export type DailyDay = { day: string; weekday: number; visits: number | null; /** 대문자 처방 코드 → 건수 */ counts: ReadonlyMap<string, number> }
 export type DailyBook = {
@@ -32,9 +35,11 @@ function addTo(map: Map<string, number>, key: string, n: number) {
   map.set(key, (map.get(key) ?? 0) + n)
 }
 
+const isMerged = (counts: RevenueDayCounts['counts']) => REVENUE_REST_CODE in counts && Object.keys(counts).length >= MOST_KINDS
+
 export function makeDaily(sales: readonly SavedRevenueDay[], span: RxSpan, lines: readonly RevenueDayCounts[], totals: readonly RevenueCodeTotal[]): DailyBook {
   const counted = new Map(lines.map(({ day, counts }) => [day, counts]))
-  const rows = sales.filter((row) => row.date <= span.end && (row.dayCodes || isClosed(row)))
+  const rows = sales.filter((row) => row.date <= span.end && (isClosed(row) || (row.dayCodes && !isMerged(counted.get(row.date) ?? {}))))
   const days = rows
     .filter((row) => !isClosed(row))
     .map(({ date, visits }): DailyDay => {
@@ -123,6 +128,12 @@ export const avgOf = ({ days, sum }: DailyStat): number | null => (days === 0 ? 
 
 /** 보이는 줄과 표 복사에만 들어가는 나머지 */
 export const cut = <T>(rows: readonly T[]): { rows: readonly T[]; more: readonly T[] } => ({ rows: rows.slice(0, ROWS_SHOWN), more: rows.slice(ROWS_SHOWN) })
+
+/** 화면에 같은 숫자로 보이는가(소수 첫째 자리까지) */
+export const looksSame = (a: number, b: number) => one(a) === one(b)
+
+/** 표 복사 글. 치료 이름 안의 줄바꿈 · 탭은 칸을 밀지 않게 빈칸으로 바꾼다 */
+export const tableText = (lines: readonly (readonly string[])[]) => lines.map((line) => line.map((cell) => cell.replace(/\s+/g, ' ')).join('\t')).join('\n')
 
 /** 새 달부터 준 달들: '2026년 11월' · '2026년 9월 ~ 11월' · '2025년 12월 ~ 2026년 11월' */
 export function spanText(months: readonly string[]): string {

@@ -34,7 +34,7 @@ export function WeekdayCard({ view, period, onToast }: DailyCardProps) {
         columns={columns.map(({ name, days }) => ({ key: name, name, notes: [{ text: `${days}일` }] }))}
         rows={[...(head === null ? [] : [{ ...head, base: true }]), ...rows].map(({ values, high, low, ...row }) => ({
           ...row,
-          cells: values.map((value, i) => ({ text: value === null ? NONE : truncatedOne(value), mark: i === high ? 'high' : i === low ? 'low' : null })),
+          cells: values.map((value, i) => ({ text: value === null ? NONE : truncatedOne(value), mark: high.includes(i) ? 'high' : low.includes(i) ? 'low' : null })),
         }))}
       />
       <p className={`mt-3 ${NOTE}`}>

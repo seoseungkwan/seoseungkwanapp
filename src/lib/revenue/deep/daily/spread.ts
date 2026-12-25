@@ -1,24 +1,25 @@
 import { cutsOf, stepOf } from '../calendar'
 import { CROWD } from '../groups'
 import { one } from '../sum'
-import { avgOf, cut, statOf, type DailyPeriod, type DailyRow, type DailyView } from './book'
+import { avgOf, cut, looksSame, statOf, tableText, type DailyPeriod, type DailyRow, type DailyView } from './book'
 
 // 요일마다(REQ-21304) · 환자가 몰리는 날에도 느나(REQ-21305) · 하루에 몇 건 했나(REQ-21307, spec stats-deep-daily)
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'] as const
 const sumAt = (values: DailyRow['values'], at: readonly number[]) => statOf(values, at).sum
-const table = (lines: readonly (readonly string[])[]) => lines.map((line) => line.join('\t')).join('\n')
 const cellText = (value: number | null) => (value === null ? '' : one(value))
 
 export type WeekdayMeasure = 'avg' | 'per'
-/** high · low = 가장 많은 · 가장 적은 요일의 칸 차례(같으면 앞 요일). 값이 다른 요일이 둘이 안 되면 null */
-export type WeekdayRow = { key: string; name: string; values: readonly (number | null)[]; high: number | null; low: number | null }
+/** high · low = 가장 많은 · 가장 적은 요일의 칸 차례(같은 숫자로 보이는 요일은 모두). 모두 같은 숫자로 보이면 빈 목록 */
+export type WeekdayRow = { key: string; name: string; values: readonly (number | null)[]; high: readonly number[]; low: readonly number[] }
 export type WeekdayView = { columns: readonly { weekday: number; name: string; days: number }[]; head: WeekdayRow | null; rows: readonly WeekdayRow[]; more: readonly WeekdayRow[] }
 
 function edges(values: readonly (number | null)[]): Pick<WeekdayRow, 'high' | 'low'> {
   const known = values.filter((value) => value !== null)
   const [max, min] = [Math.max(...known), Math.min(...known)]
-  return known.length === 0 || max === min ? { high: null, low: null } : { high: values.indexOf(max), low: values.indexOf(min) }
+  if (known.length === 0 || looksSame(max, min)) return { high: [], low: [] }
+  const at = (edge: number) => values.flatMap((value, i) => (value !== null && looksSame(value, edge) ? [i] : []))
+  return { high: at(max), low: at(min) }
 }
 
 /** 진료한 요일만, 월~일 차례. 하루 평균은 그 요일에 진료한 날 수로, 내원 100건당은 그 요일 내원 합으로 나눈다(내원을 모르는 날이 들면 null) */
@@ -40,7 +41,7 @@ export function weekdayView({ book, rows, visits }: DailyView, period: DailyPeri
 }
 
 export const weekdayTsv = ({ columns, head, rows, more }: WeekdayView): string =>
-  table([['치료', ...columns.map(({ name, days }) => `${name} (${days}일)`)], ...[...(head === null ? [] : [head]), ...rows, ...more].map(({ name, values }) => [name, ...values.map(cellText)])])
+  tableText([['치료', ...columns.map(({ name, days }) => `${name} (${days}일)`)], ...[...(head === null ? [] : [head]), ...rows, ...more].map(({ name, values }) => [name, ...values.map(cellText)])])
 
 export type CrowdRow = { key: string; name: string; /** 묶음마다 하루 평균 */ values: readonly number[]; /** 붐비는 날 ÷ 한산한 날. 한산한 날에 한 건도 없으면 null */ times: number | null }
 export type CrowdView = { groups: readonly { name: string; min: number; max: number; days: number }[]; head: CrowdRow; rows: readonly CrowdRow[]; more: readonly CrowdRow[] }
@@ -72,7 +73,7 @@ export function crowdView({ book, rows, visits }: DailyView, period: DailyPeriod
 export const crowdRange = ({ min, max }: { min: number; max: number }) => (min === max ? `${min}건` : `${min}~${max}건`)
 
 export const crowdTsv = ({ groups, head, rows, more }: CrowdView): string =>
-  table([
+  tableText([
     ['치료', ...groups.map((group) => `${group.name} (${crowdRange(group)}, ${group.days}일)`), '붐비는 날 ÷ 한산한 날'],
     ...[head, ...rows, ...more].map(({ name, values, times }) => [name, ...values.map(one), cellText(times)]),
   ])

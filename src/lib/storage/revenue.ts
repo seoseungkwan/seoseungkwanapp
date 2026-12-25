@@ -95,6 +95,8 @@ const toDbDayCode = (row: RevenueDayCodeRow) => {
 /** 저장 표시의 day_qty: 참거짓일 때만 dayQty로 옮기고, 없거나 null(옛 줄 · 체험판)은 열쇠를 두지 않는다 */
 const dayQtyOf = (row: DbSavedDay): { dayQty?: boolean } => (typeof row.day_qty === 'boolean' ? { dayQty: row.day_qty } : {})
 
+const isYmd = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+
 /** 건수는 0 이상 정수만. 하나라도 모양이 다르면 읽기 실패로 본다(일부만 세면 평균이 틀린다) */
 const isCounts = (value: unknown): value is Record<string, number> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every((count) => Number.isSafeInteger(count) && (count as number) >= 0)
@@ -179,7 +181,8 @@ export function createRevenueStore(client: SupabaseClient, options: { desk?: boo
     dayCounts: (range) =>
       readOrFail(async () => {
         const rows = await readAll<DbDayCounts>((from, to) => client.rpc(DAY_COUNTS_FUNCTION, { p_from: range.from, p_to: range.to }).order('day').range(from, to))
-        return rows.map(({ day, counts }): RevenueDayCounts => (isCounts(counts) ? { day, counts } : fail(STATS_READ_FAILED)))
+        if (new Set(rows.map(({ day }) => day)).size !== rows.length) return fail(STATS_READ_FAILED)
+        return rows.map(({ day, counts }): RevenueDayCounts => (isYmd(day) && isCounts(counts) ? { day, counts } : fail(STATS_READ_FAILED)))
       }),
     monthCodes: (fromMonth, toMonth) =>
       readOrFail(async () => {

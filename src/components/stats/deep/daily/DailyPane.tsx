@@ -5,7 +5,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { dailyView, periodOf, spanText, type DailyBook, type DailyPeriod } from '@/lib/revenue/deep/daily/book'
 import { talkDaily } from '@/lib/revenue/deep/daily/talk'
-import { codeUnit, groupUnit } from '@/lib/revenue/deep/rx/book'
+import { codeUnit, groupUnit, isOneRx } from '@/lib/revenue/deep/rx/book'
 import type { RxGroup } from '@/types/rxGroups'
 import { NOTE, Seg, SELECT } from '../parts'
 import { TalkLines } from '../TalkCard'
@@ -31,6 +31,7 @@ const SIZE_OF = { '1': 1, '3': 3, '12': 12 } as const
 type SizeId = (typeof SIZES)[number]['id']
 
 const LABEL = 'text-st-15 font-semibold text-st-ink'
+const SAY = 'py-8 text-body text-st-ink-2'
 
 export type DailyPaneProps = {
   daily: DeepDaily
@@ -53,7 +54,14 @@ function Cards({ book, names, first, groups, hospitalName, onToast }: CardsProps
   const view = useMemo(() => dailyView(book, unit), [book, unit])
   const period = useMemo(() => periodOf(book, SIZE_OF[size]) ?? first, [book, size, first])
   const row = view.rows.find(({ key }) => key === picked) ?? view.rows[0]
+  const known = period.at.length > 0
   const lines = useMemo(() => (row === undefined ? [] : talkDaily(view, row.key, period)), [view, row, period])
+  const lack =
+    period.lack > 0
+      ? `처방을 모르는 날 ${period.lack}일은 뺐어요. 작년 같은 때와는 견주지 않아요.`
+      : period.before.lack > 0
+        ? `작년 같은 때는 처방을 모르는 날이 ${period.before.lack}일 있어 견주지 않아요.`
+        : ''
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -64,7 +72,7 @@ function Cards({ book, names, first, groups, hospitalName, onToast }: CardsProps
           </span>
           <Seg label="볼 기간" items={SIZES} value={size} onPick={setSize} />
         </span>
-        {row !== undefined && (
+        {row !== undefined && known && (
           <label className="flex items-center gap-3">
             <span className={LABEL}>볼 치료</span>
             <select value={row.key} onChange={({ target }) => setPicked(target.value)} className={`${SELECT} max-w-72`}>
@@ -76,15 +84,20 @@ function Cards({ book, names, first, groups, hospitalName, onToast }: CardsProps
             </select>
           </label>
         )}
-        <span className={NOTE}>볼 치료는 바로 아래 두 칸에 쓰여요</span>
+        {row !== undefined && known && <span className={NOTE}>볼 치료는 바로 아래 두 칸에 쓰여요</span>}
       </div>
       <div className="flex flex-col gap-1">
         <p className="text-body text-st-ink-2">{`${spanText(period.months)} · 진료한 날 ${period.at.length}일`}</p>
         <p className={NOTE}>{`건수는 처방 건수예요. 한 분이 두 가지를 받으면 2건이에요.${unit.aside === null ? '' : ' 묶음에 넣지 않은 처방은 [처방 하나씩]에서 볼 수 있어요.'}`}</p>
-        {period.lack > 0 && <p className="text-small text-st-warn-ink">{`처방을 모르는 날 ${period.lack}일은 뺐어요. 작년 같은 때와는 견주지 않아요.`}</p>}
+        {known && lack !== '' && <p className="text-small text-st-warn-ink">{lack}</p>}
       </div>
       {row === undefined ? (
-        <p className="py-8 text-body text-st-ink-2">묶음에 든 처방이 아직 없어요. [처방 하나씩]을 눌러 보세요</p>
+        <p className={SAY}>묶음에 든 처방이 아직 없어요. [처방 하나씩]을 눌러 보세요</p>
+      ) : !known ? (
+        <>
+          <p className={SAY}>{period.lack > 0 ? '이 기간은 처방을 아는 날이 없어요. 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.' : '이 기간에는 진료한 날이 없어요'}</p>
+          <DailyGridCard view={view} onToast={onToast} />
+        </>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2">
@@ -100,8 +113,6 @@ function Cards({ book, names, first, groups, hospitalName, onToast }: CardsProps
     </>
   )
 }
-
-const SAY = 'py-8 text-body text-st-ink-2'
 
 export function DailyPane({ daily: { state, book, names, retry }, ...rest }: DailyPaneProps) {
   const first = useMemo(() => (book === null ? null : periodOf(book, 1)), [book])
@@ -120,7 +131,7 @@ export function DailyPane({ daily: { state, book, names, retry }, ...rest }: Dai
         </button>
       </div>
     )
-  if (book === null || book.days.every(({ counts }) => counts.size === 0)) return <p className={SAY}>아직 저장된 처방 숫자가 없어요</p>
+  if (book === null || !book.days.some(({ counts }) => [...counts.keys()].some(isOneRx))) return <p className={SAY}>아직 저장된 처방 숫자가 없어요</p>
   if (first === null) return <p className={SAY}>한 달이 끝나고 다 저장되면 보여요</p>
   return <Cards book={book} names={names} first={first} {...rest} />
 }

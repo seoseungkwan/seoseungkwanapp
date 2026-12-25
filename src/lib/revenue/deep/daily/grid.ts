@@ -1,15 +1,15 @@
 import { monthPart } from '../days'
 import { isWhole } from '../rx/book'
 import { one } from '../sum'
-import { avgOf, cut, daysAt, isSure, lackOf, MONTHS_SHOWN, statOf, type DailyRow, type DailySpan, type DailyView } from './book'
+import { avgOf, cut, daysAt, isSure, lackOf, looksSame, MONTHS_SHOWN, statOf, tableText, type DailyRow, type DailySpan, type DailyView } from './book'
 
 // 하루 치료량 성적표(spec stats-deep-daily REQ-21306): 치료마다 한 줄, 새 달부터 13달
 
 export type GridMeasure = 'avg' | 'best' | 'zero'
 /** until = 그 달에서 센 마지막 날(며칠) */
 export type GridMonth = DailySpan & { month: string; partial: boolean; until: number }
-/** peak = 빠짐없이 아는 끝난 달 셋 이상에서 가장 높은 달(같으면 새 달) */
-export type GridRow = { key: string; name: string; values: readonly (number | null)[]; peak: string | null }
+/** peak = 빠짐없이 아는 끝난 달 셋 이상에서 가장 높은 달(같으면 새 달). 모두 같은 숫자로 보이면 null. among = 견준 달 수 */
+export type GridRow = { key: string; name: string; values: readonly (number | null)[]; peak: string | null; among: number }
 export type DailyGrid = { measure: GridMeasure; months: readonly GridMonth[]; head: GridRow | null; rows: readonly GridRow[]; more: readonly GridRow[] }
 
 export const gridMonths = ({ book }: DailyView): GridMonth[] =>
@@ -26,8 +26,8 @@ export function gridRow({ key, name, values }: DailyRow, months: readonly GridMo
   })
   const sure = cells.flatMap(({ month, value, sure }) => (sure && value !== null ? [{ month, value }] : []))
   const max = Math.max(...sure.map(({ value }) => value))
-  const none = measure === 'zero' || sure.length < 3 || sure.every(({ value }) => value === max)
-  return { key, name, values: cells.map(({ value }) => value), peak: none ? null : sure.find(({ value }) => value === max)!.month }
+  const none = measure === 'zero' || sure.length < 3 || sure.every(({ value }) => looksSame(value, max))
+  return { key, name, values: cells.map(({ value }) => value), peak: none ? null : sure.find(({ value }) => value === max)!.month, among: sure.length }
 }
 
 export function dailyGrid(view: DailyView, measure: GridMeasure): DailyGrid {
@@ -48,5 +48,5 @@ export function gridTsv({ measure, months, head, rows, more }: DailyGrid): strin
     return notes.length === 0 ? month : `${month} (${notes.join(' · ')})`
   })
   const text = (value: number | null) => (value === null ? '' : measure === 'avg' ? one(value) : String(value))
-  return [['치료', ...names], ...[...(head === null ? [] : [head]), ...rows, ...more].map(({ name, values }) => [name, ...values.map(text)])].map((line) => line.join('\t')).join('\n')
+  return tableText([['치료', ...names], ...[...(head === null ? [] : [head]), ...rows, ...more].map(({ name, values }) => [name, ...values.map(text)])])
 }
