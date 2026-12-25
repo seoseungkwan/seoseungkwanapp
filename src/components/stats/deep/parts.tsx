@@ -70,18 +70,19 @@ export const LOW_TAG = `${TAG} bg-st-h0 font-semibold text-st-ink-2`
 /** 부호를 붙인 사람 수 */
 export const signedPeople = (n: number) => `${n > 0 ? '+' : ''}${formatCount(n)}명`
 
-/** 가운데 0에서 좌우로 뻗는 막대(max가 0이면 없음) + 부호 붙은 글. room = 글 칸 너비(글 길이가 달라도 0 자리가 줄마다 같게) */
-export function GapBar({ value, max, text, room }: { value: number; max: number; text: string; room: 'min-w-16' | 'min-w-28' }) {
+/** 가운데 0에서 좌우로 뻗는 막대(max가 0이면 없음) + 부호 붙은 글. size = 금액(wide) · 사람 수(narrow). 글 칸 너비를 정해 글 길이가 달라도 0 자리가 줄마다 같다 */
+const GAP_SIZE = { wide: { bar: 'w-36', text: 'min-w-28' }, narrow: { bar: 'w-24', text: 'min-w-16' } } as const
+export function GapBar({ value, max, text, size }: { value: number; max: number; text: string; size: keyof typeof GAP_SIZE }) {
   const width = `${max === 0 ? 0 : ((Math.abs(value) / max) * 100).toFixed(1)}%`
   return (
     <span className="flex items-center justify-end gap-3">
       {max > 0 && (
-        <span aria-hidden="true" className="grid h-2.5 w-36 grid-cols-2">
+        <span aria-hidden="true" className={`grid h-2.5 ${GAP_SIZE[size].bar} grid-cols-2`}>
           <span className="flex justify-end border-r border-st-line-2">{value < 0 && <span className="h-2.5 rounded-tag bg-negative" style={{ width }} />}</span>
           <span className="flex">{value > 0 && <span className="h-2.5 rounded-tag bg-positive" style={{ width }} />}</span>
         </span>
       )}
-      <span className={`${room} font-semibold ${value === 0 ? '' : value > 0 ? 'text-positive' : 'text-negative'}`}>{text}</span>
+      <span className={`${GAP_SIZE[size].text} font-semibold ${value === 0 ? '' : value > 0 ? 'text-positive' : 'text-negative'}`}>{text}</span>
     </span>
   )
 }

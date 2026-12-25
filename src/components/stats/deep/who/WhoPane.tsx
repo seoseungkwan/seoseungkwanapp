@@ -31,7 +31,7 @@ function Cards({ book, hospitalName, onToast }: Omit<WhoPaneProps, 'who'> & { bo
         <p className={NOTE}>{`끝난 달만 담았어요.${book.running === null ? '' : ` ${Number(book.running.slice(5))}월은 끝나면 보여요.`}`}</p>
         {blank.length > 0 && <p className="text-small text-st-warn-ink">{`비어 있는 달 ${blank.length}개는 통계에서 그 달을 다시 불러오면 보여요.${more}`}</p>}
       </div>
-      <div className="grid grid-cols-1 gap-5 min-[1280px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 min-[1200px]:grid-cols-2">
         <TalkLines lines={lines} none={`${Number(last.slice(5))}월 숫자가 비어 있어 아직 말할 거리가 없어요`} end={monthRange(last).to} hospitalName={hospitalName} onToast={onToast} />
         <AgeMovesCard book={book} onToast={onToast} />
       </div>

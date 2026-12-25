@@ -79,10 +79,10 @@ export function AgeMovesCard({ book, onToast }: { book: WhoBook; onToast: (text:
                     name={name}
                     people={both(from, to)}
                     share={`${truncatedOne(fromShare)}% → ${truncatedOne(toShare)}%`}
-                    gap={<GapBar value={to - from} max={Math.max(...view.rows.map((row) => Math.abs(row.to - row.from)))} text={signedPeople(to - from)} room="min-w-16" />}
+                    gap={<GapBar value={to - from} max={Math.max(...view.rows.map((row) => Math.abs(row.to - row.from)))} text={signedPeople(to - from)} size="narrow" />}
                   />
                 ))}
-                <Row name="모두" people={both(view.before, view.now)} gap={<GapBar value={view.now - view.before} max={0} text={signedPeople(view.now - view.before)} room="min-w-16" />} />
+                <Row name="모두" people={both(view.before, view.now)} gap={<GapBar value={view.now - view.before} max={0} text={signedPeople(view.now - view.before)} size="narrow" />} />
               </tbody>
             </table>
           </div>
