@@ -317,6 +317,28 @@ export async function readMonths(
   return { rows, dropped, latest }
 }
 
+type SectionFields = { month: string; partial: unknown; source: unknown; sections: unknown; updated_at: string }
+
+/** 달마다 저장된 환자 구성 · 접수 시간 · 원장님 합계(spec stats-deep-who). 비트로 저장했고 검사를 넘고 그 줄과 맞는 것만 주고, 아니면 null(그 달은 남긴다) */
+export async function readMonthSections(range: { from: string; to: string }, deps?: Deps): Promise<{ month: string; savedAt: string; sections: MonthSections | null }[]> {
+  return attempt('E-STATS-READ-FAILED', async () => {
+    const client = deps?.client ?? supabaseBrowser()
+    const stored = await readAllPages<SectionFields>((first, last) =>
+      client
+        .from('stats_months')
+        .select('month, partial, source, sections, updated_at')
+        .gte('month', range.from)
+        .lte('month', range.to)
+        .order('month', { ascending: true })
+        .range(first, last),
+    )
+    return stored.map(({ month, partial, source, sections, updated_at }) => {
+      const checked = source === 'bit' ? validateMonthSections(sections) : null
+      return { month, savedAt: updated_at, sections: checked !== null && checked.month === month && checked.partial === partial ? checked : null }
+    })
+  })
+}
+
 /** 그 기간과 겹치는 덮은 기간을 합쳐 시작 순으로. 겹치는 줄의 기간 밖 날도 그대로 둔다 */
 export async function readCoverage(range: { from: string; to: string }, deps?: Deps): Promise<DateRange[]> {
   return attempt('E-STATS-READ-FAILED', async () => {

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, addMonths, eachDay } from '@/lib/analytics/dates'
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
 import type { DayAgainPayload, DayPayload, MonthDropoff, MonthPayload, MonthSections } from '@/types/payload'
-import { StorageError, readCoverage, readDays, readMonths, saveStats, type SupabaseLike } from './stats'
+import { StorageError, readCoverage, readDays, readMonths, readMonthSections, saveStats, type SupabaseLike } from './stats'
 
 // 통계 숫자 저장·읽기(브라우저 → Supabase). 실제 Supabase에 붙지 않는다 — 가짜 클라이언트가 어느 표에 어떤 칸이
 // 몇 번 나갔는지 적어 두고, 읽기는 받은 조건대로 걸러 돌려준다. 권한·제약 자체는 supabase/stats-rls.test.ts가 증명한다
@@ -1860,5 +1860,46 @@ describe('AC-8701 저장 묶음은 200줄 이하이면서 1,000,000바이트 이
     expect(error.code).toBe('E-STATS-SAVE-FAILED')
     expect(writesTo(calls, 'stats_days')).toHaveLength(2)
     expect(writesTo(calls, 'stats_coverage')).toEqual([])
+  })
+})
+
+describe('AC-21202.2 readMonthSections (spec stats-deep-who)', () => {
+  const RANGE = { from: '2026-01', to: '2026-09' }
+  const row = (month: string, over: Stored = {}) => ({ ...storedMonth(month), sections: sectionsFor(month), ...over })
+
+  it('AC-21202.2 달 합계 칸만 그 기간을 달 순으로 읽어 달라고 한다', async () => {
+    const { client, calls } = fakeClient()
+    expect(await readMonthSections(RANGE, { client })).toEqual([])
+    const [call] = readsOf(calls)
+    expect(call).toMatchObject({ table: 'stats_months', columns: 'month, partial, source, sections, updated_at' })
+    expect(call.filters).toEqual(expect.arrayContaining([['gte', 'month', '2026-01'], ['lte', 'month', '2026-09']]))
+    expect(call.orders[0]).toEqual(['month', { ascending: true }])
+  })
+
+  it('AC-21202.3 검사에 걸리거나 줄과 맞지 않거나 비트가 아니면 합계만 null이고 달은 남는다', async () => {
+    const at = '2026-12-11T01:00:00+00:00'
+    const { client } = fakeClient({
+      stored: {
+        stats_months: [
+          row('2026-03', { updated_at: at }),
+          row('2026-01', { sections: null }),
+          row('2026-02', { sections: { ...sectionsFor('2026-02'), v: 2 } }),
+          row('2026-04', { sections: sectionsFor('2026-05') }),
+          row('2026-05', { sections: sectionsFor('2026-05', { partial: true }) }),
+          row('2026-06', { source: 'file' }),
+          row('2026-10'),
+        ],
+      },
+    })
+    const got = await readMonthSections(RANGE, { client })
+    expect(got.map(({ month, sections }) => [month, sections !== null])).toEqual([['2026-01', false], ['2026-02', false], ['2026-03', true], ['2026-04', false], ['2026-05', false], ['2026-06', false]])
+    expect(got[2]).toEqual({ month: '2026-03', savedAt: at, sections: sectionsFor('2026-03') })
+  })
+
+  it('AC-21201.3 읽기 실패는 E-STATS-READ-FAILED이고 서버 글이 섞이지 않는다', async () => {
+    const { client } = fakeClient({ fail: () => 'error' })
+    const error = await failure(readMonthSections(RANGE, { client }))
+    expect(error.code).toBe('E-STATS-READ-FAILED')
+    expect(String(error.message)).not.toContain('permission')
   })
 })
