@@ -15,8 +15,8 @@
 - Step: Phase 1
 - REQ: REQ-20502
 - AC: AC-20502.1, AC-20502.2, AC-20502.3
-- Files: src/lib/storage/helperSeen.ts, src/lib/storage/helperSeen.test.ts, src/components/uispull/useUisDoor.ts, src/components/uispull/useUisDoor.test.tsx, src/components/uispull/UisPullProvider.test.tsx, src/components/erp/uis/phone/UisPhoneHost.tsx, src/components/erp/uis/phone/UisPhoneHost.test.tsx, src/lib/demo/walk.test.data.ts
-- Tests: src/lib/storage/helperSeen.test.ts, src/components/uispull/useUisDoor.test.tsx, src/components/erp/uis/phone/UisPhoneHost.test.tsx
+- Files: src/lib/storage/helperSeen.ts, src/lib/storage/helperSeen.test.ts, src/components/uispull/useUisDoor.ts, src/components/uispull/useUisDoor.test.tsx, src/components/uispull/UisPullProvider.test.tsx, src/components/erp/uis/phone/UisPhoneHost.tsx, src/components/erp/uis/phone/UisPhoneHost.test.tsx, src/components/erp/source.test.ts, src/lib/demo/walk.test.data.ts
+- Tests: src/lib/storage/helperSeen.test.ts, src/components/uispull/useUisDoor.test.tsx, src/components/erp/uis/phone/UisPhoneHost.test.tsx, src/components/erp/source.test.ts
 - TDD: required
 
 ## TASK-3: 읽기 · 셈 · 화면

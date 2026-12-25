@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "uis-helper-status",
-  "approved_at": "2026-12-25T02:24:46Z",
+  "approved_at": "2026-12-25T03:30:10Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "45557609fc05e088944f048c3ae5d2da0b79bf71c83a4bffc99c1a27f61e43e8",
+  "spec_sha256": "0d1089d1914f1df39dadafc8a4eb9feaa745a0163e7c1b85379edf16818d5658",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -13,6 +13,7 @@
     "src/components/admin/HelperCells.test.tsx",
     "src/components/admin/HelperCells.tsx",
     "src/components/admin/clinicRemove.test.tsx",
+    "src/components/erp/source.test.ts",
     "src/components/erp/uis/phone/UisPhoneHost.test.tsx",
     "src/components/erp/uis/phone/UisPhoneHost.tsx",
     "src/components/ui/classes.test.ts",
