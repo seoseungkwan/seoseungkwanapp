@@ -96,7 +96,7 @@ export function PeopleCard({ view, pair, onToast }: TreatedCardProps) {
           ],
         }))}
       />
-      <p className={`mt-3 ${NOTE}`}>{`받은 분은 그 달에 한 번이라도 받은 서로 다른 분이에요. 한 분이 여러 치료를 받으면 치료마다 세서, 줄을 더하면 온 환자보다 많아요.${moreText(more)}`}</p>
+      <p className={`mt-3 ${NOTE}`}>{`받은 분은 그 달에 한 번이라도 받은 서로 다른 분이에요. 한 분이 여러 치료를 받으면 치료마다 한 번씩 세니, 줄을 모두 더해도 온 환자 수가 되지 않아요.${moreText(more)}`}</p>
     </DeepCard>
   )
 }
