@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "claim-share",
-  "approved_at": "2026-12-25T01:37:21Z",
+  "approved_at": "2026-12-25T02:24:15Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2b883bc1e876a86299a5cf6dcc212ea3c7121c91b4c6e9eaab61e5be130ab928",
+  "spec_sha256": "5d97816bf98a2e0ba25cf38232ea029033d505cd82e2ddd1e6cc022eda17541a",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

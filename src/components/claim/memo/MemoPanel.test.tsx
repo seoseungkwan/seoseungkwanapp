@@ -1556,6 +1556,34 @@ describe('REQ-20604 · REQ-20605 컴퓨터끼리 맞추기', () => {
     expect(link.stream).toHaveBeenCalledTimes(reads)
   })
 
+  it('AC-20604.5: 볼 것은 설정을 다시 읽기 전에 적는다: 그 사이 저절로 맞춰 바뀐 글도 알아챈다', async () => {
+    const { user, worker } = await toMemo(memoView(), bridge(), VIEW, { share: 'poll' })
+    let open = () => {}
+    db.gate = new Promise((resolve) => (open = resolve))
+    await user.click(inputButton())
+    expect(worker.of('inputPlan')).toHaveLength(1)
+    expect(lane.log).toHaveLength(1) // 불러올 때 맞춘 것뿐이다
+    await act(async () => open())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(worker.of('inputPlan')).toHaveLength(1)
+  })
+
+  it('AC-20604.8: 결과 화면의 [다시 하기] 수는 다른 컴퓨터에서 넣은 사람만큼 준다. 모두 넣었으면 단추가 없다', async () => {
+    let now = memoView({ retry: 2 })
+    const { user, worker } = await toMemo(() => now, bridge(), VIEW, { share: 'poll' })
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+    const skipped = ['a', 'b'].map((key) => ({ key, date: '2026-10-28', month: '2026-10', name: `가상환자${key}`, chart: `9${key}`, result: '건너뜀', reason: '내원일 없음', retry: true }))
+    await done(worker, inputResult({ retry: 2, skipped }))
+    expect(await screen.findByRole('button', { name: '다시 하기 (2명)' })).toBeTruthy()
+    now = memoView({ retry: 1 })
+    await act(async () => lane.say({ failed: false, version: 1 }))
+    expect(await screen.findByRole('button', { name: '다시 하기 (1명)' })).toBeTruthy()
+    now = memoView({ retry: 0 })
+    await act(async () => lane.say({ failed: false, version: 2 }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /다시 하기 \(/ })).toBeNull())
+  })
+
   it('AC-20604.5: 다른 컴퓨터에서 고친 사람이 있으면 아무도 넣지 않고 새 글을 보이며 알린다', async () => {
     let now = memoView()
     const { user } = await toMemo(() => now, bridge(), VIEW, { share: 'poll' })

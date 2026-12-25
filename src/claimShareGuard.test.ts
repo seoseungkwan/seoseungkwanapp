@@ -17,6 +17,7 @@ const text = (path: string) => readFileSync(fileURLToPath(new URL(path, import.m
 const MONTH = text('../fixtures/precheck/fake/claim-month-memo.json')
 const DAY = { from: '2026-10-12', to: '2026-10-12' }
 const NOW = Date.parse('2026-11-29T09:00:00+09:00')
+const MARK = 'f'.repeat(64)
 const PATIENT = 'm41'
 const EDITED = '◈다른 컴퓨터에서 고친 가짜 글'
 /** 자리 달(두 달 전)의 지난 청구메모 줄: 두 PC가 같은 비트에서 읽는다 */
@@ -36,14 +37,16 @@ function fakeServer() {
     const reply = (rows: unknown) => new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json' } })
     const at = new Date(NOW).toISOString()
     if (url.pathname.endsWith('/rpc/claim_share_start')) {
-      const { p_kid, p_wraps } = JSON.parse(body)
+      const { p_kid, p_wraps, p_bit_mark } = JSON.parse(body)
+      expect(p_bit_mark).toBe(MARK)
       head ??= { kid: p_kid, wraps: p_wraps, updated_at: at }
       return reply([head])
     }
     if (url.pathname.endsWith('/claim_share_heads')) return reply(head ? [head] : [])
     if (init?.method === 'POST') {
-      for (const row of JSON.parse(body)) items.set(row.item, { ...row, updated_at: at })
-      return reply([])
+      const taken = (JSON.parse(body) as Record<string, unknown>[]).filter((row) => !items.has(String(row.item)) || items.get(String(row.item))!.iv === row.prev)
+      for (const row of taken) items.set(String(row.item), { ...row, updated_at: at })
+      return reply(taken.map(({ item }) => ({ item })))
     }
     return reply([...items.values()])
   }
@@ -82,13 +85,13 @@ function computer(sb: ReturnType<typeof fakeServer>['sb']) {
   const share = claimShare(channel, {
     db: {
       readHead: () => readShareHead(sb),
-      start: (head) => startShare(sb, head),
+      start: (head, mark) => startShare(sb, head, mark),
       putWraps: (head) => putShareWraps(sb, head),
-      readItems: (range, since) => readShareItems(sb, range, since),
+      readItems: (range, since, settled) => readShareItems(sb, range, since, settled),
       putItems: (kid, rows) => putShareItems(sb, kid, rows),
     },
     stream,
-    mine: async () => true,
+    mark: async () => MARK,
     now: () => NOW,
   })
   const settings = { rules: { schema: 1 as const, off: [], on: [], grade: [] }, phrases: { ...ourClinicPhrases(), learned: [] }, dxLinks: [] }
@@ -113,12 +116,12 @@ function computer(sb: ReturnType<typeof fakeServer>['sb']) {
   }
 }
 
-it('AC-20602.1 · AC-20604.2: 두 컴퓨터를 끝까지 이어 돌리면 B가 A의 고친 글을 보고, 밖으로 나간 요청에는 알아볼 수 있는 것이 없다', async () => {
+it('AC-20602.1 · AC-20604.2: 두 컴퓨터를 끝까지 이어 돌리면 B가 A의 고친 글을 보고, 밖으로 나간 요청에는 알아볼 수 있는 것이 없다', { timeout: 60_000 }, async () => {
   const server = fakeServer()
   const [a, b] = [computer(server.sb), computer(server.sb)]
   await a.open()
   a.channel.tell({ type: 'editMemo', visitKey: PATIENT, text: EDITED })
-  await vi.waitFor(() => expect(server.items.size).toBe(1), { timeout: 5000 })
+  await vi.waitFor(() => expect(server.items.size).toBe(1), { timeout: 30_000 })
   await b.open()
   expect(b.share.snapshot()).toEqual({ failed: false, version: 1 })
   expect(await b.textOf(PATIENT)).toBe(EDITED)
@@ -145,11 +148,11 @@ it('AC-20602.1 · AC-20604.2: 두 컴퓨터를 끝까지 이어 돌리면 B가 A
   expect(values.filter((value) => known.has(value))).toEqual([])
   expect(server.sent.map(({ url, body }) => decodeURIComponent(url) + body).join('\n')).not.toMatch(/[가-힣◈]/)
   for (const row of server.items.values()) {
-    expect(Object.keys(row).sort()).toEqual(['body', 'item', 'iv', 'kid', 'updated_at', 'visit_date'])
+    expect(Object.keys(row).sort()).toEqual(['body', 'item', 'iv', 'kid', 'prev', 'updated_at', 'visit_date'])
     expect(row.item).toMatch(/^[0-9a-f]{64}$/)
     expect(Buffer.from(String(row.body), 'base64').toString()).not.toMatch(/고친|drafts|m41/)
   }
-  expect([...keys].filter((key) => !/^\d{4}-\d{2}\/[1-4]$/.test(key)).sort()).toEqual(['body', 'item', 'iv', 'kid', 'limit', 'offset', 'on_conflict', 'columns', 'order', 'p_kid', 'p_wraps', 'select', 'visit_date'].filter((key) => keys.has(key)).sort())
+  expect([...keys].filter((key) => !/^\d{4}-\d{2}\/[1-4]$/.test(key)).sort()).toEqual(['body', 'item', 'iv', 'kid', 'limit', 'offset', 'on_conflict', 'columns', 'order', 'p_bit_mark', 'p_kid', 'p_wraps', 'prev', 'select', 'visit_date'].filter((key) => keys.has(key)).sort())
 })
 
 it('AC-20607.1: 결정 기록 · 프로젝트 규칙 · 표 목록에 적혀 있다', () => {

@@ -7,6 +7,8 @@
 export type ShareSealed = { iv: string; body: string }
 /** 잠긴 줄: 진료 번호 해시(hex 64자) · 진료일(YYYY-MM-DD) · 잠긴 글 */
 export type ShareRow = ShareSealed & { item: string; date: string }
+/** 올릴 줄: prev = 이 PC가 마지막으로 본 서버 줄의 IV(본 적 없으면 null). 서버는 그 줄이 아직 그대로일 때만 바꾼다 */
+export type SharePush = ShareRow & { prev: string | null }
 /** 자리('2026-10/1' = 그 달 첫 주)마다 잠근 병원 열쇠 */
 export type ShareWraps = Record<string, ShareSealed>
 /** 병원 열쇠의 번호와 자리들 */

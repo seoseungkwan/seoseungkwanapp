@@ -746,13 +746,16 @@ function Panel(props: MemoPanelProps) {
       setDialog(false)
       setEditing(null)
       drafts.flushAll()
-      const fresh = await checkFresh()
-      let failed: string | null = null
       const planned = phoneAlways || share !== null
-      if (planned && fresh && mounted.current) {
-        // 폰은 이어 주는 쪽의 Worker로, 다른 컴퓨터는 제 Worker로 고친다: 화면에서 보던 것을 Worker가 적어 두게 하고 도우미 파일(폰)과 서버(다른 컴퓨터)를 다시 본다. 달라졌으면 startInput이 E-PHONE-CHANGED다
+      if (planned) {
+        // 폰은 이어 주는 쪽의 Worker로, 다른 컴퓨터는 제 Worker로 고친다: 화면에서 보던 것을 Worker가 적어 두게 하고 도우미 파일(폰)과 서버(다른 컴퓨터)를 다시 본다. 달라졌으면 startInput이 E-PHONE-CHANGED다.
+        // 기다리는 일(설정 다시 읽기)보다 먼저 적는다: 그 사이 저절로 맞춰 바뀐 글도 보던 글과 다른 것이다
         tellCodesRef.current()
         channel.tell({ type: 'inputPlan', what, selection: selectionRef.current })
+      }
+      const fresh = await checkFresh()
+      let failed: string | null = null
+      if (planned && fresh && mounted.current) {
         if (phoneAlways) failed = await rereadStore(channel, stream, visible)
         if (failed === null) await share?.sync(visible)
       }
@@ -1229,7 +1232,8 @@ function Panel(props: MemoPanelProps) {
       )}
       {stage === 'result' && result ? (
         <InputResults
-          result={result}
+          // 그새 다른 컴퓨터에서 넣은 사람은 [다시 하기]에서 빠진다(claim-share AC-20604.8)
+          result={view?.retry !== undefined && view.retry < result.retry ? { ...result, retry: view.retry } : result}
           busy={startBlocked}
           excelBusy={excelBusy}
           excelError={excelError}

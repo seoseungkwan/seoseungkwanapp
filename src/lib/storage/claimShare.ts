@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isYmd } from '@/lib/analytics/dates'
 import { isSealedText, readHead } from '@/lib/precheck/share/keys'
-import type { ShareHead, ShareRow } from '@/types/claimShare'
+import type { ShareHead, SharePush, ShareRow } from '@/types/claimShare'
 import type { DateRange } from '@/types/dates'
 
 // 컴퓨터끼리 고친 청구메모 · 완료 표시 맞추기의 서버 읽기 · 쓰기(specs/claim-share design.md 6절, ADR-111). 브라우저 → Supabase, 권한은 RLS가 막는다.
@@ -45,9 +45,9 @@ export async function readShareHead(sb: Client): Promise<HeadRead> {
   return head && !Number.isNaN(at) ? { ok: true, head, at } : { ok: false }
 }
 
-/** 맞추기 시작(AC-20601.3): 다른 PC가 먼저 만들었으면 그 열쇠가 온다 */
-export async function startShare(sb: Client, head: ShareHead): Promise<ShareHead | null> {
-  const reply = await ask(() => sb.rpc('claim_share_start', { p_kid: head.kid, p_wraps: head.wraps }))
+/** 맞추기 시작(AC-20601.3): 다른 PC가 먼저 만들었으면 그 열쇠가 온다. mark = 이 PC 비트의 표시(병원에 묶인 비트가 아니면 서버가 거절한다) */
+export async function startShare(sb: Client, head: ShareHead, mark: string): Promise<ShareHead | null> {
+  const reply = await ask(() => sb.rpc('claim_share_start', { p_kid: head.kid, p_wraps: head.wraps, p_bit_mark: mark }))
   return reply && Array.isArray(reply.data) ? readHead(reply.data[0]) : null
 }
 
@@ -58,14 +58,14 @@ export async function putShareWraps(sb: Client, head: ShareHead): Promise<boolea
 
 export type ItemsRead = { ok: true; rows: ShareRow[]; /** 받은 줄 가운데 가장 늦은 서버 시각. 다음에 이때부터 읽는다 */ last: string | null } | { ok: false }
 
-/** 기간의 잠긴 줄. since가 있으면 그 뒤에 바뀐 줄만 읽는다. 모양이 틀린 줄은 뺀다 */
-export async function readShareItems(sb: Client, range: DateRange, since: string | null = null): Promise<ItemsRead> {
+/** 기간의 잠긴 줄. since가 있으면 그 뒤에 바뀐 줄만 읽는다(5초 겹쳐서, settled면 겹쳐 읽기까지 끝났으니 그 뒤만). 모양이 틀린 줄은 뺀다 */
+export async function readShareItems(sb: Client, range: DateRange, since: string | null = null, settled = false): Promise<ItemsRead> {
   const rows: ShareRow[] = []
   let last = since
   for (let from = 0; ; from += PAGE) {
     const reply = await ask(() => {
       const query = sb.from(ITEMS).select(ITEM_COLUMNS).gte('visit_date', range.from).lte('visit_date', range.to)
-      const fresh = since === null ? query : query.gte('updated_at', new Date(Date.parse(since) - OVERLAP_MS).toISOString())
+      const fresh = since === null ? query : settled ? query.gt('updated_at', since) : query.gte('updated_at', new Date(Date.parse(since) - OVERLAP_MS).toISOString())
       return fresh.order('item', { ascending: true }).range(from, from + PAGE - 1).retry(false)
     })
     if (!reply || !Array.isArray(reply.data)) return { ok: false }
@@ -79,13 +79,16 @@ export async function readShareItems(sb: Client, range: DateRange, since: string
   }
 }
 
-/** 잠긴 줄 올리기. 올라간 줄의 번호를 돌려준다(중간에 실패하면 앞의 것만, 나머지는 다음에 다시 올린다) */
-export async function putShareItems(sb: Client, kid: string, rows: readonly ShareRow[]): Promise<string[]> {
-  const sent: string[] = []
+/** ok = 서버가 답했다(거짓이면 끊김 · 거절). items = 올라간 줄의 번호 */
+export type ItemsPut = { ok: boolean; items: string[] }
+/** 잠긴 줄 올리기. 그새 다른 PC가 바꾼 줄(prev가 지금 줄이 아님)은 서버가 그대로 두고 답에서 뺀다(AC-20603.9). 중간에 끊기면 앞의 것만이고 나머지는 다음에 다시 올린다 */
+export async function putShareItems(sb: Client, kid: string, rows: readonly SharePush[]): Promise<ItemsPut> {
+  const items: string[] = []
   for (let from = 0; from < rows.length; from += PUT) {
-    const part = rows.slice(from, from + PUT).map(({ item, date, iv, body }) => ({ kid, item, visit_date: date, iv, body }))
-    if (!(await ask(() => sb.from(ITEMS).upsert(part, { onConflict: 'hospital_id,item' })))) break
-    for (const { item } of part) sent.push(item)
+    const part = rows.slice(from, from + PUT).map(({ item, date, iv, body, prev }) => ({ kid, item, visit_date: date, iv, body, prev }))
+    const reply = await ask(() => sb.from(ITEMS).upsert(part, { onConflict: 'hospital_id,item' }).select('item'))
+    if (!reply || !Array.isArray(reply.data)) return { ok: false, items }
+    for (const row of reply.data as unknown[]) if (isRecord(row) && typeof row.item === 'string') items.push(row.item)
   }
-  return sent
+  return { ok: true, items }
 }

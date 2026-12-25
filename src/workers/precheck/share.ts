@@ -1,6 +1,6 @@
 import { deriveShare, makeShareKey, openHead, readHead, readSeedRows, slotSeeds, wrapHead, type ShareKey, type ShareSecret } from '@/lib/precheck/share/keys'
-import { mergeShare, openRow, printOf, sealRow, stateOf, statesOf, syncKey, type ShareCells, type ShareState } from '@/lib/precheck/share/state'
-import type { ShareHead, ShareRow } from '@/types/claimShare'
+import { mergeShare, openRow, pastOf, printOf, sealRow, stateOf, statesOf, syncKey, type ShareCells, type ShareMerge, type SharePast, type ShareState } from '@/lib/precheck/share/state'
+import type { ShareHead, SharePush } from '@/types/claimShare'
 import type { DateRange } from '@/types/dates'
 import type { Outcome } from '@/types/parse'
 import type { PrecheckToScreen } from '@/types/precheck'
@@ -14,7 +14,8 @@ const OPEN_MONTHS = 3
 const PUSH_MS = 1000
 
 type VisitAt = { key: string; date: string; month: string }
-export type SharedTake = { visit: VisitAt; state: ShareState; print: string; lost?: string }
+/** 받아 바뀔 진료: state = 합친 것, print = 맞춘 표시(서버 것의 지문), 나머지는 ShareMerge의 뜻 그대로 */
+export type SharedTake = { visit: VisitAt; state: ShareState; print: string } & Pick<ShareMerge, 'memo' | 'news' | 'lost'>
 export type SharedMark = { visit: Pick<VisitAt, 'key' | 'month'>; print: string }
 
 export type ShareDeps = {
@@ -28,6 +29,8 @@ export type ShareDeps = {
   file(month: string): ShareCells | undefined
   /** 도우미 입력 기록이 완료이고 풀지 않았나 */
   finished(key: string): boolean
+  /** 도우미 입력 기록이 완료인가(풀었어도) */
+  entered(key: string): boolean
   /** 이 화면에서 고쳐 아직 맞추지 않았나 */
   touched(key: string): boolean
   /** 받은 것 · 맞춘 표시를 작업 파일에 두고 저장한다 */
@@ -42,8 +45,12 @@ export function createShare(deps: ShareDeps) {
   let key: ShareKey | null = null
   /** 이 탭에서 읽은 달의 자리 열쇠. 달마다 한 번만 읽는다 */
   const seeds = new Map<string, Map<string, Uint8Array>>()
-  /** 올린 줄(IV → 그 진료와 지문). 올라갔다는 답이 오면 맞춘 표시가 된다 */
-  const sending = new Map<string, SharedMark>()
+  /** 서버에 있다고 아는 줄(진료 → 연 것). 이 줄 위에 고친 것만 올린다: 그새 바뀐 서버 줄을 덮지 않는다(ShareRow의 prev) */
+  const known = new Map<string, Known>()
+  /** 이 PC에도 서버에도 아무것도 없는 것을 본 진료: 그 뒤에 생긴 것은 처음 맞추는 것이 아니라 저마다 바꾼 것이다(AC-20603.7) */
+  const bare = new Set<string>()
+  /** 올리는 줄(IV → 그 진료와 올린 것). 올라갔다는 답이 오면 서버 줄이고 맞춘 표시가 된다 */
+  const sending = new Map<string, { visit: VisitAt; row: Known }>()
   const waiting = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -62,8 +69,7 @@ export function createShare(deps: ShareDeps) {
       // 다른 PC가 먼저 올렸으면 이 열쇠는 버려진다: 서버에 남은 머리로 다시 묻는다(AC-20601.3)
       const made = makeShareKey()
       const start = { kid: made.kid, wraps: await wrapHead(made, mine) }
-      secret = made
-      key = null
+      takeKey(made)
       return reply({ ok: false, start })
     }
     const head = readHead(m.head)
@@ -78,32 +84,39 @@ export function createShare(deps: ShareDeps) {
         opened = await openHead(head, mine)
         if (opened) break
       }
-      if (!opened) {
-        secret = null
-        key = null
-        return reply({ ok: false, why: 'key' })
-      }
-      secret = opened
-      key = null
+      takeKey(opened)
+      if (!opened) return reply({ ok: false, why: 'key' })
     }
-    key ??= await deriveShare(secret)
+    const mineKey = secret
+    if (!mineKey) return reply({ ok: false, why: 'key' })
+    key ??= await deriveShare(mineKey)
     if (Object.keys(head.wraps).some((slot) => slot.startsWith(`${m.target}/`))) return reply({ ok: true, kid: head.kid })
     // 새 달로 넘어갔다: 다음에 켜는 PC가 새 달로 열 수 있게 자리를 더한다(AC-20601.5)
     const mine = seeds.get(m.target)
     if (!mine) return reply({ ok: false, need: m.target })
-    reply({ ok: true, kid: head.kid, ...(mine.size > 0 ? { add: { kid: head.kid, wraps: await wrapHead(secret, mine, head.wraps) } } : {}) })
+    reply({ ok: true, kid: head.kid, ...(mine.size > 0 ? { add: { kid: head.kid, wraps: await wrapHead(mineKey, mine, head.wraps) } } : {}) })
   }
 
-  const baseOf = (visit: VisitAt) => deps.file(visit.month)?.drafts.get(syncKey(visit.key)) ?? (deps.touched(visit.key) ? '' : undefined)
+  /** 앞 열쇠로 안 것은 쓰지 않는다 */
+  function takeKey(next: ShareSecret | null) {
+    secret = next
+    key = null
+    known.clear()
+    bare.clear()
+    sending.clear()
+  }
+
+  const markOf = (visit: VisitAt) => deps.file(visit.month)?.drafts.get(syncKey(visit.key))
 
   /** 잠가서 보낼 줄로. 잠그는 사이 또 바뀌면 지문이 달라 다음에 다시 올라간다 */
-  function sealAll(by: ShareKey, list: readonly { visit: VisitAt; state: ShareState }[]): Promise<ShareRow[]> {
+  function sealAll(by: ShareKey, list: readonly { visit: VisitAt; state: ShareState }[]): Promise<SharePush[]> {
     return Promise.all(
       list.map(async ({ visit, state }) => {
-        const print = printOf(state)
-        const row = await sealRow(by, visit.key, visit.date, state)
-        sending.set(row.iv, { visit, print })
-        return row
+        const before = known.get(visit.key)
+        const past = before ? pastOf(before.past, before.state, state) : {}
+        const row = await sealRow(by, visit.key, visit.date, state, past)
+        sending.set(row.iv, { visit, row: { iv: row.iv, state, past } })
+        return { ...row, prev: before?.iv ?? null }
       }),
     )
   }
@@ -112,10 +125,12 @@ export function createShare(deps: ShareDeps) {
     const fail = () => deps.post({ type: 'sharePull', ask: m.ask, ok: false })
     const by = key
     if (!by || !deps.ready(m.load)) return fail()
-    const opened = await Promise.all(m.rows.map((row) => openRow(by, row)))
+    // 겹쳐 읽은 줄 가운데 이미 합친 것은 다시 풀지 않는다
+    const seen = new Set(m.all ? [] : [...known.values()].map((row) => row.iv))
+    const opened = await Promise.all(m.rows.filter((row) => !seen.has((row as { iv?: string } | null)?.iv ?? '')).map(async (row) => ({ row, got: await openRow(by, row) })))
     // 푸는 사이 새로 불러왔거나 넣기 시작했으면 버린다. 여기서 합치기까지는 기다림이 없다: 다른 고침이 끼지 않는다
     if (by !== key || !deps.ready(m.load)) return fail()
-    const remote = new Map(opened.flatMap((row) => (row ? [[row.key, row] as const] : [])))
+    const fresh = new Map(opened.flatMap(({ row, got }) => (got ? [[got.key, { iv: (row as { iv: string }).iv, state: got.state, past: got.past }] as const] : [])))
     const states = new Map<string, Map<string, ShareState>>()
     const taken: SharedTake[] = []
     const marks: SharedMark[] = []
@@ -127,27 +142,33 @@ export function createShare(deps: ShareDeps) {
       const month = states.get(visit.month) ?? statesOf(file, deps.finished)
       states.set(visit.month, month)
       const local = month.get(visit.key) ?? stateOf(EMPTY, visit.key, deps.finished(visit.key))
-      const found = remote.get(visit.key)
-      const theirs = found?.date === visit.date ? found.state : undefined
+      const mark = markOf(visit)
+      // 새로 바뀐 줄만 읽었을 때 줄이 없는 것은 아는 그대로라는 뜻이다
+      const old = known.get(visit.key)
+      const theirs = fresh.get(visit.key) ?? (m.all ? undefined : old)
       // 지금 고치고 있는 사람의 글은 바꾸지 않는다(AC-20604.4). 손을 떼면 다시 받은 줄로 합친다
-      if (theirs && visit.key === m.hold) {
+      if (theirs && visit.key === m.hold && (theirs.iv !== old?.iv || (mark ?? NOTHING) !== printOf(theirs.state))) {
         held = true
         continue
       }
-      const base = baseOf(visit)
-      // 새로 바뀐 줄만 읽었을 때 줄이 없는 것은 그대로라는 뜻이다
-      if (!theirs && !m.all && base !== undefined && base === printOf(local)) continue
-      const merged = mergeShare(local, base, theirs)
-      if (merged.act === 'push') push.push({ visit, state: local })
-      else if (theirs && merged.act === 'take') taken.push({ visit, state: theirs, print: printOf(theirs), ...(merged.lost === undefined ? {} : { lost: merged.lost }) })
-      else if (theirs && merged.act === 'mark') marks.push({ visit, print: printOf(theirs) })
+      if (theirs) known.set(visit.key, theirs)
+      else known.delete(visit.key)
+      const merged = mergeShare(visit.key, local, mark ?? (deps.touched(visit.key) || bare.has(visit.key) ? '' : undefined), theirs?.state, deps.entered(visit.key), theirs?.past)
+      if (!theirs && !merged.push) bare.add(visit.key)
+      if (merged.push) push.push({ visit, state: merged.state })
+      if (theirs && merged.take) taken.push({ visit, state: merged.state, print: printOf(theirs.state), memo: merged.memo, news: merged.news, ...(merged.lost === undefined ? {} : { lost: merged.lost }) })
+      else if (merged.mark !== null) marks.push({ visit, print: merged.mark })
     }
     if (taken.length + marks.length > 0) deps.apply(taken, marks)
     deps.post({ type: 'sharePull', ask: m.ask, ok: true, changed: taken.length, push: await sealAll(by, push), ...(held ? { held: true as const } : {}) })
   }
 
-  /** 도우미에 저장된 바뀜을 올린다(고친 글 · 완료 · 완료 풀림 · 특정내역 · 상병). 맞춘 표시만 저장한 것은 지문이 같아 올리지 않는다 */
+  /**
+   * 도우미에 저장된 바뀜을 올린다(고친 글 · 완료 · 완료 풀림 · 특정내역 · 상병). 맞춘 표시만 저장한 것은 지문이 같아 올리지 않는다.
+   * 아는 서버 줄과 맞춘 표시가 다르면(도우미 파일을 다시 읽어 받은 것이 없어졌거나 아직 이 탭에서 맞추지 않은 날) 다음 맞추기가 합쳐서 올린다
+   */
   async function flush() {
+    if (timer !== null) clearTimeout(timer)
     timer = null
     const by = key
     const keys = [...waiting]
@@ -158,9 +179,12 @@ export function createShare(deps: ShareDeps) {
       const file = visit && deps.file(visit.month)
       if (!visit || !file) return []
       const state = stateOf(file, visitKey, deps.finished(visitKey))
-      const base = file.drafts.get(syncKey(visitKey))
-      if (base === undefined ? mergeShare(state, base, undefined).act === 'none' : base === printOf(state)) return []
-      return [{ visit, state }]
+      const row = known.get(visitKey)
+      const mark = markOf(visit)
+      if ((mark ?? NOTHING) !== (row ? printOf(row.state) : NOTHING)) return []
+      const now = printOf(state)
+      if ([...sending.values()].some((sent) => sent.visit.key === visitKey && printOf(sent.row.state) === now)) return [] // 맞추기가 올리는 중이다
+      return mergeShare(visitKey, state, mark, row?.state).push ? [{ visit, state }] : []
     })
     if (list.length > 0) deps.post({ type: 'sharePush', rows: await sealAll(by, list) })
   }
@@ -168,15 +192,16 @@ export function createShare(deps: ShareDeps) {
   return {
     readKey,
     pull,
-    /** 올라갔다는 답: 그때의 지문을 맞춘 표시로 둔다 */
-    pushed(ivs: readonly unknown[]) {
+    /** 올라갔다는 답: 이제 서버 줄이고, 그 지문을 맞춘 표시로 둔다. dropped = 올라가지 못한 줄(다음 맞추기가 다시 합쳐 올린다) */
+    pushed(ivs: readonly unknown[], dropped: readonly unknown[]) {
       const marks: SharedMark[] = []
       for (const iv of ivs) {
-        const mark = typeof iv === 'string' ? sending.get(iv) : undefined
-        if (typeof iv !== 'string' || !mark) continue
-        sending.delete(iv)
-        marks.push(mark)
+        const sent = typeof iv === 'string' ? sending.get(iv) : undefined
+        if (!sent) continue
+        known.set(sent.visit.key, sent.row)
+        marks.push({ visit: sent.visit, print: printOf(sent.row.state) })
       }
+      for (const iv of [...ivs, ...dropped]) if (typeof iv === 'string') sending.delete(iv)
       if (marks.length > 0) deps.apply([], marks)
     },
     /** 이 진료들이 도우미에 저장됐다 */
@@ -185,15 +210,17 @@ export function createShare(deps: ShareDeps) {
       for (const visitKey of visitKeys) waiting.add(visitKey)
       if (waiting.size > 0) timer ??= setTimeout(() => void flush(), PUSH_MS)
     },
-    /** 새 불러오기: 앞 자료의 답은 쓰지 않는다. 열쇠는 탭을 닫을 때까지 둔다 */
+    /** 새 불러오기가 앞 자료를 버리기 전에 부른다: 올리려고 모으던 것은 지금 내놓는다(새 기간에 그날이 없을 수 있다). 열쇠와 아는 서버 줄은 탭을 닫을 때까지 둔다 */
     reset() {
-      sending.clear()
-      waiting.clear()
+      void flush()
     },
   }
 }
 
+type Known = { iv: string; state: ShareState; past: SharePast }
 const EMPTY: ShareCells = { drafts: new Map(), done: new Map() }
+/** 아무것도 없는 진료의 지문: 그런 줄은 맞춘 표시를 두지 않는다 */
+const NOTHING = printOf({ d: {}, x: {} })
 
 function parsed(text: string): unknown {
   try {

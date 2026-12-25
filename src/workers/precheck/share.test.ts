@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ourClinicPhrases } from '@/lib/precheck/memo'
-import type { ShareHead, ShareRow } from '@/types/claimShare'
+import type { ShareHead, SharePush, ShareRow } from '@/types/claimShare'
 import type { InputSelection, PrecheckToScreen } from '@/types/precheck'
 import { createPrecheckJobs, loadStore } from './jobs'
 import { loadTables } from './tables'
@@ -11,7 +11,7 @@ import { loadTables } from './tables'
 // 두 컴퓨터에서 같은 목록(specs/claim-share REQ-20601 · REQ-20603 · REQ-20604): 청구 Worker 둘 + 가짜 도우미 작업 파일 둘 + 가짜 서버 하나.
 // 실제 비트 · 도우미 · Supabase에는 붙지 않는다. 자료는 모두 지어낸 fixtures다
 
-const MONTH = readFileSync(fileURLToPath(new URL('../../../fixtures/precheck/fake/claim-month-memo.json', import.meta.url)), 'utf-8')
+const MONTH = readFileSync(fileURLToPath(new URL('../../../fixtures/precheck/fake/claim-month-memo.json', import.meta.url)), 'utf-8').replace(/^\s*\{/, '{"medicaid":[],"lineNotes":[],') // 새 도우미가 주는 두 칸(specs/dx-input)
 const DAY = { from: '2026-10-12', to: '2026-10-12' }
 const TARGET = '2026-09' // 오늘(2026-11-29)의 두 달 전
 const SELECT: InputSelection = { mode: 'date', from: DAY.from, to: DAY.to, typed: '', chip: '', kind: 'range', day: DAY.from, rangeFrom: DAY.from, rangeTo: DAY.to } as InputSelection
@@ -25,19 +25,32 @@ type SeedLine = { v: string; p: string; d: string; m: string }
 const seedLines = (perWeek = 30): SeedLine[] =>
   [0, 1, 2, 3].flatMap((week) => Array.from({ length: perWeek }, (_, n) => ({ v: `S${week}${n}`, p: `C${n * 3 + week}`, d: `${TARGET}-${String(week * 7 + 1 + (n % 7)).padStart(2, '0')}`, m: '지난 가짜 메모' })))
 
-/** 서버: 잠긴 것만 둔다. seen에는 지나간 글 모두 */
+/** 서버: 잠긴 것만 둔다. seen에는 지나간 글 모두. 올리는 쪽이 본 줄(prev)이 지금 줄일 때만 바꾼다(migration의 claim_share_swap) */
 class FakeServer {
   head: ShareHead | null = null
   items = new Map<string, ShareRow>()
+  /** 줄마다 고친 차례 */
+  at = new Map<string, number>()
+  clock = 0
   seen = ''
   start(head: ShareHead): ShareHead {
     this.seen += JSON.stringify(head)
     this.head ??= head
     return this.head
   }
-  put(rows: readonly ShareRow[]) {
+  /** 받은 줄의 IV */
+  put(rows: readonly SharePush[]): string[] {
     this.seen += JSON.stringify(rows)
-    for (const row of rows) this.items.set(row.item, row)
+    return rows.flatMap(({ prev, ...row }) => {
+      const old = this.items.get(row.item)
+      if (old && old.iv !== prev) return []
+      this.items.set(row.item, row)
+      this.at.set(row.item, ++this.clock)
+      return [row.iv]
+    })
+  }
+  after(since: number): ShareRow[] {
+    return [...this.items.values()].filter((row) => this.at.get(row.item)! > since)
   }
 }
 
@@ -54,6 +67,10 @@ class FakePc {
   sent: { ticket: number; cmd: string; payload: string }[] = []
   memoReads: string[] = []
   kid: string | null = null
+  /** 같은 PC의 다른 쪽이 넣는 중이라 저장을 받지 않는다 */
+  busy = false
+  /** 여기까지 읽었다 */
+  since = 0
   private n = 0
   private jobs = createPrecheckJobs({ post: (m) => void this.posts.push(m), loadTables, toPort: (m) => void this.toHelper(m as never), today: () => '2026-11-29' })
   load = 0
@@ -61,6 +78,7 @@ class FakePc {
   private toHelper(m: { ticket: number; cmd: string; payload: string }) {
     this.sent.push(m)
     if (m.cmd !== 'store.save') return
+    if (this.busy) return void queueMicrotask(() => void this.jobs.fromPort({ type: 'sent', ticket: m.ticket, ok: false, code: 'E-BRIDGE-BUSY' }))
     const { month, drafts, done, visits } = JSON.parse(m.payload) as { month?: string; drafts: Cells['drafts']; done: Cells['done']; visits?: string[] }
     if (month !== undefined) {
       const mine = (key: string) => visits === undefined || visits.some((visit) => key === visit || (key.startsWith(' ') && key.slice(key.indexOf(':') + 1).split('|')[0] === visit))
@@ -119,21 +137,31 @@ class FakePc {
     }
     throw new Error('열쇠를 못 얻음')
   }
+  /** 맞추기: lane과 같은 차례(바뀐 줄 → 합치기 → 올리기, 그새 서버 줄이 바뀌어 못 올렸으면 다시). 답은 첫 답이다 */
   async pull(all = true): Promise<Msg<'sharePull'>> {
-    await this.screen({ type: 'sharePull', ask: ++this.n, load: this.load, range: DAY, rows: [...this.server.items.values()], all })
-    const reply = this.last('sharePull')
-    if (reply.ok) await this.push(reply.push)
-    return reply
+    let first: Msg<'sharePull'> | null = null
+    for (let turn = 0; turn < 3; turn++) {
+      const upto = this.server.clock
+      await this.screen({ type: 'sharePull', ask: ++this.n, load: this.load, range: DAY, rows: this.server.after(all ? 0 : this.since), all })
+      const reply = this.last('sharePull')
+      first ??= reply
+      if (!reply.ok) return first
+      this.since = upto
+      if (await this.push(reply.push)) return first
+      all = true
+    }
+    throw new Error('맞추기가 끝나지 않음')
   }
-  async push(rows: readonly ShareRow[]) {
-    if (rows.length === 0) return
-    this.server.put(rows)
-    await this.screen({ type: 'sharePushed', ivs: rows.map((row) => row.iv) })
+  async push(rows: readonly SharePush[]): Promise<boolean> {
+    if (rows.length === 0) return true
+    const ivs = this.server.put(rows)
+    await this.screen({ type: 'sharePushed', ivs, dropped: rows.map((row) => row.iv).filter((iv) => !ivs.includes(iv)) })
+    return ivs.length === rows.length
   }
   /** 저장이 끝나고 스스로 올리는 것까지 기다린다 */
   async settle() {
     await rest()
-    for (const m of this.posts.splice(0).filter((m): m is Msg<'sharePush'> => m.type === 'sharePush')) await this.push(m.rows)
+    for (const m of this.posts.splice(0).filter((m): m is Msg<'sharePush'> => m.type === 'sharePush')) if (!(await this.push(m.rows))) await this.pull()
     await rest()
   }
   async open({ share = true } = {}) {
@@ -380,12 +408,16 @@ describe('두 컴퓨터에서 같은 목록 (REQ-20604)', () => {
     await a.open()
     await b.open()
     await a.edit(P, '◈A에서 고친 가짜 글')
-    const ask = (hold?: string) => b.screen({ type: 'sharePull', ask: 900, load: b.load, range: DAY, rows: [...server.items.values()], all: false, ...(hold ? { hold } : {}) })
+    const ask = (hold?: string) => b.screen({ type: 'sharePull', ask: 900, load: b.load, range: DAY, rows: server.after(b.since), all: false, ...(hold ? { hold } : {}) })
     await ask(P)
     expect(b.last('sharePull')).toMatchObject({ ok: true, changed: 0, held: true, push: [] })
     expect((await b.at(P)).text).not.toBe('◈A에서 고친 가짜 글')
     await ask()
     expect(b.last('sharePull')).toMatchObject({ ok: true, changed: 1 })
+    // 이미 받은 줄이면 고치는 중이어도 미룬 것이 아니다: 모든 줄을 되풀이해 읽지 않게
+    await b.screen({ type: 'sharePull', ask: 901, load: b.load, range: DAY, rows: [...server.items.values()], all: true, hold: P })
+    expect(b.last('sharePull')).toMatchObject({ ok: true, changed: 0 })
+    expect(b.last('sharePull')).not.toHaveProperty('held')
     expect((await b.at(P)).text).toBe('◈A에서 고친 가짜 글')
   })
 
@@ -447,7 +479,7 @@ describe('합쳐서 두기 (REQ-20603)', () => {
     expect([...read.value.work.saved.keys(), ...read.value.work.done].filter((key) => key.startsWith(' '))).toEqual([])
   })
 
-  it('AC-20603.2 · AC-20605.2: 올리지 못한 바뀜은 다음 맞추기에 다시 올린다', async () => {
+  it('AC-20605.2 · AC-20603.2: 올리지 못한 바뀜은 다음 맞추기에 다시 올린다', async () => {
     const { server, a } = pair()
     await a.open()
     await a.screen({ type: 'editMemo', visitKey: P, text: '◈A에서 고친 가짜 글' })
@@ -457,6 +489,150 @@ describe('합쳐서 두기 (REQ-20603)', () => {
     const reply = await a.pull(false)
     expect(reply.ok && reply.push).toHaveLength(1)
     expect(server.items.size).toBe(1)
+  })
+
+  it('AC-20603.3 · AC-20603.9: A가 고친 메모를 아직 못 받은 B가 같은 사람의 상병을 골라도 둘 다 두 PC에 남는다', async () => {
+    const { a, b } = pair()
+    await a.open()
+    await b.open()
+    for (const pc of [a, b]) await pc.screen({ type: 'noteCodes', on: true, codes: [], hide: [] })
+    await a.edit(P, '◈A에서 고친 가짜 글')
+    await b.screen({ type: 'dxPick', visitKey: P, code: 'M170', on: true })
+    await b.settle()
+    await a.pull(false)
+    await a.settle()
+    for (const pc of [a, b]) {
+      expect((await pc.at(P)).text).toBe('◈A에서 고친 가짜 글')
+      expect(pc.file.drafts[` dx:${P}`]).toBe('M170')
+    }
+  })
+
+  it('AC-20603.2: 두 PC에 아무것도 없던 줄 위에 처음 고친 글도 스스로 올린다', async () => {
+    const { server, a, b } = pair()
+    await a.open()
+    await a.edit(NONE, '직접 쓴 가짜 글')
+    await a.edit(NONE, '')
+    await b.open()
+    const size = server.clock
+    await b.edit(NONE, 'B가 직접 쓴 가짜 글')
+    expect(server.clock).toBeGreaterThan(size)
+    await a.pull(false)
+    expect((await a.at(NONE)).text).toBe('B가 직접 쓴 가짜 글')
+  })
+
+  it('AC-20603.7: B가 넣는 동안 A가 다른 글로 고쳤으면 고친 글이 남아 두 PC 모두 다시 넣을 사람이다', async () => {
+    const { a, b } = pair()
+    await a.open()
+    await b.open()
+    await a.edit(P, '◈A에서 고친 가짜 글')
+    const auto = (await b.enter(P))?.memo
+    await a.pull(false)
+    await a.settle()
+    await b.pull(false)
+    expect(await b.at(P)).toEqual({ where: '입력할 사람', text: '◈A에서 고친 가짜 글' })
+    // A는 비트에 새로 든 글을 아직 읽지 않았다
+    expect(await a.at(P)).toEqual({ where: 'unread', text: '◈A에서 고친 가짜 글' })
+    await a.readBit(true)
+    expect((await a.at(P)).where).toBe('입력할 사람')
+    expect(auto).not.toBe('◈A에서 고친 가짜 글')
+    for (const pc of [a, b]) {
+      await pc.open()
+      expect(await pc.at(P)).toEqual({ where: '입력할 사람', text: '◈A에서 고친 가짜 글' })
+    }
+  })
+
+  it('AC-20603.7: B가 넣은 것을 모르는 A가 고치면, B의 도우미 기록이 그 새 글을 완료로 만들지 않는다', async () => {
+    const { a, b } = pair()
+    await a.open()
+    await b.open()
+    await b.enter(P)
+    await a.edit(P, '◈A에서 고친 가짜 글')
+    for (const pc of [b, a, b]) {
+      await pc.pull(false)
+      await pc.settle()
+    }
+    expect((await b.at(P)).where).toBe('입력할 사람')
+    for (const pc of [a, b]) {
+      await pc.open()
+      expect(await pc.at(P)).toEqual({ where: '입력할 사람', text: '◈A에서 고친 가짜 글' })
+    }
+  })
+
+  it('AC-20603.6: 받은 것을 도우미에 두기 전에 도우미 파일을 다시 읽어도 잃지 않는다(서버가 다시 보내지 않는 줄이다)', async () => {
+    const { a, b } = pair()
+    await a.open()
+    await b.open()
+    await a.edit(P, '◈A에서 고친 가짜 글')
+    b.busy = true
+    expect(await b.pull(false)).toMatchObject({ ok: true, changed: 1 })
+    await b.readStore()
+    b.busy = false
+    expect(await b.pull(false)).toMatchObject({ ok: true, changed: 1 })
+    await b.settle()
+    expect((await b.at(P)).text).toBe('◈A에서 고친 가짜 글')
+    expect(b.file.drafts[P]).toBe('◈A에서 고친 가짜 글')
+  })
+
+  it('AC-20603.8: 올렸는데 답을 못 받고 닫힌 A의 옛 글이, 그 위에 고쳐 넣은 B의 것을 덮지 않는다', async () => {
+    const { server, a, b } = pair()
+    await a.open()
+    await b.open()
+    await a.edit(P, '◈A 가짜 글 하나')
+    await b.pull(false)
+    await b.settle()
+    await a.screen({ type: 'editMemo', visitKey: P, text: '◈A 가짜 글 둘' })
+    await rest()
+    for (const m of a.posts.splice(0)) if (m.type === 'sharePush') expect(server.put(m.rows)).toHaveLength(1)
+    await b.pull(false)
+    await b.settle()
+    await b.edit(P, '◈B가 더 고친 가짜 글')
+    await b.enter(P)
+    const again = new FakePc(server, a.bit)
+    again.file = a.file
+    await again.open()
+    for (const pc of [again, b]) {
+      await pc.pull(false)
+      expect(await pc.at(P)).toEqual({ where: 'done', text: '◈B가 더 고친 가짜 글' })
+    }
+  })
+
+  it('AC-20605.2: 저장한 바로 뒤 [자료 불러오기]를 해도 올리려던 바뀜을 내놓고, 못 올렸다는 줄은 다음 맞추기가 다시 올린다', async () => {
+    const { server, a } = pair()
+    await a.open()
+    await a.screen({ type: 'editMemo', visitKey: P, text: '◈A에서 고친 가짜 글' })
+    for (let n = 0; n < 5; n++) await new Promise((resolve) => setImmediate(resolve))
+    a.load++
+    await a.screen({ type: 'loadStart', load: a.load })
+    await rest()
+    const rows = a.posts.splice(0).flatMap((m) => (m.type === 'sharePush' ? m.rows : []))
+    expect(rows).toHaveLength(1)
+    await a.screen({ type: 'sharePushed', ivs: [], dropped: rows.map((row) => row.iv) })
+    a.load--
+    await a.open()
+    expect(server.items.size).toBe(1)
+  })
+
+  it('AC-20604.8: 다른 PC가 넣은 사람은 [다시 하기]에서 빠지고 남은 수도 준다. 모두 넣었으면 새로 불러왔다고 답한다', { timeout: 30_000 }, async () => {
+    const { a, b } = pair()
+    await a.open()
+    await b.open()
+    const others = (await b.view()).targets.batch.map((row) => row.key).filter((key) => key !== P)
+    expect(others.length).toBeGreaterThan(0)
+    await b.enter(P) // 나머지는 건너뛰어 [다시 하기]에 남는다
+    expect((await b.view()).retry).toBe(others.length)
+    const again = async () => {
+      b.sent = []
+      await b.screen({ type: 'inputPlan', what: 'retry', selection: SELECT })
+      await b.screen({ type: 'buildInputBatch', run: 990, what: 'retry', selection: SELECT, planned: true })
+      return b.sent.filter((m) => m.cmd === 'bit.input').flatMap((m) => (JSON.parse(m.payload) as { items: { visitKey: string }[] }).items.map((item) => item.visitKey))
+    }
+    await a.pull(false)
+    for (const key of others) await a.screen({ type: 'memoCopied', visitKey: key, text: (await a.at(key)).text })
+    await a.settle()
+    await b.pull(false)
+    expect((await b.view()).retry).toBe(0)
+    expect(await again()).toEqual([])
+    expect(b.last('inputStart')).toMatchObject({ run: 990, ok: false, code: 'E-PHONE-CHANGED' })
   })
 
   it('AC-20603.1: 옛 불러오기의 답 · 입력 중에는 합치지 않는다', async () => {

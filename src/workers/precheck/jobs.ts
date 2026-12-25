@@ -674,6 +674,7 @@ export function createPrecheckJobs(deps: {
     visit: (key) => current?.visits.find((visit) => visit.key === key),
     file: (month) => work.months.get(month),
     finished: (key) => work.journal.get(key) === 'done' && !work.released.has(key),
+    entered: (key) => work.journal.get(key) === 'done',
     touched: (key) => unsaved.has(key) || editedHere.has(key) || doneChanged.has(key) || extras.isUnsaved(key),
     apply: applyShared,
   })
@@ -906,23 +907,25 @@ export function createPrecheckJobs(deps: {
 
   /**
    * 다른 컴퓨터에서 온 것을 받아 둔 작업에 두고 도우미에 저장한다(specs/claim-share AC-20603.1 · AC-20603.6): 그 진료 칸을 통째로 바꾸고 다시 읽는다.
-   * 이미 점검한 화면에서 새로 완료가 된 사람은 비트에 든 글이 받은 사본과 달라졌다: 여기서 고쳐 완료를 풀면 비트 메모를 다시 읽을 때까지 '조회 못함'이다(withUnread, AC-20604.4)
+   * 이미 점검한 화면이 모르던 완료가 온 사람(news)은 비트에 든 글이 받은 사본과 달라졌다: 완료가 풀려 있거나 여기서 풀면 비트 메모를 다시 읽을 때까지 '조회 못함'이다(withUnread, AC-20604.4)
    */
   function applyShared(taken: readonly SharedTake[], marks: readonly SharedMark[]) {
-    const wasDone = finishedKeys()
     const months = new Set<string>()
     const mark = (key: string, month: string, print: string) => {
       work.months.get(month)?.drafts.set(syncKey(key), print)
       markVisit(month, key)
       months.add(month)
     }
-    for (const { visit, state, print, lost } of taken) {
+    for (const { visit, state, print, memo, news, lost } of taken) {
       const { key, month } = visit
       const file = work.months.get(month)
       if (!file) continue
       putState(file, key, state)
       if (lost !== undefined) file.drafts.set(wasKey(key), lost)
-      for (const kept of [work.saved, work.byHand, work.done, work.released, work.appendedFrom, approved, editedHere, unsaved, doneChanged]) kept.delete(key)
+      for (const cells of [work.saved, work.byHand, work.done, work.released, work.appendedFrom]) cells.delete(key)
+      // 특정내역 · 상병만 받았으면 여기서 고치던 메모의 저장 기다림 · 승인은 그대로다
+      if (memo) for (const kept of [approved, editedHere, unsaved, doneChanged]) kept.delete(key)
+      if (news && checkedLoad === latestLoad) afterEntry.set(key, null)
       extras.saved(key)
       const store = extraStoreOf(work.extras, month)
       for (const cells of [store.drafts, store.done]) for (const cell of cells.keys()) if (ownerOf(cell) === key) cells.delete(cell)
@@ -930,11 +933,7 @@ export function createPrecheckJobs(deps: {
       mark(key, month, print)
     }
     for (const { visit, print } of marks) if (work.months.has(visit.month)) mark(visit.key, visit.month, print)
-    if (taken.length > 0) {
-      const finished = finishedKeys()
-      if (checkedLoad === latestLoad) for (const { visit } of taken) if (finished.has(visit.key) && !wasDone.has(visit.key)) afterEntry.set(visit.key, null)
-      viewsCache = null
-    }
+    if (taken.length > 0) viewsCache = null
     for (const month of months) saveMonth(month)
     if (taken.length > 0) postDayCounts()
   }
@@ -1354,6 +1353,7 @@ export function createPrecheckJobs(deps: {
       stuck: blocked ? null : stuckView(rows, visitOf, visible),
       bit,
       ...(extras.on() ? { noteSuggest: extras.suggest() } : {}),
+      ...(lastInput?.retry.length ? { retry: retryKeys().length } : {}),
     }
   }
 
@@ -1439,9 +1439,10 @@ export function createPrecheckJobs(deps: {
       return { items: plain(keys), code: targets.code, placeholders: none, preLeft: [], uncounted: 0 }
     }
     if (what === 'retry') {
-      if (!lastInput || lastInput.retry.length === 0) return null
-      if (!look) for (const key of lastInput.retry) held.delete(key)
-      return { items: plain(lastInput.retry), code: lastInput.code, placeholders: none, preLeft: [], uncounted: 0 }
+      const keys = retryKeys()
+      if (!lastInput || keys.length === 0) return null
+      if (!look) for (const key of keys) held.delete(key)
+      return { items: plain(keys), code: lastInput.code, placeholders: none, preLeft: [], uncounted: 0 }
     }
     if (what === 'resume') {
       if (!lastInput || lastInput.resume.length === 0) return null
@@ -1449,11 +1450,13 @@ export function createPrecheckJobs(deps: {
       // 글과 replaces는 지금 값이다: 그새 [다시 점검]·다시 불러오기를 했으면 표에 보이는 글이 들어가야 하고(AC-014.11·AC-016.7), [바꾸지 않기]를 누른 사람은 뺀다(AC-018.21). 빈 메모·자리 채움 값은 보낸 그대로다
       // 쓰다 멈춘 사람은 [바꾸지 않기]여도 replaces 없이 남긴다: 빼면 도우미가 아무도 열지 않고 멈추고(AC-035.4), 칸이 다르면 replaces와 상관없이 쓰지 않고 멈춘다(AC-017.7)
       const resume = new Set(lastInput.resume)
+      const finished = finishedKeys()
       // 특정내역 · 상병만 넣던 사람은 지금 남은 것으로 다시 그렇게 보낸다(specs/dx-input). 메모 글을 싣지 않는다
       const extraOnly = lastInput.items.flatMap((item) => (item.extraOnly && resume.has(item.visitKey) ? extraItems(item.visitKey) : []))
       const items = lastInput.items
         .filter((item): item is MemoItem => {
           if (item.extraOnly || !resume.has(item.visitKey)) return false
+          if (finished.has(item.visitKey) && !isStuckNow(item.visitKey)) return false // 그새 다른 컴퓨터에서 넣었다(claim-share AC-20604.8)
           const row = rowOf.get(item.visitKey)
           // 줄이 없으면(고른 기간이 바뀜) 비교를 모른다. 옛 replaces·appends를 실은 사람이 [바꾸지 않기]였으면 빼는 쪽으로 틀린다
           const out = row ? row.declined === true : (item.replaces !== undefined || item.appends !== undefined) && declined.has(item.visitKey)
@@ -1707,6 +1710,12 @@ export function createPrecheckJobs(deps: {
     if (via !== 'hole' && learn && setup && shownMemo?.hasMemo && !shownMemo.typed) postLearnAuto(visit, learn, setup, engine, shownText ?? shownMemo.text, text, via === 'first')
   }
 
+  /** [다시 하기]에 아직 남은 사람: 그새 완료가 된 사람(다른 컴퓨터에서 넣음)은 뺀다(claim-share AC-20604.8) */
+  function retryKeys(): string[] {
+    const finished = finishedKeys()
+    return (lastInput?.retry ?? []).filter((key) => !finished.has(key))
+  }
+
   /** 고친 글을 이 화면이 보냈다: 끝 답을 못 받아 입력 기록만 완료여도 그 글이다(releaseEdited가 두 번 넣지 않게) */
   function forgetEdited(items: readonly InputItem[]) {
     for (const item of items) if (!item.extraOnly) editedHere.delete(item.visitKey)
@@ -1731,7 +1740,11 @@ export function createPrecheckJobs(deps: {
     if (inputRun) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-BRIDGE-BUSY' })
     if (planned && (planOf(what, selection) !== seenPlan || (what === 'selection' && unreadIn(selection)))) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-PHONE-CHANGED' })
     const built = deps.toPort ? buildBatch(what, selection) : null
-    if (!built || built.items.length === 0) return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: 'E-HELPER-BAD-MESSAGE' })
+    if (!built || built.items.length === 0) {
+      // 남은 사람을 모두 다른 컴퓨터에서 넣었다(claim-share AC-20604.8)
+      const gone = planned && (what === 'retry' || what === 'resume') && (lastInput?.[what].length ?? 0) > 0
+      return deps.post({ type: 'inputStart', run: runNumber, ok: false, code: gone ? 'E-PHONE-CHANGED' : 'E-HELPER-BAD-MESSAGE' })
+    }
     const ticket = nextTicket++
     const lines: InputResultLine[] = built.preLeft.map(({ reason, row }) => ({ key: row.key, date: row.date, month: row.month, name: row.name, chart: row.chart, result: '건너뜀', reason: PRE_LEFT_REASON[reason] ?? '', memo: row.text, retry: reason === 'held' }))
     inputRun = { run: runNumber, ticket, items: built.items, code: built.code, lines, uncounted: built.uncounted, placeholders: built.placeholders }
@@ -2437,6 +2450,7 @@ export function createPrecheckJobs(deps: {
       if (m.type === 'loadStart') {
         // 새 불러오기 시작: 옛 달을 먼저 버린다. 통로가 문에서 거절하면(lib/bridge/client.ts request) abort도 오지 않는다
         latestLoad = isLoad(m.load) ? m.load : null
+        share.reset() // 올리려고 모으던 것을 앞 자료로 내놓는다(claim-share AC-20605.2)
         current = null
         loadGen++ // 진행 중 처음 만들기 · 다듬기를 멈춘다(답은 ok: false, specs/memo-auto AC-10707.1)
         autoOn = false // 저절로 맞추기 켬은 불러오기마다 화면이 다시 알린다(AC-10711.1). 받지 않으면 지금과 같다
@@ -2462,7 +2476,6 @@ export function createPrecheckJobs(deps: {
         }
         held.clear()
         foundByPc.clear()
-        share.reset()
         afterEntry.clear()
         copiedNow.clear() // 새 불러오기에서는 복사로 한 완료도 지금 규칙대로 '이미 입력됨'에 든다(AC-3104.4)
         // 폰이 부른 다시 읽기는 앞 입력의 결과 · [이어서 하기] · [다시 하기]도 남긴다: 폰 끝 화면이 "PC 청구 탭의 입력 결과에도 그대로 남아요"라고 한다
@@ -2688,7 +2701,7 @@ export function createPrecheckJobs(deps: {
       } else if (m.type === 'sharePull' && isLoad(m.ask) && isLoad(m.load) && isRange(m.range) && Array.isArray(m.rows)) {
         await share.pull({ ask: m.ask, load: m.load, range: m.range, rows: m.rows, all: m.all === true, hold: typeof m.hold === 'string' ? m.hold : null })
       } else if (m.type === 'sharePushed' && Array.isArray(m.ivs)) {
-        share.pushed(m.ivs)
+        share.pushed(m.ivs, Array.isArray(m.dropped) ? m.dropped : [])
       }
     },
 

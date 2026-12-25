@@ -1,5 +1,5 @@
 import { BridgeError } from '@/lib/bridge/protocol'
-import type { ShareRow } from '@/types/claimShare'
+import type { SharePush } from '@/types/claimShare'
 import type { ChromeRuntimeLike, DayCount as BitDay, PatientCommand, ArgsOf, StreamResult } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
@@ -85,7 +85,7 @@ export type ClaimChannel = {
   /** 폰 입력의 다음 묶음 앞에 저장된 작업을 다시 읽어 달라는 말(phoneRefresh)을 듣는다. 다 읽으면 tell로 phoneRefreshed를 보낸다 */
   onRefresh(fn: (run: number) => void): () => void
   /** Worker가 스스로 내놓은 올릴 줄(sharePush, specs/claim-share)을 듣는다 */
-  onShare(fn: (rows: ShareRow[]) => void): () => void
+  onShare(fn: (rows: SharePush[]) => void): () => void
   /** 저장 결과(memoSave)를 듣는다 */
   onSave(fn: (answer: MemoSaveAnswer) => void): () => void
   /** 입력 중인가. 입력하는 동안 떠나면 결과가 오지 않으므로 맡긴 결과를 버린다(AC-013.6) */
@@ -120,7 +120,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
   const saveListeners = new Set<(answer: MemoSaveAnswer) => void>()
   const partListeners = new Set<(part: InputPart) => void>()
   const refreshListeners = new Set<(run: number) => void>()
-  const shareListeners = new Set<(rows: ShareRow[]) => void>()
+  const shareListeners = new Set<(rows: SharePush[]) => void>()
   /** Worker가 시작하지 못했거나 죽었다. 이 뒤의 물음에는 답이 오지 않는다 */
   let dead = false
   const waiting = new Map<string, (answer: Answer) => void>()

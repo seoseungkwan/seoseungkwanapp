@@ -609,7 +609,7 @@ describe('phone-memo PC 쪽 이음(design.md 4-4)', () => {
 
 // ── 늘 연결(specs/phone-always REQ-19701 · AC-19704.1): 카드가 먼저 도우미에게 켜졌는지 묻는다 ─────────────
 describe('늘 연결과 청구 탭', () => {
-  type PcScreen = { phone?: unknown; always?: { host: PhoneHostState; act: unknown } }
+  type PcScreen = { phone?: unknown; always?: { host: PhoneHostState; act: unknown }; share?: 'poll' | 'once' }
   const pcScreen = () => mocks.screenProps.at(-1) as PcScreen
   const OFF: PhoneHostState = { on: false, phase: 'off', say: null, age: null, code: null }
   const ON: PhoneHostState = { on: true, phase: 'up', say: null, age: 0, code: null }

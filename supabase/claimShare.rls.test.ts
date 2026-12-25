@@ -43,9 +43,12 @@ const VIEW = '30000000-0000-4000-8000-000000000001' // owner(관리자)가 other
 const KID = 'AAECAwQFBgcICQoLDA0ODw=='
 const KID2 = 'EBESExQVFhcYGRobHB0eHw=='
 const IV = 'AAECAwQFBgcICQoL'
+const IV2 = 'BAECAwQFBgcICQoL'
+const IV3 = 'CAECAwQFBgcICQoL'
 const BODY = 'c2VhbGVkIGJ5dGVzIHNlYWxlZCBieXRlcw=='
 const WRAPS = { '2026-10/1': { iv: IV, body: BODY } }
 const ITEM = 'a'.repeat(64)
+const MARK = 'f'.repeat(64)
 const TABLES = "('claim_share_heads', 'claim_share_items')"
 
 type Row = Record<string, unknown>
@@ -81,14 +84,14 @@ async function peek(sql: string, params: unknown[] = []) {
   if (who !== null) await become(who, viewing)
   return out
 }
-const start = async (kid = KID, wraps: unknown = WRAPS) => (await rows('select * from public.claim_share_start($1, $2::jsonb)', [kid, JSON.stringify(wraps)]))[0]
-const tryStart = (kid = KID, wraps: unknown = WRAPS) => tryRun('select * from public.claim_share_start($1, $2::jsonb)', [kid, JSON.stringify(wraps)])
+const start = async (kid = KID, wraps: unknown = WRAPS) => (await rows('select * from public.claim_share_start($1, $2::jsonb, $3)', [kid, JSON.stringify(wraps), MARK]))[0]
+const tryStart = (kid = KID, wraps: unknown = WRAPS, mark: string | null = MARK) => tryRun('select * from public.claim_share_start($1, $2::jsonb, $3)', [kid, JSON.stringify(wraps), mark])
 /** 화면이 보내는 그대로의 upsert(PostgREST onConflict hospital_id,item) */
-const put = (item = ITEM, { kid = KID, day = '', iv = IV, body = BODY } = {}) =>
+const put = (item = ITEM, { kid = KID, day = '', iv = IV, body = BODY, prev = null as string | null } = {}) =>
   tryRun(
-    `insert into public.claim_share_items (kid, item, visit_date, iv, body) values ($1, $2, coalesce(nullif($3, '')::date, (now() at time zone 'Asia/Seoul')::date), $4, $5)
-     on conflict (hospital_id, item) do update set kid = excluded.kid, item = excluded.item, visit_date = excluded.visit_date, iv = excluded.iv, body = excluded.body`,
-    [kid, item, day, iv, body],
+    `insert into public.claim_share_items (kid, item, visit_date, iv, body, prev) values ($1, $2, coalesce(nullif($3, '')::date, (now() at time zone 'Asia/Seoul')::date), $4, $5, $6)
+     on conflict (hospital_id, item) do update set kid = excluded.kid, item = excluded.item, visit_date = excluded.visit_date, iv = excluded.iv, body = excluded.body, prev = excluded.prev`,
+    [kid, item, day, iv, body, prev],
   )
 const count = async (table: string) => Number((await peek(`select count(*)::int as n from public.${table}`))[0]?.n)
 const dayAgo = async (days: number) => String((await peek(`select ((now() at time zone 'Asia/Seoul')::date - $1::int)::text as d`, [days]))[0]?.d)
@@ -131,6 +134,7 @@ beforeEach(async () => {
     await db.query(`insert into public.hospitals (id, owner_id, name, applicant_name, email, status) values ($1, $2, '가짜의원', '홍길동', $3, $4)`, [hospital(who), USERS[who], `${who}@fake.test`, who === 'waiting' ? 'pending' : 'approved'])
   }
   await db.query('insert into public.admins (user_id) values ($1)', [USERS.owner])
+  for (const who of ['owner', 'other', 'waiting'] as const) await db.query('insert into public.auto_upload_status (hospital_id, bit_mark) values ($1, $2)', [hospital(who), MARK])
   await db.query(`insert into public.hospital_members (hospital_id, email) values ($1, 'desk@fake.test')`, [hospital('owner')])
   await db.query('insert into public.admin_views (id, user_id, hospital_id) values ($1, $2, $3)', [VIEW, USERS.owner, hospital('other')])
 })
@@ -148,9 +152,9 @@ describe('REQ-20606 표 · 권한', () => {
     expect(grants).toEqual([
       { table_name: 'claim_share_heads', grantee: 'authenticated', privilege_type: 'SELECT', cols: 'hospital_id,kid,updated_at,wraps' },
       { table_name: 'claim_share_heads', grantee: 'authenticated', privilege_type: 'UPDATE', cols: 'wraps' },
-      { table_name: 'claim_share_items', grantee: 'authenticated', privilege_type: 'INSERT', cols: 'body,item,iv,kid,visit_date' },
-      { table_name: 'claim_share_items', grantee: 'authenticated', privilege_type: 'SELECT', cols: 'body,hospital_id,item,iv,kid,updated_at,visit_date' },
-      { table_name: 'claim_share_items', grantee: 'authenticated', privilege_type: 'UPDATE', cols: 'body,item,iv,kid,visit_date' },
+      { table_name: 'claim_share_items', grantee: 'authenticated', privilege_type: 'INSERT', cols: 'body,item,iv,kid,prev,visit_date' },
+      { table_name: 'claim_share_items', grantee: 'authenticated', privilege_type: 'SELECT', cols: 'body,hospital_id,item,iv,kid,prev,updated_at,visit_date' },
+      { table_name: 'claim_share_items', grantee: 'authenticated', privilege_type: 'UPDATE', cols: 'body,item,iv,kid,prev,visit_date' },
     ])
     expect(await rows(`select table_name from information_schema.role_table_grants where table_name in ${TABLES} and (grantee in ('anon', 'PUBLIC') or privilege_type in ('DELETE', 'TRUNCATE'))
       and grantee in ('anon', 'authenticated', 'PUBLIC')`)).toEqual([])
@@ -164,12 +168,12 @@ describe('REQ-20606 표 · 권한', () => {
     const columns = await rows(`select table_name, string_agg(column_name, ',' order by column_name) as cols from information_schema.columns where table_schema = 'public' and table_name in ${TABLES} group by 1 order by 1`)
     expect(columns).toEqual([
       { table_name: 'claim_share_heads', cols: 'hospital_id,kid,updated_at,wraps' },
-      { table_name: 'claim_share_items', cols: 'body,hospital_id,item,iv,kid,updated_at,visit_date' },
+      { table_name: 'claim_share_items', cols: 'body,hospital_id,item,iv,kid,prev,updated_at,visit_date' },
     ])
     await become('owner')
     await start()
     expect(await put()).toBe('ok')
-    for (const [item, bad] of [['0000000101', {}], [ITEM, { iv: '글' }], [ITEM, { body: '{"memo":"글"}' }], [ITEM, { body: 'AAAA' }], [ITEM, { body: 'A'.repeat(100_004) }]] as const) expect(await put(item, bad)).toBe('error 23514')
+    for (const [item, bad] of [['0000000101', {}], [ITEM, { iv: '글' }], [ITEM, { body: '{"memo":"글"}' }], [ITEM, { body: 'AAAA' }], [ITEM, { body: 'A'.repeat(100_004) }], [ITEM, { prev: '앞 글' }]] as const) expect(await put(item, bad)).toBe('error 23514')
     expect(await tryRun(`update public.claim_share_heads set wraps = '[]'::jsonb`)).toBe('error 23514')
     expect(await tryRun(`update public.claim_share_heads set wraps = jsonb_build_object('a', repeat('x', 12001))`)).toBe('error 23514')
   })
@@ -272,13 +276,45 @@ describe('REQ-20606 시작 · 지우기', () => {
     expect(left.filter((row) => row.hospital_id === hospital('other')).map((row) => row.n)).toEqual(['1', '2'])
   })
 
+  it('AC-20603.9: 올리는 쪽이 본 줄이 지금 줄일 때만 바꾼다. 그새 바뀐 줄은 그대로고 바꾼 줄만 돌려준다', async () => {
+    await become('owner')
+    await start()
+    expect(await put()).toBe('ok')
+    const swap = (iv: string, prev: string | null, day = '') =>
+      rows(
+        `insert into public.claim_share_items (kid, item, visit_date, iv, body, prev) values ($1, $2, coalesce(nullif($3, '')::date, (now() at time zone 'Asia/Seoul')::date), $4, $5, $6)
+         on conflict (hospital_id, item) do update set kid = excluded.kid, visit_date = excluded.visit_date, iv = excluded.iv, body = excluded.body, prev = excluded.prev returning item`,
+        [KID, ITEM, day, iv, BODY, prev],
+      )
+    expect(await swap(IV2, null)).toEqual([])
+    expect(await swap(IV2, IV)).toEqual([{ item: ITEM }])
+    expect(await swap(IV3, IV)).toEqual([])
+    expect(await peek('select iv from public.claim_share_items')).toEqual([{ iv: IV2 }])
+    // 비트에서 진료일이 바뀐 진료는 옛 날짜의 줄을 보지 못한다: 새 날짜로 바꾼다
+    expect(await swap(IV3, null, await dayAgo(1))).toEqual([{ item: ITEM }])
+  })
+
+  it('AC-20606.3: 비트 표시가 이 병원에 묶인 것과 같을 때만 시작한다. 묶인 것이 없거나 보내지 않거나 다르면 거절한다', async () => {
+    await become('owner')
+    expect(await tryStart(KID, WRAPS, null)).toBe('error 42501')
+    expect(await tryStart(KID, WRAPS, 'e'.repeat(64))).toBe('error 42501')
+    await peek('update public.auto_upload_status set bit_mark = null where hospital_id = $1', [hospital('owner')])
+    expect(await tryStart()).toBe('error 42501')
+    expect(await tryStart(KID, WRAPS, null)).toBe('error 42501')
+    await peek('delete from public.auto_upload_status where hospital_id = $1', [hospital('owner')])
+    expect(await tryStart()).toBe('error 42501')
+    expect(await count('claim_share_heads')).toBe(0)
+    await peek('insert into public.auto_upload_status (hospital_id, bit_mark) values ($1, $2)', [hospital('owner'), MARK])
+    expect(await tryStart()).toBe('ok')
+  })
+
   it('AC-20606.4: 같은 진료를 다시 올리면 한 줄이 바뀌고 고친 때가 새로워진다', async () => {
     await become('owner')
     await start()
     await put()
     const before = (await peek('select updated_at from public.claim_share_items'))[0]?.updated_at as Date
     await new Promise((done) => setTimeout(done, 5))
-    expect(await put(ITEM, { body: 'b3RoZXIgYnl0ZXMgb3RoZXIgYnl0ZXMgIQ==' })).toBe('ok')
+    expect(await put(ITEM, { body: 'b3RoZXIgYnl0ZXMgb3RoZXIgYnl0ZXMgIQ==', iv: IV2, prev: IV })).toBe('ok')
     const after = await peek('select body, updated_at from public.claim_share_items')
     expect(after).toHaveLength(1)
     expect((after[0]!.updated_at as Date).getTime()).toBeGreaterThan(before.getTime())

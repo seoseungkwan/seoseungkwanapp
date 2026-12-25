@@ -7,7 +7,7 @@
 ## TASK-1: 열쇠 · 잠그기 · 합치기 (순수)
 - Step: Phase 1
 - REQ: REQ-20601, REQ-20602, REQ-20603
-- AC: AC-20601.1, AC-20601.2, AC-20601.4, AC-20602.1, AC-20602.2, AC-20602.3, AC-20603.1, AC-20603.2, AC-20603.3, AC-20603.4, AC-20603.5
+- AC: AC-20601.1, AC-20601.2, AC-20601.4, AC-20602.1, AC-20602.2, AC-20602.3, AC-20603.1, AC-20603.2, AC-20603.3, AC-20603.4, AC-20603.5, AC-20603.7, AC-20603.8
 - Files: src/lib/precheck/share/*.ts, src/types/claimShare.ts
 - Tests: src/lib/precheck/share/keys.test.ts, src/lib/precheck/share/state.test.ts
 - TDD: required
@@ -15,7 +15,7 @@
 ## TASK-2: 서버 표 · 저장 함수
 - Step: Phase 1
 - REQ: REQ-20606
-- AC: AC-20606.1, AC-20606.2, AC-20606.3, AC-20606.4, AC-20606.5
+- AC: AC-20603.9, AC-20606.1, AC-20606.2, AC-20606.3, AC-20606.4, AC-20606.5
 - Files: supabase/migrations/20261225100000_claim_share.sql, supabase/claimShare.rls.test.ts, src/lib/storage/claimShare.ts, src/lib/storage/claimShare.test.ts, src/types/db.ts, src/lib/auth/readOnly*.ts, src/lib/demo/**
 - Tests: supabase/claimShare.rls.test.ts, src/lib/storage/claimShare.test.ts
 - TDD: required
@@ -23,7 +23,7 @@
 ## TASK-3: Worker
 - Step: Phase 2
 - REQ: REQ-20601, REQ-20603, REQ-20604
-- AC: AC-20601.3, AC-20601.5, AC-20601.6, AC-20603.6, AC-20604.1, AC-20604.2, AC-20604.3, AC-20604.7
+- AC: AC-20601.3, AC-20601.5, AC-20601.6, AC-20603.6, AC-20603.7, AC-20603.8, AC-20604.1, AC-20604.2, AC-20604.3, AC-20604.7, AC-20604.8
 - Files: src/workers/precheck/share.ts, src/workers/precheck/share.test.ts, src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/types/precheck.ts, src/lib/precheck/share/*.ts, src/types/claimShare.ts
 - Tests: src/workers/precheck/share.test.ts
 - TDD: required
@@ -31,7 +31,7 @@
 ## TASK-4: 화면 잇기
 - Step: Phase 2
 - REQ: REQ-20604, REQ-20605
-- AC: AC-20604.4, AC-20604.5, AC-20604.6, AC-20605.1, AC-20605.2, AC-20605.3
+- AC: AC-20603.9, AC-20604.4, AC-20604.5, AC-20604.6, AC-20604.8, AC-20605.1, AC-20605.2, AC-20605.3, AC-20605.4
 - Files: src/components/claim/share/*.ts, src/components/claim/share/*.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel*.test.tsx, src/components/claim/phone/**, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/lib/errors.ts, src/lib/errors.test.ts
 - Tests: src/components/claim/share/lane.test.ts, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/claimLoad.test.ts, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/phone/host/PhoneHost.test.tsx
 - TDD: required

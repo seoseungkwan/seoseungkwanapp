@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ShareHead, ShareRow } from '@/types/claimShare'
+import type { ShareHead, SharePush, ShareRow } from '@/types/claimShare'
 import type { PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import { claimChannel } from '../claimLoad'
 import { claimShare, type ShareDeps } from './lane'
@@ -11,6 +11,9 @@ type Said<T extends PrecheckToScreen['type']> = Extract<PrecheckToScreen, { type
 
 const HEAD: ShareHead = { kid: 'kid-a', wraps: { '2026-10/1': { iv: 'iv', body: 'body' } } }
 const row = (n: number): ShareRow => ({ item: `item${n}`, date: '2026-12-24', iv: `iv${n}`, body: `body${n}` })
+/** 올릴 줄 */
+const out = (n: number, date = '2026-12-24'): SharePush => ({ ...row(n), date, prev: null })
+const MARK = 'f'.repeat(64)
 const VISIBLE = { from: '2026-12-24', to: '2026-12-24' }
 const NOW = Date.parse('2026-12-25T10:00:00+09:00')
 const DAY_MS = 86_400_000
@@ -38,14 +41,15 @@ function setup() {
     start: vi.fn<ShareDeps['db']['start']>(async (head) => head),
     putWraps: vi.fn<ShareDeps['db']['putWraps']>(async () => true),
     readItems: vi.fn<ShareDeps['db']['readItems']>(async () => ({ ok: true, rows: [], last: null })),
-    putItems: vi.fn<ShareDeps['db']['putItems']>(async (_kid, rows) => rows.map(({ item }) => item)),
+    putItems: vi.fn<ShareDeps['db']['putItems']>(async (_kid, rows) => ({ ok: true, items: rows.map(({ item }) => item) })),
   }
   const stream = vi.fn(async () => ({ id: 'memos-1', count: 1 }))
-  const mine = vi.fn(async () => true)
-  const share = claimShare(channel, { db, stream: stream as unknown as ShareDeps['stream'], mine, now: () => NOW })
+  const mark = vi.fn<ShareDeps['mark']>(async () => MARK)
+  const clock = { now: NOW }
+  const share = claimShare(channel, { db, stream: stream as unknown as ShareDeps['stream'], mark, now: () => clock.now })
   channel.startLoad()
   const of = <T extends PrecheckFromScreen['type']>(type: T) => posted.filter((m): m is Asked<T> => m.type === type)
-  return { share, channel, worker, db, stream, mine, emit, of }
+  return { share, channel, worker, db, stream, mark, clock, emit, of }
 }
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -56,27 +60,28 @@ describe('맞추기 차례 (REQ-20604)', () => {
   it('AC-20604.1: 머리 → 열쇠 → 기간의 모든 줄 → 합치기 → 올리기 차례다. 바뀐 것이 있으면 알린다', async () => {
     const { share, db, worker, of } = setup()
     db.readItems.mockResolvedValue({ ok: true, rows: [row(1)], last: 't1' })
-    worker.pull = () => ({ ok: true, changed: 1, push: [row(2)] })
+    worker.pull = () => ({ ok: true, changed: 1, push: [out(2)] })
     const seen = vi.fn()
     share.subscribe(seen)
     await share.sync(VISIBLE)
     expect(of('shareKey')).toEqual([expect.objectContaining({ head: HEAD, target: '2026-10', id: null, month: null })])
-    expect(db.readItems).toHaveBeenCalledWith(VISIBLE, null)
+    expect(db.readItems).toHaveBeenCalledWith(VISIBLE, null, false)
     expect(of('sharePull')).toEqual([expect.objectContaining({ load: 1, range: VISIBLE, rows: [row(1)], all: true })])
-    expect(db.putItems).toHaveBeenCalledWith('kid-a', [row(2)])
-    expect(of('sharePushed')).toEqual([{ type: 'sharePushed', ivs: ['iv2'] }])
+    expect(db.putItems).toHaveBeenCalledWith('kid-a', [out(2)])
+    expect(of('sharePushed')).toEqual([{ type: 'sharePushed', ivs: ['iv2'], dropped: [] }])
     expect(seen).toHaveBeenCalled()
     expect(share.snapshot()).toEqual({ failed: false, version: 1 })
   })
 
   it('AC-20601.3 · AC-20601.5: Worker가 달라는 달의 청구메모를 주고, 새 머리 · 더할 자리를 서버에 둔다. 다른 병원 비트면 시작하지 않는다', async () => {
-    const { share, db, worker, stream, of, mine, channel } = setup()
+    const { share, db, worker, stream, of, mark, channel } = setup()
     db.readHead.mockResolvedValue({ ok: true, head: null, at: null })
     const won: ShareHead = { kid: 'kid-b', wraps: HEAD.wraps }
     db.start.mockResolvedValue(won)
     worker.key = (m) => (m.head ? { ok: true, kid: m.head.kid, add: { ...m.head, wraps: { ...m.head.wraps, more: { iv: 'x', body: 'y' } } } } : m.id === null ? { ok: false, need: '2026-10' } : { ok: false, start: HEAD })
     await share.sync(VISIBLE)
     expect(stream.mock.calls).toEqual([['claim.memos', { from: '2026-10-01', to: '2026-10-28' }]])
+    expect(db.start).toHaveBeenCalledWith(HEAD, MARK)
     expect(of('shareKey').map(({ head, id, month }) => [head, id, month])).toEqual([
       [null, null, null],
       [null, 'memos-1', '2026-10'],
@@ -85,7 +90,7 @@ describe('맞추기 차례 (REQ-20604)', () => {
     expect(db.putWraps).toHaveBeenCalledWith(expect.objectContaining({ kid: 'kid-b', wraps: expect.objectContaining({ more: expect.anything() }) }))
     expect(share.snapshot().failed).toBe(false)
 
-    mine.mockResolvedValue(false)
+    mark.mockResolvedValue(null)
     db.start.mockClear()
     channel.startLoad()
     await share.sync(VISIBLE)
@@ -122,31 +127,81 @@ describe('맞추기 차례 (REQ-20604)', () => {
     db.readItems.mockResolvedValue({ ok: true, rows: [row(1)], last: 't2' })
     share.hold(() => 'v1')
     await share.sync(VISIBLE)
-    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, 't1')
+    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, 't1', false)
     expect(of('sharePull').at(-1)).toMatchObject({ all: false, hold: 'v1' })
     worker.pull = () => ({ ok: true, changed: 0, push: [] })
     await share.sync(VISIBLE)
-    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, 't1')
+    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, 't1', false)
     await share.sync(VISIBLE)
-    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, 't2')
+    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, 't2', false)
     expect(db.readHead).toHaveBeenCalledTimes(1)
     channel.startLoad()
     await share.sync(VISIBLE)
-    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, null)
+    expect(db.readItems).toHaveBeenLastCalledWith(VISIBLE, null, false)
     expect(db.readHead).toHaveBeenCalledTimes(2)
   })
 
-  it('AC-20603.2: Worker가 스스로 내놓은 줄을 올리고 알린다. 열쇠가 없을 때 온 것은 다음 맞추기가 올린다', async () => {
+  it('AC-20604.4: 겹쳐 읽어도 새 줄이 없고 10초가 지났으면 그 뒤의 줄만 읽는다. 새 줄이 오면 다시 겹쳐 읽는다', async () => {
+    const { share, db, clock } = setup()
+    db.readItems.mockResolvedValue({ ok: true, rows: [row(1)], last: 't1' })
+    const settled = async (seconds: number) => {
+      clock.now += seconds * 1000
+      await share.sync(VISIBLE)
+      return db.readItems.mock.lastCall!.slice(1)
+    }
+    expect(await settled(0)).toEqual([null, false])
+    expect(await settled(1)).toEqual(['t1', false]) // 바로 뒤: 늦게 끝난 저장이 있을 수 있다
+    expect(await settled(20)).toEqual(['t1', false])
+    expect(await settled(20)).toEqual(['t1', true])
+    db.readItems.mockResolvedValue({ ok: true, rows: [row(2)], last: 't2' })
+    expect(await settled(20)).toEqual(['t1', true])
+    expect(await settled(20)).toEqual(['t2', false])
+  })
+
+  it('AC-20603.9: 그새 다른 PC가 바꿔 못 올린 줄이 있으면 모든 줄을 다시 받아 합치고 올린다. 세 번 안에 안 되면 못 맞췄다고 한다', async () => {
+    const { share, db, worker, of } = setup()
+    db.readItems.mockResolvedValue({ ok: true, rows: [row(1)], last: 't1' })
+    worker.pull = () => ({ ok: true, changed: 0, push: [out(1), out(2)] })
+    db.putItems.mockResolvedValueOnce({ ok: true, items: ['item2'] })
+    await share.sync(VISIBLE)
+    expect(of('sharePushed')).toEqual([
+      { type: 'sharePushed', ivs: ['iv2'], dropped: ['iv1'] },
+      { type: 'sharePushed', ivs: ['iv1', 'iv2'], dropped: [] },
+    ])
+    expect(db.readItems.mock.calls.map((call) => call[1])).toEqual([null, null])
+    expect(db.readHead).toHaveBeenCalledTimes(1)
+    expect(share.snapshot().failed).toBe(false)
+    db.putItems.mockClear()
+    db.putItems.mockResolvedValue({ ok: true, items: [] })
+    await share.sync(VISIBLE)
+    expect(db.putItems).toHaveBeenCalledTimes(3)
+    expect(share.snapshot().failed).toBe(true)
+  })
+
+  it('AC-20603.9: 스스로 올리다 그새 바뀐 줄을 만나도 바로 다시 맞춘다', async () => {
     const { share, db, emit, of } = setup()
-    emit({ type: 'sharePush', rows: [row(1)] })
+    await share.sync(VISIBLE)
+    db.putItems.mockResolvedValueOnce({ ok: true, items: [] })
+    emit({ type: 'sharePush', rows: [out(1)] })
+    await flush()
+    expect(of('sharePushed')).toEqual([{ type: 'sharePushed', ivs: [], dropped: ['iv1'] }])
+    expect(of('sharePull')).toHaveLength(2)
+    expect(of('sharePull').at(-1)).toMatchObject({ all: true, range: VISIBLE })
+    expect(share.snapshot().failed).toBe(false)
+  })
+
+  it('AC-20603.2 · AC-20605.2: Worker가 스스로 내놓은 줄을 올리고 알린다. 열쇠가 없을 때 온 것은 다음 맞추기가 올린다', async () => {
+    const { share, db, emit, of } = setup()
+    emit({ type: 'sharePush', rows: [out(1)] })
     await flush()
     expect(db.putItems).not.toHaveBeenCalled()
+    expect(of('sharePushed')).toEqual([{ type: 'sharePushed', ivs: [], dropped: ['iv1'] }])
     await share.sync(VISIBLE)
-    emit({ type: 'sharePush', rows: [row(1), row(2)] })
-    db.putItems.mockResolvedValue(['item1'])
+    emit({ type: 'sharePush', rows: [out(1), out(2)] })
+    db.putItems.mockResolvedValue({ ok: false, items: ['item1'] })
     await flush()
-    expect(db.putItems).toHaveBeenCalledWith('kid-a', [row(1), row(2)])
-    expect(of('sharePushed')).toEqual([{ type: 'sharePushed', ivs: ['iv1'] }])
+    expect(db.putItems).toHaveBeenCalledWith('kid-a', [out(1), out(2)])
+    expect(of('sharePushed').at(-1)).toEqual({ type: 'sharePushed', ivs: ['iv1'], dropped: ['iv2'] })
     // 못 올린 것이 있으면 다음에 열쇠부터 다시 본다(다른 PC가 새 열쇠로 다시 시작했을 수 있다)
     expect(share.snapshot().failed).toBe(true)
     await share.sync(VISIBLE)
@@ -206,12 +261,19 @@ describe('안 될 때는 지금처럼 (REQ-20605)', () => {
     expect(share.snapshot().failed).toBe(false)
   })
 
-  it('AC-20605.1: 서버가 지우는 120일 넘게 지난 날은 맞추지 않는다. 걸친 기간은 그 뒤만 맞춘다', async () => {
-    const { share, db } = setup()
-    await share.sync({ from: '2026-07-01', to: '2026-08-01' })
+  it('AC-20605.4: 서버가 지우는 120일 넘게 지난 날은 읽지도 올리지도 않는다. 120일째 날까지는 맞춘다', async () => {
+    const { share, db, emit, of } = setup() // 오늘 2026-12-25 → 120일째 날은 2026-08-27
+    await share.sync({ from: '2026-07-01', to: '2026-08-26' })
     expect(db.readHead).not.toHaveBeenCalled()
     await share.sync({ from: '2026-08-01', to: '2026-09-01' })
-    expect(db.readItems).toHaveBeenCalledWith({ from: '2026-08-28', to: '2026-09-01' }, null)
+    expect(db.readItems).toHaveBeenCalledWith({ from: '2026-08-27', to: '2026-09-01' }, null, false)
+    await share.sync({ from: '2026-08-27', to: '2026-08-27' })
+    expect(db.readItems).toHaveBeenLastCalledWith({ from: '2026-08-27', to: '2026-08-27' }, null, false)
+    emit({ type: 'sharePush', rows: [out(1, '2026-08-26'), out(2, '2026-08-27'), out(3, '2026-08-28')] })
+    await flush()
+    expect(db.putItems).toHaveBeenCalledWith('kid-a', [out(2, '2026-08-27'), out(3, '2026-08-28')])
+    expect(of('sharePushed').at(-1)).toEqual({ type: 'sharePushed', ivs: ['iv2', 'iv3'], dropped: ['iv1'] })
+    expect(share.snapshot().failed).toBe(false)
   })
 
   it('AC-20604.4: 저절로 맞추기는 앞 맞추기가 도는 중이면 쌓이지 않는다', async () => {
