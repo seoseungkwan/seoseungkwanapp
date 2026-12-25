@@ -458,7 +458,7 @@ export class PullRun {
   }
 
   /** 시간 일정 하나. 넣을 줄은 돌려준다(쪽마다 한 번에 넣는다) */
-  private async timed(ev: GEvent, appt: CalAppt | null, fixRows: GcalFix[] | null): Promise<{ row: ApptDraft; dropFix: boolean } | null> {
+  private async timed(ev: GEvent, appt: CalAppt | null, fixRows: GcalFix[] | null, retry = true): Promise<{ row: ApptDraft; dropFix: boolean } | null> {
     const { store } = this.deps
     const masked = maskText(ev.summary, TITLE_MAX)
     // 적어 둔 구글 제목은 가린 글이다: 가린 글이 같으면 같은 제목으로 본다
@@ -470,6 +470,11 @@ export class PullRun {
         if (!appt) return null
         const saved = await store.applyAppt(appt.id, apptPatch(d.patch, appt), ev.updated, appt.gWaitAt)
         if (saved && saved !== 'blocked') this.changed++
+        // 0줄: 읽은 뒤 또 저장했거나 다른 PC가 먼저 적음 → 지금 모습으로 한 번 더 판단한다(먼저 적은 것이면 '늦지 않음'으로 끝남, gcal-pull-first AC-20801.9)
+        if (saved === null && retry) {
+          const [now] = await store.findAppts([ev.id])
+          if (now) return this.timed(ev, now, fixRows, false)
+        }
         return null
       }
       case 'delete': {

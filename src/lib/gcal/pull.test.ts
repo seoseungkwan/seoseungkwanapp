@@ -213,6 +213,44 @@ describe('AC-8523.2 양쪽 고침: g_wait_at(DB 글자 그대로)과 구글 upda
   })
 })
 
+describe('AC-20801.9 받은 것을 적기 바로 앞에 또 저장한 예약', () => {
+  it('AC-20801.9: 적기가 0줄이면 지금 모습을 다시 읽어 한 번 더 판단한다 — 구글에서 옮긴 시간을 놓치지 않는다', async () => {
+    const { app, mem, deps } = rig()
+    app.store.clockMs = kst('2026-11-26T09:00:00')
+    const ev = app.store.timed('evtwice001', '2026-11-27T10:00', '2026-11-27T10:30', { summary: '7345 한예제 도수 30분 (원)' })
+    const seeded = mem.seedAppt({
+      day: '2026-11-27',
+      start: 600,
+      name: '한예제',
+      chart: '7345',
+      staffId: 's-won',
+      staffName: '박지원',
+      staffMark: '원',
+      memo: '첫 메모',
+      gEventId: 'evtwice001',
+      gTitle: ev.summary,
+      gUpdated: ev.updated,
+      gWait: 'edit',
+      gWaitAt: '2026-11-26T01:05:00.000417+00:00',
+    })
+    app.store.clockMs = kst('2026-11-26T10:03:00')
+    app.post({ key: TEST_KEY, action: 'put', calendarId: CAL_ID, id: 'evtwice001', fields: { start: '2026-11-27T14:00', end: '2026-11-27T14:30', allDay: false } })
+    app.env.nowMs = kst('2026-11-26T10:06:00')
+    const { applyAppt } = mem.store
+    let first = true
+    const store = {
+      ...mem.store,
+      applyAppt: async (...args: Parameters<typeof applyAppt>) => {
+        if (first) await mem.store.updateAppt(seeded.id, { memo: '두 번째 메모' })
+        first = false
+        return applyAppt(...args)
+      },
+    }
+    expect(await pullOnce({ ...deps, store })).toMatchObject({ ok: true, changed: 1 })
+    expect(mem.db.appts[0]).toMatchObject({ start: 840, gMoved: true, memo: '두 번째 메모', gWait: 'edit', gNote: null })
+  })
+})
+
 describe('AC-8505.3 구글 글은 적기 전에 maskPrivate', () => {
   it('AC-8505.3: 예약 제목·메모, 고쳐야 할 것 제목·알아본 글의 전화·메일 모양은 …로 가려 보내고 원래 글은 보내지 않는다', async () => {
     const { app, mem, deps } = rig()

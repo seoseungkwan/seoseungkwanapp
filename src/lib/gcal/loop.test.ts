@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_CAL_SETTINGS } from '@/types/calendar'
+import { DEFAULT_CAL_SETTINGS, type ApptDraft, type CalAppt } from '@/types/calendar'
 import { DEFAULT_GCAL_LOOK, DEFAULT_GCAL_RULES, type GcalLink } from '@/types/gcal'
 import { CAL_ID, CAL_NAME, HOSPITAL, load, NOW, TEST_KEY } from '../../../google-code/test/fakeCalendar'
-import { readReply } from './client'
+import { GcalCallError, readReply } from './client'
 import { createMemoryStore, type GcalCaller, type GcalDeps, type GcalParts } from './deps'
-import { activeGcalDeps, gcalIdle, requestPull, sendAppt, startGcalLoop, syncNow, TICK_MS, type LockLike, type VisibleDoc } from './loop'
+import { activeGcalDeps, gcalIdle, matchNow, requestPull, sendAppt, startGcalLoop, syncNow, TICK_MS, type LockLike, type VisibleDoc } from './loop'
 import { getGcalStatus, resetGcalStatus } from './status'
 
 // 맞춤 돌기(spec google-link REQ-8525·REQ-8526, design.md 10-5): 받기 간격·1분 다시 보내기·창이 다시 보임·한 탭만(navigator.locks 'ssk-gcal').
@@ -227,5 +227,207 @@ describe('AC-8525.4 [지금 맞추기]·탭 들어옴', () => {
     expect(activeGcalDeps()).toBe(deps)
     stop()
     expect(activeGcalDeps()).toBeNull()
+  })
+})
+
+// 구글에서 방금 옮긴 예약을 웹앱에서 고침(spec gcal-pull-first REQ-20801). 10:01 웹앱 → 구글, 10:02 구글에서 옮김, 10:03 웹앱에서 고침(아직 받기 전)
+describe('REQ-20801 이미 구글에 있는 예약을 고친 것은 먼저 받고 보낸다', () => {
+  const ID = 'ssk00000000000000000000000000000001'
+  const SEOK = { day: '2026-11-27', start: 600, name: '홍길동', chart: '1234', staffId: 's-ho', staffName: '정호연', staffMark: '호' } as const
+  const T14 = { start: { dateTime: '2026-11-27T14:00:00+09:00' }, end: { dateTime: '2026-11-27T14:30:00+09:00' } }
+  type Rig = ReturnType<typeof rig>
+
+  function clock(app: Rig['app'], hms: string) {
+    app.env.nowMs = Date.parse(`2026-11-26T${hms}+09:00`)
+    app.store.clockMs = app.env.nowMs
+  }
+  const puts = (app: Rig['app']) => app.store.writes().length
+  const row = (mem: Rig['mem']) => mem.db.appts[0]
+  const save = async (mem: Rig['mem'], patch: Partial<ApptDraft>) => (await mem.store.updateAppt(row(mem).id, patch)) as CalAppt
+
+  /** 구글에 간 예약 하나와 도는 맞춤. moved면 구글에서 14시로 옮기고 웹앱은 아직 받지 않은 채 10:03이 된다 */
+  async function sent(r: Rig, moved = true) {
+    const { app, mem, deps, locks, doc } = r
+    stops.push(startGcalLoop(deps, { locks, doc }))
+    await gcalIdle()
+    clock(app, '10:01:00')
+    expect(await sendAppt(mem.seedAppt({ ...SEOK, gEventId: ID, gWait: 'new', gFrom: 'web' }))).toEqual({ ok: true, did: 'sent' })
+    if (moved) {
+      clock(app, '10:02:00')
+      app.post({ key: TEST_KEY, action: 'put', calendarId: CAL_ID, id: ID, fields: { start: '2026-11-27T14:00', end: '2026-11-27T14:30', allDay: false } })
+    }
+    clock(app, '10:03:00')
+  }
+
+  it("AC-20801.1: 구글에서 14시로 옮긴 것을 받기 전에 메모만 고쳐 보내도 구글·웹앱 모두 14시 + 새 메모, '변경'이 붙고 덮인 줄은 없다", async () => {
+    const r = rig()
+    await sent(r)
+    expect(await sendAppt(await save(r.mem, { memo: '새 메모', gWait: 'edit' }))).toEqual({ ok: true, did: 'sent' })
+    expect(r.app.store.event(ID)).toMatchObject({ ...T14, description: '새 메모', summary: '1234 홍길동 도수 30분 (호) 새 메모', colorId: '8' })
+    expect(row(r.mem)).toMatchObject({ start: 840, memo: '새 메모', gMoved: true, origDay: '2026-11-27', origStart: 600, gWait: null, gNote: null })
+    // 다음 받기에도 그대로다
+    clock(r.app, '10:10:00')
+    await syncNow()
+    expect(row(r.mem)).toMatchObject({ start: 840, memo: '새 메모', gWait: null, gNote: null })
+  })
+
+  it('AC-20801.2: 옮긴 것을 받기 전에 취소해 보내면 웹앱은 14시 자리의 취소, 구글은 14시 그대로 취소 색', async () => {
+    const r = rig()
+    await sent(r)
+    expect(await sendAppt(await save(r.mem, { status: 'cancel', gWait: 'cancel' }))).toEqual({ ok: true, did: 'sent' })
+    expect(r.app.store.event(ID)).toMatchObject({ ...T14, colorId: '11' })
+    expect(row(r.mem)).toMatchObject({ start: 840, status: 'cancel', gWait: null, gNote: null })
+  })
+
+  it('AC-20801.3: 새 예약은 받지 않고 바로 보낸다. 고친 것은 한 번 받고 보낸다', async () => {
+    const r = rig()
+    await sent(r, false)
+    expect(pulls(r.app)).toBe(1) // 켤 때 한 번뿐
+    await sendAppt(await save(r.mem, { memo: '새 메모', gWait: 'edit' }))
+    expect(pulls(r.app)).toBe(2)
+    expect(row(r.mem)).toMatchObject({ start: 600, memo: '새 메모', gMoved: false, gWait: null, gNote: null })
+  })
+
+  it('AC-20801.4: 먼저 받기가 실패하면 구글에 쓰지 않고 남겨 두며 번호를 주고, 다음 1분에 받고 보낸다', async () => {
+    const r = rig()
+    const { call } = r.deps
+    let broken = false // 받기(changes)만 안 되고 쓰기(put)는 되는 구글
+    r.deps.call = async (l, action, body) => {
+      if (broken && action === 'changes') throw new GcalCallError('E-GCAL-REACH')
+      return call(l, action, body)
+    }
+    await sent(r)
+    const before = puts(r.app)
+    broken = true
+    expect(await sendAppt(await save(r.mem, { memo: '새 메모', gWait: 'edit' }))).toEqual({ ok: false, code: 'E-GCAL-REACH' })
+    expect(puts(r.app)).toBe(before)
+    expect(row(r.mem)).toMatchObject({ gWait: 'edit', start: 600 })
+    broken = false
+    await tick()
+    expect(r.app.store.event(ID)).toMatchObject({ ...T14, description: '새 메모' })
+    expect(row(r.mem)).toMatchObject({ start: 840, gWait: null })
+  })
+
+  it('AC-20801.5: 남은 고친 것(다른 PC가 못 보냄)은 받아 오는 간격이 안 됐어도 1분 보내기가 먼저 받고 보낸다 — 새 예약뿐이면 받지 않는다', async () => {
+    const r = rig({ rules: { ...DEFAULT_GCAL_RULES, pullMin: 5 } })
+    await sent(r)
+    await tick()
+    expect(pulls(r.app)).toBe(1) // 남은 것이 없으면 간격대로
+    await save(r.mem, { memo: '새 메모', gWait: 'edit' })
+    await tick()
+    expect(pulls(r.app)).toBe(2)
+    expect(r.app.store.event(ID)).toMatchObject({ ...T14, description: '새 메모' })
+    expect(row(r.mem)).toMatchObject({ start: 840, gWait: null })
+    r.mem.seedAppt({ ...SEOK, start: 720, gEventId: 'ssk00000000000000000000000000000002', gWait: 'new', gFrom: 'web' })
+    await tick()
+    expect(pulls(r.app)).toBe(2)
+    expect(r.app.store.event('ssk00000000000000000000000000000002')?.status).toBe('confirmed')
+  })
+
+  it('AC-20801.6: 바뀐 색 보내기(matchNow)도 먼저 받아 구글에서 옮긴 시간이 웹앱에 들어온다 — 도는 맞춤이 없어도', async () => {
+    const r = rig()
+    await sent(r)
+    await save(r.mem, { gWait: 'color' })
+    expect(await matchNow(r.deps)).toMatchObject({ ok: true, changed: 1, sent: 1 })
+    expect(row(r.mem)).toMatchObject({ start: 840, gWait: null, gNote: null })
+    expect(r.app.store.event(ID)).toMatchObject(T14)
+    while (stops.length) stops.pop()?.()
+    await save(r.mem, { gWait: 'color' })
+    expect(await matchNow(r.deps)).toMatchObject({ ok: true, sent: 1 })
+    expect(row(r.mem).gWait).toBeNull()
+  })
+
+  it('AC-20801.5: 받지 않기로 고른 회차에 막 저장된 고친 것은 보내지 않고 남겨, 그 저장의 바로 보내기가 받고 보낸다', async () => {
+    const r = rig({ rules: { ...DEFAULT_GCAL_RULES, pullMin: 5 } })
+    const { listWaitingAppts } = r.mem.store
+    let late: CalAppt | null = null
+    await sent(r)
+    let armed = true
+    r.deps.store = {
+      ...r.mem.store,
+      listWaitingAppts: async (from) => {
+        const found = await listWaitingAppts(from)
+        if (armed && found.length === 0) {
+          armed = false
+          late = await save(r.mem, { memo: '새 메모', gWait: 'edit' }) // 고른 바로 뒤 저장
+        }
+        return found
+      },
+    }
+    await tick()
+    expect(r.app.store.event(ID)).toMatchObject(T14) // 옛 시간이 나가지 않았다
+    expect(await sendAppt(late as unknown as CalAppt)).toEqual({ ok: true, did: 'sent' })
+    expect(r.app.store.event(ID)).toMatchObject({ ...T14, description: '새 메모' })
+    expect(row(r.mem)).toMatchObject({ start: 840, gWait: null })
+  })
+
+  it("AC-20801.7: '구글에도 적기'가 꺼진 병원은 바로 보내기·1분 보내기가 구글에 쓰지 않고 보낼 것을 비운다", async () => {
+    const r = rig()
+    await sent(r)
+    r.mem.db.link.rules = { ...DEFAULT_GCAL_RULES, send: false }
+    const before = puts(r.app)
+    expect(await sendAppt(await save(r.mem, { memo: '새 메모', gWait: 'edit' }))).toEqual({ ok: true, did: 'none' })
+    expect(row(r.mem).gWait).toBeNull()
+    await save(r.mem, { memo: '또', gWait: 'edit' })
+    const read = pulls(r.app)
+    await tick()
+    expect(row(r.mem).gWait).toBeNull()
+    expect(pulls(r.app)).toBe(read) // 비우기만 하니 먼저 받지 않는다
+    expect(puts(r.app)).toBe(before)
+  })
+
+  it('AC-20801.8: 첫 고침을 구글에 쓰는 사이 또 옮겨도 뒤 자리가 웹앱·구글에 남는다', async () => {
+    const base = rig()
+    let second: CalAppt | null = null
+    const call: GcalCaller = async (l, action, body) => {
+      const out = await base.deps.call(l, action, body)
+      // 구글이 쓴 때(10:03:01)보다 두 번째 저장(10:03:00)이 이르다 — 답을 받기 전에 저장한 모양
+      if (action === 'put' && row(base.mem).start === 660 && !second) second = await save(base.mem, { start: 690, gWait: 'move', gMoved: true })
+      return out
+    }
+    const r: Rig = { ...base, deps: { ...base.deps, call } }
+    await sent(r, false)
+    expect(await sendAppt(await save(r.mem, { start: 660, gWait: 'move', gMoved: true }))).toEqual({ ok: true, did: 'again' })
+    expect(await sendAppt(second as unknown as CalAppt)).toEqual({ ok: true, did: 'sent' })
+    expect(row(r.mem)).toMatchObject({ start: 690, gWait: null, gNote: null })
+    expect(r.app.store.event(ID)).toMatchObject({ start: { dateTime: '2026-11-27T11:30:00+09:00' } })
+  })
+
+  it('AC-20801.8: 첫 보내기를 기다리지 않고 잇달아 옮겨도 같은 탭에서는 한 줄로 서서 뒤 자리가 남는다', async () => {
+    const r = rig()
+    const { call } = r.deps
+    let busy = 0
+    let most = 0
+    r.deps.call = async (l, action, body) => {
+      most = Math.max(most, ++busy)
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      try {
+        return await call(l, action, body)
+      } finally {
+        busy--
+      }
+    }
+    await sent(r, false)
+    const first = sendAppt(await save(r.mem, { start: 660, gWait: 'move', gMoved: true }))
+    const second = sendAppt(await save(r.mem, { start: 690, gWait: 'move', gMoved: true }))
+    expect((await Promise.all([first, second])).every((o) => o.ok)).toBe(true)
+    expect(most).toBe(1) // 구글 부르기가 겹치지 않는다
+    expect(row(r.mem)).toMatchObject({ start: 690, gWait: null, gNote: null })
+    expect(r.app.store.event(ID)).toMatchObject({ start: { dateTime: '2026-11-27T11:30:00+09:00' } })
+  })
+
+  it("AC-20801.11: 구글에서 지운 예약을 받기 전에 고쳐 보내면 맞춤 방법대로 취소·지우기가 되고 구글에 되살리지 않는다", async () => {
+    for (const onGoogleDelete of ['cancel', 'delete'] as const) {
+      while (stops.length) stops.pop()?.()
+      const r = rig({ rules: { ...DEFAULT_GCAL_RULES, onGoogleDelete } })
+      await sent(r, false)
+      clock(r.app, '10:02:00')
+      r.app.post({ key: TEST_KEY, action: 'remove', calendarId: CAL_ID, id: ID })
+      clock(r.app, '10:03:00')
+      expect(await sendAppt(await save(r.mem, { memo: '새 메모', gWait: 'edit' }))).toEqual({ ok: true, did: 'none' })
+      expect(r.app.store.live()).toHaveLength(0)
+      if (onGoogleDelete === 'delete') expect(r.mem.db.appts).toHaveLength(0)
+      else expect(row(r.mem)).toMatchObject({ status: 'cancel', gGone: true, gWait: null, gNote: '웹앱에서 10:03에 고친 내용을 구글 내용으로 덮었어요' })
+    }
   })
 })
