@@ -6,7 +6,7 @@ import { colorChangeTargets } from '@/lib/calendar/gsync'
 import { formatGoogleTitle, withArrival } from '@/lib/calendar/gtitle'
 import { shownStatus } from '@/lib/calendar/rules'
 import { newGoogleEventId } from '@/lib/storage/calendar'
-import type { CalAllDay, CalAppt } from '@/types/calendar'
+import type { ApptDraft, CalAllDay, CalAppt } from '@/types/calendar'
 import type { GcalLink, GcalOffDay } from '@/types/gcal'
 import { GcalCallError, readEvent, type GcalErrorCode } from './client'
 import { localStamp, maskText, type GcalDeps, type GcalParts } from './deps'
@@ -27,6 +27,11 @@ export type PushAllResult = { ok: true; sent: number } | { ok: false; code: Gcal
 type Linked = GcalLink & { calendarId: string; linkedOn: string }
 const isLinked = (link: GcalLink | null): link is Linked => !!link && !!link.calendarId && !!link.linkedOn
 const before = (day: string, linkedOn: string) => compareYmd(day, linkedOn) < 0
+
+/** 구글에 색만 보내는 일 */
+const isColorOnly = (appt: CalAppt) => appt.gWait === 'cancel' || appt.gWait === 'uncancel' || appt.gWait === 'color'
+/** 구글에 보내는 모습을 정하는 칸(제목·설명·시간·색) */
+const SENT_KEYS = ['day', 'start', 'len', 'name', 'chart', 'staffId', 'staffMark', 'kindId', 'kindName', 'memo', 'status', 'colorFrom', 'gColor', 'gKeepTitle', 'gMoved'] as const
 
 class Sender {
   private parts: GcalParts | null = null
@@ -91,7 +96,7 @@ class Sender {
     }
     const id = appt.gEventId as string
     let reply
-    if (appt.gWait === 'cancel' || appt.gWait === 'uncancel' || appt.gWait === 'color') {
+    if (isColorOnly(appt)) {
       try {
         reply = await this.put(id, { colorId: await this.colorId(appt) })
       } catch (err) {
@@ -105,8 +110,26 @@ class Sender {
     const ev = readEvent(reply.event)
     const wrote = ev ? { gUpdated: ev.updated, gTitle: maskText(ev.summary, TITLE_MAX) } : null
     const done = await store.markApptSent(appt.id, { ...wrote, gGone: false }, appt.gWaitAt as string)
-    if (!done && wrote) await store.updateAppt(appt.id, wrote).catch(() => undefined) // 그새 지운 예약이면 던진다 — 할 일 없음
+    if (!done && wrote) await this.noteWrote(appt, wrote).catch(() => undefined) // 못 적으면 다음 받기가 전처럼 판단한다
     return { ok: true, did: done ? 'sent' : 'again' }
+  }
+
+  /**
+   * 쓰는 사이 그 예약이 바뀜: 우리가 쓴 구글 '고친 때'·제목을 적는다. 보낼 것이 이미 비었는데 모습이 다르면 다른 PC가 새 모습을 보낸 뒤
+   * 우리 쓰기가 늦게 닿아 구글에 옛 모습이 남은 것이다 → 다시 보낼 것으로 적는다(gcal-pull-first AC-20801.10)
+   */
+  private async noteWrote(sent: CalAppt, wrote: { gUpdated: string; gTitle: string }) {
+    const { store } = this.deps
+    for (let i = 0; i < 2; i++) {
+      const [now] = await store.findAppts([sent.gEventId as string])
+      if (!now) return // 그새 지움 — 지움 줄이 구글에서도 지운다
+      const late = now.gWait === null && SENT_KEYS.some((k) => now[k] !== sent[k])
+      const patch: Partial<ApptDraft> = { gTitle: wrote.gTitle }
+      if (late) patch.gWait = isColorOnly(sent) ? 'color' : 'move'
+      if (late && !isColorOnly(sent) && !sent.gKeepTitle && now.gKeepTitle) patch.gKeepTitle = false // 우리가 제목도 덮었다
+      // 조건 고치기: 더 늦은 것을 이미 적었으면 0줄(다시 읽어도 0줄), 읽은 뒤 또 저장했으면 한 번 더
+      if (await store.applyAppt(now.id, patch, wrote.gUpdated, now.gWaitAt)) return
+    }
   }
 
   /** 지움 줄 하나: 이은 날 전이거나 구글에 적지 않으면 버림, 메모는 같은 일정의 다른 날 줄이 남았으면 그날만 뗀다 */
@@ -225,8 +248,9 @@ export async function pushOffDay(deps: GcalDeps, day: string): Promise<PushOutco
   }
 }
 
-/** 못 보낸 것 모두: 예약(g_wait_at 차례) → 지움 줄 → off 날 → 메모. 하나가 막히면 거기서 멈춘다(뒤 차례는 다음에). 보낸 것이 있으면 실패를 푼다 */
-export async function pushWaiting(deps: GcalDeps): Promise<PushAllResult> {
+/** 못 보낸 것 모두: 예약(g_wait_at 차례) → 지움 줄 → off 날 → 메모. 하나가 막히면 거기서 멈춘다(뒤 차례는 다음에). 보낸 것이 있으면 실패를 푼다.
+ * skipEdits: 먼저 받지 않은 회차 — 이미 구글에 있는 예약을 고친 것은 남긴다(gcal-pull-first AC-20801.5). 구글에 적지 않는 병원의 비우기는 그대로 */
+export async function pushWaiting(deps: GcalDeps, { skipEdits = false }: { skipEdits?: boolean } = {}): Promise<PushAllResult> {
   let sent = 0
   try {
     const link = await linked(deps)
@@ -234,6 +258,7 @@ export async function pushWaiting(deps: GcalDeps): Promise<PushAllResult> {
     const s = new Sender(deps, link)
     const { store } = deps
     for (const appt of await store.listWaitingAppts(link.linkedOn)) {
+      if (skipEdits && link.rules.send && appt.gWait !== 'new') continue
       const r = await s.appt(appt)
       if (r.ok && r.did !== 'none' && r.did !== 'dropped') sent++
     }

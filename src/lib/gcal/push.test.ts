@@ -119,6 +119,72 @@ describe('AC-8526.1·AC-8526.2 저장하면 바로 put, 되면 g_wait 비움', (
     expect(find(mem, appt.id).gWait).toBeNull()
   })
 
+  it('AC-20801.10: 늦게 끝난 쓰기가 다른 PC가 보낸 새 모습을 구글에서 덮으면 다시 보내 새 모습으로 맞춘다', async () => {
+    for (const patch of [{ start: 690 }, { memo: '다른 PC 메모' }, { status: 'cancel' }] as const) {
+      const { app, mem, deps, call } = rig()
+      const appt = mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait: 'new', gFrom: 'web' })
+      await pushAppt(deps, appt)
+      const mine = (await mem.store.updateAppt(appt.id, { start: 660, gWait: 'move' })) as CalAppt
+      const slow: GcalDeps = {
+        ...deps,
+        call: async (l, action, body) => {
+          // 우리 쓰기가 구글에 닿기 전에 다른 PC가 고쳐 보내고 비운다
+          const other = (await mem.store.updateAppt(appt.id, { ...patch, gWait: 'move' })) as CalAppt
+          expect(await pushAppt({ ...deps, call }, other)).toEqual({ ok: true, did: 'sent' })
+          return call(l, action, body)
+        },
+      }
+      expect(await pushAppt(slow, mine)).toEqual({ ok: true, did: 'again' })
+      expect(find(mem, appt.id)).toMatchObject({ ...patch, gWait: 'move' })
+      expect(await pushWaiting(deps)).toEqual({ ok: true, sent: 1 })
+      const row = find(mem, appt.id)
+      expect(row).toMatchObject({ ...patch, gWait: null, gUpdated: app.store.event(NEW_ID)?.updated })
+      expect(app.store.event(NEW_ID)).toMatchObject({
+        start: { dateTime: `2026-11-27T${row.start === 690 ? '11:30' : '11:00'}:00+09:00` },
+        description: row.memo,
+        colorId: row.status === 'cancel' ? '11' : '1',
+      })
+    }
+  })
+
+  it('AC-20801.10: 두 PC가 같은 모습을 함께 보냈으면 다시 보내지 않고, 그새 지운 예약이면 할 일 없다', async () => {
+    const { app, mem, deps, call } = rig()
+    const appt = mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait: 'new', gFrom: 'web' })
+    const both: GcalDeps = {
+      ...deps,
+      call: async (l, action, body) => {
+        await pushAppt({ ...deps, call }, appt)
+        return call(l, action, body)
+      },
+    }
+    expect(await pushAppt(both, appt)).toEqual({ ok: true, did: 'again' })
+    expect(find(mem, appt.id)).toMatchObject({ gWait: null, gUpdated: app.store.event(NEW_ID)?.updated })
+    // 우리가 쓴 뒤 구글에서 또 고친 것을 다른 PC가 이미 받아 적었으면 그것을 되돌리지 않는다
+    const newer = '2026-11-26T09:00:00.000Z'
+    const moved = (await mem.store.updateAppt(appt.id, { start: 660, gWait: 'move' })) as CalAppt
+    const pulled: GcalDeps = {
+      ...deps,
+      call: async (l, action, body) => {
+        const out = await call(l, action, body)
+        await mem.store.updateAppt(appt.id, { start: 840, gWait: null, gUpdated: newer, gTitle: '구글 새 제목' })
+        return out
+      },
+    }
+    expect(await pushAppt(pulled, moved)).toEqual({ ok: true, did: 'again' })
+    expect(find(mem, appt.id)).toMatchObject({ start: 840, gWait: null, gUpdated: newer, gTitle: '구글 새 제목' })
+    const edited = (await mem.store.updateAppt(appt.id, { memo: '지울 것', gWait: 'edit' })) as CalAppt
+    const gone: GcalDeps = {
+      ...deps,
+      call: async (l, action, body) => {
+        const out = await call(l, action, body)
+        await mem.store.deleteAppt(appt.id)
+        return out
+      },
+    }
+    expect(await pushAppt(gone, edited)).toEqual({ ok: true, did: 'again' })
+    expect(mem.db.appts).toHaveLength(0)
+  })
+
   it('AC-8526.1: 못 보내면 g_wait를 그대로 두고 실패 번호를 남긴다', async () => {
     const { app, mem, deps } = rig()
     const appt = mem.seedAppt({ ...HONG, gEventId: NEW_ID, gWait: 'new', gFrom: 'web' })

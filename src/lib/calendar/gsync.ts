@@ -165,7 +165,7 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
   if (webWins) {
     if (takeTime && movedTime) set('gMoved', !backToOrig)
     const took = (takeTime && movedTime) || (takeAll && (newLen || newTitle))
-    const lost = (!takeAll && (newTitle || newLen)) || (isCancel && mapped.status !== 'cancel' && mapped.gWait !== 'uncancel')
+    const lost = (!takeAll && (newTitle || (t !== null && t.len !== mapped.len))) || (isCancel && mapped.status !== 'cancel' && mapped.gWait !== 'uncancel')
     if (!took || lost) notes.push(`구글에서 ${koreaHm(upd)}에 고친 내용을 웹앱 내용으로 덮었어요`)
     if (notes.length) patch.gNote = clip(notes.join(' · '), NOTE_MAX)
     patch.gUpdated = ev.updated

@@ -551,6 +551,11 @@ describe('REQ-20802 양쪽이 고쳤고 웹앱이 나중 — 웹앱이 손대지
     expect(patchOf(decided({ ...MOVED, colorId: ID.tomato }, row('edit')))).toEqual({ start: 840, gMoved: true, gNote: LOST, gUpdated: T('05:10') })
   })
 
+  it('AC-20802.2: 4시간이 넘어 웹앱에 못 담는 구글 길이를 덮을 때도 덮인 줄을 남긴다', () => {
+    const long = { start: '2026-11-26T14:00', end: '2026-11-26T19:00' }
+    expect(patchOf(decided(long, row('edit')))).toEqual({ start: 840, gMoved: true, gNote: LOST, gUpdated: T('05:10') })
+  })
+
   it("AC-20802.3: 웹앱에서 날짜·시작을 옮겼거나('move') 새 예약('new')이면 전처럼 웹앱이 모두 이기고 덮인 줄", () => {
     for (const wait of ['move', 'new'] as const)
       expect(decided(MOVED, row(wait, { start: 900 }))).toEqual({ do: 'update', wins: 'web', patch: { gNote: LOST, gUpdated: T('05:10') } })

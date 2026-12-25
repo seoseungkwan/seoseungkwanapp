@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "gcal-pull-first",
-  "approved_at": "2026-12-25T04:26:15Z",
+  "approved_at": "2026-12-25T04:50:32Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "eea0c8f898e0b03ec6e2a59441fbd246b83f0e4c96016ae281b50abe0ecb8e9c",
+  "spec_sha256": "499ce77104b67201068ac670918a308b419390a91cc94351d6638c168f0aca86",
   "scope": [
     "src/components/gcalSettings/GcalSettingsScreen.test.tsx",
     "src/components/gcalSettings/GcalSettingsScreen.tsx",
@@ -12,6 +12,8 @@
     "src/lib/calendar/gsync.ts",
     "src/lib/gcal/loop.test.ts",
     "src/lib/gcal/loop.ts",
+    "src/lib/gcal/pull.test.ts",
+    "src/lib/gcal/pull.ts",
     "src/lib/gcal/push.test.ts",
     "src/lib/gcal/push.ts"
   ]

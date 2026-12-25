@@ -5,7 +5,7 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { GcalCallError, gcalCall, readCalendars, readNow, type GcalCalendar } from '@/lib/gcal/client'
 import { makeGcalDeps } from '@/lib/gcal/deps'
-import { activeGcalDeps, pullThenPush, syncNow } from '@/lib/gcal/loop'
+import { activeGcalDeps, matchNow, syncNow } from '@/lib/gcal/loop'
 import { pullOnce } from '@/lib/gcal/pull'
 import { pushWaiting } from '@/lib/gcal/push'
 import { runReread } from '@/lib/gcal/reread'
@@ -37,7 +37,7 @@ import { GcalRulesForm, type GcalSyncReply } from './rules/Rules'
 //   [시행자·종류]는 캘린더를 고르기 전에도 열리고(차례 띠 없이, 표 9), ③은 캘린더를 고르고 ②를 지난 뒤에만 연다.
 //   이은 병원은 처음 칸이 맞춤 방법이고 셋이 다 열리며 차례 띠가 없다. ③ 가져오기가 끝나면 다시 읽어 맞춤 방법으로 가고 그 알림을 띄운다.
 // - 칸마다: 잇기 [연결 시험] = 구글 코드 ping(비밀 글자 칸이 비면 저장해 둔 것), 저장 = lib/storage/gcal. 맞춤 방법 [지금 맞추기] = 도는 맞춤(syncNow),
-//   이 탭에서 맞춤이 돌지 않으면 한 번 받아 오기(pullOnce). 시행자·종류 저장 묶음 = colorsDeps(바뀐 색 보내기 = 먼저 받고 보내는 pullThenPush,
+//   이 탭에서 맞춤이 돌지 않으면 한 번 받아 오기(pullOnce). 시행자·종류 저장 묶음 = colorsDeps(바뀐 색 보내기 = 먼저 받고 보내는 matchNow,
 //   [이미 들어온 예약 다시 알아보기] = 이 화면 맞춤 deps로 runReread — REQ-8552 AC-8552.4, 구글은 부르지 않음).
 //   이은 뒤 시행자·종류 위 띠는 맞춤 방법 띠의 글(캘린더 이름·이은 날·마지막 맞춤)이다.
 // - 맞춤 방법 저장: '구글에도 적기'를 꺼짐 → 켜짐으로 바꿀 때는 저장 전에 남은 보낼 것을 비운다(아직 꺼짐이라 pushWaiting이 구글을 부르지 않고 버린다).
@@ -143,7 +143,7 @@ function Ready({
 }) {
   const { view, state, profile, settings, hospitalId } = data
   const gcalDeps = useMemo(() => makeGcalDeps({ client, hospitalId, call: gcalCall }), [client, hospitalId])
-  const kindsDeps = useMemo(() => colorsDeps(client, () => pullThenPush(activeGcalDeps() ?? gcalDeps), () => runReread(gcalDeps)), [client, gcalDeps])
+  const kindsDeps = useMemo(() => colorsDeps(client, () => matchNow(gcalDeps), () => runReread(gcalDeps)), [client, gcalDeps])
 
   /** 비밀 글자 칸이 비면(null) 저장해 둔 것. 저장한 것도 없으면 null */
   const secretOf = useCallback(async (secret: string | null) => (secret !== null ? secret : ((await loadGcalLink(client))?.secret ?? null)), [client])

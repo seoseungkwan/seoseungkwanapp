@@ -53,7 +53,7 @@ function defaultEnv(): LoopEnv {
 }
 
 /** 받고 보내기 한 번. 받지 못하면 보내지 않는다(보낼 것은 남는다) */
-export async function pullThenPush(deps: GcalDeps): Promise<SyncNowResult> {
+async function pullThenPush(deps: GcalDeps): Promise<SyncNowResult> {
   const pulled = await pullOnce(deps)
   if (!pulled.ok) return { ok: false, code: pulled.code }
   const pushed = await pushWaiting(deps)
@@ -100,7 +100,7 @@ export function startGcalLoop(deps: GcalDeps, env: LoopEnv = defaultEnv()): () =
         result = await pullThenPush(deps)
         lastPull = Date.now()
       } else {
-        const pushed = await pushWaiting(deps)
+        const pushed = await pushWaiting(deps, { skipEdits: true }) // 고른 뒤 막 저장된 고친 것은 받기 없이 보내지 않는다
         result = pushed.ok ? { ok: true, changed: 0, sent: pushed.sent, at: deps.now().toISOString() } : { ok: false, code: pushed.code }
       }
     } catch {
@@ -198,6 +198,11 @@ export function requestPull(): void {
 /** [지금 맞추기]·[다시 시도]: 바로 받고 보내 바뀐 수·시각(또는 번호). 돌고 있지 않으면 { ok: false, code: null } */
 export async function syncNow(): Promise<SyncNowResult> {
   return active ? active.run('pull') : { ok: false, code: null }
+}
+
+/** 지금 받고 보내기(설정에서 색을 바꾼 뒤). 이 탭에서 맞춤이 돌면 그 차례 줄에서, 아니면 받은 deps로 한 번 */
+export async function matchNow(deps: GcalDeps): Promise<SyncNowResult> {
+  return active ? active.run('pull') : pullThenPush(deps)
 }
 
 /** 저장한 예약 하나를 바로 보낸다(고친 것은 먼저 받고 + 상태 다시 읽기). 맞춤이 돌고 있지 않으면 보내지 않는다 */
