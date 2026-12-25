@@ -140,6 +140,15 @@ describe('REQ-21402 비트와 맞는 숫자만', () => {
     expect(figuresOf(monthIn(SMALL, '2026-11'), LESS)).toMatchObject({ people: 8, count: null, each: null, again: 0 })
   })
 
+  it('AC-21402.3 묶음에 든 처방 하나라도 건수를 믿을 수 없으면(코드가 특이해 도우미가 합친 처방) 묶음 건수도 모름이다', () => {
+    const line: Line = [35, 10, [28, 4, 2, 1]]
+    const nov = (counts: Record<string, number>, rx = NOV.rx) => figuresOf(book({ '2026-11': { ...NOV, rx, groups: { tboth: line }, counts } }).months[0]!, BOTH)
+    expect(nov({ DOSU: 60, JUSA: 30 })).toMatchObject({ people: 35, count: 90 })
+    // 주사를 받은 분이 30분인데 주사 건수가 없다 → 60건은 적게 센 숫자다
+    expect(nov({ DOSU: 60, _REST: 30 })).toMatchObject({ people: 35, count: null, each: null })
+    expect(nov({ DOSU: 60, JUSA: 30 }, { DOSU: NOV.rx.DOSU! })).toMatchObject({ people: 35, count: null })
+  })
+
   it('AC-21402.3 비율은 온 환자 · 신환 · 받은 분으로 나눈다', () => {
     const now = figuresOf(monthIn(SMALL, '2026-11'), DOSU)
     near(now.per100, 10)

@@ -111,11 +111,20 @@ function lineIn(month: TreatedMonth, { codes, group, plain }: TreatedItem): Trea
 /** 받은 날 수로 셀 수 있는 가장 적은 건수(하루에 적어도 1건) */
 const leastOf = ([one, two, three, six]: FollowUp) => one + two * 2 + three * 3 + six * 6
 
-function countIn({ counts }: TreatedMonth, { codes, plain }: TreatedItem, line: TreatedLine | null): number | null {
+/** 그 줄 사람들이 받은 건수로 볼 수 있는가 */
+const fits = (count: number, { people, days }: TreatedLine) => (people === 0 ? count === 0 : count >= leastOf(days))
+
+function countIn({ counts, rx }: TreatedMonth, { codes, plain }: TreatedItem, line: TreatedLine | null): number | null {
   if (!plain || counts === null || line === null) return null
-  const count = [...new Set(codes.map(upper))].reduce((sum, code) => sum + (counts.get(code) ?? 0), 0)
-  if (line.people === 0) return count === 0 ? 0 : null
-  return count < leastOf(line.days) ? null : count
+  let sum = 0
+  for (const code of new Set(codes.map(upper))) {
+    const count = counts.get(code) ?? 0
+    // 도우미가 코드 모양이 특이한 처방을 하나로 합치면 그 처방 건수가 빠져 있다 → 묶음 건수도 적게 센 숫자가 된다
+    const mine = rx.get(code)
+    if (mine !== null && !fits(count, mine ?? ZERO)) return null
+    sum += count
+  }
+  return fits(sum, line) ? sum : null
 }
 
 export type Figures = {
