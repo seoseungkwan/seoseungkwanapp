@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "uis-helper-status",
-  "approved_at": "2026-12-25T06:02:26Z",
+  "approved_at": "2026-12-25T06:06:47Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "eca74318d046603a7102bc7677a705bb3517ddd0320705572fed81b782163943",
+  "spec_sha256": "ac9ab8c640edaf673c7ff7490f72ad5eaa50453fbb2e18479e691f4b6398e9f0",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

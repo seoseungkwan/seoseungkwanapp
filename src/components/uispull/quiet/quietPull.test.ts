@@ -24,12 +24,13 @@ vi.mock('@/lib/supabase/browser', () => ({
   },
 }))
 vi.mock('../publish', () => ({ publishUis: vi.fn() }))
-const pull = vi.hoisted(() => ({ asks: [] as unknown[], end: null as unknown, close: null as unknown }))
+const pull = vi.hoisted(() => ({ asks: [] as unknown[], after: [] as string[], end: null as unknown, close: null as unknown }))
 vi.mock('@/workers/uisPullClient', () => ({
   createUisPullClient: ({ onMessage }: { onMessage: (message: UisPullMessage) => void }) => ({
     worker: () => ({ postMessage: () => undefined }),
     start: (ask: UisPullAsk) => {
       pull.asks.push(ask)
+      pull.after = server.sent.map(({ name }) => name)
       if (pull.end !== null) queueMicrotask(() => onMessage({ type: 'end', result: pull.end as UisPullEnd }))
     },
     stop: () => undefined,
@@ -111,6 +112,7 @@ describe('조용한 쪽', () => {
     pull.end = null
     const running = runQuietPull()
     await vi.waitFor(() => expect(pull.asks).toHaveLength(1))
+    expect(pull.after).toEqual(['uis_key_settings', 'uis_key_helper_seen'])
     expect(noted()).toEqual([{ p_key: KEY, p_version: '1.1.0' }])
     // 불러오기가 도중에 끊겨도 판은 이미 적혔고, 다시 적지 않는다
     helper.last().drop()
