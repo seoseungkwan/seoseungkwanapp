@@ -660,10 +660,10 @@ export type PrecheckFromScreen =
   | { type: 'memoAutoTune'; ask: number; load: number; phrases: Phrases | null; state: MemoAutoState | null; on: boolean; today: string }
   /**
    * 컴퓨터끼리 맞추기(specs/claim-share design.md 5절). shareKey = 병원 열쇠 얻기: head는 서버에 있는 자리(없으면 null), id · month는 앞 답이 물은(need) 달의 claim.memos 묶음.
-   * sharePull = 서버의 잠긴 줄과 합치기(all이면 기간의 모든 줄, 아니면 새로 바뀐 줄만). sharePushed = 올라간 줄의 IV(답 없음)
+   * sharePull = 서버의 잠긴 줄과 합치기(all이면 기간의 모든 줄, 아니면 새로 바뀐 줄만. hold = 지금 고치고 있는 진료: 그 줄은 받지 않는다). sharePushed = 올라간 줄의 IV(답 없음)
    */
   | { type: 'shareKey'; ask: number; head: ShareHead | null; target: string; id: string | null; month: string | null }
-  | { type: 'sharePull'; ask: number; load: number; range: DateRange; rows: ShareRow[]; all: boolean }
+  | { type: 'sharePull'; ask: number; load: number; range: DateRange; rows: ShareRow[]; all: boolean; hold?: string }
   | { type: 'sharePushed'; ivs: string[] }
 
 /** Worker → 통로 포트: 도우미에 보낼 글자(design.md 6-1). 화면을 지나지 않는다. 결과는 포트로 {type: 'sent', ticket, ok, …} */
@@ -723,8 +723,8 @@ export type PrecheckToScreen =
   | { type: 'memoAutoTune'; ask: number; load: number; ok: true; result: TuneResult }
   | { type: 'memoAutoTune'; ask: number; load: number; ok: false }
   // 컴퓨터끼리 맞추기(specs/claim-share design.md 5절): 잠긴 줄 · 번호 · 수만 나간다. need = 이 달의 claim.memos를 달라, start = 서버에 새로 만들 자리, add = 고쳐 둘 자리.
-  // why: few = 열쇠를 만들 만큼 지난 메모가 없음, key = 맞는 자리가 없음, bad = 받은 것이 틀림. changed = 받아 바뀐 진료 수, push · sharePush = 올릴 줄
+  // why: few = 열쇠를 만들 만큼 지난 메모가 없음, key = 맞는 자리가 없음, bad = 받은 것이 틀림. changed = 받아 바뀐 진료 수, held = hold 진료의 줄을 미뤘다(다음에 다시 줄 것), push · sharePush = 올릴 줄
   | { type: 'shareKey'; ask: number; ok: boolean; kid?: string; need?: string; start?: ShareHead; add?: ShareHead; why?: 'few' | 'key' | 'bad' }
-  | { type: 'sharePull'; ask: number; ok: true; changed: number; push: ShareRow[] }
+  | { type: 'sharePull'; ask: number; ok: true; changed: number; push: ShareRow[]; held?: true }
   | { type: 'sharePull'; ask: number; ok: false }
   | { type: 'sharePush'; rows: ShareRow[] }

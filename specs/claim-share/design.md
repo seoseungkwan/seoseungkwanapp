@@ -34,15 +34,15 @@
 
 ## 5. 메시지 (화면 ↔ Worker)
 - `shareKey { ask, head | null, target: 자리 달, id, month }` → 화면이 할 다음 일 하나: `need`(이 달 `claim.memos`를 달라 → 묶음 번호를 `id` · `month`로 다시 물음) · `start`(이 머리를 서버에 새로 만들어 달라 → 서버에 남은 머리로 다시 물음) · `{ ok: true, kid, add?: 자리를 더한 머리 }` · `why: 'few' | 'key' | 'bad'`
-- `sharePull { ask, load, range, rows, all }` → `{ ok, changed: 받아 바뀐 진료 수, push: 올릴 줄 }`. `all`이면 기간의 모든 줄(서버에 없는 이 PC 것도 올림), 아니면 새로 바뀐 줄만
+- `sharePull { ask, load, range, rows, all, hold }` → `{ ok, changed: 받아 바뀐 진료 수, push: 올릴 줄, held? }`. `hold`는 지금 글 칸에서 고치고 있는 진료: 받지 않고 `held`로 알려 다음에 같은 줄을 다시 읽는다(AC-20604.4). `all`이면 기간의 모든 줄(서버에 없는 이 PC 것도 올림), 아니면 새로 바뀐 줄만
 - Worker가 스스로: `sharePush { rows }` — 고친 글 · 완료가 도우미에 저장된 뒤 1초 모아. `sharePushed { ivs }`(화면 → Worker) — 올라간 줄의 맞춘 표시(잠글 때마다 IV가 달라 그새 또 바뀐 것과 섞이지 않음)
 - 받은 것은 그 진료 칸을 통째로 바꾸고 `loadPart store`와 같은 셈(`takeCells`)으로 다시 읽어 도우미에 저장한 뒤 `postDayCounts`. 잠그기 · 풀기는 먼저 끝내고 합치기부터 적용까지는 기다림이 없다
 - 이미 점검한 화면에서 새로 완료가 된 사람은 비트에 든 글을 모르는 것이라, 여기서 고쳐 완료를 풀면 비트 메모를 다시 읽을 때까지 '조회 못함'이다
 
 ## 6. 화면
 - `src/lib/storage/claimShare.ts`: 두 표 읽기 · 올리기 · `claim_share_start`. 몸통은 정해 둔 칸만 새로 만든다. 실패는 번호 없이 거짓으로 돌리고 원래 글을 싣지 않는다
-- `src/components/claim/share/lane.ts`: 순서(머리 읽기 → 자리 달 `claim.memos` → `shareKey` → 줄 읽기 → `sharePull` → 올리기). 통로마다 하나, 한 번에 하나만 돈다. 열쇠는 탭마다 한 번
-- `runClaimLoad`: 저장한 작업을 받은 뒤 점검 앞에서 한 번(3초 한도, 넘으면 점검을 먼저 하고 뒤에서 마저). `rereadStore`: 뒤에 한 번. [비트에 입력]은 늘 연결이 꺼져 있어도 맞추기가 켜져 있으면 `inputPlan` → 다시 읽기 → 맞추기 → `planned`
+- `src/components/claim/share/lane.ts`: 순서(머리 읽기 → 자리 달 `claim.memos` → `shareKey` → 줄 읽기 → `sharePull` → 올리기). 통로마다 하나, 한 번에 하나만 돈다. 열쇠는 탭마다 한 번. 새 머리(열쇠)를 만들기 앞에만 이 PC 비트가 로그인한 병원 것인지 본다(`mine`)
+- `ClaimScreen`의 불러오기: `runClaimLoad`가 저장한 작업을 받은 뒤 점검 앞에서 한 번(3초 한도, 넘으면 점검을 먼저 하고 뒤에서 마저). 폰이 부른 다시 읽기(`reloadStore`) 뒤에도 한 번. [비트에 입력]은 늘 연결이 꺼져 있어도 맞추기가 켜져 있으면 `inputPlan` → (늘 연결이면 도우미 파일 다시 읽기) → 맞추기 → `planned`
 - 청구 탭이 보이는 동안 20초마다 `updated_at`이 마지막보다 새 줄만(5초 겹쳐) 읽는다. 입력 · 불러오기 중에는 쉰다. 이어 주는 쪽(phone-host)은 20초 읽기를 하지 않는다
 - 안내 글은 MemoPanel의 지금 안내 줄 자리
 

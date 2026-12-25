@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { useDemo } from '@/components/demo/useDemo'
@@ -16,6 +16,7 @@ import { isBlankTyped, sameTyped } from '@/lib/precheck/memoCompare'
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
+import type { ClaimShare, ShareSnapshot } from '../share/lane'
 import { rereadStore, runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer, type NotePreviewAnswer } from '../claimLoad'
 import { BitMemoCard } from '../rows/BitMemoCard'
 import { ExtraBoxes, hasExtra } from '../rows/ExtraBoxes'
@@ -69,6 +70,10 @@ const LEAVE_NOTE = '다른 탭으로 옮겨도 입력은 PC에서 계속돼요. 
 const BAND = 'flex flex-col gap-1 rounded-control bg-warning-soft px-4 py-3'
 /** 늘 연결의 이어 주는 쪽이 받은 폰 글이 화면과 달라 넣지 않았다(specs/phone-always AC-19705.4) */
 const PHONE_EDITED = '폰에서 고친 글이 있어 새로 불러왔어요. 확인하고 다시 눌러 주세요.'
+// 컴퓨터끼리 맞추기(specs/claim-share AC-20604.5 · AC-20605.1): 폰인지 다른 컴퓨터인지는 가르지 않는다
+const EDITED_ELSEWHERE = '다른 곳에서 고친 글이 있어 새로 불러왔어요. 확인하고 다시 눌러 주세요.'
+const NOT_SHARED = '다른 컴퓨터와 맞추지 못했어요. 이 컴퓨터에 저장된 것만 보여요.'
+const NO_SHARE: ShareSnapshot = { failed: false, version: 0 }
 /** 저절로 학습 띠(notes '저절로 학습'): 파란 띠 · '이번만'은 회색 · 개인정보 줄은 노란 덧붙임 */
 const LEARN_BLUE = 'flex flex-wrap items-center gap-2 rounded-control bg-accent-soft px-3 py-1.5 text-small text-ink'
 /** 학습 창 [저장] 뒤 알림(시안 ?s=errors의 band ok): 초록 성공 */
@@ -97,6 +102,9 @@ const EMPTY: Record<Show, string> = { all: '이 조건에 맞는 진료가 없�
  */
 const SPLIT = 'grid min-w-0 overflow-clip rounded-control border border-line bg-surface lg:h-[max(30rem,calc(100dvh-8.5rem))] lg:grid-cols-[272px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]'
 
+const noShare = () => () => {}
+const noSnapshot = () => NO_SHARE
+
 export type MemoPanelProps = {
   channel: ClaimChannel
   stream: ClaimStream
@@ -114,6 +122,8 @@ export type MemoPanelProps = {
   checkFresh(): Promise<boolean>
   /** 늘 연결이 켜져 있다(specs/phone-always AC-19705.4): [비트에 입력] 직전에 저장된 작업을 다시 읽어, 화면에서 보던 글과 달라졌으면 넣지 않는다 */
   phoneAlways?: boolean
+  /** 컴퓨터끼리 맞추기(specs/claim-share). 없으면(체험판 · 관리자 보기) 이 PC 것만 쓴다 */
+  share?: ClaimShare | null
   onLoadRange(range: DateRange): void
   onReload(): void
   onStage?(stage: InputStage): void
@@ -437,7 +447,7 @@ export function MemoPanel(props: MemoPanelProps) {
 }
 
 function Panel(props: MemoPanelProps) {
-  const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, phoneAlways = false, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
+  const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, phoneAlways = false, share = null, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
   const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false, onHeadline, noteCodes, hiddenRules = NO_RULES } = props
   /** 체험판(specs/demo AC-14005.2): [비트에 입력]은 보이지만 눌리지 않는다. 진짜 화면에서는 늘 거짓이다 */
   const demo = useDemo()
@@ -670,6 +680,16 @@ function Panel(props: MemoPanelProps) {
   })
   if (flushRef) flushRef.current = drafts.flushAll
   const { resetSettled } = drafts
+  // 다른 컴퓨터에서 온 것이 있으면(version) 목록을 새로 그리고, 이미 보낸 글이 칸에 남아 새 글을 가리지 않게 놓는다(AC-20604.4). 글 칸에 손이 있는 사람은 받지 않는다
+  const shared = useSyncExternalStore(share?.subscribe ?? noShare, share?.snapshot ?? noSnapshot, noSnapshot)
+  const seenShare = useRef(shared.version)
+  useEffect(() => {
+    if (seenShare.current === shared.version) return
+    seenShare.current = shared.version
+    resetSettled()
+    void refreshRef.current()
+  }, [shared.version, resetSettled])
+  useEffect(() => share?.hold(() => (document.activeElement instanceof HTMLTextAreaElement ? shownRef.current : null)), [share])
   // 새 점검 뒤에는 Worker의 글을 보인다: 이미 보낸 글을 칸이 쥐고 있으면 새 자동 메모 대신 들어가지 않을 옛 글이 보인다(AC-014.11)
   useEffect(() => resetSettled(), [check, resetSettled])
 
@@ -728,11 +748,13 @@ function Panel(props: MemoPanelProps) {
       drafts.flushAll()
       const fresh = await checkFresh()
       let failed: string | null = null
-      if (phoneAlways && fresh && mounted.current) {
-        // 폰은 이어 주는 쪽의 Worker로 고친다: 화면에서 보던 것을 Worker가 적어 두게 하고 도우미 파일을 다시 읽는다. 달라졌으면 startInput이 E-PHONE-CHANGED다
+      const planned = phoneAlways || share !== null
+      if (planned && fresh && mounted.current) {
+        // 폰은 이어 주는 쪽의 Worker로, 다른 컴퓨터는 제 Worker로 고친다: 화면에서 보던 것을 Worker가 적어 두게 하고 도우미 파일(폰)과 서버(다른 컴퓨터)를 다시 본다. 달라졌으면 startInput이 E-PHONE-CHANGED다
         tellCodesRef.current()
         channel.tell({ type: 'inputPlan', what, selection: selectionRef.current })
-        failed = await rereadStore(channel, stream, visible)
+        if (phoneAlways) failed = await rereadStore(channel, stream, visible)
+        if (failed === null) await share?.sync(visible)
       }
       starting.current = false
       if (mounted.current && (!fresh || failed !== null)) setPreparing(false)
@@ -746,7 +768,7 @@ function Panel(props: MemoPanelProps) {
       tellCodesRef.current()
       const run = channel.nextAsk()
       channel.setInputBusy(true) // 보내는 순간부터다: 그 사이 떠나도 맡긴 결과를 버려야 한다(AC-013.6)
-      const { started, finished } = channel.startInput(run, what, selectionRef.current, phoneAlways ? { planned: true } : undefined)
+      const { started, finished } = channel.startInput(run, what, selectionRef.current, planned ? { planned: true } : undefined)
       const begin = await started
       if (!begin.ok) channel.setInputBusy(false)
       if (!mounted.current) return
@@ -786,7 +808,7 @@ function Panel(props: MemoPanelProps) {
       keepMemo(end.result)
       setStage('result')
     },
-    [channel, checkFresh, demo, drafts, keepMemo, phoneAlways, resetSettled, stream, visible],
+    [channel, checkFresh, demo, drafts, keepMemo, phoneAlways, resetSettled, share, stream, visible],
   )
 
   // ── 두 칸 보기: 목록 묶음과 고른 사람(AC-3101.5·AC-3101.6·AC-3101.8). 묶음·차례는 Worker가 정했고 memoSplit이 펼친다
@@ -1156,7 +1178,12 @@ function Panel(props: MemoPanelProps) {
       )}
       {phoneEdited && (
         <div role="status" className={BAND}>
-          <span className="text-small text-ink">{PHONE_EDITED}</span>
+          <span className="text-small text-ink">{share ? EDITED_ELSEWHERE : PHONE_EDITED}</span>
+        </div>
+      )}
+      {shared.failed && (
+        <div role="status" className={BAND}>
+          <span className="text-small text-ink">{NOT_SHARED}</span>
         </div>
       )}
       {notice && (

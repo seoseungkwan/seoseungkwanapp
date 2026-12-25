@@ -32,8 +32,8 @@
 - Step: Phase 2
 - REQ: REQ-20604, REQ-20605
 - AC: AC-20604.4, AC-20604.5, AC-20604.6, AC-20605.1, AC-20605.2, AC-20605.3
-- Files: src/components/claim/share/*.ts, src/components/claim/share/*.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel*.test.tsx, src/components/claim/phone/**, src/components/claim/setup/ClaimEntry.tsx, src/lib/errors.ts, src/lib/errors.test.ts
-- Tests: src/components/claim/share/lane.test.ts, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/claimLoad.test.ts
+- Files: src/components/claim/share/*.ts, src/components/claim/share/*.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel*.test.tsx, src/components/claim/phone/**, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/lib/errors.ts, src/lib/errors.test.ts
+- Tests: src/components/claim/share/lane.test.ts, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/claimLoad.test.ts, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/phone/host/PhoneHost.test.tsx
 - TDD: required
 
 ## TASK-5: 결정 기록 · 울타리

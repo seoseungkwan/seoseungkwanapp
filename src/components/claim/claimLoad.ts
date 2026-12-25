@@ -1,4 +1,5 @@
 import { BridgeError } from '@/lib/bridge/protocol'
+import type { ShareRow } from '@/types/claimShare'
 import type { ChromeRuntimeLike, DayCount as BitDay, PatientCommand, ArgsOf, StreamResult } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
@@ -18,8 +19,8 @@ export type ClaimWorker = {
 
 type CheckAnswer = Extract<PrecheckToScreen, { type: 'check' }>
 type ExcelAnswer = Extract<PrecheckToScreen, { type: 'excel' }>
-type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' | 'phoneOpen' | 'phoneSeal' }>
-type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' | 'phoneOpen' | 'phoneSeal' } | { type: 'loadPart' }>
+type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' | 'phoneOpen' | 'phoneSeal' | 'shareKey' | 'sharePull' }>
+type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'notePreview' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' | 'phoneOpen' | 'phoneSeal' | 'shareKey' | 'sharePull' } | { type: 'loadPart' }>
 /** 폰 입력 묶음 하나(specs/phone-memo design.md 4-3) */
 export type InputPart = Extract<PrecheckToScreen, { type: 'inputPart' }>
 export type MemoSaveAnswer = Extract<PrecheckToScreen, { type: 'memoSave' }>
@@ -30,14 +31,14 @@ export type NotePreviewAnswer = Extract<PrecheckToScreen, { type: 'notePreview' 
 function askedKey(m: Asked): string {
   if (m.type === 'loadPart') return 'run' in m ? `${m.part}:${m.load}:${m.run}` : `${m.part}:${m.load}`
   if (m.type === 'month') return `month:${m.load}`
-  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune' || m.type === 'phoneOpen' || m.type === 'phoneSeal') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune' || m.type === 'phoneOpen' || m.type === 'phoneSeal' || m.type === 'shareKey' || m.type === 'sharePull') return `${m.type}:${m.ask}`
   return `${m.type}:${m.check}`
 }
 function answerKey(m: PrecheckToScreen): string | null {
   if (m.type === 'month') return `month:${m.load}`
   if (m.type === 'loadPart') return m.run === undefined ? `${m.part}:${m.load}` : `${m.part}:${m.load}:${m.run}`
   if (m.type === 'check' || m.type === 'excel') return `${m.type}:${m.check}`
-  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune' || m.type === 'phoneOpen' || m.type === 'phoneSeal') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'notePreview' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune' || m.type === 'phoneOpen' || m.type === 'phoneSeal' || m.type === 'shareKey' || m.type === 'sharePull') return `${m.type}:${m.ask}`
   if (m.type === 'inputStart' || m.type === 'inputDone') return `${m.type}:${m.run}`
   return null
 }
@@ -77,12 +78,14 @@ export type ClaimChannel = {
   ask<A extends Answer>(message: Asked): Promise<A>
   /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다. phone(넣기를 시킨 짝 id)이면 그 폰이 승인한 사람만 5명씩 넣는다(specs/phone-memo). reread · planned는 늘 연결(specs/phone-always AC-19705.2 · .4) */
   startInput(run: number, what: InputWhat, selection: InputSelection, options?: { phone?: string; reread?: true; planned?: true }): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
-  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick·storeVisits·inputPlan·phoneRefreshed) */
-  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' | 'storeVisits' | 'inputPlan' | 'phoneRefreshed' }>): void
+  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn·noteCodes·noteEdit·noteRemake·dxPick·storeVisits·inputPlan·phoneRefreshed·sharePushed) */
+  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' | 'noteCodes' | 'noteEdit' | 'noteRemake' | 'dxPick' | 'phoneStop' | 'storeVisits' | 'inputPlan' | 'phoneRefreshed' | 'sharePushed' }>): void
   /** 폰 입력 묶음마다(inputPart)를 듣는다 */
   onPart(fn: (part: InputPart) => void): () => void
   /** 폰 입력의 다음 묶음 앞에 저장된 작업을 다시 읽어 달라는 말(phoneRefresh)을 듣는다. 다 읽으면 tell로 phoneRefreshed를 보낸다 */
   onRefresh(fn: (run: number) => void): () => void
+  /** Worker가 스스로 내놓은 올릴 줄(sharePush, specs/claim-share)을 듣는다 */
+  onShare(fn: (rows: ShareRow[]) => void): () => void
   /** 저장 결과(memoSave)를 듣는다 */
   onSave(fn: (answer: MemoSaveAnswer) => void): () => void
   /** 입력 중인가. 입력하는 동안 떠나면 결과가 오지 않으므로 맡긴 결과를 버린다(AC-013.6) */
@@ -117,6 +120,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
   const saveListeners = new Set<(answer: MemoSaveAnswer) => void>()
   const partListeners = new Set<(part: InputPart) => void>()
   const refreshListeners = new Set<(run: number) => void>()
+  const shareListeners = new Set<(rows: ShareRow[]) => void>()
   /** Worker가 시작하지 못했거나 죽었다. 이 뒤의 물음에는 답이 오지 않는다 */
   let dead = false
   const waiting = new Map<string, (answer: Answer) => void>()
@@ -134,6 +138,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     }
     if (data.type === 'phoneRefresh') {
       for (const fn of [...refreshListeners]) fn(data.run)
+      return
+    }
+    if (data.type === 'sharePush') {
+      for (const fn of [...shareListeners]) fn(data.rows)
       return
     }
     const key = answerKey(data)
@@ -217,6 +225,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     onRefresh(fn) {
       refreshListeners.add(fn)
       return () => void refreshListeners.delete(fn)
+    },
+    onShare(fn) {
+      shareListeners.add(fn)
+      return () => void shareListeners.delete(fn)
     },
     inputBusy: () => busy,
     setInputBusy(next) {

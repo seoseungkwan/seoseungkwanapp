@@ -188,6 +188,11 @@ describe('AC-19702.2 도우미가 연 것이 아니면', () => {
 })
 
 describe('AC-19702.3 로그인', () => {
+  it('AC-20604.6: 폰을 이어 주는 쪽은 폰이 부를 때만 다른 컴퓨터와 맞춘다(저절로 맞추기는 없음)', async () => {
+    await open()
+    expect(mocks.screens.at(-1)).toMatchObject({ share: 'once' })
+  })
+
   it('AC-19702.3: 화면 없이 도는 중이면 로그인이 필요하다고 알리기만 하고 자료를 읽지 않는다', async () => {
     const { container } = await open({ k: 'login' })
     expect(said[0]).toEqual({ login: 'needed', say: EMPTY_SAY })

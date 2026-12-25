@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "claim-share",
-  "approved_at": "2026-12-25T01:14:38Z",
+  "approved_at": "2026-12-25T01:37:21Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "0d6d3c73b059cbfaa0026a3fd6257770f3b32ff9c02a2f8ccbd62815bdb60832",
+  "spec_sha256": "2b883bc1e876a86299a5cf6dcc212ea3c7121c91b4c6e9eaab61e5be130ab928",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -19,6 +19,8 @@
     "src/components/claim/memo/MemoPanel.test.tsx",
     "src/components/claim/memo/MemoPanel.tsx",
     "src/components/claim/phone/**",
+    "src/components/claim/phone/host/PhoneHost.test.tsx",
+    "src/components/claim/setup/ClaimEntry.test.tsx",
     "src/components/claim/setup/ClaimEntry.tsx",
     "src/components/claim/share/*.ts",
     "src/components/claim/share/*.tsx",

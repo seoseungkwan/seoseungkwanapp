@@ -635,6 +635,18 @@ describe('늘 연결과 청구 탭', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
+  it('AC-20604.4 · AC-20605.3: 병원 PC의 청구 화면만 다른 컴퓨터와 맞춘다. 체험판 · 관리자가 다른 의원을 보는 중에는 맞추지 않는다', () => {
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
+    render(<ClaimEntry />)
+    expect(pcScreen().share).toBe('poll')
+    cleanup()
+    render(<DemoContext.Provider value={true}><ClaimEntry /></DemoContext.Provider>)
+    expect(pcScreen().share).toBeUndefined()
+    cleanup()
+    render(<ViewingProvider viewing={{ hospitalId: 'test', name: '가상 의원' }}><ClaimEntry /></ViewingProvider>)
+    expect(pcScreen().share).toBeUndefined()
+  })
+
   it('AC-19701.1: 새 도우미가 꺼져 있다고 답하면 지금처럼 이어 주는 부품과 함께 켤 수 있다고 알린다. 답 전에는 이어 주지 않는다', async () => {
     let answer!: (state: PhoneHostState) => void
     helper('0.34.0', () => new Promise((resolve) => (answer = resolve)))

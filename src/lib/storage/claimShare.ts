@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isYmd } from '@/lib/analytics/dates'
 import { isSealedText, readHead } from '@/lib/precheck/share/keys'
 import type { ShareHead, ShareRow } from '@/types/claimShare'
-import type { DateRange } from '@/types/precheck'
+import type { DateRange } from '@/types/dates'
 
 // 컴퓨터끼리 고친 청구메모 · 완료 표시 맞추기의 서버 읽기 · 쓰기(specs/claim-share design.md 6절, ADR-111). 브라우저 → Supabase, 권한은 RLS가 막는다.
 // 잠긴 글과 알아볼 수 없는 번호만 지난다: 여기서는 풀지 못한다(열쇠는 Worker에만 있다). 보내는 몸통은 정해 둔 칸을 골라 새로 만든다.

@@ -42,6 +42,7 @@ import type { OwnDxStart, RxNames } from './rows/OwnDxForm'
 import { SettingsChangedBanner } from './SettingsChangedBanner'
 import { checkedAtText } from './setup/checkedAt'
 import type { UseBridge } from './useBridge'
+import { useClaimShare } from './share/useClaimShare'
 import { useCountsUpload } from './useCountsUpload'
 import { useMemoAuto } from './useMemoAuto'
 import { useMemoBookUpload } from './useMemoBookUpload'
@@ -256,6 +257,7 @@ export function ClaimScreen({
   settingsTick = 0,
   phone,
   always,
+  share: shareMode,
   onPhone,
   onPhoneButton,
 }: {
@@ -280,6 +282,11 @@ export function ClaimScreen({
   phone?: PhoneParts
   /** 늘 연결(specs/phone-always AC-19704.1): 도우미가 알린 상태와 시키기. 켜져 있으면 phone 없이 이 모습만 그리고, 꺼져 있으면 카드에 [늘 연결 켜기]가 붙는다. 없으면 늘 연결을 쓸 수 없다 */
   always?: Pick<Extract<PhoneAlways, { k: 'known' }>, 'host' | 'code' | 'act'>
+  /**
+   * 같은 병원 컴퓨터끼리 고친 청구메모 · 완료 표시를 맞춘다(specs/claim-share). poll = 보는 동안 20초마다도(청구 탭), once = 불러올 때 · 넣기 앞에만(늘 연결의 이어 주는 쪽).
+   * 없으면(체험판 · 관리자 보기) 맞추지 않는다
+   */
+  share?: 'poll' | 'once'
   /** 이어 주기의 모습이 바뀔 때마다(specs/phone-always design.md 5절). 늘 연결의 이어 주는 쪽만 듣는다 */
   onPhone?(link: PhoneLink): void
   /** 결과 · 메모 칸에서 청구 안 나눔 오른쪽에 둘 작은 단추 "폰". 날짜 칸이거나 카드가 없으면 null */
@@ -403,6 +410,11 @@ export function ClaimScreen({
   /** 불러오는 중·입력 중(폰이 시킨 입력도): 목록을 새로 그리려고 묻지 않는다(AC-013.1). 값은 폰 카드 상태를 안 뒤 아래에서 정한다 */
   const busy = useRef(false)
 
+  // 컴퓨터끼리 맞추기(specs/claim-share REQ-20604). 불러오기 · 입력 · 비트 메모 읽기 중에는 저절로 맞추지 않는다
+  const canShare = useRef<() => DateRange | null>(() => null)
+  const share = useClaimShare({ channel, call, stream, on: shareMode !== undefined, watch: shareMode === 'poll' ? () => canShare.current() : undefined })
+  canShare.current = () => (result && !busy.current && !bitReading && !channel.inputBusy() ? result.visible : null)
+
   // 폰으로 넣기(specs/phone-memo design.md 4-4): 잠긴 글만 이어 준다. 폰이 부른 불러오기는 날짜 칸에 머문다
   // 이어 주기는 첫 그림 때 한 번 만들어지므로 그 뒤 바뀌는 값은 모두 ref로 넘긴다
   const touched = useRef(0)
@@ -453,7 +465,9 @@ export function ClaimScreen({
           },
           refresh: async () => {
             const visible = phoneResult.current?.visible
-            return visible !== undefined && reloadStore(channel, stream, visible)
+            if (visible === undefined || !(await reloadStore(channel, stream, visible))) return false
+            await share?.sync(visible)
+            return true
           },
         })
       : null,
@@ -701,6 +715,11 @@ export function ClaimScreen({
     }
     setStoreStuck(loaded.stuckMonth === true)
     setBrokenMonths(loaded.brokenMonths ?? [])
+    if (share && !loaded.stuckMonth) {
+      const press = channel.lastPress()
+      await share.sync(visible)
+      if (channel.lastPress() !== press) return // 그새 [멈추기] · 다시 불러오기를 눌렀다
+    }
     setRun({ kind: 'loading', step: 'check' })
     await runCheck(loaded.load, visible, await readOwner(call), true)
   }
@@ -1093,6 +1112,7 @@ export function ClaimScreen({
           onStoreStuck={onStoreStuck}
           checkFresh={checkFresh}
           phoneAlways={alwaysOn}
+          share={share}
           onLoadRange={(range) => {
             setPeriod(range)
             void load(range, 'memo')

@@ -27,6 +27,39 @@ const memoAnswer = { fail: null as ErrorCode | null, /** 다음 입력 시작을
 const learnStore = vi.hoisted(() => ({ saveLearned: vi.fn(), revertLearned: vi.fn(), saveLearnEdit: vi.fn(), undoLearnEdit: vi.fn(), noteLearnDone: vi.fn(), dropLearnWaits: vi.fn(), saveDrugChoice: vi.fn(), applyStyleChange: vi.fn(), addLearnKinds: vi.fn() }))
 vi.mock('@/lib/storage/claimSettings', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/claimSettings')>()), ...learnStore }))
 
+/** 컴퓨터끼리 맞추기(specs/claim-share)는 가짜다: 언제 부르는지와 알린 뒤의 화면만 본다. 차례는 share/lane.test.ts가 본다 */
+const lane = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  const made = {
+    log: [] as string[],
+    editing: null as null | (() => string | null),
+    state: { failed: false, version: 0 },
+    sync: null as null | (() => Promise<void>),
+    say(next: { failed: boolean; version: number }) {
+      made.state = next
+      for (const fn of listeners) fn()
+    },
+    share: {
+      sync: (visible: { from: string }) => {
+        made.log.push(`sync ${visible.from}`)
+        return made.sync?.() ?? Promise.resolve()
+      },
+      poll: (visible: { from: string }) => void made.log.push(`poll ${visible.from}`),
+      hold: (fn: () => string | null) => {
+        made.editing = fn
+        return () => void (made.editing = null)
+      },
+      subscribe: (fn: () => void) => {
+        listeners.add(fn)
+        return () => void listeners.delete(fn)
+      },
+      snapshot: () => made.state,
+    },
+  }
+  return made
+})
+vi.mock('../share/lane', () => ({ shareDeps: () => ({}), claimShare: () => lane.share }))
+
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
     auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: 'user-1' } } }, error: null }) },
@@ -150,7 +183,7 @@ function bridge(over: { memos?: () => Promise<{ id: string; count: number }>; st
 const refusedStore = () => bridge({ store: (args) => (args.months ? Promise.reject(new BridgeError('E-BIT-HOSPITAL-MISMATCH')) : Promise.resolve({ id: 'copy', count: 1 })) })
 const memoCalls = (link: ReturnType<typeof bridge>) => link.stream.mock.calls.filter(([cmd]) => cmd === 'claim.memos').length
 
-async function toMemo(view: ScreenView | MemoScreenView = memoView(), link = bridge(), claim: ClaimView = VIEW, extra: { helperVersion?: string; onWorking?(working: boolean): void; reconnect?(): Promise<boolean>; always?: ScreenPhoneHost } = {}) {
+async function toMemo(view: ScreenView | MemoScreenView = memoView(), link = bridge(), claim: ClaimView = VIEW, extra: { share?: 'poll' | 'once'; helperVersion?: string; onWorking?(working: boolean): void; reconnect?(): Promise<boolean>; always?: ScreenPhoneHost } = {}) {
   const worker = fakeWorker(typeof view === 'function' ? view : () => view, claim)
   const channel = claimChannel(worker)
   const made = render(<ClaimScreen channel={channel} call={link.call as never} stream={link.stream as never} onProgress={link.onProgress as never} {...extra} />)
@@ -1472,6 +1505,145 @@ describe('AC-19705.4 늘 연결이 켜진 PC의 [비트에 입력]', () => {
     await screen.findByRole('status', { name: '입력 진행' })
     expect(link.stream).toHaveBeenCalledTimes(reads)
     expect(worker.of('inputPlan')).toHaveLength(0)
+    expect(worker.of('buildInputBatch')[0]).not.toHaveProperty('planned')
+  })
+})
+
+describe('REQ-20604 · REQ-20605 컴퓨터끼리 맞추기', () => {
+  const EDITED = '다른 곳에서 고친 글이 있어 새로 불러왔어요. 확인하고 다시 눌러 주세요.'
+  const APART = '다른 컴퓨터와 맞추지 못했어요. 이 컴퓨터에 저장된 것만 보여요.'
+  beforeEach(() => {
+    lane.log = []
+    lane.sync = null
+    lane.state = { failed: false, version: 0 }
+  })
+
+  it('AC-20604.1: 불러오면 저장한 작업을 받은 뒤, 점검 앞에서 맞춘다', async () => {
+    let at = -1
+    const link = bridge()
+    lane.sync = async () => void (at = link.stream.mock.calls.length)
+    const { worker } = await toMemo(memoView(), link, VIEW, { share: 'poll' })
+    expect(lane.log).toEqual(['sync 2026-10-28'])
+    expect(link.stream.mock.calls[at - 1]).toEqual(['store.load', { settings: true }])
+    expect(worker.of('check')).toHaveLength(1)
+  })
+
+  it('AC-20604.1: 맞추는 사이 [멈추기]를 누르면 점검하지 않는다', async () => {
+    let go = () => {}
+    lane.sync = () => new Promise<void>((resolve) => (go = resolve))
+    const worker = fakeWorker(() => memoView())
+    const link = bridge()
+    render(<ClaimScreen channel={claimChannel(worker)} call={link.call as never} stream={link.stream as never} share="poll" />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await waitFor(() => expect(lane.log).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: '멈추기' }))
+    await act(async () => go())
+    expect(worker.of('check')).toHaveLength(0)
+  })
+
+  it('AC-20604.5: [비트에 입력]은 볼 것을 적어 두고 한 번 더 맞춘 뒤 보낸다. 달라진 것이 없으면 그대로 넣는다', async () => {
+    const { user, worker, link } = await toMemo(memoView(), bridge(), VIEW, { share: 'poll' })
+    const reads = link.stream.mock.calls.length
+    lane.sync = async () => {
+      expect(worker.of('inputPlan')).toHaveLength(1)
+      expect(worker.of('buildInputBatch')).toHaveLength(0)
+    }
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(lane.log).toHaveLength(2)
+    expect(worker.of('buildInputBatch')[0]).toMatchObject({ planned: true })
+    expect(link.stream).toHaveBeenCalledTimes(reads)
+  })
+
+  it('AC-20604.5: 다른 컴퓨터에서 고친 사람이 있으면 아무도 넣지 않고 새 글을 보이며 알린다', async () => {
+    let now = memoView()
+    const { user } = await toMemo(() => now, bridge(), VIEW, { share: 'poll' })
+    lane.sync = async () => {
+      now = memoView({ targets: { ...memoView().targets, batch: [row('a', { text: '다른 컴퓨터에서 고친 메모' }), row('b')] } })
+    }
+    memoAnswer.refuse = ['E-PHONE-CHANGED']
+    await user.click(inputButton())
+    expect(await screen.findByText(EDITED)).toBeTruthy()
+    await waitFor(() => expect(ourMemo()).toBe('다른 컴퓨터에서 고친 메모'))
+    expect(screen.queryByRole('status', { name: '입력 진행' })).toBeNull()
+  })
+
+  it('AC-20604.4: 저절로 맞춰 바뀐 것이 있으면 목록을 새로 그린다. 전에 여기서 고친 글이 새 글을 가리지 않는다', async () => {
+    let now = live(memoView())
+    const { user, worker } = await toMemo((posted) => now(posted), bridge(), VIEW, { share: 'poll' })
+    await openMemo(user)
+    const box = screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' })
+    // 글 칸에 손이 있는 동안에만 그 사람을 미룬다
+    box.focus()
+    expect(lane.editing?.()).toBe('a')
+    fireEvent.change(box, { target: { value: '이 화면에서 고친 메모' } })
+    fireEvent.blur(box)
+    box.blur()
+    expect(lane.editing?.()).toBeNull()
+    await waitFor(() => expect(worker.of('editMemo')).toHaveLength(1))
+    now = () => memoView({ targets: { ...memoView().targets, batch: [row('a', { text: '다른 컴퓨터에서 고친 메모' })] } })
+    await act(async () => lane.say({ failed: false, version: 1 }))
+    await waitFor(() => expect(rowNames()).toEqual(['가상환자a']))
+    expect(ourMemo()).toBe('다른 컴퓨터에서 고친 메모')
+  })
+
+  it('AC-20604.4: 청구 탭이 보이는 동안 20초마다 맞춘다. 숨었거나 비트에 넣는 중이면 쉬고, 탭으로 돌아오면 바로 맞춘다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const seen = vi.spyOn(document, 'visibilityState', 'get')
+    try {
+      const { user, unmount } = await toMemo(memoView(), bridge(), VIEW, { share: 'poll' })
+      lane.log = []
+      await act(async () => vi.advanceTimersByTime(20_000))
+      expect(lane.log).toEqual(['poll 2026-10-28'])
+      seen.mockReturnValue('hidden')
+      await act(async () => vi.advanceTimersByTime(40_000))
+      expect(lane.log).toHaveLength(1)
+      seen.mockReturnValue('visible')
+      fireEvent(document, new Event('visibilitychange'))
+      expect(lane.log).toHaveLength(2)
+      await user.click(inputButton())
+      await screen.findByRole('status', { name: '입력 진행' })
+      lane.log = []
+      await act(async () => vi.advanceTimersByTime(40_000))
+      expect(lane.log).toEqual([])
+      unmount()
+      vi.advanceTimersByTime(40_000)
+      expect(lane.log).toEqual([])
+    } finally {
+      seen.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('AC-20604.6: 늘 연결의 이어 주는 쪽(once)은 불러올 때 맞추고 저절로는 맞추지 않는다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await toMemo(memoView(), bridge(), VIEW, { share: 'once' })
+      await act(async () => vi.advanceTimersByTime(60_000))
+      expect(lane.log).toEqual(['sync 2026-10-28'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('AC-20605.1: 못 맞췄으면 그렇다고 알리고 점검 · 입력은 지금처럼 된다. 다시 되면 안내가 없어진다', async () => {
+    lane.state = { failed: true, version: 0 }
+    const { user } = await toMemo(memoView(), bridge(), VIEW, { share: 'poll' })
+    expect(screen.getByText(APART).closest('[role="status"]')).toBeTruthy()
+    await act(async () => lane.say({ failed: false, version: 0 }))
+    expect(screen.queryByText(APART)).toBeNull()
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+  })
+
+  it('AC-20605.3: 맞추지 않는 화면(체험판 · 관리자 보기)은 지금 그대로다', async () => {
+    lane.state = { failed: true, version: 0 }
+    const { user, worker } = await toMemo()
+    expect(screen.queryByText(APART)).toBeNull()
+    await user.click(inputButton())
+    await screen.findByRole('status', { name: '입력 진행' })
+    expect(lane.log).toEqual([])
     expect(worker.of('buildInputBatch')[0]).not.toHaveProperty('planned')
   })
 })

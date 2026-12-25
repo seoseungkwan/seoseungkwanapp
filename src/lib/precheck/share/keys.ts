@@ -18,7 +18,7 @@ const KID = /^[A-Za-z0-9+/]{22}==$/
 
 type Rec = Record<string, unknown>
 const isRecord = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x)
-export const isSealedText = (x: unknown): x is ShareSealed => isRecord(x) && typeof x.iv === 'string' && typeof x.body === 'string' && x.body !== '' && fromB64(x.iv)?.length === 12 && fromB64(x.body) !== null
+export const isSealedText = <T>(x: T): x is T & ShareSealed => isRecord(x) && typeof x.iv === 'string' && typeof x.body === 'string' && x.body !== '' && fromB64(x.iv)?.length === 12 && fromB64(x.body) !== null
 
 const enc = new TextEncoder()
 export const bufferOf = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer

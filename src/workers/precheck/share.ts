@@ -1,7 +1,9 @@
 import { deriveShare, makeShareKey, openHead, readHead, readSeedRows, slotSeeds, wrapHead, type ShareKey, type ShareSecret } from '@/lib/precheck/share/keys'
 import { mergeShare, openRow, printOf, sealRow, stateOf, statesOf, syncKey, type ShareCells, type ShareState } from '@/lib/precheck/share/state'
 import type { ShareHead, ShareRow } from '@/types/claimShare'
-import type { DateRange, Outcome, PrecheckToScreen } from '@/types/precheck'
+import type { DateRange } from '@/types/dates'
+import type { Outcome } from '@/types/parse'
+import type { PrecheckToScreen } from '@/types/precheck'
 
 // 컴퓨터끼리 고친 청구메모 · 완료 표시 맞추기의 Worker 쪽(specs/claim-share design.md 2~5절, ADR-111) [환자 자료 구역].
 // 병원 열쇠와 푼 글은 이 메모리에만 있다. 화면으로는 잠긴 줄 · 번호 · 수만 나간다. 네트워크는 화면(components/claim/share)이 한다
@@ -33,7 +35,7 @@ export type ShareDeps = {
 }
 
 export type ShareKeyAsk = { ask: number; head: unknown; target: string; id: string | null; month: string | null }
-export type SharePullAsk = { ask: number; load: number; range: DateRange; rows: readonly unknown[]; all: boolean }
+export type SharePullAsk = { ask: number; load: number; range: DateRange; rows: readonly unknown[]; all: boolean; hold: string | null }
 
 export function createShare(deps: ShareDeps) {
   let secret: ShareSecret | null = null
@@ -118,6 +120,7 @@ export function createShare(deps: ShareDeps) {
     const taken: SharedTake[] = []
     const marks: SharedMark[] = []
     const push: { visit: VisitAt; state: ShareState }[] = []
+    let held = false
     for (const visit of deps.visits(m.range)) {
       const file = deps.file(visit.month)
       if (!file) continue // 저장한 작업을 받지 못한 달이다
@@ -126,6 +129,11 @@ export function createShare(deps: ShareDeps) {
       const local = month.get(visit.key) ?? stateOf(EMPTY, visit.key, deps.finished(visit.key))
       const found = remote.get(visit.key)
       const theirs = found?.date === visit.date ? found.state : undefined
+      // 지금 고치고 있는 사람의 글은 바꾸지 않는다(AC-20604.4). 손을 떼면 다시 받은 줄로 합친다
+      if (theirs && visit.key === m.hold) {
+        held = true
+        continue
+      }
       const base = baseOf(visit)
       // 새로 바뀐 줄만 읽었을 때 줄이 없는 것은 그대로라는 뜻이다
       if (!theirs && !m.all && base !== undefined && base === printOf(local)) continue
@@ -135,7 +143,7 @@ export function createShare(deps: ShareDeps) {
       else if (theirs && merged.act === 'mark') marks.push({ visit, print: printOf(theirs) })
     }
     if (taken.length + marks.length > 0) deps.apply(taken, marks)
-    deps.post({ type: 'sharePull', ask: m.ask, ok: true, changed: taken.length, push: await sealAll(by, push) })
+    deps.post({ type: 'sharePull', ask: m.ask, ok: true, changed: taken.length, push: await sealAll(by, push), ...(held ? { held: true as const } : {}) })
   }
 
   /** 도우미에 저장된 바뀜을 올린다(고친 글 · 완료 · 완료 풀림 · 특정내역 · 상병). 맞춘 표시만 저장한 것은 지문이 같아 올리지 않는다 */

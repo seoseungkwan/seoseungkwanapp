@@ -304,7 +304,10 @@ describe('두 컴퓨터에서 같은 목록 (REQ-20604)', () => {
     const counts = (pc: FakePc) => pc.last('dayCounts')?.rows
     for (const pc of [a, b]) await pc.screen({ type: 'check', check: 90, load: pc.load, visible: DAY, settings: settings() })
     expect(counts(b)).toEqual(counts(a))
-    expect(server.seen).not.toMatch(/가짜 글|m41|"C\d/)
+    // 서버로 간 것에는 알아볼 것이 없다: 풀린 글도, 글자만 바꾼 글(base64)도 아니다
+    const plain = server.seen + [...server.items.values()].map(({ body }) => Buffer.from(body, 'base64').toString()).join()
+    expect(plain).not.toMatch(/가짜|◈|"m41"/)
+    expect([...server.items.values()].every(({ item }) => /^[0-9a-f]{64}$/.test(item))).toBe(true)
   })
 
   it('AC-20604.2: A가 고치기만 했으면 B의 우리 메모가 그 글이고 B가 넣으면 그 글이 들어간다', async () => {
@@ -370,6 +373,20 @@ describe('두 컴퓨터에서 같은 목록 (REQ-20604)', () => {
     await b.screen({ type: 'buildInputBatch', run: 77, what: 'selection', selection: SELECT, planned: true })
     expect(b.last('inputStart')).toMatchObject({ run: 77, ok: false, code: 'E-PHONE-CHANGED' })
     expect(b.sent.filter((m) => m.cmd === 'bit.input')).toEqual([])
+  })
+
+  it('AC-20604.4: B가 지금 고치고 있는 사람(hold)은 받지 않고 미뤘다고 답한다. 손을 떼면 받는다', async () => {
+    const { server, a, b } = pair()
+    await a.open()
+    await b.open()
+    await a.edit(P, '◈A에서 고친 가짜 글')
+    const ask = (hold?: string) => b.screen({ type: 'sharePull', ask: 900, load: b.load, range: DAY, rows: [...server.items.values()], all: false, ...(hold ? { hold } : {}) })
+    await ask(P)
+    expect(b.last('sharePull')).toMatchObject({ ok: true, changed: 0, held: true, push: [] })
+    expect((await b.at(P)).text).not.toBe('◈A에서 고친 가짜 글')
+    await ask()
+    expect(b.last('sharePull')).toMatchObject({ ok: true, changed: 1 })
+    expect((await b.at(P)).text).toBe('◈A에서 고친 가짜 글')
   })
 
   it('AC-20604.4: 보고 있는 사이 A가 넣은 사람을 B가 고치면, 비트를 다시 읽을 때까지 조회 못함이다', async () => {

@@ -422,6 +422,7 @@ const isId = (x: unknown): x is string => typeof x === 'string' && x.length >= 1
 const isLoad = (x: unknown): x is number => Number.isSafeInteger(x)
 const isCryptoKey = (x: unknown): x is CryptoKey => typeof CryptoKey !== 'undefined' && x instanceof CryptoKey
 const isSealed = (x: unknown): x is PhoneSealed => isRecord(x) && typeof x.iv === 'string' && typeof x.body === 'string'
+const isMonthText = (x: unknown): x is string => typeof x === 'string' && isMonth(x)
 const isRange = (x: unknown): x is DateRange => isRecord(x) && typeof x.from === 'string' && typeof x.to === 'string' && isYmd(x.from) && isYmd(x.to)
 
 /** 진료 달(YYYY-MM)들, 이른 달부터 */
@@ -2682,10 +2683,10 @@ export function createPrecheckJobs(deps: {
         else deps.post({ type: 'drugHole', visitKey: m.visitKey, ok: false })
       } else if (m.type === 'learnRules') {
         applyLearnRules(m.learned, m.learnWait, m.autoLearn)
-      } else if (m.type === 'shareKey' && isLoad(m.ask) && isMonth(m.target)) {
-        await share.readKey({ ask: m.ask, head: m.head ?? null, target: m.target, id: isId(m.id) ? m.id : null, month: isMonth(m.month) ? m.month : null })
+      } else if (m.type === 'shareKey' && isLoad(m.ask) && isMonthText(m.target)) {
+        await share.readKey({ ask: m.ask, head: m.head ?? null, target: m.target, id: isId(m.id) ? m.id : null, month: isMonthText(m.month) ? m.month : null })
       } else if (m.type === 'sharePull' && isLoad(m.ask) && isLoad(m.load) && isRange(m.range) && Array.isArray(m.rows)) {
-        await share.pull({ ask: m.ask, load: m.load, range: m.range, rows: m.rows, all: m.all === true })
+        await share.pull({ ask: m.ask, load: m.load, range: m.range, rows: m.rows, all: m.all === true, hold: typeof m.hold === 'string' ? m.hold : null })
       } else if (m.type === 'sharePushed' && Array.isArray(m.ivs)) {
         share.pushed(m.ivs)
       }

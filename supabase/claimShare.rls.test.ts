@@ -53,7 +53,6 @@ let db: PGlite
 let current: { who: Who | 'anon' | null; viewing: boolean } = { who: null, viewing: false }
 
 const rows = async (sql: string, params: unknown[] = []) => (await db.query<Row>(sql, params)).rows
-const value = async (sql: string, params: unknown[] = []) => (await rows(sql, params))[0]?.v
 const tryRun = async (sql: string, params: unknown[] = []) => {
   try {
     await db.query(sql, params)

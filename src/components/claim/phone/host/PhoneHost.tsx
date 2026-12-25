@@ -37,5 +37,5 @@ function Host({ door, failed, ports }: { door: KnownDoor; failed: boolean; ports
 
 function Claim({ bridge, channel, version, onLink, heard }: { bridge: UseBridge; channel: ClaimChannel } & HostSeat) {
   const [phone] = useState<PhoneParts>(() => () => ({ ...phoneParts(), always: true, heard }))
-  return <ClaimScreen channel={channel} call={bridge.call} stream={bridge.stream} onProgress={bridge.onProgress} helperVersion={version} phone={phone} onPhone={onLink} />
+  return <ClaimScreen channel={channel} call={bridge.call} stream={bridge.stream} onProgress={bridge.onProgress} helperVersion={version} phone={phone} share="once" onPhone={onLink} />
 }

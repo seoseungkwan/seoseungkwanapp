@@ -352,6 +352,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             settingsTick={settingsTick}
             phone={always.k === 'asking' || alwaysOn ? undefined : relayParts}
             always={always.k === 'known' ? always : undefined}
+            share={readOnly || demo ? undefined : 'poll'}
             onPhoneButton={setPhoneButton}
           />
         ) : (
