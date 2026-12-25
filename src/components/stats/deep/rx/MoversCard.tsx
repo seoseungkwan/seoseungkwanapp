@@ -37,7 +37,7 @@ function Row({ name, count = '', price = '', change, max = 0, strong = false }: 
       <td className={td}>{signedWon(change.byCount)}</td>
       <td className={td}>{signedWon(change.byPrice)}</td>
       <td className={td}>
-        <GapBar value={change.won} max={max} text={signedWon(change.won)} />
+        <GapBar value={change.won} max={max} text={signedWon(change.won)} room="min-w-28" />
       </td>
     </tr>
   )

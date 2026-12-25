@@ -113,6 +113,13 @@ describe('REQ-21204 늘고 준 나이대', () => {
     expect(cells(rowOf('60대', title))[0]).toBe(`${at(mixOf('2026-08'), '60대')}명 → ${at(mixOf('2026-09'), '60대')}명`)
   })
 
+  it('AC-21204.1 막대의 0 자리가 줄마다 같도록 숫자 칸 너비가 정해져 있다', () => {
+    draw()
+    const texts = card(title).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').at(-1)!.querySelector(':scope > span > span:last-child')!)
+    expect(texts.length).toBeGreaterThan(8)
+    for (const one of texts) expect(one.className).toContain('min-w-16')
+  })
+
   it('AC-21204.2 쓸 수 없는 달이면 그 달을 말한다', () => {
     draw({ book: bookOf(SAVED.filter(({ month }) => month !== '2025-11')) })
     expect(card(title).getByText('2025년 11월 숫자가 없어 견주지 않아요')).toBeTruthy()

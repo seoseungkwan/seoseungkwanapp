@@ -70,8 +70,8 @@ export const LOW_TAG = `${TAG} bg-st-h0 font-semibold text-st-ink-2`
 /** 부호를 붙인 사람 수 */
 export const signedPeople = (n: number) => `${n > 0 ? '+' : ''}${formatCount(n)}명`
 
-/** 가운데 0에서 좌우로 뻗는 막대(max가 0이면 없음) + 부호 붙은 글 */
-export function GapBar({ value, max, text }: { value: number; max: number; text: string }) {
+/** 가운데 0에서 좌우로 뻗는 막대(max가 0이면 없음) + 부호 붙은 글. room = 글 칸 너비(글 길이가 달라도 0 자리가 줄마다 같게) */
+export function GapBar({ value, max, text, room }: { value: number; max: number; text: string; room: 'min-w-16' | 'min-w-28' }) {
   const width = `${max === 0 ? 0 : ((Math.abs(value) / max) * 100).toFixed(1)}%`
   return (
     <span className="flex items-center justify-end gap-3">
@@ -81,7 +81,7 @@ export function GapBar({ value, max, text }: { value: number; max: number; text:
           <span className="flex">{value > 0 && <span className="h-2.5 rounded-tag bg-positive" style={{ width }} />}</span>
         </span>
       )}
-      <span className={`font-semibold ${value === 0 ? '' : value > 0 ? 'text-positive' : 'text-negative'}`}>{text}</span>
+      <span className={`${room} font-semibold ${value === 0 ? '' : value > 0 ? 'text-positive' : 'text-negative'}`}>{text}</span>
     </span>
   )
 }
