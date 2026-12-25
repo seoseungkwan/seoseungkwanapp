@@ -28,7 +28,7 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { MixRow, PatientMix, RxSplit, StatsChecks } from '@/types/stats'
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
 import { createStatsWorker } from '@/workers/statsClient'
-import { BOARD_TABS, itemsOf } from './board/registry'
+import { BOARD_TABS, DEEP_TAB, itemsOf } from './board/registry'
 import { startReport } from './board/report/templates'
 import { StatsScreen } from './StatsScreen'
 import { statsRange } from './view'
@@ -192,11 +192,11 @@ afterEach(() => {
 })
 
 describe('AC-10025.2 · AC-8008.1 보는 중 = 같은 탭 틀, 읽기만', () => {
-  it('AC-10025.2·AC-8008.1: 보는 중이면 같은 탭 틀(일곱 탭 + 보고, 카드 수는 registry)이고 불러오기 줄이 없으며 chrome.runtime을 건드리지 않고 Worker를 만들지 않는다', async () => {
+  it('AC-10025.2·AC-8008.1: 보는 중이면 같은 탭 틀(일곱 탭 + 깊이 보기 + 보고, 카드 수는 registry)이고 불러오기 줄이 없으며 chrome.runtime을 건드리지 않고 Worker를 만들지 않는다', async () => {
     const chrome = countedChrome()
     draw(VIEWING)
     await ready()
-    expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `보고 ${startReport({}).items.length}`])
+    expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `${DEEP_TAB.name} ${DEEP_TAB.count}`, `보고 ${startReport({}).items.length}`])
     expect(screen.getByRole('combobox', { name: '보는 기간' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: '불러오기' })).toBeNull()
     expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()

@@ -55,6 +55,9 @@ import { boardWithAppts, readExportSources, reportSources, useBoardSources, with
 import { UisLacksBox } from './board/UisLacksBox'
 import { openDays, setMany, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { yearAgoOf } from './board/yearAgo'
+import { DeepTab } from './deep/DeepTab'
+import { useBitCheck } from './deep/useBitCheck'
+import { useDeepDays } from './deep/useDeepDays'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
@@ -539,11 +542,24 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       refreshBase()
     })
   }, [snapOn, rereadDays, refreshSales, refreshBase])
+  // 깊이 보기 탭(spec stats-deep): 탭을 처음 열 때 25달치 날 줄을 읽고, 새로 저장된 것이 있을 때만(불러오기 · 저절로 올리기 · 맞춰 보기) 다시 읽는다.
+  // 의사랑이면 통계 날 숫자도 함께 읽어야 해서 병원 정보를 읽을 때까지 기다린다
+  const [autoSaves, setAutoSaves] = useState(0)
+  useEffect(() => onSnapshotsSaved(() => setAutoSaves((n) => n + 1)), [])
   // 새로 저장했거나(날 숫자 · 의사랑 합치기) 비트 매출 읽기가 끝나면 비교할 쪽 매출도 앞 숫자를 보인 채 다시 읽는다
   const salesTurn = data.revision + revenueSyncs
   useEffect(() => {
     if (salesTurn > 0) refreshBase()
   }, [salesTurn, refreshBase])
+  const deep = useDeepDays({ on: view === 'deep' && clinic.state !== 'loading', lastDay, revision: salesTurn + autoSaves, uis })
+  // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
+  const bitFixed = useCallback(() => {
+    setRevenueSyncs((n) => n + 1)
+    refreshSales()
+  }, [refreshSales])
+  const bitCheck = useBitCheck({ call: revenueDays, helperVersion, onSaved: bitFixed })
+  // 병원 정보를 못 읽으면 의사랑 의원인지 몰라 맞춰 보지 않는다(AC-20908.1)
+  const canCheck = !loadable || desk ? 'no' : clinic.state === 'ready' ? 'yes' : 'wait'
   // 의사랑 합치기 칸(uis-merge design.md §6-4): 같은 통계 Worker에 넣은 파일을 합쳐 달라고 묻는다(묶음 · 수납일지 묶음 · 고른 처방은 비트 불러오기와 같은 약속).
   // 덮은 날이 있게 합쳐지면 비트 불러오기 뒤와 같은 문(loads · 불러온 시각 · 날)을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황이 같은 길로 묻는다(AC-11109.3 · AC-11116.1).
   // 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다. 합본 바이트는 useUisMerge가 받자마자 saveFile에만 넘긴다(AC-11113.2)
@@ -788,7 +804,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 안내 줄(stats-compare REQ-12604)과 파란 [이 기간 불러오기](AC-12603.4)
   const reach = { settled: baseReady && (loads > 0 ? mainSettled : !snapOn || snap.kind === 'done' || snap.kind === 'fail'), now: has, cmp: baseTotals !== null }
   const cards = useMemo(() => {
-    if (!pair || has || source !== 'away' || view === 'report') return { all: 0, empty: 0 }
+    if (!pair || has || source !== 'away' || view === 'report' || view === 'deep') return { all: 0, empty: 0 }
     const items = boardItems(view, boardData)
     return { all: items.length, empty: items.filter((item) => cardModel(item, boardData, ALL_CARDS).kind === 'empty').length }
   }, [pair, has, source, view, boardData])
@@ -1206,6 +1222,24 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         }}
         docs={docs}
         groupPick={groupPick}
+        deep={
+          <DeepTab
+            state={!uis && deep.state === 'ready' && deep.sales.length === 0 ? wide.state : deep.state}
+            sales={deep.sales}
+            wide={uis ? deep.stats : wide.days}
+            lastDay={lastDay}
+            uis={uis}
+            hospitalName={hospitalName}
+            check={{ view: bitCheck.view, check: (span) => runJob('bit', () => bitCheck.check(span), { keep: true }) }}
+            can={canCheck}
+            busy={job !== null}
+            onRetry={() => {
+              deep.retry()
+              wide.retry()
+            }}
+            onToast={say}
+          />
+        }
         report={
           <DaysContext.Provider value={null}>
             <ReportPane

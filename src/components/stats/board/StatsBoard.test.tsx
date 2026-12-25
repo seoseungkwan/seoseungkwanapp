@@ -37,7 +37,7 @@ const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).fi
 
 type Docs = { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
 type GroupPick = { picks: GroupPicks; onPick: OnGroupPick }
-type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData; groupPick?: GroupPick }
+type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData; groupPick?: GroupPick; deep?: ReactNode }
 function draw(over: Over = {}) {
   const onView = vi.fn()
   const onNotice = vi.fn()
@@ -56,6 +56,7 @@ function draw(over: Over = {}) {
     lead: over.lead ?? {},
     docs: over.docs,
     groupPick: over.groupPick,
+    deep: over.deep,
   })
   const view = render(<StatsBoard {...props(over.view ?? 'summary')} />)
   const rerender = (next: BoardViewId) => view.rerender(<StatsBoard {...props(next)} />)
@@ -92,6 +93,34 @@ describe('AC-10002.1 탭 줄', () => {
     ])
     expect(within(bar).getByRole('tab', { name: '요약 8' }).getAttribute('aria-selected')).toBe('true')
     expect(within(bar).getByRole('tab', { name: '보고 3' }).getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('AC-20901.1: 깊이 보기 칸을 받으면 운영·예약 뒤 · 보고 앞에 깊이 보기 9가 있고 나머지는 그대로다. 누르면 그 탭을 고른다', () => {
+    const { onView } = draw({ items: ['c1', 'c2', 'c18'], deep: <div>깊이 보기 안</div> })
+    const bar = screen.getByRole('tablist', { name: '통계 탭' })
+    expect(within(bar).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '요약 8',
+      '매출 16',
+      '환자 15',
+      '재방문·끊김 14',
+      '진료·처방 9',
+      '원장님 15',
+      '운영·예약 12',
+      '깊이 보기 9',
+      '보고 3',
+    ])
+    fireEvent.click(within(bar).getByRole('tab', { name: '깊이 보기 9' }))
+    expect(onView).toHaveBeenCalledWith('deep')
+  })
+
+  it('AC-20901.3: 깊이 보기 탭은 받은 칸만 그리고, 오른쪽 글은 고른 기간과 상관없다는 말이며 원장님 체크 줄 · 카드가 없다', () => {
+    const { renderCard } = draw({ view: 'deep', deep: <div>깊이 보기 안</div>, docs: { names: ['원장 A', '원장 B'], skip: [], onToggle: vi.fn() } })
+    const bar = screen.getByRole('tablist', { name: '통계 탭' })
+    expect(bar.nextElementSibling!.textContent).toBe('위에서 고른 기간과 상관없이 봐요')
+    expect(screen.getByRole('tabpanel').textContent).toBe('깊이 보기 안')
+    expect(screen.queryAllByRole('checkbox')).toEqual([])
+    expect(document.body.textContent).not.toContain('원장 A')
+    expect(renderCard).not.toHaveBeenCalled()
   })
 
   it('AC-10002.1·AC-17202.1: 화면을 내려도 머리 묶음(117px, 보는 중 띠가 있으면 162px) 바로 아래 붙어 있고(sticky) 오른쪽에 기간 글이 있다', () => {
