@@ -178,7 +178,7 @@ describe('REQ-20903 표 · 권한', () => {
     expect(await tryRun(`update public.contact_share_heads set wraps = jsonb_build_object('a', repeat('x', 12001))`)).toBe('error 23514')
   })
 
-  it('AC-20903.1: 승인된 원장과 데스크는 자기 병원 줄만 읽고 쓰고, 병원 번호 · 고친 때는 정하지 못한다', async () => {
+  it('AC-20903.1 · AC-20901.8: 승인된 원장과 데스크는 자기 병원 줄만 읽고 쓰고, 병원 번호 · 고친 때는 정하지 못한다', async () => {
     await become('owner')
     await start()
     expect(await put()).toBe('ok')
