@@ -1,7 +1,9 @@
 import { isYmd } from '@/lib/analytics/dates'
 import { inTime, type HelperSeen } from '@/lib/autoUpload/helperSeen'
 import { isFillMonths, type UploadRow } from '@/lib/autoUpload/range'
+import { isEmrKind } from '@/lib/clinic/emrText'
 import { supabaseBrowser } from '@/lib/supabase/browser'
+import type { EmrKind } from '@/types/clinicProfile'
 
 // 저절로 올리기 — 관리자 쪽 브라우저 → DB(spec admin-view REQ-8020 AC-8020.3, design.md '저절로 올리기 — 셈 · 글 · 브라우저 함수', ADR-048).
 // 병원별 도우미 판과 마지막 연결 때(listHelperSeen, specs/helper-status AC-18403.1)도 같은 규칙으로 읽는다 — 화면은 이 목록만 못 읽어도 멈추지 않는다.
@@ -57,20 +59,42 @@ export async function listUploadStatus(): Promise<Map<string, UploadRow>> {
 
 const HELPER_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/
 
-/** '도우미' 칸. rpc('admin_helper_seen_list') 한 번 → 한 번이라도 연결된 승인된 병원 id마다 판과 때 */
+const NO_HELPERS = '도우미 현황을 읽지 못했어요'
+
+/** 도우미 현황 한 번 읽기 → 병원 id와 줄. 목록이 아니거나 id가 없거나 겹치면 실패 */
+async function helperRows(name: 'admin_helper_seen_list' | 'admin_clinic_helpers'): Promise<[string, ReadRow][]> {
+  const data = await call(NO_HELPERS, (client) => inTime<Reply>(client.rpc(name)))
+  if (!Array.isArray(data)) throw new AdminSyncError(NO_HELPERS)
+  const rows = (data as unknown[]).map((value): [string, ReadRow] => {
+    const row = isRecord(value) ? value : {}
+    if (typeof row.hospital_id !== 'string' || row.hospital_id === '') throw new AdminSyncError(NO_HELPERS)
+    return [row.hospital_id, row]
+  })
+  if (new Set(rows.map(([id]) => id)).size !== rows.length) throw new AdminSyncError(NO_HELPERS)
+  return rows
+}
+
+function seenOf({ version, seen_at: seenAt }: ReadRow): HelperSeen {
+  if (typeof version !== 'string' || !HELPER_VERSION.test(version)) throw new AdminSyncError(NO_HELPERS)
+  if (typeof seenAt !== 'string' || Number.isNaN(Date.parse(seenAt))) throw new AdminSyncError(NO_HELPERS)
+  return { version, seenAt }
+}
+
+/** '도우미' 칸의 비트 쪽. rpc('admin_helper_seen_list') 한 번 → 한 번이라도 연결된 승인된 병원 id마다 판과 때 */
 export async function listHelperSeen(): Promise<Map<string, HelperSeen>> {
-  const message = '도우미 현황을 읽지 못했어요'
-  const data = await call(message, (client) => inTime<Reply>(client.rpc('admin_helper_seen_list')))
-  if (!Array.isArray(data)) throw new AdminSyncError(message)
-  const map = new Map<string, HelperSeen>()
-  for (const value of data as unknown[]) {
-    const { hospital_id: id, version, seen_at: seenAt } = isRecord(value) ? value : {}
-    if (typeof id !== 'string' || id === '' || map.has(id)) throw new AdminSyncError(message)
-    if (typeof version !== 'string' || !HELPER_VERSION.test(version)) throw new AdminSyncError(message)
-    if (typeof seenAt !== 'string' || Number.isNaN(Date.parse(seenAt))) throw new AdminSyncError(message)
-    map.set(id, { version, seenAt })
+  return new Map((await helperRows('admin_helper_seen_list')).map(([id, row]) => [id, seenOf(row)]))
+}
+
+/** '도우미' 칸의 의사랑 쪽(specs/uis-helper-status). rpc('admin_clinic_helpers') 한 번 → 승인된 병원마다 지금 쓰는 프로그램, 적힌 의사랑 병원의 판과 때 */
+export async function listClinicHelpers(): Promise<{ emrs: Map<string, EmrKind>; uisarang: Map<string, HelperSeen> }> {
+  const emrs = new Map<string, EmrKind>()
+  const uisarang = new Map<string, HelperSeen>()
+  for (const [id, row] of await helperRows('admin_clinic_helpers')) {
+    if (!isEmrKind(row.emr)) throw new AdminSyncError(NO_HELPERS)
+    emrs.set(id, row.emr)
+    if (row.version !== null || row.seen_at !== null) uisarang.set(id, seenOf(row))
   }
-  return map
+  return { emrs, uisarang }
 }
 
 /** 채울 기간 바꾸기. rpc('set_auto_upload_months') 한 번, 허용한 값·병원인지는 함수가 본다(줄여도 저장된 숫자는 지우지 않음) */

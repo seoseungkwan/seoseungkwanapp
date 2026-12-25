@@ -52,14 +52,20 @@ describe('ERP 마감 탭 소스', () => {
     expect(code(rel)).not.toMatch(CONSOLE)
   })
 
-  it('AC-11419.3 AC-19402.4: 서버에 닿는 파일은 useErpSettings.ts와 폰 숫자용 읽기 erpPc.ts 둘이고, 쓰는 것은 코드 설정 저장 함수뿐이다(표 erp_settings)', () => {
+  it('AC-11419.3 AC-19402.4 AC-20502.2: 서버에 닿는 파일은 useErpSettings.ts · 폰 숫자용 읽기 erpPc.ts · 의사랑 도우미 판 적기 UisPhoneHost.tsx 셋이고, ERP 자료를 쓰는 것은 코드 설정 저장 함수뿐이다(표 erp_settings)', () => {
     const HOOK = 'src/components/erp/useErpSettings.ts'
     const reach = SOURCES.filter((rel) => importsOf(rel).some((from) => SERVER.test(from)))
     // 코드 설정 화면(useDraft)과 의사랑 도우미 코드 잇기(useUisCodes)는 저장 실패의 번호를 알아보는 오류 종류만 가져온다
     const ONLY_ERROR = ['src/components/erp/settings/useDraft.ts', 'src/components/erp/uis/useUisCodes.ts']
     // 폰이 숫자를 부를 때 PC 청구 탭이 병원 이름과 코드 설정을, 의사랑 폰을 잇는 쪽이 쓰는 EMR을 읽는다(specs/phone-erp design.md 6절, specs/phone-erp-uis AC-20002.3). 읽는 함수만 가져온다
     const PHONE_READ = 'src/components/erp/phone/erpPc.ts'
-    expect(reach).toEqual([PHONE_READ, ...ONLY_ERROR, HOOK])
+    // 의사랑 폰을 잇는 쪽은 이어진 도우미의 판과 때만 적는다(specs/uis-helper-status AC-20502.2). 적는 함수 하나만 가져오고 숫자는 주지 않는다
+    const NOTE_VERSION = 'src/components/erp/uis/phone/UisPhoneHost.tsx'
+    expect(reach).toEqual([PHONE_READ, ...ONLY_ERROR, NOTE_VERSION, HOOK].sort())
+    expect(importsOf(NOTE_VERSION).filter((from) => SERVER.test(from))).toEqual(['@/lib/storage/helperSeen'])
+    expect(code(NOTE_VERSION).match(/import[^;\n]*helperSeen'/g)).toEqual(["import { keepUisNoted } from '@/lib/storage/helperSeen'"])
+    expect(code(NOTE_VERSION).match(/keepUisNoted\(.*/g)).toEqual(["keepUisNoted(mine, hospitalId, () => now.call('uis.phone.state', {}))"])
+    expect(code(NOTE_VERSION)).not.toMatch(/\.(from|rpc|storage|channel|functions)\b/)
     expect(code(PHONE_READ).match(/import[^;\n]*(?:storage|supabase)\/[^;\n]*/g)).toEqual([
       "import { loadClinicProfile, loadSignup, loadSignupEmr } from '@/lib/storage/clinicProfile'",
       "import { loadErpSettings } from '@/lib/storage/erpSettings'",

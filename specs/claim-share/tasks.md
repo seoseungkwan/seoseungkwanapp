@@ -40,6 +40,6 @@
 - Step: Phase 3
 - REQ: REQ-20607
 - AC: AC-20607.1
-- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md, src/claimShareGuard.test.ts, src/guardrails.test.ts, eslint.config.mjs
+- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md, src/claimShareGuard.test.ts, src/guardrails.test.ts, eslint.config.mjs, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts, src/lib/demo/walk.test.data.ts
 - Tests: src/claimShareGuard.test.ts
 - TDD: required
