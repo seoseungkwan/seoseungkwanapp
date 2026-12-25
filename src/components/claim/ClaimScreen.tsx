@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
@@ -22,8 +22,8 @@ import type { DateRange } from '@/types/dates'
 import type { CheckSettings, ClaimView, PrecheckFromScreen } from '@/types/precheck'
 import type { SamPair } from '@/types/sam'
 import { ClaimError, ExcelError, SetupLink } from './ClaimError'
-import { pressClaimLoad, reloadStore, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
-import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays } from './dateList'
+import { pressClaimLoad, reloadStore, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage, type Look } from './claimLoad'
+import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays, type DateRow } from './dateList'
 import { DateStep, type CloseState, type DatesState, type LoadingStep } from './DateStep'
 import { STEP_LABELS, type ClaimHeadline, type FlowStep } from './flow'
 import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
@@ -31,6 +31,11 @@ import type { MemoHeadline } from './memo/headline'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
 import { useNoteCodes } from './memo/useNoteCodes'
+import { AutoSwitch } from './morning/AutoSwitch'
+import { DoneView, OffView, RunCard } from './morning/parts'
+import { daysText, leftDays, spanText } from './morning/plan'
+import { useMemoCount } from './morning/useMemoCount'
+import { useMorning, type LoadBy, type LoadEnd, type MorningMode } from './morning/useMorning'
 import { OwnDxAdded } from './OwnDxAdded'
 import { OwnDxPanel } from './OwnDxPanel'
 import { AlwaysAsk, HostButton, HostCard } from './phone/pc/HostCard'
@@ -63,6 +68,7 @@ import { useRuleHide } from './useRuleHide'
 // 이 PC의 학습 쪽 저장 뒤(MemoPanel onLearning)에도 다시 점검 대신 같은 길이다. 메모 칸에는 점검에 쓴 병원 문구에 본 학습을 얹은 값을 넘긴다
 // 처방별 필요 상병(specs/claim-own-dx): 병원 짝(SAM점검 sam_check_settings.pairs)을 화면을 열 때 · 점검할 때마다 읽어 설정에 싣는다(pairs). 못 읽으면 마지막으로 읽은 짝으로 점검한다.
 // 날짜 칸 · 결과 칸 위 [처방별 필요 상병]과 경고 줄의 [필요 상병 추가]가 저장하고, 결과가 있으면 [다시 점검]처럼 다시 점검한다
+// 저절로 점검(specs/claim-morning): 언제 · 어느 기간인지는 morning/useMorning이 정하고 여기의 load를 부른다. 그 결과는 look이 있고(고칠 환자만 · 전체), 하는 중 · 못 함 카드는 점검 결과 칸에 선다
 // 날짜별 건수(REQ-019)는 Worker가 끝날 때마다 보내고 useCountsUpload가 올린다. 날짜 목록은 날짜 칸으로 돌아올 때·날짜 칸에서 창 초점이 올 때·건수를 올린 뒤에 다시 묻는다(AC-013.1): 그래야 오후에 온 환자가 보이고 [입력 안 된 날짜 모두]가 끝난 날을 건너뛴다. 불러오는 중·입력 중에는 묻지 않고, 묻지 못하면 보던 목록을 둔다. 고른 기간은 바꾸지 않는다
 
 const NO_TEMPLATES: SettingsBundle['templates'] = [] // 문자 문구는 TASK-25가 잇는다
@@ -167,8 +173,8 @@ const PHONE_DRAW_TRIES = 40
 const inLoaded = (visible: DateRange | undefined, day: string, to = day): visible is DateRange => visible !== undefined && day >= visible.from && to <= visible.to
 /** 마지막 연락 글("n분 전")을 다시 그리는 간격 */
 const PHONE_CLOCK_MS = 30_000
-/** 불러온 기간 글: 하루면 '10/28 (수)', 여러 날이면 '10/28 (수) ~ 10/29 (목)' */
-const periodText = (period: DateRange) => (period.from === period.to ? dayLabel(period.from) : `${dayLabel(period.from)} ~ ${dayLabel(period.to)}`)
+
+const lookIn = (look: Look | null | undefined) => (look ? { look } : {})
 
 function flowStep(page: ClaimPage, stage: InputStage): FlowStep {
   if (page !== 'memo' || stage === 'pick') return page
@@ -186,7 +192,7 @@ const CIRCLE = {
 } as const
 
 /** locked = 폰이 시킨 입력 중(specs/phone-memo): PC 입력 중처럼 단계를 옮기지 못한다 */
-function Flow({ current, hasResult, onPage, locked: phoneLocked = false }: { current: FlowStep; hasResult: boolean; onPage(next: ClaimPage): void; locked?: boolean }) {
+function Flow({ current, hasResult, checked, onPage, locked: phoneLocked = false }: { current: FlowStep; hasResult: boolean; /** 메모 확인으로 갈 결과가 있다(저절로 점검의 하는 중 · 못 함은 점검 결과까지만) */ checked: boolean; onPage(next: ClaimPage): void; locked?: boolean }) {
   const locked = phoneLocked || current === 'input'
   const at = STEP_ORDER.indexOf(current)
   const step = (name: FlowStep, no: number, enabled: boolean) => {
@@ -213,7 +219,7 @@ function Flow({ current, hasResult, onPage, locked: phoneLocked = false }: { cur
     <ol className="flex list-none items-center gap-3.5">
       {step('dates', 1, !locked)}
       {step('result', 2, hasResult && !locked)}
-      {step('memo', 3, hasResult && !locked)}
+      {step('memo', 3, checked && !locked)}
       {step('input', 4, false)}
       {step('inputResult', 5, false)}
     </ol>
@@ -258,6 +264,7 @@ export function ClaimScreen({
   phone,
   always,
   share: shareMode,
+  morning: morningMode,
   onPhone,
   onPhoneButton,
 }: {
@@ -287,6 +294,8 @@ export function ClaimScreen({
    * 없으면(체험판 · 관리자 보기) 맞추지 않는다
    */
   share?: 'poll' | 'once'
+  /** 저절로 점검(specs/claim-morning). tab = 청구 탭, quiet = 앱 틀이 보이지 않게 그린 것(아무것도 그리지 않는다). 없으면(늘 연결 · 체험판 · 관리자 보기) 하지 않는다 */
+  morning?: MorningMode
   /** 이어 주기의 모습이 바뀔 때마다(specs/phone-always design.md 5절). 늘 연결의 이어 주는 쪽만 듣는다 */
   onPhone?(link: PhoneLink): void
   /** 결과 · 메모 칸에서 청구 안 나눔 오른쪽에 둘 작은 단추 "폰". 날짜 칸이거나 카드가 없으면 null */
@@ -295,6 +304,8 @@ export function ClaimScreen({
   const [dates, setDates] = useState<DatesState>({ kind: 'loading' })
   const [period, setPeriod] = useState<DateRange>({ from: '', to: '' })
   const [page, setPage] = useState<ClaimPage>('dates')
+  /** 지금 불러오기를 저절로 점검이 시켰다 */
+  const autoLoad = useRef(false)
   const [memoStage, setMemoStage] = useState<InputStage>('pick')
   const [memoTitle, setMemoTitle] = useState<MemoHeadline>({ kind: 'plain' })
   /** 달 칸 저장이 막혔다(AC-018.17). 달 칸 store.load가 다음에 성공할 때까지 남는다 */
@@ -311,12 +322,17 @@ export function ClaimScreen({
   const afterLoad = useRef<ClaimPage>('result')
   const [run, setRun] = useState<Run>({ kind: 'idle' })
   const [result, setResult] = useState<CheckedClaim | null>(null)
+  const quiet = morningMode?.mode === 'quiet'
+  /** 저절로 한 점검의 결과를 보는 모양. 사람이 불러온 결과면 null */
+  const [look, setLook] = useState<Look | null>(null)
+  const lookNow = useRef(look)
+  lookNow.current = look
   const [settingsStale, setSettingsStale] = useState(false)
   const [rechecking, setRechecking] = useState(false)
   const [excelBusy, setExcelBusy] = useState(false)
   const [excelError, setExcelError] = useState<string | null>(null)
   /** 맡긴 결과가 있어 누구 것인지 보는 중. 그동안 환자 글자를 그리지 않는다 */
-  const [verifying, setVerifying] = useState(() => channel.kept() !== null)
+  const [verifying, setVerifying] = useState(() => !quiet && channel.kept() !== null)
   const onScreen = useRef(true)
   /** 돌아와서 되살린 결과에 쓴 설정. 앱 안에서 돌아오면 창 초점 사건이 없어 그때 한 번 읽어 견준다 */
   const restoredUsed = useRef<CheckSettings | null>(null)
@@ -402,7 +418,7 @@ export function ClaimScreen({
   /** 경고 줄에서 바로 정하기(AC-15204.2): 짝을 읽었을 때만 보인다(처음 값에 지금 규칙을 쓴다) */
   const ownEdit = ownPairs ? { rules: ownRules(ownPairs), onSave: putOwn, onAdd: addOwn, busy: rechecking } : undefined
 
-  const { beforeCheck, afterCheck, bands: autoBands, revert: revertAuto, answer: answerAuto, close: closeAuto } = useMemoAuto(channel, { onChanged: () => recheckNow.current() })
+  const { beforeCheck, afterCheck, resume: resumeAuto, bands: autoBands, revert: revertAuto, answer: answerAuto, close: closeAuto } = useMemoAuto(channel, { onChanged: () => recheckNow.current() })
   /** 날짜 목록을 마지막으로 물은 번호: 먼저 물은 답이 늦게 와도 새 답을 덮지 않게 */
   const datesAsk = useRef(0)
   const datesNow = useRef(dates)
@@ -437,7 +453,7 @@ export function ClaimScreen({
   bitOpens.current = helperVersion !== undefined && compareVersions(helperVersion, BIT_OPEN_HELPER) >= 0
   const phoneResult = useRef(result)
   phoneResult.current = result
-  const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage, keepChoices: boolean) => Promise<void>>(async () => undefined)
+  const loadNow = useRef<(visible: DateRange, nextPage: ClaimPage, keepChoices: boolean, by: LoadBy) => Promise<LoadEnd>>(async () => 'gone')
   const pageNow = useRef(page)
   pageNow.current = page
   const { relay: phoneRelay, view: phoneView, entering: phoneRunning } = usePhoneRelay(
@@ -458,7 +474,7 @@ export function ClaimScreen({
             // 불러온 기간 안이면 그 기간을 다시 읽고 보던 칸으로 돌아온다: PC에서 불러 둔 것을 폰이 하루치로 바꾸지 않는다(AC-19107.1)
             const visible = phoneResult.current?.visible
             const inside = inLoaded(visible, day, to)
-            await loadNow.current(inside ? visible : { from: day, to }, inside ? pageNow.current : 'dates', true)
+            await loadNow.current(inside ? visible : { from: day, to }, inside ? pageNow.current : 'dates', true, 'phone')
             // 결과가 화면에 그려진 뒤에 그날이 들었는지 본다. 이어서 넣을 때 '불러오는 중'이 남아 바쁨으로 보이지도 않는다(AC-19118.5)
             for (let n = 0; n === 0 || (n < PHONE_DRAW_TRIES && busy.current); n++) await new Promise<void>((done) => setTimeout(done, n && 25))
             return inLoaded(phoneResult.current?.visible, day, to)
@@ -517,7 +533,8 @@ export function ClaimScreen({
     if (phoneRelay) onPhone?.({ relay: phoneRelay, view: phoneView, working, loaded })
   }, [onPhone, phoneRelay, phoneView, working, loaded])
 
-  const loadDates = useCallback(async () => {
+  /** 읽은 목록. 못 읽었거나 그새 다시 물었으면 null */
+  const loadDates = useCallback(async (): Promise<DateRow[] | null> => {
     const ask = ++datesAsk.current
     const today = todayInKorea()
     let counts: ClaimDayCount[] = []
@@ -534,18 +551,20 @@ export function ClaimScreen({
     else readFailed = true
     try {
       const { days } = await call('claim.dates', listRange(today, counts, closed))
-      if (ask !== datesAsk.current) return
+      if (ask !== datesAsk.current) return null
       const rows = buildDateList(days, counts, closed)
       setDates({ kind: 'ready', rows, countsFailed: readFailed })
       setPeriod((now) => (now.from || now.to ? now : defaultPeriod(rows, today)))
+      return rows
     } catch (error) {
       if (ask === datesAsk.current) setDates({ kind: 'failed', code: codeOf(error) })
+      return null
     }
   }, [call, readMark, remember])
 
   /** 보이는 날짜 목록을 새로 묻는다(AC-013.1). 고른 기간은 건드리지 않는다. 묻지 못하면 보던 목록을 둔다. 답을 기다리는 사이에 불러오기·입력이 시작됐으면 새로 그리지 않는다 */
-  const refreshDates = useCallback(async () => {
-    if (busy.current || datesNow.current.kind !== 'ready') return
+  const refreshDates = useCallback(async (): Promise<DateRow[] | null> => {
+    if (busy.current || datesNow.current.kind !== 'ready') return null
     const ask = ++datesAsk.current
     const today = todayInKorea()
     const mark = readMark()
@@ -556,12 +575,14 @@ export function ClaimScreen({
       remember(counts, mark)
       if (closedRead.status === 'rejected') throw closedRead.reason // 완료 표시를 못 읽으면 보던 목록을 둔다
       const closed = closedRead.value
-      if (ask !== datesAsk.current || busy.current || !onScreen.current) return // 읽는 사이에 불러오기가 시작됐으면 더 묻지 않는다
+      if (ask !== datesAsk.current || busy.current || !onScreen.current) return null // 읽는 사이에 불러오기가 시작됐으면 더 묻지 않는다
       const { days } = await call('claim.dates', listRange(today, counts, closed))
-      if (ask !== datesAsk.current || busy.current || !onScreen.current) return
-      setDates({ kind: 'ready', rows: buildDateList(days, counts, closed), countsFailed: false })
+      if (ask !== datesAsk.current || busy.current || !onScreen.current) return null
+      const rows = buildDateList(days, counts, closed)
+      setDates({ kind: 'ready', rows, countsFailed: false })
+      return rows
     } catch {
-      // 보던 목록을 그대로 둔다
+      return null // 보던 목록을 그대로 둔다
     }
   }, [call, readMark, remember])
 
@@ -656,30 +677,30 @@ export function ClaimScreen({
    * fresh = 새 불러오기의 첫 점검(memo-auto AC-10711.1): 메모 설정 넣기 · 처음 만들기를 끝낸 뒤에 설정을 읽어(새 병원 문구로 점검) 성공하면 다듬기를 잇는다. [다시 점검]은 부르지 않는다
    */
   const runCheck = useCallback(
-    async (load: number, visible: DateRange, owner: ClaimOwner | null, fresh = false) => {
+    async (load: number, visible: DateRange, owner: ClaimOwner | null, fresh = false): Promise<LoadEnd> => {
       const press = channel.lastPress()
       if (fresh) {
         await beforeCheck(load, () => setRun((now) => (now.kind === 'loading' ? { kind: 'loading', step: 'learn', learn: true } : now)))
         setRun((now) => (now.kind === 'loading' && now.learn ? { kind: 'loading', step: 'check', learn: true } : now))
       }
       const settings = await readSettings()
-      if (!onScreen.current) return // 떠난 뒤에는 새 번호를 받지 않는다. 맡긴 결과와 띠가 그대로라 돌아와 다시 누르면 된다
+      if (!onScreen.current) return 'gone' // 떠난 뒤에는 새 번호를 받지 않는다. 맡긴 결과와 띠가 그대로라 돌아와 다시 누르면 된다
       const checked = await runClaimCheck(channel, load, visible, settings)
       // [자료 불러오기]가 claim.dates 답을 기다리는 동안에는 번호(load)가 그대로라 옛 점검 답이 replaced가 되지 않는다. 쓰면 [멈추기]가 사라지고 옛 결과로 건너뛴다(AC-013.2·AC-013.5).
       // 떠난 뒤에 온 답은 맡긴 결과에 반영한다(cancelPress도 누른 번호를 바꾼다)
-      if (onScreen.current && channel.lastPress() !== press) return
-      if (checked.status === 'replaced') return
+      if (onScreen.current && channel.lastPress() !== press) return 'gone'
+      if (checked.status === 'replaced') return 'gone'
       if (checked.status === 'failed') {
         channel.keep(null)
         if (!onScreen.current) channel.drop()
         setResult(null)
         setSettingsStale(false)
-        setPage('dates')
+        setPage(fresh && autoLoad.current ? 'result' : 'dates') // 저절로 한 점검은 그 자리에 못 한 화면이다
         setRun({ kind: 'failed', code: checked.code, visible })
-        return
+        return 'failed'
       }
       const next: CheckedClaim = { load, check: checked.check, visible, view: checked.view, at: new Date(), used: checked.usedCopy ?? settings, usedCopy: checked.usedCopy !== null, owner }
-      if (owner) channel.keep({ result: next, period: channel.kept()?.period ?? visible, page: channel.kept()?.page === 'memo' ? 'memo' : 'result', stale: false, storeStuck: channel.kept()?.storeStuck })
+      if (owner) channel.keep({ result: next, period: channel.kept()?.period ?? visible, page: channel.kept()?.page === 'memo' ? 'memo' : 'result', stale: false, storeStuck: channel.kept()?.storeStuck, ...lookIn(channel.kept()?.look ?? lookNow.current) })
       setResult(next)
       setSettingsStale(false)
       setExcelError(null)
@@ -689,40 +710,72 @@ export function ClaimScreen({
       const nextPage = afterLoad.current
       afterLoad.current = 'result'
       setPage((now) => (now === 'memo' ? 'memo' : nextPage))
+      return 'done'
     },
     [channel, beforeCheck, afterCheck, readSettings],
   )
 
-  /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다 */
+  /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다. by = 누가 시켰나(specs/claim-morning): 사람이면 지금 결과 화면이고, 저절로면 고칠 환자 화면이다. 폰이 같은 기간을 다시 읽으면 보던 모양 그대로다 */
   loadNow.current = load
-  async function load(visible: DateRange, nextPage: ClaimPage = 'result', keepChoices = false) {
+  async function load(visible: DateRange, nextPage: ClaimPage = 'result', keepChoices = false, by: LoadBy = 'hand'): Promise<LoadEnd> {
     // 폰이 시킨 입력 중에는 불러오지 않는다: Worker의 달을 버리면 넣던 줄이 사라진다(PC 입력 중과 같다)
-    if (phoneRelay?.entering()) return
+    if (phoneRelay?.entering()) return 'gone'
+    const auto = by === 'morning'
+    if (!auto) morning.leave(by)
+    autoLoad.current = auto
+    const same = by === 'phone' && result?.visible.from === visible.from && result.visible.to === visible.to
+    lookNow.current = auto ? 'fix' : same ? look : null
+    setLook(lookNow.current)
     flushDrafts.current?.()
     afterLoad.current = nextPage
     setResult(null)
     setSettingsStale(false)
     setExcelError(null)
     setBrokenMonths([])
-    setPage('dates')
+    setPage(auto ? 'result' : 'dates')
+    if (auto) setPeriod(visible)
     setRun({ kind: 'loading', step: 'month' })
     const loaded = await pressClaimLoad(channel, stream, call, visible, (step) => setRun({ kind: 'loading', step }), { keepEdits: true, keepChoices, hold })
-    if (loaded.status === 'replaced') return
+    if (loaded.status === 'replaced') return 'gone'
     if (loaded.status === 'failed') {
       // 불러오는 중에 도우미가 사라지면 그 자리 멈춤 안내다(AC-9315.1)
       setRun({ kind: 'failed', code: whileWorking(loaded.code), visible })
-      return
+      return 'failed'
     }
     setStoreStuck(loaded.stuckMonth === true)
     setBrokenMonths(loaded.brokenMonths ?? [])
     if (share && !loaded.stuckMonth) {
       const press = channel.lastPress()
       await share.sync(visible)
-      if (channel.lastPress() !== press) return // 그새 [멈추기] · 다시 불러오기를 눌렀다
+      if (channel.lastPress() !== press) return 'gone' // 그새 [멈추기] · 다시 불러오기를 눌렀다
     }
     setRun({ kind: 'loading', step: 'check' })
-    await runCheck(loaded.load, visible, await readOwner(call), true)
+    return runCheck(loaded.load, visible, await readOwner(call), true)
   }
+
+  const showAuto = !quiet && page === 'result' && result === null
+  const morning = useMorning({
+    mode: morningMode,
+    call,
+    dates,
+    resting: run.kind === 'idle',
+    result,
+    ours: look !== null,
+    verifying,
+    offShown: showAuto && run.kind !== 'loading' && dates.kind !== 'loading',
+    hide: ruleHide,
+    busy: () => busy.current || bitReading || channel.inputBusy(),
+    loadDates: async () => {
+      // 앞에서 도우미가 멈췄으면 다시 붙은 뒤에 읽는다
+      if (run.kind === 'failed' && run.code === HELPER_STOPPED && reconnect && !(await reconnect())) return null
+      setRun({ kind: 'idle' })
+      setDates({ kind: 'loading' })
+      return loadDates()
+    },
+    refreshDates,
+    load: (visible) => load(visible, 'result', true, 'morning'),
+    toResult: () => setPage('result'),
+  })
 
   /** 멈춤 안내·메모 칸의 [다시 불러오기](AC-9315.1): 도우미가 멈췄으면 다시 붙은 뒤 불러온다. 붙지 못하면 멈춤 안내를 그대로 둔다(받은 결과도 그대로) */
   async function reload(visible: DateRange) {
@@ -769,6 +822,7 @@ export function ClaimScreen({
 
   // 돌아왔을 때: 같은 사람·같은 의원이 아니면(모를 때도) 맡긴 결과를 보이지 않고 Worker의 달도 버린다. 달은 다시 읽지 않는다
   useEffect(() => {
+    if (quiet) return // 숨은 화면은 맡긴 결과를 건드리지 않는다(할 날이 없으면 그대로 남는다)
     if (!channel.kept()) {
       setVerifying(false)
       return
@@ -790,6 +844,8 @@ export function ClaimScreen({
       setSettingsStale(kept.stale)
       setStoreStuck(kept.storeStuck === true)
       setBrokenMonths(kept.brokenMonths ?? [])
+      setLook(kept.look ?? null)
+      if (kept.look) void resumeAuto(kept.result.load)
       // 떠나기 전의 [다시 점검] 답을 아직 못 받았으면 이 화면에서 다시 물어 마지막 답을 받는다(엑셀은 마지막 번호로만 된다)
       if (channel.lastCheck() !== kept.result.check) {
         channel.nextCheck() // 옛 답을 지금 버린다. 옛 답이 실패여도 달을 버리지 않게
@@ -799,12 +855,12 @@ export function ClaimScreen({
     return () => {
       alive = false
     }
-  }, [channel, call, recheck])
+  }, [channel, call, recheck, quiet, resumeAuto])
 
   // 결과가 있는 동안 기간·단계·띠를 맡겨 둔다(AC-013.6). 누구 것인지 모르는 결과는 남기지 않는다
   useEffect(() => {
-    if (result?.owner) channel.keep({ result, period, page, stale: settingsStale, storeStuck, ...(brokenMonths.length > 0 ? { brokenMonths } : {}) })
-  }, [channel, result, period, page, settingsStale, storeStuck, brokenMonths])
+    if (result?.owner) channel.keep({ result, period, page, stale: settingsStale, storeStuck, ...(brokenMonths.length > 0 ? { brokenMonths } : {}), ...lookIn(look) })
+  }, [channel, result, period, page, settingsStale, storeStuck, brokenMonths, look])
 
   const used = result?.used ?? null
   // 본 학습(claim-memo-tune design.md 5-4): Worker가 지금 쓰는 학습 쪽을 얹은 병원 문구. 점검이 바뀌면(used) 그 점검의 문구로 돌아간다
@@ -882,8 +938,17 @@ export function ClaimScreen({
   const showMemo = page === 'memo' && result !== null
   const view = result?.view
   const hasFindings = (view?.groups.length ?? 0) > 0
-  const onDates = !showResult && !showMemo
-  const current = flowStep(showMemo ? 'memo' : showResult ? 'result' : 'dates', memoStage)
+  /** 저절로 하는 점검의 하는 중 · 못 함 카드가 점검 결과 칸에 서 있다 */
+  const autoShown = showAuto && morning.auto !== null
+  const autoRunning = run.kind === 'loading' || dates.kind === 'loading'
+  const showFix = showResult && look === 'fix'
+  const onDates = !showResult && !showMemo && !autoShown
+  const current = flowStep(showMemo ? 'memo' : showResult || autoShown ? 'result' : 'dates', memoStage)
+  const today = todayInKorea()
+  const morningDays = autoShown ? (morning.auto?.period ? daysText(morning.auto.period, today) : '어제') : showFix ? daysText(result.visible, today) : null
+  const morningState = !autoShown ? 'done' : autoRunning ? 'run' : 'off'
+  const memoCount = useMemoCount(channel, !quiet && showFix ? result : null, () => tellPhoneCodes.current(), noteCodes.codes)
+  const ruleTitles = useMemo(() => new Map(view?.groups.map((group) => [group.ruleId, group.title])), [view])
   // 폰이 시킨 입력 중에는 제목이 넣은 수다(AC-19109.5)
   const phoneRun = phoneView.k === 'on' ? phoneView.run : null
   const phoneDone = phoneRun?.done ?? null
@@ -891,11 +956,12 @@ export function ClaimScreen({
   useEffect(() => {
     if (verifying) return void onHeadline?.(null)
     if (phoneDone !== null && phoneTotal !== null) return void onHeadline?.({ kind: 'phone', done: phoneDone, total: phoneTotal })
+    if (morningDays !== null) return void onHeadline?.({ kind: 'morning', state: morningState, days: morningDays })
     onHeadline?.(current === 'memo' ? memoTitle : { kind: current })
-  }, [onHeadline, verifying, current, memoTitle, phoneDone, phoneTotal])
+  }, [onHeadline, verifying, current, memoTitle, phoneDone, phoneTotal, morningDays, morningState])
   useEffect(() => () => onHeadline?.(null), [onHeadline])
   // 날짜 고르기 단추는 단계 줄의 [날짜 고르기]와 같은 길이다(입력 중에는 단계 줄처럼 막는다)
-  const pickLabel = !verifying && view && !onDates && current !== 'input' ? periodText(view.period) : null
+  const pickLabel = !verifying && view && !onDates && current !== 'input' ? spanText(view.period) : null
   useEffect(() => {
     onDatePick?.(pickLabel === null ? null : { label: pickLabel, open: () => setPage('dates') })
   }, [onDatePick, pickLabel])
@@ -936,6 +1002,7 @@ export function ClaimScreen({
     return () => window.removeEventListener('focus', onFocus)
   }, [onDates, refreshDates])
 
+  if (quiet) return null
   if (verifying)
     return (
       <>
@@ -946,7 +1013,7 @@ export function ClaimScreen({
 
   const ownPanel = <OwnDxPanel pairs={ownPairs} failed={ownFailed} rxNames={view?.rxNames ?? NO_NAMES} rechecks={showResult} onPut={putOwn} onDrop={(code) => saveOwn((pairs) => dropRule(pairs, code))} onRetry={() => void readOwn()} />
 
-  const steps = <Flow current={current} hasResult={result !== null} onPage={setPage} locked={phoneRunning} />
+  const steps = <Flow current={current} hasResult={result !== null || morning.auto !== null} checked={result !== null} onPage={setPage} locked={phoneRunning} />
   const phoneCard = alwaysOn ? (
     <div data-phone-card>
       <HostCard host={always.host} now={phoneClock} code={always.code} onDo={(what, link) => void always.act(what, link)} />
@@ -965,6 +1032,24 @@ export function ClaimScreen({
       </PcPhoneCard>
     </div>
   )
+
+  const autoSwitch = morning.on !== null && <AutoSwitch on={morning.on} onToggle={morning.toggle} />
+  const openMemo = (key: string | null) => {
+    setFocusMemo(key)
+    setPage('memo')
+  }
+  const nextButton = (
+    <button type="button" data-sheen="" className={ds.button.primary} onClick={() => openMemo(null)}>
+      다음: 메모 확인
+    </button>
+  )
+  const stopLoad = () => {
+    // 폰이 부른 다시 읽기를 멈춰도 PC에서 고른 [바꾸지 않기]가 남는다. PC 불러오기는 시작할 때 이미 지웠다(phone-memo AC-19107.1)
+    channel.drop({ keepEdits: true, keepChoices: true })
+    setRun({ kind: 'idle' })
+    if (morning.auto) morning.stop()
+    setPage('dates')
+  }
 
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
@@ -985,7 +1070,7 @@ export function ClaimScreen({
         <p className={`${ds.help} md:text-right`}>날짜별 입력 현황이 서버에 건수로 올라갔어요. 집이나 휴대폰에서 볼 수 있어요.</p>
       )}
 
-      {run.kind === 'failed' && (
+      {run.kind === 'failed' && !autoShown && (
         <div className="flex flex-col items-start gap-2">
           <ClaimError code={run.code} />
           <div className="flex flex-wrap items-center gap-2">
@@ -997,11 +1082,27 @@ export function ClaimScreen({
         </div>
       )}
 
-      {!showResult && !showMemo && (
+      {autoShown &&
+        (autoRunning ? (
+          <RunCard period={morning.auto?.period ?? null} step={run.kind === 'loading' ? run.step : 'month'} onStop={stopLoad} foot={autoSwitch} />
+        ) : (
+          <OffView
+            code={run.kind === 'failed' ? run.code : dates.kind === 'failed' ? dates.code : HELPER_STOPPED}
+            triedAt={checkedAtText(morning.failedAt ?? new Date()).slice(-5)}
+            retries={morning.retries}
+            days={dates.kind === 'ready' ? leftDays(dates.rows, today) : null}
+            onAgain={morning.again}
+            onDates={() => setPage('dates')}
+            foot={autoSwitch}
+          />
+        ))}
+
+      {onDates && (
         <DateStep
           dates={dates}
           period={period}
           onPeriod={(next) => {
+            morning.touchPeriod()
             setPeriod(next)
             setClose((now) => ({ ...now, justSaved: [], failed: false })) // 기간을 바꾸면 알림을 거둔다(AC-2901.4)
           }}
@@ -1014,16 +1115,19 @@ export function ClaimScreen({
             setClose((now) => ({ ...now, justSaved: [], failed: false })) // 불러오기를 시작하면 저장 알림을 거둔다
             void load(period)
           }}
-          onStop={() => {
-            // 폰이 부른 다시 읽기를 멈춰도 PC에서 고른 [바꾸지 않기]가 남는다. PC 불러오기는 시작할 때 이미 지웠다(phone-memo AC-19107.1)
-            channel.drop({ keepEdits: true, keepChoices: true })
-            setRun({ kind: 'idle' })
-          }}
+          onStop={stopLoad}
           onRetryDates={() => {
             setDates({ kind: 'loading' })
             void loadDates()
           }}
-          side={phoneCard || undefined}
+          side={
+            phoneCard || autoSwitch ? (
+              <>
+                {phoneCard}
+                {autoSwitch && <section className={`${ds.panel} px-6 py-5`}>{autoSwitch}</section>}
+              </>
+            ) : undefined
+          }
         />
       )}
       {phoneOpen && !onDates && phoneCard && (
@@ -1033,7 +1137,7 @@ export function ClaimScreen({
           </div>
         </div>
       )}
-      {!showResult && !showMemo && ownPanel}
+      {onDates && ownPanel}
 
       {showResult && view && (
         <>
@@ -1043,56 +1147,71 @@ export function ClaimScreen({
             </p>
           )}
           {excelError && <ExcelError code={excelError} />}
+          {showFix && (
+            <DoneView
+              visits={view.visits}
+              titles={ruleTitles}
+              hidden={ruleHide.hidden}
+              period={result.visible}
+              checkedAt={checkedAtText(result.at).slice(-5)}
+              enabledRules={view.enabledRules}
+              memo={memoCount}
+              next={nextButton}
+              foot={autoSwitch}
+              busy={rechecking}
+              onAll={() => setLook('all')}
+              onAgain={() => morning.redo(result.visible)}
+              onOpenMemo={openMemo}
+            />
+          )}
           {/* 시안 B(ui-mockb AC-17207.3): 요약 줄은 숫자 상자 카드 맨 위, [엑셀 내려받기]는 환자 표 카드 제목 줄 오른쪽, [다음: 메모 확인]은 그 요약 줄 오른쪽 끝 주 단추(specs/dx-input AC-18510.4).
               처방별 필요 상병은 펼치면 적는 칸이 나오는 접힌 카드라 표 카드 바로 위에 따로 둔다 */}
-          <ResultStep
-            summary={
-              <p className="text-small text-ink-2">
-                {dayLabel(view.period.from)} ~ {dayLabel(view.period.to)} · 환자 {view.visits.length}명 · {checkedAtText(result.at).slice(-5)}에 점검함 · 켜진 규칙 {view.enabledRules}개
-              </p>
-            }
-            tools={
-              <button type="button" className={ds.button.compact} disabled={!hasFindings} aria-busy={excelBusy || undefined} onClick={() => void downloadExcel()}>
-                {excelBusy ? '만드는 중…' : '엑셀 내려받기'}
-              </button>
-            }
-            next={
-              <button
-                type="button"
-                data-sheen=""
-                className={ds.button.primary}
-                onClick={() => {
-                  setFocusMemo(null)
-                  setPage('memo')
-                }}
-              >
-                다음: 메모 확인
-              </button>
-            }
-            beforeTable={ownPanel}
-            visits={view.visits}
-            groups={view.groups}
-            hasDx={view.hasDx}
-            hide={ruleHide}
-            onOpenMemo={(key) => {
-              setFocusMemo(key)
-              setPage('memo')
-            }}
-            own={ownEdit}
-            notice={
-              added &&
-              added.load === result.load && (
-                <OwnDxAdded
-                  state={added.check !== result.check ? 'done' : rechecking ? 'busy' : 'stale'}
-                  name={added.name}
-                  dx={added.dx}
-                  gone={added.had - needHits(view, added.codes) - 1}
-                  onUndo={undoOwn}
-                  onClose={() => setAdded(null)}
-                />
-              )
-            }
-          />
+          {!showFix && (
+            <ResultStep
+              summary={
+                <p className="text-small text-ink-2">
+                  {dayLabel(view.period.from)} ~ {dayLabel(view.period.to)} · 환자 {view.visits.length}명 · {checkedAtText(result.at).slice(-5)}에 점검함 · 켜진 규칙 {view.enabledRules}개
+                </p>
+              }
+              tools={
+                <button type="button" className={ds.button.compact} disabled={!hasFindings} aria-busy={excelBusy || undefined} onClick={() => void downloadExcel()}>
+                  {excelBusy ? '만드는 중…' : '엑셀 내려받기'}
+                </button>
+              }
+              next={
+                look === 'all' ? (
+                  <span className="flex items-center gap-2">
+                    <button type="button" className={ds.button.secondary} onClick={() => setLook('fix')}>
+                      고칠 환자만 보기
+                    </button>
+                    {nextButton}
+                  </span>
+                ) : (
+                  nextButton
+                )
+              }
+              beforeTable={ownPanel}
+              visits={view.visits}
+              groups={view.groups}
+              hasDx={view.hasDx}
+              hide={ruleHide}
+              onOpenMemo={openMemo}
+              own={ownEdit}
+              notice={
+                added &&
+                added.load === result.load && (
+                  <OwnDxAdded
+                    state={added.check !== result.check ? 'done' : rechecking ? 'busy' : 'stale'}
+                    name={added.name}
+                    dx={added.dx}
+                    gone={added.had - needHits(view, added.codes) - 1}
+                    onUndo={undoOwn}
+                    onClose={() => setAdded(null)}
+                  />
+                )
+              }
+            />
+          )}
         </>
       )}
 

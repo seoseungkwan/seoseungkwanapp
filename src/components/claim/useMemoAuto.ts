@@ -30,6 +30,8 @@ export type MemoAuto = {
   beforeCheck(load: number, onLearn?: () => void): Promise<void>
   /** 그 불러오기의 첫 점검이 성공한 뒤 한 번. 던지지 않는다 */
   afterCheck(load: number): Promise<void>
+  /** 숨어서 끝낸 점검을 되살릴 때(specs/claim-morning AC-20702.4): 그 띠를 본 사람이 없으므로 서버 기록 · 문구만 읽어 다시 세운다. 던지지 않는다 */
+  resume(load: number): Promise<void>
   /** 메모 확인 단계 띠(AutoBand). 보일 것이 없거나 끈 병원이면 null */
   bands: AutoBandState | null
   revert(id: string): Promise<RevertOutcome>
@@ -210,6 +212,25 @@ export function useMemoAuto(channel: ClaimChannel, options: { onChanged?(): void
     [channel, show],
   )
 
+  const resume = useCallback(
+    async (load: number) => {
+      if (idle.current) return
+      const today = todayInKorea()
+      try {
+        const sb = supabaseBrowser()
+        const state = await readState(sb, today)
+        const { phrases } = await readPhrasesAt(sb)
+        if (channel.lastLoad() !== load || session.current) return
+        const s: Session = { load, today, on: state.on, state, phrases, built: 'none' }
+        session.current = s
+        show(s)
+      } catch {
+        // 못 읽으면 띠 없이 둔다: 다음 불러오기에 다시 만든다
+      }
+    },
+    [channel, show],
+  )
+
   /** 단추가 쓴 새 병원 문구 · 기록을 받아 띠를 고치고 다시 점검한다 */
   const take = useCallback(
     (result: MemoAutoResult) => {
@@ -258,5 +279,5 @@ export function useMemoAuto(channel: ClaimChannel, options: { onChanged?(): void
       .catch(() => undefined)
   }, [])
 
-  return { beforeCheck, afterCheck, bands, revert, answer, close }
+  return { beforeCheck, afterCheck, resume, bands, revert, answer, close }
 }

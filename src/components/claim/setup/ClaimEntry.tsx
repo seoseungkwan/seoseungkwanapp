@@ -17,7 +17,7 @@ import type { BridgeState } from '@/types/bridge'
 import { openClaimChannel, type ClaimChannel } from '../claimLoad'
 import { claimHead, ClaimNav } from '../ClaimNav'
 import { ClaimScreen, type DatePick, type PhoneParts } from '../ClaimScreen'
-import { STEP_LABELS, type ClaimHeadline } from '../flow'
+import { morningTitle, STEP_LABELS, type ClaimHeadline } from '../flow'
 import { MemoFileBar } from '../memoFile/MemoFileBar'
 import { OutsideCounts } from '../OutsideCounts'
 import { PhoneMemo } from '../phone/mobile/PhoneMemo'
@@ -47,6 +47,9 @@ const TO_SETUP: ReadonlySet<BridgeState> = new Set(['no-helper', 'update-helper'
 const whyOf = (state: BridgeState): ClaimWhy =>
   state === 'no-helper' || state === 'update-helper' || state === 'update-extension' || state === 'not-allowed' ? state : 'disconnected'
 
+/** 청구 탭의 저절로 점검(specs/claim-morning) */
+const MORNING = { mode: 'tab' } as const
+
 function titleOf(headline: ClaimHeadline | null) {
   if (!headline) return '청구'
   switch (headline.kind) {
@@ -62,6 +65,8 @@ function titleOf(headline: ClaimHeadline | null) {
       return STEP_LABELS.memo
     case 'phone':
       return <>폰에서 넣는 중 · <Accent>{headline.done} / {headline.total}명</Accent></>
+    case 'morning':
+      return morningTitle(headline)
     default:
       return STEP_LABELS[headline.kind]
   }
@@ -353,6 +358,7 @@ function ClaimBody({ channel }: { channel: ClaimChannel | null }) {
             phone={always.k === 'asking' || alwaysOn ? undefined : relayParts}
             always={always.k === 'known' ? always : undefined}
             share={readOnly || demo ? undefined : 'poll'}
+            morning={readOnly || demo ? undefined : MORNING}
             onPhoneButton={setPhoneButton}
           />
         ) : (

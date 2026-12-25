@@ -219,7 +219,7 @@ const STATE = [
 ] as const
 
 /** 하는 중(AC-20703.1) */
-export function RunCard({ period, step, onStop, foot }: { period: DateRange; step: LoadingStep; onStop(): void; foot?: ReactNode }) {
+export function RunCard({ period, step, onStop, foot }: { /** 아직 날짜를 읽는 중이면 null */ period: DateRange | null; step: LoadingStep; onStop(): void; foot?: ReactNode }) {
   const at = STEPS.findIndex(([, steps]) => steps.includes(step))
   return (
     <>
@@ -228,7 +228,7 @@ export function RunCard({ period, step, onStop, foot }: { period: DateRange; ste
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className={ds.chip.accent}>진행중</span>
-              <span className="text-body font-semibold text-ink">{`${spanText(period)} ${at === STEPS.length - 1 ? '점검하는 중' : '자료를 비트에서 읽는 중'}`}</span>
+              <span className="text-body font-semibold text-ink">{`${period ? spanText(period) : '덜 끝난 날'} ${at === STEPS.length - 1 ? '점검하는 중' : '자료를 비트에서 읽는 중'}`}</span>
             </div>
             <button type="button" className={ds.button.secondarySmall} onClick={onStop}>
               멈추기
@@ -263,7 +263,7 @@ export function RunCard({ period, step, onStop, foot }: { period: DateRange; ste
 }
 
 /** 못 함(AC-20704.1). retries = 연결되면 저절로 다시 한다(하루 다섯 번까지) */
-export function OffView({ code, triedAt, retries, days, onAgain, onDates, foot }: { code: string; triedAt: string; retries: boolean; days: readonly DateRow[]; onAgain(): void; onDates(): void; foot?: ReactNode }) {
+export function OffView({ code, triedAt, retries, days, onAgain, onDates, foot }: { code: string; triedAt: string; retries: boolean; /** 날짜 목록도 못 읽었으면 null */ days: readonly DateRow[] | null; onAgain(): void; onDates(): void; foot?: ReactNode }) {
   return (
     <>
       <div className={card}>
@@ -276,46 +276,53 @@ export function OffView({ code, triedAt, retries, days, onAgain, onDates, foot }
             <Link href="/claim/setup" className={`${ds.button.secondary} no-underline`}>
               비트 PC 연결 확인
             </Link>
+            {!days && (
+              <button type="button" className={ds.button.secondary} onClick={onDates}>
+                날짜 고르기
+              </button>
+            )}
             <span className="ml-1 text-small text-muted">{`${retries ? '연결되면 저절로 다시 점검해요 · ' : ''}${triedAt}에 해 봤어요`}</span>
           </div>
         </div>
         <Foot>{foot}</Foot>
       </div>
-      <section className={`${ds.panel} flex flex-col gap-2`}>
-        <div className={ds.panelHead}>
-          <h2 className={ds.panelTitle}>
-            아직 점검 안 한 날 <span className="text-small font-normal text-muted">{days.length}일</span>
-          </h2>
-          <button type="button" className={ds.button.secondarySmall} onClick={onDates}>
-            날짜 고르기
-          </button>
-        </div>
-        <div className={ds.table.wrap}>
-          <table aria-label="아직 점검 안 한 날" className={ds.table.table}>
-            <thead>
-              <tr>
-                {['날짜', '고칠 환자', '메모 넣을 사람', '상태'].map((name) => (
-                  <th key={name} className={ds.table.th}>
-                    {name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {days.map(({ date }) => (
-                <tr key={date} className={ds.table.row}>
-                  <td className={ds.table.td}>{dayLabel(date)}</td>
-                  <td className={ds.table.tdSub}>점검하면 나와요</td>
-                  <td className={ds.table.tdSub}>점검하면 나와요</td>
-                  <td className={ds.table.td}>
-                    <span className={ds.chip.neutral}>점검 전</span>
-                  </td>
+      {days && (
+        <section className={`${ds.panel} flex flex-col gap-2`}>
+          <div className={ds.panelHead}>
+            <h2 className={ds.panelTitle}>
+              아직 점검 안 한 날 <span className="text-small font-normal text-muted">{days.length}일</span>
+            </h2>
+            <button type="button" className={ds.button.secondarySmall} onClick={onDates}>
+              날짜 고르기
+            </button>
+          </div>
+          <div className={ds.table.wrap}>
+            <table aria-label="아직 점검 안 한 날" className={ds.table.table}>
+              <thead>
+                <tr>
+                  {['날짜', '고칠 환자', '메모 넣을 사람', '상태'].map((name) => (
+                    <th key={name} className={ds.table.th}>
+                      {name}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                {days.map(({ date }) => (
+                  <tr key={date} className={ds.table.row}>
+                    <td className={ds.table.td}>{dayLabel(date)}</td>
+                    <td className={ds.table.tdSub}>점검하면 나와요</td>
+                    <td className={ds.table.tdSub}>점검하면 나와요</td>
+                    <td className={ds.table.td}>
+                      <span className={ds.chip.neutral}>점검 전</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </>
   )
 }

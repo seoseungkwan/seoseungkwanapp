@@ -200,7 +200,7 @@ describe('하는 중 · 못 한 화면', () => {
 describe('켜고 끄기', () => {
   it('AC-20706.2: 끄고 켜는 단추. 저장하는 동안 한 번만 보내고, 못 하면 그대로 두고 알린다', async () => {
     let fail = false
-    const onToggle = vi.fn(async (_on: boolean) => {
+    const onToggle = vi.fn<(on: boolean) => Promise<void>>(async () => {
       if (fail) throw new Error('x')
     })
     const { rerender } = render(<AutoSwitch on onToggle={onToggle} />)

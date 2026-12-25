@@ -32,7 +32,7 @@
 - Step: Phase 2
 - REQ: REQ-20701, REQ-20702, REQ-20703, REQ-20704, REQ-20705, REQ-20706
 - AC: AC-20701.2, AC-20701.6, AC-20701.7, AC-20701.8, AC-20702.1, AC-20702.5, AC-20702.6, AC-20702.8, AC-20703.1, AC-20704.1, AC-20704.2, AC-20705.2, AC-20706.2, AC-20706.3
-- Files: src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/flow.ts, src/components/claim/DateStep.tsx, src/components/claim/ResultStep.tsx, src/components/claim/useMemoAuto.ts, src/components/claim/useMemoAuto.test.ts, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/morning/**
+- Files: src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/flow.ts, src/components/claim/DateStep.tsx, src/components/claim/ResultStep.tsx, src/components/claim/ResultStep.test.tsx, src/components/claim/useMemoAuto.ts, src/components/claim/useMemoAuto.test.ts, src/components/claim/useRuleHide.ts, src/components/claim/useRuleHide.test.tsx, src/components/claim/setup/ClaimEntry.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/morning/**
 - Tests: src/components/claim/morning/screen.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx
 - TDD: required
 

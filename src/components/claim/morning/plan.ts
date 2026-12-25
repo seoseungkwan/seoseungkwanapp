@@ -1,5 +1,5 @@
 import { addDays, compareYmd } from '@/lib/analytics/dates'
-import type { DateRange } from '@/types/domain'
+import type { DateRange } from '@/types/dates'
 import type { ClaimVisitView, Finding } from '@/types/precheck'
 import { dayLabel, inPeriod, type DateRow } from '../dateList'
 import { DX_GROUP_ID } from '../resultFilter'
@@ -9,10 +9,15 @@ import { DX_GROUP_ID } from '../resultFilter'
 /** 저절로 점검이 보는 날 수: 오늘 앞 7일(그보다 앞은 사람이 고른다) */
 const LOOK_BACK_DAYS = 7
 
-/** 저절로 점검할 기간(AC-20701.1): 오늘 앞 7일 안의 덜 끝난 첫날 ~ 끝날. 오늘은 아직 진료 중이라 넣지 않는다. 할 날이 없으면 null */
-export function morningPeriod(rows: readonly DateRow[], today: string): DateRange | null {
+/** 저절로 볼 날: 오늘 앞 7일 안의 덜 끝난 날. 오늘은 아직 진료 중이라 넣지 않는다 */
+export function leftDays(rows: readonly DateRow[], today: string): DateRow[] {
   const look = { from: addDays(today, -LOOK_BACK_DAYS), to: addDays(today, -1) }
-  const dates = rows.filter((row) => !row.done && inPeriod(row.date, look)).map((row) => row.date).sort(compareYmd)
+  return rows.filter((row) => !row.done && inPeriod(row.date, look))
+}
+
+/** 저절로 점검할 기간(AC-20701.1): 저절로 볼 첫날 ~ 끝날. 할 날이 없으면 null */
+export function morningPeriod(rows: readonly DateRow[], today: string): DateRange | null {
+  const dates = leftDays(rows, today).map((row) => row.date).sort(compareYmd)
   return dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null
 }
 

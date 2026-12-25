@@ -647,6 +647,26 @@ describe('늘 연결과 청구 탭', () => {
     expect(pcScreen().share).toBeUndefined()
   })
 
+  it('AC-20701.5 · AC-20702.1: 병원 PC의 청구 화면만 저절로 점검한다. 체험판 · 관리자가 다른 의원을 보는 중에는 하지 않고, 제목은 청구 화면이 알린 것을 쓴다', () => {
+    type Morning = PcScreen & { morning?: unknown; onHeadline(headline: unknown): void }
+    mocks.useBridge.mockReturnValue(bridge({ helperVersion: '0.32.1' }))
+    render(<ClaimEntry />)
+    expect((pcScreen() as Morning).morning).toEqual({ mode: 'tab' })
+    const title = () => screen.getByRole('heading', { level: 1 }).textContent
+    for (const [state, text] of [['done', '어제 점검이 끝났어요'], ['run', '어제 점검을 하고 있어요'], ['off', '어제 점검을 아직 못 했어요']] as const) {
+      act(() => (pcScreen() as Morning).onHeadline({ kind: 'morning', state, days: '어제' }))
+      expect(title()).toBe(text)
+    }
+    act(() => (pcScreen() as Morning).onHeadline({ kind: 'morning', state: 'done', days: '12/18 (금) ~ 12/19 (토)' }))
+    expect(title()).toBe('12/18 (금) ~ 12/19 (토) 점검이 끝났어요')
+    cleanup()
+    render(<DemoContext.Provider value={true}><ClaimEntry /></DemoContext.Provider>)
+    expect((pcScreen() as Morning).morning).toBeUndefined()
+    cleanup()
+    render(<ViewingProvider viewing={{ hospitalId: 'test', name: '가상 의원' }}><ClaimEntry /></ViewingProvider>)
+    expect((pcScreen() as Morning).morning).toBeUndefined()
+  })
+
   it('AC-19701.1: 새 도우미가 꺼져 있다고 답하면 지금처럼 이어 주는 부품과 함께 켤 수 있다고 알린다. 답 전에는 이어 주지 않는다', async () => {
     let answer!: (state: PhoneHostState) => void
     helper('0.34.0', () => new Promise((resolve) => (answer = resolve)))

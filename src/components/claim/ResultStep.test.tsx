@@ -21,7 +21,7 @@ function ResultStep(props: Omit<ComponentProps<typeof Screen>, 'hide'>) {
     saved = apply(saved)
     setHidden(saved)
   }
-  return <Screen {...props} hide={{ hidden, failed, change }} />
+  return <Screen {...props} hide={{ hidden, ready: true, failed, change }} />
 }
 
 const VISIT: ClaimVisitView = {
@@ -122,11 +122,11 @@ describe('안 보는 규칙', () => {
   it('AC-15301.2: 규칙 목록에서 하나를 누르면 그 하나만 보낸다(다른 컴퓨터가 그사이 켜고 끈 것은 그대로다)', async () => {
     const user = userEvent.setup()
     const change = vi.fn<(apply: (now: readonly string[]) => readonly string[]) => void>()
-    const { rerender } = render(<Screen visits={visits} groups={groups} hasDx hide={{ hidden: [], failed: false, change }} />)
+    const { rerender } = render(<Screen visits={visits} groups={groups} hasDx hide={{ hidden: [], ready: true, failed: false, change }} />)
     await user.click(screen.getByLabelText('규칙으로 거르기'))
     await user.click(screen.getByRole('checkbox', { name: /규칙A/ }))
     expect(change.mock.calls[0][0](['B'])).toEqual(['B', 'A']) // 다른 컴퓨터가 B를 껐다
-    rerender(<Screen visits={visits} groups={groups} hasDx hide={{ hidden: ['B'], failed: false, change }} />)
+    rerender(<Screen visits={visits} groups={groups} hasDx hide={{ hidden: ['B'], ready: true, failed: false, change }} />)
     await user.click(screen.getByRole('checkbox', { name: /규칙A/ }))
     expect(change.mock.calls[1][0]([])).toEqual(['A']) // 다른 컴퓨터가 B를 다시 켰다
     await user.click(screen.getByRole('checkbox', { name: /규칙B/ }))
