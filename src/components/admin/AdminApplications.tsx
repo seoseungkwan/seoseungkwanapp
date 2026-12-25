@@ -10,16 +10,15 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { EMR_LABEL } from '@/lib/clinic/emrText'
 import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type AdminMark, type Application } from '@/lib/auth/admin'
 import { deleteHospital, listHidden, removeHospitalFiles, setHidden } from '@/lib/auth/adminRemove'
-import { listHelperSeen, listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
+import { listClinicHelpers, listHelperSeen, listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
 import { listViewHospitals, setHospitalRegion, startAdminView, stopAdminView, type ViewHospital } from '@/lib/auth/adminView'
-import type { HelperSeen } from '@/lib/autoUpload/helperSeen'
 import { DEFAULT_FILL_MONTHS, fillChangedText } from '@/lib/autoUpload/range'
 import { readMemoAutoList, type MemoAutoListItem } from '@/lib/storage/memoAuto'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { dropViewKey, readViewKey, setViewKey } from '@/lib/supabase/viewKey'
 import { AdminNav } from './AdminNav'
 import { DeleteClinicDialog } from './DeleteClinicDialog'
-import { HelperNote, HelperState } from './HelperCells'
+import { HelperNote, HelperState, type HelperLists } from './HelperCells'
 import { MemoAutoTds, sortRows, type MemoSortDir } from './MemoAutoCells'
 import { FillSelect, selectBox, UploadState } from './UploadCells'
 import {
@@ -63,7 +62,7 @@ import {
 // [보기]는 이름 단추와 같은 보기 시작 뒤 그 의원 설정 › 병원 문구 › 저절로 바뀐 것(/settings?ptab=auto)을 연다.
 // [숨기기] · [다시 보이기] · [삭제]와 표 아래 '숨긴 의원' 단추는 clinic-remove(REQ-13601 · REQ-13604): 숨기기는 이 목록에서만, 삭제는 주 관리자만.
 // 숨긴 목록만은 못 읽어도 화면을 멈추지 않고 모두 보인다. 시안 없이 지금 단추 · 확인 창 모양을 그대로 썼다(사용자 "바로 배포까지해")
-// '승인' 탭 '저절로 올림' 오른쪽 '도우미' 칸(비트 PC 도우미의 판과 마지막 연결 때)과 그 안내 줄은 helper-status(REQ-18404). 이 목록만은 못 읽어도 화면을 멈추지 않는다(칸 '—', 안내 줄 없음)
+// '승인' 탭 '저절로 올림' 오른쪽 '도우미' 칸(비트 · 의사랑 PC 도우미의 판과 마지막 연결 때)과 그 안내 줄은 helper-status(REQ-18404) · uis-helper-status(REQ-20503). 이 목록만은 못 읽어도 화면을 멈추지 않는다(칸 '—', 안내 줄 없음)
 // 앱 틀(위쪽 띠·탭 띠·<main>)은 (app)/layout의 AppShell이 준다
 
 // multi-admin requirements.md '화면 글자' INTRO 전체(지금 두 문장 끝에 한 문장을 더함) + admin-view 한 문장(시안 T.adminIntro)
@@ -343,8 +342,9 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   const [views, setViews] = useState<ViewHospital[]>([])
   // 저절로 올림 상태(admin_auto_upload_list: 병원 id마다 채울 기간·올라온 날·오류): 이것도 같이 온다(admin-view AC-8022.5)
   const [uploads, setUploads] = useState<ReadonlyMap<string, UploadRow>>(new Map())
-  // 병원별 도우미 현황(admin_helper_seen_list, helper-status): 이것도 같이 온다. 못 읽으면 null(칸 '—', 안내 줄 없음, AC-18404.4)
-  const [helpers, setHelpers] = useState<ReadonlyMap<string, HelperSeen> | null>(null)
+  // 병원별 도우미 현황(admin_helper_seen_list, helper-status · 의사랑과 지금 쓰는 프로그램은 admin_clinic_helpers, uis-helper-status): 이것도 같이 온다.
+  // 못 읽은 쪽은 null(그 의원들 칸 '—', 안내 줄에서 빠짐, AC-18404.4 · AC-20503.5)
+  const [helpers, setHelpers] = useState<HelperLists>({ bit: null, uisarang: null, emrs: null })
   // 메모 설정 저절로 맞추기 목록(admin_memo_auto_list, memo-auto AC-10714): 이것도 같이 온다. 못 읽으면 null(세 칸 '—', AC-10714.6)
   const [memoList, setMemoList] = useState<ReadonlyMap<string, MemoAutoListItem> | null>(null)
   const [memoSort, setMemoSort] = useState<MemoSortDir>('descending')
@@ -375,16 +375,17 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     // 신청 목록·관리자 표시·보기 목록·저절로 올림 상태·메모 설정 목록을 한 번씩 읽고, 다 온 뒤에 탭·표를 그린다(틀린 단추·지역·채울 기간을 잠깐이라도 보이지 않게).
     // 메모 설정 목록만은 못 읽어도 화면을 멈추지 않는다(세 칸 '—', AC-10714.6)
     const memo = readMemoAutoList(supabaseBrowser()).catch(() => null)
-    const helperList = listHelperSeen().catch(() => null) // 못 읽어도 화면을 멈추지 않는다(AC-18404.4)
+    // 못 읽어도 화면을 멈추지 않는다(AC-18404.4 · AC-20503.5)
+    const helperLists = Promise.all([listHelperSeen().catch(() => null), listClinicHelpers().catch(() => null)])
     const hiddenIds = listHidden().catch((): ReadonlySet<string> => new Set()) // 못 읽으면 모두 보인다(AC-13601.5)
-    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo, hiddenIds, helperList]).then(
-      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList, helperRows]) => {
+    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo, hiddenIds, helperLists]).then(
+      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList, [bit, clinics]]) => {
         if (!alive) return
         setMarks(adminMarks)
         setViews(viewList)
         setUploads(uploadList)
         setMemoList(memoRows)
-        setHelpers(helperRows)
+        setHelpers({ bit, uisarang: clinics?.uisarang ?? null, emrs: clinics?.emrs ?? null })
         setHiddenIds(hiddenList)
         setRows(list)
       },
@@ -716,7 +717,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
             </p>
           )}
           {/* 그 아래 도우미 안내 줄(helper-status AC-18404.3): 지금 보이는 의원 줄로 센다 */}
-          {approvedTab && helpers !== null && <HelperNote rows={list} list={helpers} />}
+          {approvedTab && <HelperNote rows={list} lists={helpers} />}
           {/* 그 아래 메모 안내 줄(memo-auto AC-10714.4, 시안 ?s=admin .tnote): 문서 아이콘 16 + 굵은 두 이름 · 안내 글. 모양은 위 줄과 같다 */}
           {approvedTab && (
             <p className="flex max-w-230 items-start gap-2 text-small text-ink-2">
@@ -862,7 +863,7 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                           )}
                           {approvedTab && (
                             <td className={`${cell.upload}${dim}`}>
-                              <HelperState id={row.id} emr={row.emr} list={helpers} today={today} />
+                              <HelperState id={row.id} emr={row.emr} lists={helpers} today={today} />
                             </td>
                           )}
                           <td className={`${cell.emr}${dim}`}>{EMR_LABEL[row.emr]}</td>
