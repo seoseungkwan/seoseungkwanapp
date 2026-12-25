@@ -996,7 +996,9 @@ export function createPrecheckJobs(deps: {
       if (unsavedPicks.has(key)) putPick(key, month) // 아직 저장하지 못한 것이 앞선다: 파일에도 다시 두어 함께 저장되고 다음에 올라가게(AC-20904.6)
       else {
         takePick(key, cell)
-        if (cell !== undefined && checkedLoad === latestLoad && bitMemoOf(bitMemos, visit) === '') behind.add(key) // 막 불러온 때의 사본은 새것이다
+        const mine = current?.visits.find((one) => one.key === key)
+        // 막 불러온 때(점검 전)의 사본은 새것이다
+        if (cell !== undefined && checkedLoad === latestLoad && mine && bitMemoOf(bitMemos, mine) === '') behind.add(key)
       }
       mark(key, month, print)
     }
