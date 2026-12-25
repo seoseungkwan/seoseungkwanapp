@@ -29,7 +29,7 @@ const DEFS: RxGroupDef[] = [
 ]
 const GROUPS: TreatedItem[] = DEFS.map(({ id, codes, out, cond }, i) => ({ key: String(i), name: `묶음${i}`, codes, group: id, plain: out === undefined && cond === undefined }))
 const who = makeWho(toDeepDays(madeSaved(YEARS), []), LAST, madeMonths(YEARS))
-const BOOK = makeTreated(who, madePayloads(YEARS, GIVEN, DEFS), makeDaily(madeSaved(YEARS), treatedSpan(LAST), madeCounts(CODES), []))
+const BOOK = makeTreated(who, madePayloads(YEARS, GIVEN, DEFS), makeDaily(madeSaved(YEARS), treatedSpan(LAST), madeCounts(CODES), []), madeCounts(CODES))
 const NOW = '2026-11'
 const MONTHS = [NOW, '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01', '2025-12', '2025-11']
 
@@ -45,8 +45,18 @@ function took(codes: ReadonlyMap<string, number>, item: TreatedItem): boolean {
   return item.codes.some((code) => has(code) && !def?.cond?.some((rule) => rule.code === code && rule.unless.some(has)))
 }
 
+type Again = { people: number; fresh: number; days: number[]; count: number | null }
+/** 한 번 센 것은 다시 세지 않는다(사람 줄이 5만 줄이 넘음) */
+const done = new Map<string, Again>()
+function again(month: string, item: TreatedItem): Again {
+  const key = `${month} ${item.group ?? ''} ${item.key}`
+  const known = done.get(key) ?? countAgain(month, item)
+  done.set(key, known)
+  return known
+}
+
 /** 그 달 그 치료: 사람마다 받은 날 수 · 신환인 날 받았는지 · 건수 */
-function again(month: string, item: TreatedItem) {
+function countAgain(month: string, item: TreatedItem): Again {
   const list = GIVEN.filter((one) => one.month === month && took(one.codes, item))
   const days = new Map<number, number>()
   for (const { id } of list) days.set(id, (days.get(id) ?? 0) + 1)
@@ -59,8 +69,10 @@ function again(month: string, item: TreatedItem) {
     count: item.plain ? add(mine.map(([, , count]) => count)) : null,
   }
 }
-const cameIn = (month: string) => new Set(GIVEN.filter((one) => one.month === month).map(({ id }) => id)).size
-const freshIn = (month: string) => GIVEN.filter((one) => one.month === month && one.fresh).length
+const MANY = new Map([...new Set(GIVEN.map(({ month }) => month))].map((month) => [month, GIVEN.filter((one) => one.month === month)]))
+const came = new Map([...MANY].map(([month, list]) => [month, { people: new Set(list.map(({ id }) => id)).size, fresh: list.filter(({ fresh }) => fresh).length }]))
+const cameIn = (month: string) => came.get(month)!.people
+const freshIn = (month: string) => came.get(month)!.fresh
 const moved = (now: number, ago: number) => (ago === 0 ? null : Number(tenth(((now - ago) / ago) * 100)) * (now < ago ? -1 : 1) || 0)
 
 /** 세 요인을 바꾸는 차례 여섯 가지를 하나하나 해 보고 평균 낸 몫 */
@@ -74,7 +86,8 @@ function shares(to: readonly number[], from: readonly number[]): number[] {
       share[i]! += (at[0]! * at[1]! * at[2]! - was) / 6
     }
   }
-  return share
+  // 4건이 소수 셈으로 3.999…가 된 것을 되돌린다
+  return share.map((n) => (Math.abs(n - Math.round(n)) < 1e-7 ? Math.round(n) : n))
 }
 
 for (const [name, items] of [['묶음', GROUPS], ['처방 하나씩', codeItems(BOOK)]] as const) {

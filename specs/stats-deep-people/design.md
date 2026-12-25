@@ -7,7 +7,7 @@
 - 환자 100명 가운데 · 신환 100명 가운데는 그 달 온 서로 다른 환자(`sections.mix.people`) · 그 달 신환(`totals.newPatients`)으로 나눈다
 
 ## 1. 셈 `src/lib/revenue/deep/treated/` (순수 함수)
-- `book.ts`: `makeTreated(who, payloads, daily) → TreatedBook`(끝난 달마다 온 환자 · 신환 · 처방 줄 · 묶음 줄 · 건수) · `codeItems` · `figuresOf(month, item)`(받은 분 · 신환 · 횟수 나눔 · 건수와 비율) · `treatedView`(줄 차례) · `pairOf`(볼 달과 견줄 달) · `staleMonths`
+- `book.ts`: `makeTreated(who, payloads, daily, lines) → TreatedBook`(daily = 처방을 아는 날인지, lines = 날마다 저장된 건수 — 진료가 없던 날 것도 더하려고 줄 그대로)(끝난 달마다 온 환자 · 신환 · 처방 줄 · 묶음 줄 · 건수) · `codeItems` · `figuresOf(month, item)`(받은 분 · 신환 · 횟수 나눔 · 건수와 비율) · `treatedView`(줄 차례) · `pairOf`(볼 달과 견줄 달) · `staleMonths`
 - `reasons.ts`: `reasonView`(건수가 왜 달라졌나) · `reasonsTsv`
 - `people.ts`: `peopleView`(치료마다 받은 분) · `freshView`(신환이 처음 온 날) · 표 글
 - `grid.ts`: `treatedGrid`(13달) · `gridTsv`

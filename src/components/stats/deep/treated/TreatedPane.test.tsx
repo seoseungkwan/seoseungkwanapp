@@ -35,8 +35,9 @@ const copied: string[] = []
 function bookOf({ skip = [], bare = [], blank = [] }: { skip?: readonly string[]; bare?: readonly string[]; blank?: readonly string[] } = {}) {
   const sales = madeSaved(YEARS, blank)
   const who = makeWho(toDeepDays(sales, []), LAST, madeMonths(YEARS).filter(({ month }) => !skip.includes(month)))
+  const counts = madeCounts(CODES.filter(([day]) => !blank.includes(day)))
   const payloads = madePayloads(YEARS, GIVEN, groupDefs(GROUPS)).map((row) => (bare.includes(row.month) ? { ...row, groups: [] } : row))
-  return makeTreated(who, payloads, makeDaily(sales, treatedSpan(LAST), madeCounts(CODES.filter(([day]) => !blank.includes(day))), []))
+  return makeTreated(who, payloads, makeDaily(sales, treatedSpan(LAST), counts, []), counts)
 }
 const BOOK = bookOf()
 const VIEW = treatedView(BOOK, groupItems(GROUPS))
@@ -171,7 +172,7 @@ describe('REQ-21402 비어 있는 달', () => {
   })
 
   it('AC-21402.2 묶음을 바꾼 뒤 다시 불러오지 않은 달은 –이고 몇 달인지 적는다. 처방 하나씩에는 그 말이 없다', () => {
-    draw({}, { book: bookOf({ bare: ['2026-10', '2026-09'] }) })
+    draw({ groups: RX_GROUPS }, { book: bookOf({ bare: ['2026-10', '2026-09'] }) })
     const said = '묶음을 바꾼 뒤 다시 불러오지 않은 달 2개는 –로 보여요. 통계에서 그 달을 다시 불러오면 채워져요.'
     expect(screen.getByText(said)).toBeTruthy()
     expect(cells(rowOf('주사', GRID)).slice(1, 3)).toEqual(['–', '–'])
@@ -181,6 +182,30 @@ describe('REQ-21402 비어 있는 달', () => {
     expect(within(card('원장님께 말할 거리')).getByText('이 달은 이 치료의 숫자가 비어 있어 말할 거리가 없어요')).toBeTruthy()
     pick('나눌 단위', '처방 하나씩')
     expect(screen.queryByText(said)).toBeNull()
+  })
+
+  it('AC-21402.2 견줄 달만 옛 묶음이면 그 달도 세어 알리고, 횟수 칸도 견주지 않은 까닭을 적는다', () => {
+    draw({ groups: RX_GROUPS }, { book: bookOf({ bare: ['2025-08'] }) })
+    choose('볼 치료', 'g3')
+    expect(screen.queryByText(/다시 불러오지 않은 달/)).toBeNull()
+    choose('볼 달', '2026-08')
+    expect(screen.getByText(/^묶음을 바꾼 뒤 다시 불러오지 않은 달 1개는 –로 보여요/)).toBeTruthy()
+    expect(within(card('한 달에 몇 번 받았나')).getByText('작년 같은 달은 이 묶음으로 세어 둔 숫자가 없어 견주지 않았어요')).toBeTruthy()
+  })
+
+  it('AC-21406.1 견줄 달에 받은 분이 없었으면 막대 대신 그 말을 적는다', () => {
+    draw({ groups: [] })
+    choose('볼 치료', 'NEWA1')
+    expect(within(card('한 달에 몇 번 받았나')).getByText('작년 같은 달에는 받은 분이 없었어요')).toBeTruthy()
+  })
+
+  it('AC-21402.2 빼는 처방이 있는 묶음은 받은 분이 없던 달일 수도 있어, 다시 불러오면 채워진다고만 하지 않는다', () => {
+    draw({}, { book: bookOf({ bare: ['2026-10'] }) })
+    const said = '이 묶음대로 세어 둔 숫자가 없는 달 1개는 –로 보여요. 통계에서 그 달을 다시 불러오면 채워지지만, 빼는 처방이나 조건이 있는 묶음은 받은 분이 없는 달도 –예요.'
+    expect(screen.getByText(said)).toBeTruthy()
+    choose('볼 달', '2026-10')
+    choose('볼 치료', 'g4')
+    expect(within(card('한 달에 몇 번 받았나')).getByText('이 달은 이 묶음으로 세어 둔 숫자가 없어요. 받은 분이 없었거나, 묶음을 바꾼 뒤 그 달을 다시 불러오지 않은 거예요')).toBeTruthy()
   })
 
   it('AC-21402.3 처방을 모르는 날이 있는 달은 건수만 –이고 받은 분은 그대로다', () => {
@@ -284,6 +309,17 @@ describe('REQ-21407 치료받은 분 성적표', () => {
     choose('볼 달', '2026-05')
     check('받은 분', 'people')
     expect(names(GRID)[0]).toBe('온 환자')
+  })
+})
+
+describe('AC-21407.1 고른 숫자는 그대로', () => {
+  it('AC-21407.1 비어 있는 달을 골랐다 와도 성적표에서 고른 숫자가 남는다', () => {
+    draw({}, { book: bookOf({ skip: ['2026-09'] }) })
+    pick('성적표 숫자', '신환 100명 가운데')
+    for (const month of ['2026-09', '2026-10']) {
+      choose('볼 달', month)
+      expect(within(card(GRID)).getByRole('button', { name: '신환 100명 가운데' }).getAttribute('aria-pressed')).toBe('true')
+    }
   })
 })
 

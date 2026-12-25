@@ -27,15 +27,15 @@ export function reasonRow({ month, other }: Pair, item: TreatedView['items'][num
   if (now.each === null || ago.each === null) return { ...base, diff, parts: null }
   const factors = (all: number, people: number, each: number) => [all, people / all, each]
   const parts = shapley(factors(month.people!, now.people!, now.each), factors(other!.people!, ago.people!, ago.each), ([all, share, each]) => all! * share! * each!)
-  return { ...base, diff, parts: settle(parts, diff) }
+  // 딱 4건인 몫이 소수 셈으로 3.999…가 되면 1건이 옆 몫으로 넘어간다 → 소수 아홉째 자리로 맞춘 뒤 버린다
+  return { ...base, diff, parts: settle(parts.map((n) => Math.round(n * 1e9) / 1e9), diff) }
 }
 
 /** 차이가 큰 차례. 견줄 수 없는 줄은 맨 아래 */
 export function reasonView({ items }: TreatedView, pair: Pair): ReasonView {
   const rows = items
-    .filter(({ plain }) => plain)
+    .filter((item) => item.plain && isSeen(pair, figuresOf(pair.month, item).people, figuresOf(pair.other, item).people))
     .map((item) => reasonRow(pair, item))
-    .filter(({ from, to }) => isSeen(to, from))
   const size = ({ diff }: ReasonRow) => (diff === null ? -1 : Math.abs(diff))
   return { ...cut([...rows].sort((a, b) => size(b) - size(a))), apart: items.filter(({ plain }) => !plain).length }
 }

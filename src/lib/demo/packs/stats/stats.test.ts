@@ -177,7 +177,8 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     const sales = await store.loadDays(deepSpan(YESTERDAY))
     const span = treatedSpan(YESTERDAY)
     const who = makeWho(toDeepDays(sales, []), YESTERDAY, await readMonthSections(whoRange(YESTERDAY)))
-    const book = makeTreated(who, (await readMonths(whoRange(YESTERDAY))).rows, makeDaily(sales, span, await store.dayCounts(dailyRange(span)), []))
+    const lines = await store.dayCounts(dailyRange(span))
+    const book = makeTreated(who, (await readMonths(whoRange(YESTERDAY))).rows, makeDaily(sales, span, lines, []), lines)
     for (const items of [groupItems(await listStatsRxGroups()), codeItems(book)]) {
       const view = treatedView(book, items)
       expect(view.items.length).toBeGreaterThan(3)

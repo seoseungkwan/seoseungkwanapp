@@ -13,10 +13,11 @@ export type PeopleView = { /** 온 환자 */ head: PeopleRow; rows: readonly Peo
 /** 많은 차례, 모르는 줄은 맨 아래. 같으면 앞 차례 그대로 */
 const byMost = <T>(rows: readonly T[], of: (row: T) => number | null) => [...rows].sort((a, b) => (of(b) ?? -1) - (of(a) ?? -1))
 
-export function peopleView({ items }: TreatedView, { month, other }: Pair): PeopleView {
+export function peopleView({ items }: TreatedView, pair: Pair): PeopleView {
+  const { month, other } = pair
   const row = (key: string, name: string, now: Few, ago: Few): PeopleRow => ({ key, name, now, ago, rate: compare(now.people, ago.people)?.rate ?? null })
   const all = (people: number | null): Few => ({ people, per100: null, each: null })
-  const rows = items.map((item) => row(item.key, item.name, figuresOf(month, item), figuresOf(other, item))).filter(({ now, ago }) => isSeen(now.people, ago.people))
+  const rows = items.map((item) => row(item.key, item.name, figuresOf(month, item), figuresOf(other, item))).filter(({ now, ago }) => isSeen(pair, now.people, ago.people))
   return { head: row('all', '온 환자', all(month.people), all(other?.people ?? null)), ...cut(byMost(rows, ({ now }) => now.people)) }
 }
 
@@ -35,7 +36,8 @@ export function peopleTsv({ head, rows, more }: PeopleView, { month: { month }, 
 export type FreshRow = { key: string; name: string; now: number | null; ago: number | null; per100: number | null; agoPer100: number | null; gap: number | null }
 export type FreshView = { /** 신환 */ head: FreshRow; rows: readonly FreshRow[]; more: readonly FreshRow[] }
 
-export function freshView({ items }: TreatedView, { month, other }: Pair): FreshView {
+export function freshView({ items }: TreatedView, pair: Pair): FreshView {
+  const { month, other } = pair
   const rows = items.map((item): FreshRow => {
     const [now, ago] = [figuresOf(month, item), figuresOf(other, item)]
     // 버려서 보이는 숫자끼리 뺀다(12.3과 10.1이면 2.2)
@@ -44,7 +46,7 @@ export function freshView({ items }: TreatedView, { month, other }: Pair): Fresh
   })
   return {
     head: { key: 'all', name: '신환', now: month.fresh, ago: other?.fresh ?? null, per100: null, agoPer100: null, gap: null },
-    ...cut(byMost(rows.filter(({ now, ago }) => isSeen(now, ago)), ({ now }) => now)),
+    ...cut(byMost(rows.filter(({ now, ago }) => isSeen(pair, now, ago)), ({ now }) => now)),
   }
 }
 

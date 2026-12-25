@@ -57,7 +57,7 @@ function Cards({ book, groups, hospitalName, onToast }: Omit<TreatedPaneProps, '
   const lines = useMemo(() => (item === undefined ? [] : talkTreated(view, item, pair)), [view, item, pair])
 
   const usable = pair.month.state === 'ok'
-  const stale = byGroup ? staleMonths(view) : 0
+  const stale = useMemo(() => (byGroup ? staleMonths(view, pair.other) : { months: 0, maybeZero: false }), [byGroup, view, pair])
   const noCounts = [pair.month, pair.other].flatMap((one) => (one !== null && one.state === 'ok' && one.counts === null ? [monthText(one.month)] : []))
   const ready = item !== undefined && usable
   return (
@@ -99,24 +99,32 @@ function Cards({ book, groups, hospitalName, onToast }: Omit<TreatedPaneProps, '
         <p className={NOTE}>{`끝난 달만 담았어요.${book.running === null ? '' : ` ${Number(book.running.slice(5))}월은 끝나면 보여요.`} 받은 분은 그 달에 한 번이라도 받은 서로 다른 분이에요.`}</p>
         {usable && !canCompare(pair) && <p className={WARN}>{`${cantCompare(pair)}.`}</p>}
         {noCounts.length > 0 && <p className={WARN}>{`${noCounts.join(' · ')}은 처방을 모르는 날이 있어 건수를 셀 수 없어요. 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.`}</p>}
-        {stale > 0 && <p className={WARN}>{`묶음을 바꾼 뒤 다시 불러오지 않은 달 ${stale}개는 –로 보여요. 통계에서 그 달을 다시 불러오면 채워져요.`}</p>}
+        {stale.months > 0 && (
+          <p className={WARN}>
+            {stale.maybeZero
+              ? `이 묶음대로 세어 둔 숫자가 없는 달 ${stale.months}개는 –로 보여요. 통계에서 그 달을 다시 불러오면 채워지지만, 빼는 처방이나 조건이 있는 묶음은 받은 분이 없는 달도 –예요.`
+              : `묶음을 바꾼 뒤 다시 불러오지 않은 달 ${stale.months}개는 –로 보여요. 통계에서 그 달을 다시 불러오면 채워져요.`}
+          </p>
+        )}
       </div>
       {item === undefined ? (
         <p className={SAY}>{byGroup ? '묶음에 든 처방을 받은 분이 아직 없어요. [처방 하나씩]을 눌러 보세요' : '아직 저장된 처방 숫자가 없어요'}</p>
-      ) : !usable ? (
-        <>
-          <p className={SAY}>{`${monthText(month)} 숫자가 비어 있어요. 통계에서 그 달을 다시 불러오면 보여요.${pair.month.state === 'stale' ? ' 그래도 비어 있으면 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.' : ''}`}</p>
-          <TreatedGridCard view={view} onToast={onToast} />
-        </>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2">
-            <TalkLines lines={lines} none="이 달은 이 치료의 숫자가 비어 있어 말할 거리가 없어요" end={monthRange(month).to} hospitalName={hospitalName} onToast={onToast} />
-            <TimesCard item={item} pair={pair} />
-          </div>
-          <ReasonsCard view={view} pair={pair} onToast={onToast} />
-          <PeopleCard view={view} pair={pair} onToast={onToast} />
-          <FreshCard view={view} pair={pair} onToast={onToast} />
+          {usable ? (
+            <>
+              <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2">
+                <TalkLines lines={lines} none="이 달은 이 치료의 숫자가 비어 있어 말할 거리가 없어요" end={monthRange(month).to} hospitalName={hospitalName} onToast={onToast} />
+                <TimesCard item={item} pair={pair} />
+              </div>
+              <ReasonsCard view={view} pair={pair} onToast={onToast} />
+              <PeopleCard view={view} pair={pair} onToast={onToast} />
+              <FreshCard view={view} pair={pair} onToast={onToast} />
+            </>
+          ) : (
+            <p className={SAY}>{`${monthText(month)} 숫자가 비어 있어요. 통계에서 그 달을 다시 불러오면 보여요.${pair.month.state === 'stale' ? ' 그래도 비어 있으면 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.' : ''}`}</p>
+          )}
+          {/* 볼 달을 바꿔도 고른 숫자가 남게 한 자리에만 둔다(AC-21407.1) */}
           <TreatedGridCard view={view} onToast={onToast} />
         </>
       )}

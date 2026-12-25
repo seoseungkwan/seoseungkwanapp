@@ -1,7 +1,8 @@
 import { addMonths, monthRange } from '@/lib/analytics/dates'
 import type { FollowUp } from '@/types/analysis'
 import type { MonthPayload } from '@/types/payload'
-import { daysAt, lackOf, type DailyBook } from '../daily/book'
+import type { RevenueDayCounts } from '@/types/revenue'
+import { lackOf, type DailyBook } from '../daily/book'
 import type { RxSpan } from '../rx/book'
 import { rateOf } from '../sum'
 import { whoRange, type WhoBook, type WhoMonth } from '../who/book'
@@ -61,29 +62,31 @@ function rxLines({ rx }: MonthPayload): Map<string, TreatedLine | null> {
   return lines
 }
 
-function countsIn(daily: DailyBook, month: string): ReadonlyMap<string, number> | null {
+/** 그 달 날마다 건수를 모두 더한다. 내원도 매출도 없던 날에 적힌 처방도 든다 */
+function countsIn(daily: DailyBook, lines: readonly RevenueDayCounts[], month: string): ReadonlyMap<string, number> | null {
   const range = monthRange(month)
   if (lackOf(daily, range) > 0) return null
   const counts = new Map<string, number>()
-  for (const at of daysAt(daily, range)) for (const [code, count] of daily.days[at]!.counts) counts.set(code, (counts.get(code) ?? 0) + count)
+  for (const line of lines) if (line.day >= range.from && line.day <= range.to) for (const [code, count] of Object.entries(line.counts)) counts.set(upper(code), (counts.get(upper(code)) ?? 0) + count)
   return counts
 }
 
 const NOTHING = { people: null, fresh: null, rx: new Map(), groups: new Map(), counts: null } as const
 
-function monthOfBook({ month, state, sections, visits }: WhoMonth, saved: MonthPayload | undefined, daily: DailyBook): TreatedMonth {
+function monthOfBook({ month, state, sections, visits }: WhoMonth, saved: MonthPayload | undefined, countsOf: (month: string) => TreatedMonth['counts']): TreatedMonth {
   if (state !== 'ok') return { ...NOTHING, month, state }
   if (saved === undefined) return { ...NOTHING, month, state: 'none' }
   // [환자] 합계와 처방 줄을 따로 읽는 사이에 새로 저장됐으면 둘이 다른 때의 숫자다
   if (saved.partial || saved.totals.patients !== visits) return { ...NOTHING, month, state: 'stale' }
-  return { month, state, people: sections!.mix.people, fresh: saved.totals.newPatients, rx: rxLines(saved), groups: new Map(saved.groups.map((row) => [row.id, lineOf(row)])), counts: countsIn(daily, month) }
+  return { month, state, people: sections!.mix.people, fresh: saved.totals.newPatients, rx: rxLines(saved), groups: new Map(saved.groups.map((row) => [row.id, lineOf(row)])), counts: countsOf(month) }
 }
 
-export function makeTreated(who: WhoBook, payloads: readonly MonthPayload[], daily: DailyBook): TreatedBook {
+/** daily = 어느 날의 처방을 아는지, lines = 날마다 저장된 처방 건수 */
+export function makeTreated(who: WhoBook, payloads: readonly MonthPayload[], daily: DailyBook, lines: readonly RevenueDayCounts[]): TreatedBook {
   const saved = new Map(payloads.map((row) => [row.month, row]))
   const names = new Map<string, string>()
   for (const { rx } of [...payloads].sort((a, b) => (a.month < b.month ? -1 : 1))) for (const { code, name } of rx) if (name.trim() !== '' || !names.has(upper(code))) names.set(upper(code), name.trim())
-  return { months: who.months.map((month) => monthOfBook(month, saved.get(month.month), daily)), running: who.running, names }
+  return { months: who.months.map((month) => monthOfBook(month, saved.get(month.month), (one) => countsIn(daily, lines, one))), running: who.running, names }
 }
 
 /** 보이는 달: 최근 13달 */
@@ -172,8 +175,15 @@ export function treatedView(book: TreatedBook, items: readonly TreatedItem[]): T
   return { book, items: list.sort((a, b) => b.sum - a.sum || (a.item.name < b.item.name ? -1 : 1)).map(({ item }) => item) }
 }
 
-/** 보이는 달 가운데 묶음을 바꾼 뒤 다시 불러오지 않아 못 세는 치료가 있는 달 수 */
-export const staleMonths = ({ book, items }: TreatedView) => treatedShown(book).filter((month) => month.state === 'ok' && items.some((item) => figuresOf(month, item).people === null)).length
+/** 보이는 달과 견줄 달 가운데 그 묶음으로 세어 둔 줄이 없어 못 세는 치료가 있는 달 수.
+ *  maybeZero = 그 가운데 빼는 처방 · 조건이 있는 묶음이 있다: 0명인 묶음은 줄을 저장하지 않아, 정말 0명이던 달인지 묶음을 바꾼 달인지 가를 수 없다 */
+export function staleMonths({ book, items }: TreatedView, other: TreatedMonth | null): { months: number; maybeZero: boolean } {
+  const lost = [...new Set([...treatedShown(book), ...(other === null ? [] : [other])])].flatMap((month) => {
+    const missing = month.state === 'ok' ? items.filter((item) => figuresOf(month, item).people === null) : []
+    return missing.length === 0 ? [] : [missing]
+  })
+  return { months: lost.length, maybeZero: lost.some((missing) => missing.some(({ plain }) => !plain)) }
+}
 
 export type Against = 'year' | 'month'
 export const AGAINST_NAMES: Readonly<Record<Against, string>> = { year: '작년 같은 달', month: '앞 달' }
@@ -185,8 +195,8 @@ export function pairOf(book: TreatedBook, month: string, against: Against): Pair
   return { month: monthIn(book, month)!, otherMonth, other: monthIn(book, otherMonth), against }
 }
 
-/** 표에 줄을 둘까: 볼 달이 0이고 견줄 달도 0이거나 모르면 없다 */
-export const isSeen = (now: number | null, ago: number | null) => now !== 0 || (ago ?? 0) !== 0
-
 /** 견줄 달을 쓸 수 있는가 */
 export const canCompare = ({ other }: Pair) => other !== null && other.state === 'ok'
+
+/** 표에 줄을 둘까: 두 달 다 0명이면 없다. 견줄 달은 쓸 수 있는데 이 치료만 모르면, 그만둔 치료일 수 있어 남긴다 */
+export const isSeen = (pair: Pair, now: number | null, ago: number | null) => now !== 0 || (ago === null ? canCompare(pair) : ago !== 0)

@@ -567,8 +567,10 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const savedGroups = groups.state === 'ready' && !groups.suggested ? groups.groups : null
   const deepRx = useDeepRx({ on: sideOn && deepSide === 'rx', sales: deep.sales, lastDay })
   const deepDaily = useDeepDaily({ on: sideOn && deepSide === 'daily', sales: deep.sales, lastDay })
-  const deepTreated = useDeepTreated({ on: sideOn && deepSide === 'treated', sales: deep.sales, lastDay })
-  const deepWho = useDeepWho({ on: sideOn && deepSide === 'who', sales: deep.sales, lastDay })
+  // 이 둘은 다 끝난 달만 보인다. 오늘 진료를 끝냈어도 오늘이 든 달은 아직이다(그 달 숫자는 달이 바뀐 뒤 저장한 것만 쓴다)
+  const yesterday = addDays(today, -1)
+  const deepTreated = useDeepTreated({ on: sideOn && deepSide === 'treated', sales: deep.sales, lastDay: yesterday })
+  const deepWho = useDeepWho({ on: sideOn && deepSide === 'who', sales: deep.sales, lastDay: yesterday })
   // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
   const bitFixed = useCallback(() => {
     setRevenueSyncs((n) => n + 1)

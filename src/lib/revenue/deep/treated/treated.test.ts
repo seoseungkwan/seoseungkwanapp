@@ -43,7 +43,7 @@ const payload = (month: string, { visits, fresh, rx, groups = {}, totals = visit
   revisit: { cohort: 0, within7: 0, within14: 0 },
   regions: [],
 })
-function book(months: Record<string, Small>, lastDay = LAST) {
+function book(months: Record<string, Small>, lastDay = LAST, extra: readonly RevenueDayCounts[] = []) {
   const first = Object.keys(months).sort()[0]!
   const sales = eachDay({ from: monthRange(first).from, to: lastDay }).map((day): SavedRevenueDay => {
     const one = day.endsWith('-01') ? months[day.slice(0, 7)] : undefined
@@ -58,6 +58,7 @@ function book(months: Record<string, Small>, lastDay = LAST) {
     who,
     list.map(([month, one]) => payload(month, one)),
     makeDaily(sales, treatedSpan(lastDay), counts, []),
+    [...counts, ...extra],
   )
 }
 const DOSU: TreatedItem = { key: 'DOSU', name: '도수 (DOSU)', codes: ['DOSU'], group: null, plain: true }
@@ -102,7 +103,7 @@ describe('REQ-21402 비트와 맞는 숫자만', () => {
 
   it('AC-21402.1 저장된 처방 줄이 없는 달은 저장 안 됨이다', () => {
     const who = { months: [{ month: '2026-11', state: 'ok' as const, sections: sections('2026-11', NOV), visits: 200, revenue: 1, doctors: null, oldDoctors: false }], running: null }
-    expect(makeTreated(who, [], makeDaily([], treatedSpan(LAST), [], [])).months[0]).toMatchObject({ state: 'none', people: null })
+    expect(makeTreated(who, [], makeDaily([], treatedSpan(LAST), [], []), []).months[0]).toMatchObject({ state: 'none', people: null })
   })
 
   it('AC-21402.2 처방 하나는 그 처방 줄(대소문자를 안 가림), 줄이 없으면 0명이다', () => {
@@ -125,8 +126,20 @@ describe('REQ-21402 비트와 맞는 숫자만', () => {
     expect(figuresOf(monthIn(SMALL, '2026-10'), BOTH)).toMatchObject({ people: null, count: null, per100: null })
     expect(figuresOf(monthIn(SMALL, '2026-10'), LESS).people).toBe(0)
     expect(figuresOf(monthIn(SMALL, '2025-11'), LESS).people).toBeNull()
-    expect(staleMonths(VIEW)).toBe(2)
-    expect(staleMonths(treatedView(SMALL, [DOSU]))).toBe(0)
+    // 10월은 두 치료(보통 묶음), 작년 11월은 도수만(빼는 처방이 있는 묶음)을 모른다
+    expect(staleMonths(VIEW, YEAR.other)).toEqual({ months: 2, maybeZero: true })
+    expect(staleMonths(treatedView(SMALL, [BOTH]), YEAR.other)).toEqual({ months: 1, maybeZero: false })
+    expect(staleMonths(treatedView(SMALL, [DOSU]), null)).toEqual({ months: 0, maybeZero: false })
+  })
+
+  it('AC-21402.2 보이는 13달 밖의 견줄 달도 못 센 달에 든다(겹치면 한 번)', () => {
+    const years = Object.fromEntries(['2025-10', '2025-11', '2026-10', '2026-11'].map((month) => [month, { ...NOV, groups: month < '2026' ? {} : NOV.groups! }]))
+    const old = treatedView(book(years), [BOTH])
+    const { other } = pairOf(old.book, '2026-10', 'year')
+    expect(treatedShown(old.book).some(({ month }) => month === other!.month)).toBe(false)
+    expect(figuresOf(other, BOTH).people).toBeNull()
+    expect(staleMonths(old, other).months).toBe(2)
+    expect(staleMonths(old, pairOf(old.book, '2026-11', 'year').other).months).toBe(1)
   })
 
   it('AC-21402.3 건수는 그 달 날마다 처방 건수의 합이고, 믿을 수 없으면 모름이다', () => {
@@ -138,6 +151,11 @@ describe('REQ-21402 비트와 맞는 숫자만', () => {
     expect(nov({ dayCodes: false })).toMatchObject({ people: 10, count: null })
     expect(nov({ rx: {}, counts: { DOSU: 3 } })).toMatchObject({ people: 0, count: null })
     expect(figuresOf(monthIn(SMALL, '2026-11'), LESS)).toMatchObject({ people: 8, count: null, each: null, again: 0 })
+  })
+
+  it('AC-21402.3 진료가 없던 날에 적힌 처방도 그 달 건수에 든다', () => {
+    const extra: RevenueDayCounts[] = [{ day: '2026-11-08', counts: { DOSU: 2 } }, { day: '2026-12-01', counts: { DOSU: 9 } }]
+    expect(figuresOf(book({ '2026-11': NOV }, LAST, extra).months[0]!, DOSU).count).toBe(27)
   })
 
   it('AC-21402.3 묶음에 든 처방 하나라도 건수를 믿을 수 없으면(코드가 특이해 도우미가 합친 처방) 묶음 건수도 모름이다', () => {
@@ -194,6 +212,22 @@ describe('REQ-21403 건수가 왜 달라졌나', () => {
     expect(reasonView(treatedView(none, [DOSU]), pairOf(none, '2026-11', 'month')).rows).toEqual([])
   })
 
+  it('AC-21403.1 몫은 분수 그대로 세어 1건이 옆 몫으로 넘어가지 않는다', () => {
+    // 온 환자 1000 → 1000, 받은 분 1 → 7, 건수 1 → 14: 정확히 0 · 9 · 4건(소수로 세면 3.999…가 되어 0 · 10 · 3이 된다)
+    const one = (people: number, count: number): Small => ({ visits: 1200, people: 1000, fresh: 10, rx: { DOSU: [people, 0, [people, 0, 0, 0]] }, counts: { DOSU: count } })
+    const exact = book({ '2026-10': one(1, 1), '2026-11': one(7, 14) })
+    expect(reasonView(treatedView(exact, [DOSU]), pairOf(exact, '2026-11', 'month')).rows[0]!.parts).toEqual([0, 9, 4])
+    // 크기가 같은 몫이 둘이면 남는 건수는 앞의 몫에
+    const less = book({ '2026-10': one(7, 14), '2026-11': one(1, 1) })
+    expect(reasonView(treatedView(less, [DOSU]), pairOf(less, '2026-11', 'month')).rows[0]!.parts).toEqual([0, -9, -4])
+  })
+
+  it('AC-21403.2 처방을 모르는 날이 있어 건수를 몰라도 양쪽 다 받은 분이 없으면 줄이 없다', () => {
+    const blind = book({ '2025-11': YEAR_AGO, '2026-10': { ...OCT, dayCodes: false }, '2026-11': { ...NOV, rx: { JUSA: NOV.rx.JUSA! }, counts: { JUSA: 30 } } })
+    expect(reasonView(treatedView(blind, [DOSU]), pairOf(blind, '2026-11', 'month')).rows).toEqual([])
+    expect(reasonView(treatedView(blind, [DOSU]), pairOf(blind, '2026-11', 'year')).rows).toMatchObject([{ from: 40, to: 0, diff: -40, parts: null }])
+  })
+
   it('AC-21403.2 견줄 달을 쓸 수 없으면 그 달이 비어 있다', () => {
     expect(pairOf(SMALL, '2026-10', 'year')).toMatchObject({ otherMonth: '2025-10', other: null })
     expect(pairOf(SMALL, '2026-10', 'month')).toMatchObject({ otherMonth: '2026-09', other: { state: 'none' } })
@@ -237,6 +271,13 @@ describe('REQ-21404 · REQ-21405 받은 분과 신환', () => {
     // 도수 · 도수만은 10월에 0명, 두 치료는 묶음 줄이 없어 모름
     expect(rows.map(({ key, now }) => [key, now.people])).toEqual([['g', null]])
     expect(freshView(VIEW, pair).rows.map(({ key }) => key)).toEqual(['g'])
+  })
+
+  it('AC-21404.1 · AC-21405.1 견줄 달은 아는데 그 치료만 모르면, 볼 달에 0명이어도 줄을 숨기지 않는다', () => {
+    const quit = book({ '2026-09': { ...OCT, rx: { DOSU: [5, 1, [5, 0, 0, 0]] }, counts: { DOSU: 5 } }, '2026-10': OCT })
+    const [view, pair] = [treatedView(quit, [LESS]), pairOf(quit, '2026-10', 'month')]
+    expect(peopleView(view, pair).rows).toMatchObject([{ key: 'l', now: { people: 0 }, ago: { people: null } }])
+    expect(freshView(view, pair).rows).toMatchObject([{ key: 'l', now: 0, ago: null }])
   })
 
   it('AC-21405.1 맨 위는 신환이고 차이는 보이는 두 숫자의 차이다. 양쪽 다 없는 치료는 줄이 없다', () => {
@@ -343,7 +384,7 @@ describe('25달 지어낸 자료', () => {
   const CODES = madeDaily(YEARS)
   const DEFS = [{ id: 'tdosu', codes: ['MT030', 'MT060'] }]
   const who = makeWho(toDeepDays(madeSaved(YEARS), []), '2026-12-24', madeMonths(YEARS))
-  const big = makeTreated(who, madePayloads(YEARS, madeGiven(YEARS, CODES), DEFS), makeDaily(madeSaved(YEARS), treatedSpan('2026-12-24'), madeCounts(CODES), []))
+  const big = makeTreated(who, madePayloads(YEARS, madeGiven(YEARS, CODES), DEFS), makeDaily(madeSaved(YEARS), treatedSpan('2026-12-24'), madeCounts(CODES), []), madeCounts(CODES))
 
   it('AC-21402.1 달마다 온 환자 · 신환이 하루 숫자와 맞고 모두 쓸 수 있다', () => {
     expect(big.months).toHaveLength(24)

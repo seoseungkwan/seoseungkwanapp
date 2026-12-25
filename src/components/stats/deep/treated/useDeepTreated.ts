@@ -28,7 +28,7 @@ async function readBook(sales: readonly SavedRevenueDay[], lastDay: string): Pro
     lastDay,
     saved,
   )
-  return { book: makeTreated(who, rows, makeDaily(all, span, lines, [])) }
+  return { book: makeTreated(who, rows, makeDaily(all, span, lines, []), lines) }
 }
 
 export function useDeepTreated({ on, sales, lastDay }: { on: boolean; sales: readonly SavedRevenueDay[]; lastDay: string }): DeepTreated {

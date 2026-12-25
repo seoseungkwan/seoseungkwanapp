@@ -185,11 +185,11 @@ const daysIn = (range: DateRange) => {
   return compareYmd(range.from, to) > 0 ? [] : eachDay({ from: range.from, to }).map(day)
 }
 
-const draw = ({ viewing = null, desk = false }: { viewing?: Viewing | null; desk?: boolean } = {}) =>
+const draw = ({ viewing = null, desk = false, today = TODAY }: { viewing?: Viewing | null; desk?: boolean; today?: string } = {}) =>
   render(
     <ViewingProvider viewing={viewing}>
       <RoleProvider desk={desk}>
-        <StatsScreen hospitalName={HOSPITAL} today={TODAY} />
+        <StatsScreen hospitalName={HOSPITAL} today={today} />
       </RoleProvider>
     </ViewingProvider>,
   )
@@ -393,6 +393,20 @@ describe('AC-21401 [치료받은 분] 잇기', () => {
     expect(revenueStore.dayCounts).toHaveBeenCalledTimes(1)
     act(() => tellSnapshotsSaved())
     await waitFor(() => expect(revenueStore.dayCounts).toHaveBeenCalledTimes(2))
+  }, 30_000)
+})
+
+describe('AC-21402.1 끝난 달은 어제까지', () => {
+  it.each(['치료받은 분', '환자'])('AC-21402.1 달 마지막 날 진료를 끝내고 저장해도 [%s]은 그 달을 끝난 달로 보지 않는다', async (side) => {
+    silentChrome()
+    vi.mocked(readCoverage).mockResolvedValue([{ from: '2024-01-01', to: '2026-11-30' }])
+    vi.mocked(readMonthSections).mockResolvedValue(madeMonths(BIT_YEARS))
+    draw({ today: '2026-11-30' })
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    fireEvent.click(panel().getByRole('button', { name: side }))
+    await waitFor(() => expect(readMonthSections).toHaveBeenCalled())
+    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-10', to: '2026-10' })
   }, 30_000)
 })
 

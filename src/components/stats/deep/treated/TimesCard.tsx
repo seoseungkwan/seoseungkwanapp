@@ -1,7 +1,7 @@
 'use client'
 
 import { formatCount, truncatedOne } from '@/components/charts/format'
-import { figuresOf, type Pair, type TreatedItem } from '@/lib/revenue/deep/treated/book'
+import { AGAINST_NAMES, canCompare, figuresOf, type Pair, type TreatedItem } from '@/lib/revenue/deep/treated/book'
 import { rateOf } from '@/lib/revenue/deep/sum'
 import type { FollowUp } from '@/types/analysis'
 import { DeepCard, NOTE } from '../parts'
@@ -24,13 +24,14 @@ function Bar({ month, people, share, now }: { month: string; people: number; sha
   )
 }
 
-export function TimesCard({ item, pair: { month, other, otherMonth } }: { item: TreatedItem; pair: Pair }) {
+export function TimesCard({ item, pair }: { item: TreatedItem; pair: Pair }) {
+  const { month, other, otherMonth, against } = pair
   const [now, ago] = [figuresOf(month, item), figuresOf(other, item)]
   const bar = (name: string, days: FollowUp, i: number, isNow: boolean) => <Bar month={name} people={days[i]!} share={rateOf(days[i]!, days.reduce((sum, n) => sum + n, 0)) ?? 0} now={isNow} />
   return (
     <DeepCard title="한 달에 몇 번 받았나" desc={now.people === null ? item.name : `${item.name} · 받은 분 ${formatCount(now.people)}명`}>
       {now.days === null ? (
-        <p className="text-body text-st-ink-2">이 달은 이 묶음으로 세어 둔 숫자가 없어요. 통계에서 그 달을 다시 불러오면 보여요</p>
+        <p className="text-body text-st-ink-2">{`이 달은 이 묶음으로 세어 둔 숫자가 없어요. ${item.plain ? '통계에서 그 달을 다시 불러오면 보여요' : '받은 분이 없었거나, 묶음을 바꾼 뒤 그 달을 다시 불러오지 않은 거예요'}`}</p>
       ) : now.people === 0 ? (
         <p className="text-body text-st-ink-2">이 달에는 받은 분이 없어요</p>
       ) : (
@@ -46,6 +47,8 @@ export function TimesCard({ item, pair: { month, other, otherMonth } }: { item: 
               </li>
             ))}
           </ul>
+          {ago.people === null && canCompare(pair) && <p className={`mt-4 ${NOTE}`}>{`${AGAINST_NAMES[against]}은 이 묶음으로 세어 둔 숫자가 없어 견주지 않았어요`}</p>}
+          {ago.people === 0 && <p className={`mt-4 ${NOTE}`}>{`${AGAINST_NAMES[against]}에는 받은 분이 없었어요`}</p>}
           <p className={`mt-4 ${NOTE}`}>%는 그 달 받은 분 가운데 비율이에요. 하루에 여러 건을 받아도 한 번으로 세요.</p>
         </>
       )}
