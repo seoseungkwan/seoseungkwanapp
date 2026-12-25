@@ -26,11 +26,29 @@ export function noteQuietHelper(client: Pick<SupabaseClient, 'rpc'>, version: st
 
 /** 웹앱을 며칠 켜 둔 PC가 '연결 없음'으로 보이지 않게 이만큼마다 다시 적는다 */
 const UIS_AGAIN_MS = 3_600_000
+/** 도우미가 짝을 확인해 주지 않으면 이만큼 뒤 다시 묻는다 */
+const UIS_RETRY_MS = 60_000
 
-/** 의사랑 도우미와 이 병원 짝으로 이어져 있는 동안 그 판을 적는다: 바로 한 번, 그 뒤 한 시간마다. 돌려준 함수로 멈춘다 */
-export function keepUisNoted(version: string): () => void {
-  const note = () => void quietly(() => supabaseBrowser().rpc('note_uis_helper_seen', { p_version: version }))
-  note()
-  const timer = setInterval(note, UIS_AGAIN_MS)
-  return () => clearInterval(timer)
+/**
+ * 의사랑 도우미와 이 병원 짝으로 이어져 있는 동안 그 판을 적는다: 바로 한 번, 그 뒤 한 시간마다. 돌려준 함수로 멈춘다.
+ * hospitalId = 도우미와 짝지은 병원(지금 로그인한 병원과 다르면 DB가 거절한다), paired = 짝이 있어야 답하는 도우미 명령
+ * (통로가 열린 채 [병원 연결 지우기]를 하면 이어짐은 그대로여서, 적기 앞마다 묻는다)
+ */
+export function keepUisNoted(version: string, hospitalId: string, paired: () => Promise<unknown>): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const note = async () => {
+    const ok = await paired().then(
+      () => true,
+      () => false,
+    )
+    if (stopped) return
+    timer = setTimeout(() => void note(), ok ? UIS_AGAIN_MS : UIS_RETRY_MS)
+    if (ok) void quietly(() => supabaseBrowser().rpc('note_uis_helper_seen', { p_version: version, p_hospital_id: hospitalId }))
+  }
+  void note()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
 }

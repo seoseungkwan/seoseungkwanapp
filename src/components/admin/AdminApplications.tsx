@@ -10,7 +10,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { EMR_LABEL } from '@/lib/clinic/emrText'
 import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type AdminMark, type Application } from '@/lib/auth/admin'
 import { deleteHospital, listHidden, removeHospitalFiles, setHidden } from '@/lib/auth/adminRemove'
-import { listHelperSeen, listUisHelperSeen, listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
+import { listClinicHelpers, listHelperSeen, listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
 import { listViewHospitals, setHospitalRegion, startAdminView, stopAdminView, type ViewHospital } from '@/lib/auth/adminView'
 import { DEFAULT_FILL_MONTHS, fillChangedText } from '@/lib/autoUpload/range'
 import { readMemoAutoList, type MemoAutoListItem } from '@/lib/storage/memoAuto'
@@ -342,9 +342,9 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   const [views, setViews] = useState<ViewHospital[]>([])
   // 저절로 올림 상태(admin_auto_upload_list: 병원 id마다 채울 기간·올라온 날·오류): 이것도 같이 온다(admin-view AC-8022.5)
   const [uploads, setUploads] = useState<ReadonlyMap<string, UploadRow>>(new Map())
-  // 병원별 도우미 현황(admin_helper_seen_list, helper-status · 의사랑은 admin_uis_helper_seen_list, uis-helper-status): 이것도 같이 온다.
+  // 병원별 도우미 현황(admin_helper_seen_list, helper-status · 의사랑과 지금 쓰는 프로그램은 admin_clinic_helpers, uis-helper-status): 이것도 같이 온다.
   // 못 읽은 쪽은 null(그 의원들 칸 '—', 안내 줄에서 빠짐, AC-18404.4 · AC-20503.5)
-  const [helpers, setHelpers] = useState<HelperLists>({ bit: null, uisarang: null })
+  const [helpers, setHelpers] = useState<HelperLists>({ bit: null, uisarang: null, emrs: null })
   // 메모 설정 저절로 맞추기 목록(admin_memo_auto_list, memo-auto AC-10714): 이것도 같이 온다. 못 읽으면 null(세 칸 '—', AC-10714.6)
   const [memoList, setMemoList] = useState<ReadonlyMap<string, MemoAutoListItem> | null>(null)
   const [memoSort, setMemoSort] = useState<MemoSortDir>('descending')
@@ -376,16 +376,16 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     // 메모 설정 목록만은 못 읽어도 화면을 멈추지 않는다(세 칸 '—', AC-10714.6)
     const memo = readMemoAutoList(supabaseBrowser()).catch(() => null)
     // 못 읽어도 화면을 멈추지 않는다(AC-18404.4 · AC-20503.5)
-    const helperLists = Promise.all([listHelperSeen().catch(() => null), listUisHelperSeen().catch(() => null)])
+    const helperLists = Promise.all([listHelperSeen().catch(() => null), listClinicHelpers().catch(() => null)])
     const hiddenIds = listHidden().catch((): ReadonlySet<string> => new Set()) // 못 읽으면 모두 보인다(AC-13601.5)
     Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo, hiddenIds, helperLists]).then(
-      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList, [bit, uisarang]]) => {
+      ([list, adminMarks, viewList, uploadList, memoRows, hiddenList, [bit, clinics]]) => {
         if (!alive) return
         setMarks(adminMarks)
         setViews(viewList)
         setUploads(uploadList)
         setMemoList(memoRows)
-        setHelpers({ bit, uisarang })
+        setHelpers({ bit, uisarang: clinics?.uisarang ?? null, emrs: clinics?.emrs ?? null })
         setHiddenIds(hiddenList)
         setRows(list)
       },

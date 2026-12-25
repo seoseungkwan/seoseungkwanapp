@@ -121,7 +121,11 @@ function useUisLine(hospitalId: string | undefined): { line: HostLine; check(): 
     [paired],
   )
   // 관리자 › 가입 승인의 '도우미' 칸이 읽을 판(spec uis-helper-status AC-20502.2)
-  useEffect(() => (mine === null ? undefined : keepUisNoted(mine)), [mine])
+  useEffect(() => {
+    const now = door.current
+    if (now === null || mine === null || hospitalId === undefined) return
+    return keepUisNoted(mine, hospitalId, () => now.call('uis.phone.state', {}))
+  }, [mine, hospitalId])
   const close = useCallback(() => door.current?.close(), [])
   return { line: { state, helloError: null, version, turn, call, close, retry: NOTHING }, check }
 }

@@ -34,13 +34,14 @@ const MOCK = `
 `
 const uid = (n: string) => `00000000-0000-4000-8000-0000000000${n}`
 const OP = uid('ff')
-// boss = 관리자이자 의사랑 병원 원장, owner = 의사랑 원장, moved = 가입은 비트 · 병원 정보에서 의사랑으로 바꾼 원장, bit = 비트 원장, desk = owner 병원 데스크
-const USERS = { boss: uid('a0'), owner: uid('a1'), moved: uid('a2'), bit: uid('b1'), waiting: uid('c1'), desk: uid('d1'), nobody: uid('e1') } as const
+// boss = 관리자이자 의사랑 병원 원장, owner = 의사랑 원장, moved = 가입은 비트 · 병원 정보에서 의사랑으로 바꾼 원장, left = 거꾸로 비트로 바꾼 원장, bit = 비트 원장, desk = owner 병원 데스크
+const USERS = { boss: uid('a0'), owner: uid('a1'), moved: uid('a2'), left: uid('a3'), bit: uid('b1'), waiting: uid('c1'), desk: uid('d1'), nobody: uid('e1') } as const
 type Who = keyof typeof USERS
 const CLINICS: Partial<Record<Who, { status: string; emr: string }>> = {
   boss: { status: 'approved', emr: 'uisarang' },
   owner: { status: 'approved', emr: 'uisarang' },
   moved: { status: 'approved', emr: 'bit' },
+  left: { status: 'approved', emr: 'uisarang' },
   bit: { status: 'approved', emr: 'bit' },
   waiting: { status: 'pending', emr: 'uisarang' },
 }
@@ -52,6 +53,7 @@ const operator = () => db.exec('reset role; reset request.jwt.claims; reset requ
 async function become(who: Who | 'anon', viewing = false) {
   await operator()
   if (who === 'anon') return db.exec('set role anon')
+  me = who
   await db.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: USERS[who], email: `${who}@fake.test` })])
   if (viewing) await db.query(`select set_config('request.headers', $1, false)`, [JSON.stringify({ 'x-ssk-view': VIEW })])
   await db.exec('set role authenticated')
@@ -64,7 +66,9 @@ async function call(sql: string, params: unknown[] = []): Promise<unknown> {
     return (error as { code?: string }).code
   }
 }
-const note = (version: string | null) => call('public.note_uis_helper_seen($1)', [version])
+/** 이어진 병원(p_hospital_id)은 따로 주지 않으면 그 사람 병원 */
+let me: Who = 'owner'
+const note = (version: string | null, linked: string | null = hospital(me)) => call('public.note_uis_helper_seen($1, $2)', [version, linked])
 const read = async (sql: string, params: unknown[] = []) => {
   await operator()
   return (await db.query<Record<string, unknown>>(sql, params)).rows
@@ -113,7 +117,7 @@ beforeEach(async () => {
     if (clinic === undefined) continue
     await db.query(`insert into public.hospitals (id, owner_id, name, applicant_name, email, status, emr) values ($1, $2, '가짜의원', '홍길동', $3, $4, $5)`, [hospital(who), USERS[who], `${who}@fake.test`, clinic.status, clinic.emr])
   }
-  await db.query(`insert into public.clinic_profiles (hospital_id, emr, hours) values ($1, 'uisarang', '[{}, {}, {}, {}, {}, {}, {}]')`, [hospital('moved')])
+  await db.query(`insert into public.clinic_profiles (hospital_id, emr, hours) values ($1, 'uisarang', '[{}, {}, {}, {}, {}, {}, {}]'), ($2, 'bit', '[{}, {}, {}, {}, {}, {}, {}]')`, [hospital('moved'), hospital('left')])
   await db.query('insert into public.admins (user_id) values ($1)', [USERS.boss])
   await db.query(`insert into public.hospital_members (hospital_id, email) values ($1, 'desk@fake.test')`, [hospital('owner')])
   await db.query('insert into public.admin_views (id, user_id, hospital_id) values ($1, $2, $3)', [VIEW, USERS.boss, hospital('owner')])
@@ -124,8 +128,8 @@ describe('REQ-20501 의사랑 도우미 판과 마지막 연결 때', () => {
     expect(MIGRATION).not.toBe('')
     expect(first.filter((line) => !before.includes(line)).map((line) => line.split(' ').slice(0, 2).join(' '))).toEqual([
       'acl uis_helper_seen',
-      'fn admin_uis_helper_seen_list()',
-      'fn note_uis_helper_seen(text)',
+      'fn admin_clinic_helpers()',
+      'fn note_uis_helper_seen(text,uuid)',
     ])
     expect(before.filter((line) => !first.includes(line))).toEqual([])
     expect(second).toEqual(first)
@@ -171,13 +175,30 @@ describe('REQ-20501 의사랑 도우미 판과 마지막 연결 때', () => {
     expect(await seen()).toEqual([[hospital('boss'), '1.2.0'], [hospital('moved'), '1.2.0']])
   })
 
-  it('AC-20501.3: 비트 병원 · 승인 전 · 병원 없음 · 데스크 · 보는 중 · 숨긴 병원은 거절이고 줄이 바뀌지 않는다', async () => {
-    for (const who of ['bit', 'waiting', 'nobody', 'desk'] as const) {
+  it('AC-20501.2: 이미 적힌 때보다 먼저 시작한 부름은 새 판을 덮지 않는다(늦게 처리된 옛 부름)', async () => {
+    await become('owner')
+    await note('1.2.0')
+    await read(`update public.uis_helper_seen set seen_at = now() + interval '1 minute' returning 1`)
+    await become('owner')
+    expect(await note('1.1.0')).toBe('')
+    expect(await seen()).toEqual([[hospital('owner'), '1.2.0']])
+  })
+
+  it('AC-20501.3: 준 병원이 지금 로그인한 병원과 다르거나 없으면 거절이다(다른 탭에서 계정을 바꾼 경우)', async () => {
+    await become('owner')
+    for (const linked of [hospital('moved'), hospital('bit'), null]) expect([linked, await note('1.2.0', linked)]).toEqual([linked, '42501'])
+    expect(await seen()).toEqual([])
+  })
+
+  it('AC-20501.3: 비트 병원 · 비트로 바꾼 병원 · 승인 전 · 병원 없음 · 데스크 · 보는 중 · 숨긴 병원은 거절이고 줄이 바뀌지 않는다', async () => {
+    for (const who of ['bit', 'left', 'waiting', 'nobody', 'desk'] as const) {
       await become(who)
       expect([who, await note('1.2.0')]).toEqual([who, '42501'])
     }
+    await become('desk')
+    expect(await note('1.2.0', hospital('owner'))).toBe('42501')
     await become('boss', true)
-    expect(await note('1.2.0')).toBe('42501')
+    expect([await note('1.2.0'), await note('1.2.0', hospital('owner'))]).toEqual(['42501', '42501'])
     await operator()
     await db.query('insert into public.hidden_hospitals (hospital_id) values ($1)', [hospital('owner')])
     await become('owner')
@@ -188,8 +209,8 @@ describe('REQ-20501 의사랑 도우미 판과 마지막 연결 때', () => {
   it('AC-20501.3: 실행 권한 — 로그인 안 한 사람은 두 함수 모두 못 부르고, 표는 아무 권한도 없다', async () => {
     const can = async (role: string) =>
       Object.values(
-        (await read(`select has_function_privilege('${role}', 'public.note_uis_helper_seen(text)', 'execute') as note,
-          has_function_privilege('${role}', 'public.admin_uis_helper_seen_list()', 'execute') as list,
+        (await read(`select has_function_privilege('${role}', 'public.note_uis_helper_seen(text,uuid)', 'execute') as note,
+          has_function_privilege('${role}', 'public.admin_clinic_helpers()', 'execute') as list,
           has_table_privilege('${role}', 'public.uis_helper_seen', 'select, insert, update, delete, truncate, references, trigger') as any_table`))[0]!,
       )
     expect(await can('anon')).toEqual([false, false, false])
@@ -202,18 +223,29 @@ describe('REQ-20501 의사랑 도우미 판과 마지막 연결 때', () => {
     expect(await seen()).toEqual([])
   })
 
-  it('AC-20501.5: 관리자는 승인된 병원의 적힌 줄만 읽고, 관리자가 아니면 거절이다', async () => {
+  it('AC-20501.5: 관리자는 승인된 병원마다 지금 쓰는 프로그램과 의사랑 판 · 때를 읽는다. 의사랑이 아니거나 적힌 줄이 없으면 판과 때가 비어 있다', async () => {
     for (const who of ['owner', 'moved'] as const) {
       await become(who)
       await note('1.2.0')
     }
-    await read(`update public.hospitals set status = 'rejected' where id = $1 returning 1`, [hospital('moved')])
+    // 전에 의사랑이던 병원에 남은 줄은 보이지 않는다
+    await read(`insert into public.uis_helper_seen (hospital_id, version) values ($1, '1.1.0') returning 1`, [hospital('left')])
     await become('boss')
-    const { rows } = await db.query<Record<string, unknown>>('select * from public.admin_uis_helper_seen_list()')
-    expect(rows.map((row) => [Object.keys(row), row.hospital_id, row.version])).toEqual([[['hospital_id', 'version', 'seen_at'], hospital('owner'), '1.2.0']])
+    const { rows } = await db.query<Record<string, unknown>>('select * from public.admin_clinic_helpers()')
+    expect(Object.keys(rows[0]!)).toEqual(['hospital_id', 'emr', 'version', 'seen_at'])
+    expect(rows.map((row) => [row.hospital_id, row.emr, row.version, row.seen_at !== null])).toEqual([
+      [hospital('boss'), 'uisarang', null, false],
+      [hospital('owner'), 'uisarang', '1.2.0', true],
+      [hospital('moved'), 'uisarang', '1.2.0', true],
+      [hospital('left'), 'bit', null, false],
+      [hospital('bit'), 'bit', null, false],
+    ])
+  })
+
+  it('AC-20501.5: 관리자가 아니면 거절이다', async () => {
     for (const who of ['owner', 'bit', 'desk', 'nobody'] as const) {
       await become(who)
-      expect([who, await call('(select count(*) from public.admin_uis_helper_seen_list())')]).toEqual([who, '42501'])
+      expect([who, await call('(select count(*) from public.admin_clinic_helpers())')]).toEqual([who, '42501'])
     }
   })
 })

@@ -12,7 +12,8 @@ import { HelperNote, HelperState } from './HelperCells'
 const TODAY = '2026-12-22'
 const seen = (version: string, at = '2026-12-22T13:58:00+09:00'): HelperSeen => ({ version, seenAt: at })
 type List = ReadonlyMap<string, HelperSeen> | null
-const draw = (emr: EmrKind, lists: { bit: List; uisarang: List }) => render(<HelperState id="h1" emr={emr} lists={lists} today={TODAY} />).container.firstElementChild as HTMLElement
+type Emrs = ReadonlyMap<string, EmrKind> | null
+const draw = (emr: EmrKind, lists: { bit: List; uisarang: List }, emrs: Emrs = null) => render(<HelperState id="h1" emr={emr} lists={{ ...lists, emrs }} today={TODAY} />).container.firstElementChild as HTMLElement
 /** 비트 목록만 있는 칸 */
 const cell = (emr: EmrKind, bit: List) => draw(emr, { bit, uisarang: new Map() })
 const tokens = (el: Element) => [...el.classList]
@@ -75,6 +76,15 @@ describe('HelperState', () => {
     expect(tokens(late)).toContain('text-warning')
   })
 
+  it('AC-20503.3: 가입은 비트로 하고 병원 정보에서 의사랑으로 바꾼 의원은 의사랑으로, 거꾸로 바꾼 의원은 비트로 보인다', () => {
+    const lists = { bit: new Map([['h1', seen('0.28.0')]]), uisarang: new Map([['h1', seen(LATEST_UIS_HELPER)]]) }
+    expect(draw('bit', lists, new Map([['h1', 'uisarang']])).textContent).toContain(`${LATEST_UIS_HELPER}새 판`)
+    expect(draw('uisarang', lists, new Map([['h1', 'bit']])).textContent).toContain('0.28.0옛 판')
+    expect(draw('bit', lists, new Map([['h1', 'egis']])).textContent).toBe('–')
+    // 목록에 없는 병원은 가입 때 값
+    expect(draw('bit', lists, new Map([['h2', 'uisarang']])).textContent).toContain('0.28.0')
+  })
+
   it('AC-20503.5: 한 목록만 못 읽으면 그 프로그램을 쓰는 의원의 칸만 "—"이다', () => {
     const list = new Map([['h1', seen('1.2.0')]])
     expect(draw('uisarang', { bit: list, uisarang: null }).textContent).toBe('—')
@@ -93,7 +103,7 @@ describe('HelperNote', () => {
   const BOTH = rowsOf('bit', 'bit', 'bit', 'bit', 'uisarang', 'uisarang', 'uisarang', 'egis')
 
   it('AC-18404.3 · AC-20503.4: 의사랑 의원이 없으면 비트 곳 수와 설명만 보인다', () => {
-    render(<HelperNote rows={rowsOf('bit', 'bit', 'bit', 'bit', 'egis')} lists={{ bit: BIT, uisarang: new Map() }} />)
+    render(<HelperNote rows={rowsOf('bit', 'bit', 'bit', 'bit', 'egis')} lists={{ bit: BIT, uisarang: new Map(), emrs: null }} />)
     const bold = screen.getByText('도우미')
     expect(bold.tagName).toBe('B')
     const note = bold.closest('p')!
@@ -102,14 +112,20 @@ describe('HelperNote', () => {
   })
 
   it('AC-20503.4: 의사랑 의원이 있으면 비트 곳 수 다음에 의사랑 곳 수가 나온다', () => {
-    expect(render(<HelperNote rows={BOTH} lists={{ bit: BIT, uisarang: UIS }} />).container.textContent).toBe(`도우미 · ${BIT_LINE}${UIS_LINE}${TAIL}`)
+    expect(render(<HelperNote rows={BOTH} lists={{ bit: BIT, uisarang: UIS, emrs: null }} />).container.textContent).toBe(`도우미 · ${BIT_LINE}${UIS_LINE}${TAIL}`)
+  })
+
+  it('AC-20503.4: 곳 수는 지금 쓰는 프로그램으로 센다(가입은 모두 비트)', () => {
+    const now = new Map(BOTH.map(({ id, emr }) => [id, emr] as const))
+    const rows = BOTH.map(({ id }) => ({ id, emr: 'bit' as const }))
+    expect(render(<HelperNote rows={rows} lists={{ bit: BIT, uisarang: UIS, emrs: now }} />).container.textContent).toBe(`도우미 · ${BIT_LINE}${UIS_LINE}${TAIL}`)
   })
 
   it('AC-20503.5: 읽은 쪽만 나오고, 둘 다 못 읽으면 줄이 없다', () => {
-    const text = (bit: List, uisarang: List) => render(<HelperNote rows={BOTH} lists={{ bit, uisarang }} />).container.textContent
+    const text = (bit: List, uisarang: List) => render(<HelperNote rows={BOTH} lists={{ bit, uisarang, emrs: null }} />).container.textContent
     expect(text(BIT, null)).toBe(`도우미 · ${BIT_LINE}${TAIL}`)
     expect(text(null, UIS)).toBe(`도우미 · ${UIS_LINE}${TAIL}`)
     expect(text(null, null)).toBe('')
-    expect(render(<HelperNote rows={rowsOf('bit')} lists={{ bit: null, uisarang: UIS }} />).container.textContent).toBe('')
+    expect(render(<HelperNote rows={rowsOf('bit')} lists={{ bit: null, uisarang: UIS, emrs: null }} />).container.textContent).toBe('')
   })
 })

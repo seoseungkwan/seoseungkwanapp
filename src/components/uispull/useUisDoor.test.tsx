@@ -90,46 +90,62 @@ describe('REQ-18107 useUisDoor', () => {
 })
 
 describe('REQ-20502 이어진 도우미의 판 적기 (specs/uis-helper-status)', () => {
-  const refuse = (code: string) => ({ answer: answerBy({ hello: [{ type: 'result', data: { helperVersion: '1.1.0', protocol: 1, link: 'direct' } }], 'uis.pair': [{ type: 'error', code }] }) })
+  const NOTE = ['note_uis_helper_seen', { p_version: '1.1.0', p_hospital_id: 'h-1' }]
+  const HELLO = [{ type: 'result' as const, data: { helperVersion: '1.1.0', protocol: 1, link: 'direct' } }]
+  const draw = () => renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
 
-  it('AC-20502.1: 병원 짝까지 맞아 이어지면 그 판을 한 번 적는다. 병원 번호 · 짝 값은 보내지 않는다', async () => {
+  it('AC-20502.1: 병원 짝까지 맞아 이어지면 그 판과 이어진 병원을 한 번 적는다', async () => {
     installFakeHelper(script)
-    const { result } = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    const { result } = draw()
     await flush()
     expect(result.current.state).toBe('ready')
-    expect(rpc.mock.calls).toEqual([['note_uis_helper_seen', { p_version: '1.1.0' }]])
+    expect(rpc.mock.calls).toEqual([NOTE])
   })
 
-  it('AC-20502.1: 꺼져 있거나 · 다른 병원과 짝이거나 · 크롬이 막았으면 적지 않는다', async () => {
+  it('AC-20502.1: 꺼져 있거나 · 도우미가 없거나 · 다른 병원과 짝이거나 · 크롬이 막았으면 적지 않는다', async () => {
     installFakeHelper(script)
     renderHook(() => useUisDoor({ on: false, hospitalId: 'h-1' }))
     await flush()
-    installFakeHelper(refuse('E-UIS-OTHER-CLINIC'))
-    const other = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    installFakeHelper({ ...script, connect: 'fail' })
+    const missing = draw()
+    await flush()
+    expect(missing.result.current.state).toBe('no-helper')
+    installFakeHelper({ answer: answerBy({ hello: HELLO, 'uis.pair': [{ type: 'error', code: 'E-UIS-OTHER-CLINIC' }] }) })
+    const other = draw()
     await flush()
     expect(other.result.current.state).toBe('other-clinic')
     loopback.set('denied')
-    const denied = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    const denied = draw()
     await flush()
     expect(denied.result.current.state).toBe('not-allowed')
     expect(rpc).not.toHaveBeenCalled()
   })
 
-  it('AC-20502.1: 떠나면 한 시간마다 적기도 멈춘다', async () => {
-    const stop = vi.spyOn(globalThis, 'clearInterval')
-    installFakeHelper(script)
-    const { unmount } = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+  it('AC-20502.1: 통로는 이어졌지만 도우미가 상태를 주지 않으면(E-UIS-NOT-PAIRED) 적지 않는다', async () => {
+    installFakeHelper({ answer: answerBy({ hello: HELLO, 'uis.pair': [{ type: 'result', data: { paired: true } }], 'uis.state': [{ type: 'error', code: 'E-UIS-NOT-PAIRED' }] }) })
+    const { result } = draw()
     await flush()
-    const before = stop.mock.calls.length
-    unmount()
-    expect(stop.mock.calls.length).toBe(before + 1)
-    stop.mockRestore()
+    expect(result.current.state).toBe('ready')
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('AC-20502.1: 끊긴 동안에는 적지 않고, 스스로 다시 이어지면 다시 적는다', async () => {
+    const helper = installFakeHelper(script)
+    const { result } = draw()
+    await flush()
+    await act(async () => helper.last().drop())
+    expect(result.current.state).toBe('disconnected')
+    expect(rpc.mock.calls).toEqual([NOTE])
+    await act(async () => void (await new Promise((r) => setTimeout(r, 2_100))))
+    await flush()
+    expect(result.current.state).toBe('ready')
+    expect(rpc.mock.calls).toEqual([NOTE, NOTE])
   })
 
   it('AC-20502.3: 적기가 거절돼도 이어짐과 상태 읽기는 그대로다', async () => {
     rpc.mockRejectedValue(new Error('끊김'))
     installFakeHelper(script)
-    const { result } = renderHook(() => useUisDoor({ on: true, hospitalId: 'h-1' }))
+    const { result } = draw()
     await flush()
     expect([result.current.state, result.current.status]).toEqual(['ready', STATE])
   })

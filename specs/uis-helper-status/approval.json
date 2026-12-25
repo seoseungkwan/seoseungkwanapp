@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "uis-helper-status",
-  "approved_at": "2026-12-25T02:06:09Z",
+  "approved_at": "2026-12-25T02:24:46Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "503e2a15357bd14e9cf5518909d55c559c338e9c3ecd5882f10b256f9fb399d8",
+  "spec_sha256": "45557609fc05e088944f048c3ae5d2da0b79bf71c83a4bffc99c1a27f61e43e8",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",

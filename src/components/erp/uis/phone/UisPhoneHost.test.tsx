@@ -258,7 +258,7 @@ describe('AC-20002.1 · AC-20002.3 붙기와 병원 확인', () => {
 })
 
 describe('REQ-20502 이어진 도우미의 판 적기 (specs/uis-helper-status)', () => {
-  const NOTE = ['note_uis_helper_seen', { p_version: '1.2.0' }]
+  const NOTE = ['note_uis_helper_seen', { p_version: '1.2.0', p_hospital_id: 'h-1' }]
 
   it('AC-20502.2: 로그인한 병원과 짝이 맞으면 판을 한 번 적고, 이어져 있는 동안 한 시간마다 다시 적는다', async () => {
     await open()
@@ -278,6 +278,8 @@ describe('REQ-20502 이어진 도우미의 판 적기 (specs/uis-helper-status)'
     cleanup()
     mocks.rpc.mockClear()
     await open({ door: { k: 'blocked', code: 'E-VIEW-READONLY' } })
+    cleanup()
+    await open({ door: { k: 'login' } })
     expect(mocks.rpc).not.toHaveBeenCalled()
   })
 

@@ -61,31 +61,59 @@ describe('도우미 판 적기', () => {
 
 describe('의사랑 도우미 판 적기 (specs/uis-helper-status REQ-20502)', () => {
   const HOUR = 3_600_000
+  const MINUTE = 60_000
+  const CLINIC = '00000000-0000-4000-8000-000000000001'
+  const NOTE = ['note_uis_helper_seen', { p_version: '1.2.0', p_hospital_id: CLINIC }]
+  const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
+  beforeEach(() => void vi.useFakeTimers())
 
-  it('AC-20502.1: 바로 한 번, 이어져 있는 동안 한 시간마다 판만 보내고, 멈추면 더 보내지 않는다', async () => {
-    vi.useFakeTimers()
-    const stop = keepUisNoted('1.2.0')
-    expect(rpc.mock.calls).toEqual([['note_uis_helper_seen', { p_version: '1.2.0' }]])
-    await vi.advanceTimersByTimeAsync(HOUR - 1)
+  it('AC-20502.1: 짝을 확인하고 바로 한 번, 이어져 있는 동안 한 시간마다 판과 이어진 병원만 보내고, 멈추면 더 묻지도 보내지도 않는다', async () => {
+    const paired = vi.fn(async () => ({}))
+    const stop = keepUisNoted('1.2.0', CLINIC, paired)
+    await settle()
+    expect(rpc.mock.calls).toEqual([NOTE])
+    await settle(HOUR - 1)
     expect(rpc).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
+    await settle(1)
     expect(rpc).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    await settle(2 * HOUR)
     expect(rpc).toHaveBeenCalledTimes(4)
     stop()
-    await vi.advanceTimersByTimeAsync(3 * HOUR)
-    expect(rpc).toHaveBeenCalledTimes(4)
+    await settle(3 * HOUR)
+    expect([rpc.mock.calls.length, paired.mock.calls.length]).toEqual([4, 4])
   })
 
-  it('AC-20502.3: 거절 · 끊김 · 던짐이어도 던지지 않고 다음 때에 다시 적는다', async () => {
-    vi.useFakeTimers()
+  it('AC-20502.1: 통로가 열린 채 짝을 지웠으면 적지 않고 1분마다 다시 묻다가, 짝이 다시 맞으면 적는다', async () => {
+    const paired = vi.fn(async (): Promise<unknown> => ({}))
+    const stop = keepUisNoted('1.2.0', CLINIC, paired)
+    await settle()
+    paired.mockRejectedValue(new Error('E-UIS-NOT-PAIRED'))
+    await settle(HOUR + 10 * MINUTE)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    paired.mockResolvedValue({})
+    await settle(MINUTE)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('AC-20502.1: 짝을 묻는 사이에 끊기면 늦은 답으로 적지 않는다', async () => {
+    let answer: (value: unknown) => void = () => {}
+    const stop = keepUisNoted('1.2.0', CLINIC, () => new Promise((resolve) => (answer = resolve)))
+    stop()
+    answer({})
+    await settle(2 * HOUR)
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('AC-20502.3: 거절 · 끊김 · 던짐 · 끝없는 답이어도 던지지 않고 다음 때에 다시 적는다', async () => {
     rpc
       .mockResolvedValueOnce({ data: null, error: { code: '42501' } })
       .mockRejectedValueOnce(new Error('끊김'))
       .mockImplementationOnce(() => { throw new Error('클라이언트 없음') })
-    const stop = keepUisNoted('1.2.0')
-    await vi.advanceTimersByTimeAsync(3 * HOUR)
-    expect(rpc).toHaveBeenCalledTimes(4)
+      .mockImplementationOnce(() => new Promise(() => {}))
+    const stop = keepUisNoted('1.2.0', CLINIC, async () => ({}))
+    await settle(4 * HOUR + SEEN_WAIT_MS)
+    expect(rpc).toHaveBeenCalledTimes(5)
     stop()
   })
 })

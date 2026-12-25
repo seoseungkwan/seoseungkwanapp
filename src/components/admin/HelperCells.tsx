@@ -25,11 +25,16 @@ const HELPERS: Record<HelperEmr, { name: string; latest: string; old: string; no
   },
 }
 
-/** 프로그램마다 병원 id → 판과 때. null = 그 목록을 읽지 못함 */
-export type HelperLists = Readonly<Record<HelperEmr, ReadonlyMap<string, HelperSeen> | null>>
+/** 프로그램마다 병원 id → 판과 때, emrs = 병원 id → 지금 쓰는 프로그램. null = 그 목록을 읽지 못함 */
+export type HelperLists = Readonly<Record<HelperEmr, ReadonlyMap<string, HelperSeen> | null>> & { readonly emrs: ReadonlyMap<string, EmrKind> | null }
+type ClinicRow = { id: string; emr: EmrKind }
 
-/** 칸 하나. today = 한국 오늘 */
-export function HelperState({ id, emr, lists, today }: { id: string; emr: EmrKind; lists: HelperLists; today: string }) {
+/** 지금 쓰는 프로그램. 줄의 emr은 가입 때 고른 값이라 병원 정보에서 바꾼 병원은 다르다. 못 읽었거나 목록에 없으면 가입 때 값 */
+const emrNow = ({ id, emr }: ClinicRow, { emrs }: HelperLists): EmrKind => emrs?.get(id) ?? emr
+
+/** 칸 하나. emr = 가입 때 고른 프로그램, today = 한국 오늘 */
+export function HelperState({ id, emr: signup, lists, today }: ClinicRow & { lists: HelperLists; today: string }) {
+  const emr = emrNow({ id, emr: signup }, lists)
   const word = (text: string, tip?: string) => (
     <span title={tip} className="text-small text-muted">
       {text}
@@ -54,11 +59,12 @@ export function HelperState({ id, emr, lists, today }: { id: string; emr: EmrKin
 }
 
 /** 표 위 안내 줄. rows = 지금 보이는 의원 줄. 읽은 쪽만 세고(의사랑은 쓰는 의원이 있을 때만), 셀 것이 없으면 그리지 않는다 */
-export function HelperNote({ rows, lists }: { rows: readonly { id: string; emr: EmrKind }[]; lists: HelperLists }) {
+export function HelperNote({ rows, lists }: { rows: readonly ClinicRow[]; lists: HelperLists }) {
+  const now = rows.map((row) => ({ id: row.id, emr: emrNow(row, lists) }))
   const counts = (['bit', 'uisarang'] as const).flatMap((emr) => {
     const list = lists[emr]
     if (list === null) return []
-    const { all, fresh, old, none } = helperCounts(rows, list, emr)
+    const { all, fresh, old, none } = helperCounts(now, list, emr)
     const { name, latest } = HELPERS[emr]
     return emr === 'uisarang' && all === 0 ? [] : [`${name} 쓰는 의원 ${all}곳 가운데 새 판(${latest}) ${fresh}곳 · 옛 판 ${old}곳 · 기록 없음 ${none}곳. `]
   })

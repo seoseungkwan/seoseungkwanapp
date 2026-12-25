@@ -7,25 +7,30 @@
 
 | 함수 | 누가 | 병원 | 돌려주는 것 |
 |---|---|---|---|
-| `note_uis_helper_seen(p_version text)` | authenticated | `my_hospital_id()`이면서 `uis_clinic`. 보는 중 · 숨긴 병원은 거절 | 없음(void) |
-| `admin_uis_helper_seen_list()` | authenticated(관리자 확인) | 승인된 모든 병원 | 병원 번호 · 판 · 때 |
+| `note_uis_helper_seen(p_version text, p_hospital_id uuid)` | authenticated | `my_hospital_id()`이면서 `uis_clinic`이고 준 병원과 같을 때. 보는 중 · 숨긴 병원은 거절 | 없음(void) |
+| `admin_clinic_helpers()` | authenticated(관리자 확인) | 승인된 모든 병원 | 병원 번호 · 지금 쓰는 프로그램 · 의사랑 도우미 판 · 때(없으면 null) |
 
-- `note_helper_seen`은 관리자 계정을 거절하지만 여기서는 관리자를 겸한 원장도 적는다. 병원은 `my_hospital_id()`로만 정해져 남의 병원에 적힐 길이 없고, 이 PC가 그 병원 것인지는 도우미의 짝(`uis.pair`)이 이미 본 뒤에만 부른다(`phone_host_mine`과 같은 규칙).
+- `p_hospital_id`는 병원을 고르는 값이 아니라 견주는 값이다: 같은 브라우저의 다른 탭에서 다른 의원으로 로그인하면 이 탭의 로그인도 바뀌므로, 이 통로가 짝지은 병원과 지금 로그인한 병원이 다르면 거절한다(불러온 합계를 올릴 때의 `asClinic`과 같은 까닭).
+- 관리자 함수가 지금 쓰는 프로그램도 주는 까닭: 가입 신청 목록의 `hospitals.emr`은 가입 때 고른 값이라 바뀌지 않는다. 그것만 보면 병원 정보에서 의사랑으로 바꾼 병원이 비트로 보인다.
+- 덮기는 `seen_at`이 뒤로 가지 않을 때만 한다: 늦게 처리된 옛 부름이 새 판을 되돌리지 않게.
+
+- `note_helper_seen`은 관리자 계정을 거절하지만 여기서는 관리자를 겸한 원장도 적는다. 병원은 `my_hospital_id()`로만 정해지고, 이 PC가 그 병원 것인지는 도우미의 짝(`uis.pair`)이 이미 본 뒤에만 부른다(`phone_host_mine`과 같은 규칙).
 - 데스크는 의사랑 도우미에 붙지 않으므로(uis-helper AC-18107.5) 부를 일이 없다.
 
 ## 2. 적기 (웹)
-- `lib/storage/helperSeen.ts`: `keepUisNoted(version): () => void`. 바로 한 번, 그 뒤 한 시간마다 `note_uis_helper_seen`을 부른다. 던지지 않는다(있는 `quietly`). 돌려준 함수로 멈춘다.
+- `lib/storage/helperSeen.ts`: `keepUisNoted(판, 병원 번호, 짝 묻기): () => void`. 바로 한 번, 그 뒤 한 시간마다 '짝 묻기'가 되면 `note_uis_helper_seen`을 부른다. 안 되면 1분 뒤 다시 묻는다. 던지지 않는다(있는 `quietly`). 돌려준 함수로 멈춘다.
+- 짝 묻기: 짝이 있어야 답하는 상태 읽기 명령이다. 웹앱은 `uis.state`, 폰을 이어 주는 쪽은 `uis.phone.state`. 둘 다 읽기만 하고 도우미 새 판을 미루지 않는다.
 - `components/uispull/useUisDoor.ts`: `ready`인 동안 켠다(앱 틀 한 곳만 쓰는 갈고리).
 - `components/erp/uis/phone/UisPhoneHost.tsx`: 병원 확인(`pair`)이 된 연결 동안 켠다. 끊기면 멈추고 다시 확인하면 다시 켠다.
 
 ## 3. 읽기와 글
-- `lib/auth/adminSync.ts`: `listHelperSeen()`의 줄 검사를 그대로 쓰는 `listUisHelperSeen()`.
+- `lib/auth/adminSync.ts`: `listClinicHelpers()` → `{ emrs, uisarang }`. 판 · 때 검사는 `listHelperSeen()`과 같은 것을 쓴다.
 - `lib/autoUpload/helperSeen.ts`: `helperStatus(seen, today, emr)` · `helperCounts(의원들, 목록, emr)`. `emr`은 `'bit' | 'uisarang'`.
 - 의사랑에는 `손으로 설치`가 없다: 1.1.0보다 옛 판은 창구가 없어 적힐 수 없고, 1.1.0부터는 저절로 바뀐다.
 
 ## 4. 화면
-- `components/admin/HelperCells.tsx`: `HelperState` · `HelperNote`가 두 목록 `{ bit, uisarang }`을 받는다(목록마다 null = 못 읽음).
-- `components/admin/AdminApplications.tsx`: 읽기 묶음에 `listUisHelperSeen().catch(() => null)`을 더한다. 칸 폭 · 표 폭은 그대로다.
+- `components/admin/HelperCells.tsx`: `HelperState` · `HelperNote`가 `{ bit, uisarang, emrs }`를 받는다(null = 못 읽음). 의원의 프로그램은 `emrs`에서 먼저 찾고, 없으면 가입 때 값을 쓴다.
+- `components/admin/AdminApplications.tsx`: 읽기 묶음에 `listClinicHelpers().catch(() => null)`을 더한다. 칸 폭 · 표 폭은 그대로다.
 
 ## 5. 올리는 차례
 - SQL 먼저, 그다음 사이트. SQL만 들어간 동안 옛 사이트는 그대로 돈다(아무도 새 함수를 부르지 않음).

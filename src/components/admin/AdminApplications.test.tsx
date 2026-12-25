@@ -29,11 +29,11 @@ const { from, select, order, rpc, marksRpc, viewRpc, uploadRpc, helperRpc, uisHe
 })
 // rpc 흉내는 이름으로 나눠 답한다(multi-admin design.md '시험 계획'): 관리자 표시 읽기 admin_hospitals → marksRpc,
 // 보기 목록 읽기 admin_view_hospitals → viewRpc(admin-view AC-8012.5), 저절로 올림 상태 읽기 admin_auto_upload_list → uploadRpc(AC-8022.5),
-// 병원별 도우미 현황 읽기 admin_helper_seen_list → helperRpc(helper-status AC-18404.2), 의사랑 쪽 admin_uis_helper_seen_list → uisHelperRpc(uis-helper-status AC-20503.1),
+// 병원별 도우미 현황 읽기 admin_helper_seen_list → helperRpc(helper-status AC-18404.2), 지금 쓰는 프로그램과 의사랑 쪽 admin_clinic_helpers → uisHelperRpc(uis-helper-status AC-20503.1),
 // 메모 설정 저절로 맞추기 목록 읽기 admin_memo_auto_list → memoRpc(memo-auto AC-10714.6),
 // 숨긴 의원 읽기 admin_hidden_hospitals → hiddenRpc(clinic-remove, 이 파일에서는 늘 빈 목록 — 숨기기 · 삭제는 clinicRemove.test.tsx 몫),
 // 바꾸기(set_hospital_status·set_admin·set_hospital_region·set_auto_upload_months)와 보기 시작(start_admin_view) → rpc. 그래서 rpc를 세는 시험은 바꾸기·시작 부르기만 센다
-const READS: Record<string, typeof rpc> = { admin_hospitals: marksRpc, admin_view_hospitals: viewRpc, admin_auto_upload_list: uploadRpc, admin_helper_seen_list: helperRpc, admin_uis_helper_seen_list: uisHelperRpc, admin_memo_auto_list: memoRpc, admin_hidden_hospitals: hiddenRpc }
+const READS: Record<string, typeof rpc> = { admin_hospitals: marksRpc, admin_view_hospitals: viewRpc, admin_auto_upload_list: uploadRpc, admin_helper_seen_list: helperRpc, admin_clinic_helpers: uisHelperRpc, admin_memo_auto_list: memoRpc, admin_hidden_hospitals: hiddenRpc }
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
     from,
@@ -2331,30 +2331,35 @@ describe('AC-8022.2~AC-8022.5 승인 표 채울 기간 · 저절로 올림 (2차
     })
 
     describe('의사랑 의원 (specs/uis-helper-status REQ-20503)', () => {
-      // 카타 · 사아가 의사랑을 쓴다. 카타는 전에 비트를 써서 비트 목록에도 줄이 있다
-      const UIS_ROWS = AV_ROWS.map((row) => (row.id === 'h-kata' || row.id === 'h-saa' ? { ...row, emr: 'uisarang' } : row))
-      const UIS_SEEN = [{ hospital_id: 'h-kata', version: LATEST_UIS_HELPER, seen_at: '2026-11-24T02:58:00+00:00' }]
+      // 사아는 의사랑으로 가입했다. 카타는 비트로 가입하고 병원 정보에서 의사랑으로 바꿨다(가입 값은 안 바뀐다) → 비트 목록에도 옛 줄이 있다
+      const UIS_ROWS = AV_ROWS.map((row) => (row.id === 'h-saa' ? { ...row, emr: 'uisarang' } : row))
+      const UIS_SEEN = [
+        { hospital_id: 'h-kata', emr: 'uisarang', version: LATEST_UIS_HELPER, seen_at: '2026-11-24T02:58:00+00:00' },
+        { hospital_id: 'h-saa', emr: 'uisarang', version: null, seen_at: null },
+      ]
       const renderUis = async () => {
         helperRpc.mockResolvedValue({ data: SEEN, error: null, status: 200 })
         await renderUploads(AV_UPLOADS, UIS_ROWS)
       }
 
-      it('AC-20503.1 · AC-20503.3 · AC-20503.4: 의사랑 목록을 한 번 읽어 의사랑 의원 칸을 채우고, 안내 줄에 의사랑 곳 수가 표와 맞게 나온다', async () => {
+      it('AC-20503.1 · AC-20503.3 · AC-20503.4: 목록을 한 번 읽어 지금 의사랑을 쓰는 의원 칸을 채우고, 안내 줄에 의사랑 곳 수가 표와 맞게 나온다. EMR 칸은 가입 때 값 그대로다', async () => {
         uisHelperRpc.mockResolvedValue({ data: UIS_SEEN, error: null, status: 200 })
         await renderUis()
-        expect(uisHelperRpc).toHaveBeenCalledExactlyOnceWith('admin_uis_helper_seen_list')
+        expect(uisHelperRpc).toHaveBeenCalledExactlyOnceWith('admin_clinic_helpers')
         expect(helperCell('카타 통증의학과의원').textContent).toBe(`${LATEST_UIS_HELPER}새 판오늘 오전 11:58 연결`)
         expect(helperCell('사아 재활의학과의원').textContent).toBe('기록 없음')
+        expect(cellUnder(rowOf('카타 통증의학과의원'), 'EMR').textContent).toBe('비트')
         expect(helperCell('다라 정형외과의원').textContent).toContain(LATEST_HELPER)
+        expect(helperNote()!.textContent).toMatch(/^도우미 · 비트를 쓰는 의원 3곳/)
         expect(helperNote()!.textContent).toContain(`의사랑을 쓰는 의원 2곳 가운데 새 판(${LATEST_UIS_HELPER}) 1곳 · 옛 판 0곳 · 기록 없음 1곳.`)
       })
 
-      it('AC-20503.5: 의사랑 목록만 못 읽어도(함수가 아직 없음) 나머지는 그대로이고 의사랑 의원 칸만 "—"이다', async () => {
+      it('AC-20503.5: 의사랑 목록만 못 읽어도(함수가 아직 없음) 나머지는 그대로이고, 가입 때 값으로 보아 의사랑 의원 칸만 "—"이다', async () => {
         uisHelperRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: UPLOAD_RAW }, status: 404 })
         await renderUis()
-        expect(helperCell('카타 통증의학과의원').textContent).toBe('—')
-        expect(helperCell('다라 정형외과의원').textContent).toContain(LATEST_HELPER)
-        expect(helperNote()!.textContent).toMatch(/^도우미 · 비트를 쓰는 의원 3곳/)
+        expect(helperCell('사아 재활의학과의원').textContent).toBe('—')
+        expect(helperCell('카타 통증의학과의원').textContent).toContain('0.28.0')
+        expect(helperNote()!.textContent).toMatch(/^도우미 · 비트를 쓰는 의원 4곳/)
         expect(helperNote()!.textContent).not.toContain('의사랑')
         expect(document.body.textContent).not.toContain('secret-detail')
       })

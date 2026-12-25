@@ -80,7 +80,10 @@ export function useUisDoor({ on, hospitalId }: { on: boolean; hospitalId: string
 
   // 관리자 › 가입 승인의 '도우미' 칸이 읽을 판(spec uis-helper-status AC-20502.1). 짝까지 맞은 뒤(ready)에만 적는다
   const version = state === 'ready' ? (door?.version() ?? null) : null
-  useEffect(() => (version === null ? undefined : keepUisNoted(version)), [door, version])
+  useEffect(() => {
+    if (door === null || version === null || hospitalId === null) return
+    return keepUisNoted(version, hospitalId, () => door.call('uis.state', {}))
+  }, [door, version, hospitalId])
 
   return {
     state: on && hospitalId !== null ? state : 'off',

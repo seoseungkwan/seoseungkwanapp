@@ -32,7 +32,7 @@ vi.mock('@/lib/auth/adminRemove', async (original) => ({
   removeHospitalFiles: fns.removeHospitalFiles,
 }))
 vi.mock('@/lib/auth/adminView', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminView')>()), listViewHospitals: async () => [], stopAdminView: fns.stopAdminView }))
-vi.mock('@/lib/auth/adminSync', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminSync')>()), listUploadStatus: async () => new Map(), listHelperSeen: async () => new Map(), listUisHelperSeen: async () => new Map() }))
+vi.mock('@/lib/auth/adminSync', async (original) => ({ ...(await original<typeof import('@/lib/auth/adminSync')>()), listUploadStatus: async () => new Map(), listHelperSeen: async () => new Map(), listClinicHelpers: async () => ({ emrs: new Map(), uisarang: new Map() }) }))
 vi.mock('@/lib/storage/memoAuto', async (original) => ({ ...(await original<typeof import('@/lib/storage/memoAuto')>()), readMemoAutoList: async () => new Map() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({}) }))
 
