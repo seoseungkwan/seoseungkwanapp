@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-deep",
-  "approved_at": "2026-12-25T06:20:12Z",
+  "approved_at": "2026-12-25T06:29:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "8c9c31e20ce3830128d876be5fd3f96f77d414d493a161def8036a9df1df5115",
+  "spec_sha256": "c11b58ac11f7e7772779007f6631c55910350611da13f6f97eea66921931a94c",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",
@@ -14,13 +14,13 @@
     "src/components/stats/board/StatsBoard.tsx",
     "src/components/stats/board/registry.ts",
     "src/components/stats/deep/**",
-    "src/components/stats/deep/*.test.ts",
-    "src/components/stats/deep/*.test.tsx",
+    "src/components/stats/deep/DeepTab.test.tsx",
+    "src/components/stats/deep/hooks.test.tsx",
     "src/components/stats/deepWiring.test.tsx",
     "src/components/stats/mockbScreen.test.tsx",
     "src/lib/demo/**",
     "src/lib/revenue/deep/**",
-    "src/lib/revenue/deep/*.test.ts",
+    "src/lib/revenue/deep/deep.test.ts",
     "src/types/statsBoard.ts"
   ]
 }
