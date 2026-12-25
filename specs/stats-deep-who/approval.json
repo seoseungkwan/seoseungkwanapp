@@ -1,0 +1,32 @@
+{
+  "status": "approved",
+  "feature": "stats-deep-who",
+  "approved_at": "2026-12-25T13:23:26Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "090715bdd41bd24164d03ca88a8aa724f9bac4fafb53a5d6a8283c1c2bc3b9e0",
+  "scope": [
+    "docs/ARCHITECTURE.md",
+    "docs/PRD.md",
+    "e2e/stats-board.spec.ts",
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/board/StatsBoard.test.tsx",
+    "src/components/stats/board/StatsBoard.tsx",
+    "src/components/stats/board/registry.ts",
+    "src/components/stats/deep/**",
+    "src/components/stats/deep/DeepTab.test.tsx",
+    "src/components/stats/deep/hooks.test.tsx",
+    "src/components/stats/deep/who/WhoPane.test.tsx",
+    "src/components/stats/deepWiring.test.tsx",
+    "src/components/stats/mockbScreen.test.tsx",
+    "src/components/stats/viewMode.test.tsx",
+    "src/lib/demo/**",
+    "src/lib/demo/packs/stats/stats.test.ts",
+    "src/lib/revenue/deep/**",
+    "src/lib/revenue/deep/who/who.test.ts",
+    "src/lib/revenue/deep/who/whoRecount.test.ts",
+    "src/lib/storage/stats.test.ts",
+    "src/lib/storage/stats.ts"
+  ]
+}
