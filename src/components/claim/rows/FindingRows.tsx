@@ -127,15 +127,18 @@ const isWebLink = (url: string | undefined): url is string => url !== undefined 
 
 type HideRule = (ruleId: string) => void
 
-function FindingRow({ finding, title, onHide, own }: { finding: Finding; title: string; onHide?: HideRule; own?: OwnDxEdit }) {
+/** 고칠 환자(specs/claim-morning AC-20702.4)의 칩 글: 있어야 할 상병이 없어 걸렸으면 '상병 없음', 아니면 '확인 필요' */
+export const fixLabel = (finding: Finding) => (finding.dxNeed ? '상병 없음' : GRADE_LABEL.확인필요)
+
+function FindingRow({ finding, title, fix, onHide, own }: { finding: Finding; title: string; fix?: boolean; onHide?: HideRule; own?: OwnDxEdit }) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [first, ...rest] = finding.basis
   const start = own ? ownStart(finding, own.rules) : null
   return (
-    <li className={`flex flex-col gap-1 border-l-2 pl-3 ${gradeEdge(finding.grade)}`}>
+    <li className={`flex flex-col gap-1 border-l-2 pl-3 ${gradeEdge(fix ? '확인필요' : finding.grade)}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className={gradeChip(finding.grade)}>{GRADE_LABEL[finding.grade]}</span>
+        <span className={gradeChip(fix ? '확인필요' : finding.grade)}>{fix ? fixLabel(finding) : GRADE_LABEL[finding.grade]}</span>
         <span className="min-w-0 flex-1 text-subtitle font-semibold text-ink">{title}</span>
         {onHide && (
           <button type="button" className={`${ds.button.secondarySmall} shrink-0`} aria-label={`${title} 안 보기`} onClick={() => onHide(finding.ruleId)}>
@@ -190,12 +193,13 @@ function FindingRow({ finding, title, onHide, own }: { finding: Finding; title: 
   )
 }
 
-export function FindingRows({ findings, titles, onHide, own }: { findings: readonly Finding[]; titles: ReadonlyMap<string, string>; onHide?: HideRule; own?: OwnDxEdit }) {
+/** fix = 고칠 환자의 '고칠 것' 줄: 등급 대신 왜 고칠지를 빨간 칩으로 보인다 */
+export function FindingRows({ findings, titles, fix, onHide, own }: { findings: readonly Finding[]; titles: ReadonlyMap<string, string>; fix?: boolean; onHide?: HideRule; own?: OwnDxEdit }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {findings.map((finding, index) => (
         // 같은 규칙이 같은 글로 두 번 걸릴 수 있어 차례를 함께 쓴다. 고른 진료가 바뀌면 부모가 key로 새로 그린다
-        <FindingRow key={`${index}|${finding.ruleId}`} finding={finding} title={titles.get(finding.ruleId) ?? finding.ruleId} onHide={onHide} own={own} />
+        <FindingRow key={`${index}|${finding.ruleId}`} finding={finding} title={titles.get(finding.ruleId) ?? finding.ruleId} fix={fix} onHide={onHide} own={own} />
       ))}
     </ul>
   )

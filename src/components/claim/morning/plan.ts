@@ -16,11 +16,12 @@ export function morningPeriod(rows: readonly DateRow[], today: string): DateRang
   return dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null
 }
 
-/** 제목의 날짜(AC-20702.1): 어제 하루면 '어제', 아니면 '12/19 (토)' · '12/18 (금) ~ 12/19 (토)' */
-export function daysText({ from, to }: DateRange, today: string): string {
-  if (from !== to) return `${dayLabel(from)} ~ ${dayLabel(to)}`
-  return from === addDays(today, -1) ? '어제' : dayLabel(from)
-}
+/** 기간 글: 하루면 '12/19 (토)', 여러 날이면 '12/18 (금) ~ 12/19 (토)' */
+export const spanText = ({ from, to }: DateRange): string => (from === to ? dayLabel(from) : `${dayLabel(from)} ~ ${dayLabel(to)}`)
+
+/** 제목의 날짜(AC-20702.1): 어제 하루면 '어제', 아니면 그 기간 */
+export const daysText = (period: DateRange, today: string): string =>
+  period.from === period.to && period.from === addDays(today, -1) ? '어제' : spanText(period)
 
 /** 고칠 환자 한 명: 고칠 경고(보이는 것만)와, 진료에 상병이 아예 없으면 그 까닭(없음 · 배제상병뿐) */
 export type FixVisit = { visit: ClaimVisitView; finds: Finding[]; noDx: 'none' | 'ruledOut' | null }
