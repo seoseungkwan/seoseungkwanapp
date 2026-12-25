@@ -9,6 +9,7 @@ import { statsRange } from '@/components/stats/view'
 import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { parseAiReport } from '@/lib/ai/output'
 import { daySalesOf } from '@/lib/revenue/daySales'
+import { diffDays } from '@/lib/revenue/deep/check'
 import { readMyUploadPlan, readStatsMarks } from '@/lib/storage/autoUpload'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, saveAdCost, saveDoctorGoal, saveGroupGoal } from '@/lib/storage/boardTables'
 import { saveDashDays } from '@/lib/storage/dashDays'
@@ -95,7 +96,7 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     }
   })
 
-  it('AC-14005.1 매출 명령의 답이 세계의 수납과 같고, 저장해도 저장된 매출이 그대로다', async () => {
+  it('AC-14005.1 · AC-20908.2 매출 명령의 답이 세계의 수납과 같고, 저장해도 저장된 매출이 그대로다', async () => {
     demo = open(w)
     const range = monthRange('2026-11')
     const answer = (await demo.ask('revenue.days', range)) as RevenueDaysResult
@@ -107,12 +108,16 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     ])
     for (const { total, insurer, noncovered, copay, otherTotal } of answer.days) expect(insurer! + noncovered! + copay! + otherTotal!).toBe(total)
     expect(answer.codes.reduce((sum, code) => sum + code.amount!, 0)).toBe(all.total)
+    // 진짜 도우미(0.28.0부터)처럼 처방 줄 끝에 총투여량이 있다 → [비트와 맞춰 보기]가 옛 도우미로 보지 않는다(stats-deep AC-20908.2)
+    expect(answer.dayCodes!.length).toBeGreaterThan(100)
+    expect(answer.dayCodes!.every((row) => row.length === 5 && typeof row[4] === 'number')).toBe(true)
 
     const store = createRevenueStore(client())
     const read = async () => ({ days: await store.loadDays(range), codes: await store.codeTotals(range) })
     const before = await read()
     expect(before.days.map(({ date, total }) => [date, total])).toEqual(answer.days.map(({ date, total }) => [date, total]))
     expect(before.codes.reduce((sum, code) => sum + code.amount, 0)).toBe(all.total)
+    expect(diffDays(before.days, answer.days, range)).toEqual({ days: 30, saved: 30, diffs: [], unread: [], unsure: [] }) // 맞춰 보면 모두 같다
     await store.saveRange(range, answer)
     expect(await read()).toEqual(before)
     // 하루만 다시 저장하면 그날 처방 줄만 바뀐다
