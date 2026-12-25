@@ -1,0 +1,16 @@
+{
+  "status": "approved",
+  "feature": "gcal-pull-first",
+  "approved_at": "2026-12-25T04:18:39Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "1cfd662034286d45275265321642b0e14ae1e6e35840830a07dba866579af247",
+  "scope": [
+    "src/components/gcalSettings/GcalSettingsScreen.test.tsx",
+    "src/components/gcalSettings/GcalSettingsScreen.tsx",
+    "src/lib/calendar/gsync.test.ts",
+    "src/lib/calendar/gsync.ts",
+    "src/lib/gcal/loop.test.ts",
+    "src/lib/gcal/loop.ts"
+  ]
+}
