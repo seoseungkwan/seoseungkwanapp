@@ -28,6 +28,8 @@ export const BOARD_TABS: readonly { id: BoardTabId; name: string }[] = [
   { id: 'people', name: '원장님' },
   { id: 'ops', name: '운영·예약' },
 ]
+/** 카드 89개 목록 밖에서 따로 도는 탭(spec stats-deep): 저장된 25달치 날 숫자로 세는 칸 아홉. 고른 기간 · 원장님 체크와 상관없다 */
+export const DEEP_TAB = { id: 'deep', name: '깊이 보기', count: 9 } as const
 export const REPORT_TAB = { id: 'report', name: '보고' } as const
 
 /** 자료 출처 네 가지의 notes.md 이름(표 차례) */

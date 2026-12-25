@@ -50,7 +50,7 @@ function resultText({ range, checkedFrom, days, diffs, unread, stop }: Done): st
 function FixedDays({ diffs }: { diffs: readonly CheckDay[] }) {
   if (diffs.length === 0) return null
   return (
-    <ul aria-label="고친 날" className="mt-2 flex max-h-60 flex-col gap-1.5 overflow-y-auto text-small tabular-nums">
+    <ul aria-label="고친 날" className="mt-2 flex max-h-60 list-none flex-col gap-1.5 overflow-y-auto text-small tabular-nums">
       {diffs.map(({ day, missing, changes }) => (
         <li key={day} className="flex gap-3">
           <span className="w-40 shrink-0 font-semibold text-st-ink">{`${day.slice(0, 4)}년 ${dayName(day)}`}</span>

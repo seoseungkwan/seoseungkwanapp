@@ -15,7 +15,7 @@ function Ranked({ name, list, measure }: { name: string; list: readonly RankedDa
   return (
     <div className="min-w-0">
       <h3 className="text-st-15 leading-6 font-semibold text-st-ink">{name}</h3>
-      <ol className="mt-1">
+      <ol className="mt-1 list-none">
         {list.map(({ day, value }) => (
           <li key={day.day} title={dayLines(day).join('\n')} className="flex items-baseline justify-between gap-3 border-b border-st-line py-2 text-body last:border-b-0">
             <span className="text-st-ink-2">{dayName(day.day)}</span>
@@ -40,12 +40,14 @@ export function RankCard({ days, end, measure }: { days: readonly DeepDay[]; end
   )
 }
 
-export function ThirdsCard({ days, end }: { days: readonly DeepDay[]; end: string }) {
+type GroupProps = { days: readonly DeepDay[]; end: string; money: boolean }
+
+export function ThirdsCard({ days, end, money }: GroupProps) {
   const rows = useMemo(() => thirdsOf(days, yearOf(end)), [days, end])
   return (
     <DeepCard title="월초 · 중순 · 월말" desc="최근 1년 진료한 날">
       <RowsTable
-        head={['때', '진료한 날', '하루 평균 내원', '하루 평균 신환', '하루 평균 매출', '한 번 평균 진료비']}
+        head={['때', '진료한 날', '하루 평균 내원', '하루 평균 신환', ...(money ? ['하루 평균 매출', '한 번 평균 진료비'] : [])]}
         rows={rows.map(({ name, text, sum }) => ({
           key: name,
           name: (
@@ -57,8 +59,7 @@ export function ThirdsCard({ days, end }: { days: readonly DeepDay[]; end: strin
             { text: `${formatCount(sum.workDays)}일` },
             cell(perDay(sum, 'visits'), (n) => `${truncatedOne(n)}건`),
             cell(perDay(sum, 'fresh'), (n) => `${truncatedOne(n)}명`),
-            wonCell(perDay(sum, 'revenue')),
-            cell(feeOf(sum), formatWon),
+            ...(money ? [wonCell(perDay(sum, 'revenue')), cell(feeOf(sum), formatWon)] : []),
           ],
         }))}
       />
@@ -66,12 +67,12 @@ export function ThirdsCard({ days, end }: { days: readonly DeepDay[]; end: strin
   )
 }
 
-export function CrowdCard({ days, end }: { days: readonly DeepDay[]; end: string }) {
+export function CrowdCard({ days, end, money }: GroupProps) {
   const rows = useMemo(() => crowdOf(days, yearOf(end)), [days, end])
   return (
     <DeepCard title="붐비는 날과 한산한 날" desc="최근 1년 진료한 날을 내원 수로 네 묶음">
       <RowsTable
-        head={['묶음', '하루 내원', '날 수', '하루 평균 신환', '하루 평균 매출', '한 번 평균 진료비', '비급여 비율']}
+        head={['묶음', '하루 내원', '날 수', '하루 평균 신환', ...(money ? ['하루 평균 매출', '한 번 평균 진료비', '비급여 비율'] : [])]}
         rows={rows.map(({ name, min, max, sum }) => ({
           key: name,
           name,
@@ -79,13 +80,11 @@ export function CrowdCard({ days, end }: { days: readonly DeepDay[]; end: string
             { text: min === max ? `${formatCount(min)}건` : `${formatCount(min)}~${formatCount(max)}건` },
             { text: `${formatCount(sum.workDays)}일` },
             cell(perDay(sum, 'fresh'), (n) => `${truncatedOne(n)}명`),
-            wonCell(perDay(sum, 'revenue')),
-            cell(feeOf(sum), formatWon),
-            cell(nonPayRate(sum), (n) => `${truncatedOne(n)}%`),
+            ...(money ? [wonCell(perDay(sum, 'revenue')), cell(feeOf(sum), formatWon), cell(nonPayRate(sum), (n) => `${truncatedOne(n)}%`)] : []),
           ],
         }))}
       />
-      <p className={`mt-3 ${NOTE}`}>환자가 몰리는 날에 한 번 평균 진료비나 비급여 비율이 어떻게 달라지는지 볼 수 있어요.</p>
+      {money && <p className={`mt-3 ${NOTE}`}>환자가 몰리는 날에 한 번 평균 진료비나 비급여 비율이 어떻게 달라지는지 볼 수 있어요.</p>}
     </DeepCard>
   )
 }

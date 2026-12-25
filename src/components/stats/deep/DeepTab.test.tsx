@@ -71,7 +71,7 @@ describe('한눈에 성적표 (REQ-20903)', () => {
     const november = sumDeep(DAYS, monthPart('2026-11', LAST), true)
     expect(visits[1]).toContain(november.visits!.toLocaleString('ko-KR'))
     // 금액 칸은 만 원까지 보이고, 마우스를 대면 원 단위 그대로다
-    expect(within(rows()[2]!).getAllByRole('cell')[7]!.getAttribute('title')).toBe(won(november.revenue!))
+    expect(within(rows()[2]!).getAllByRole('cell')[8]!.getAttribute('title')).toBe(won(november.revenue!))
   })
 
   it('AC-20903.2 [돈 종류]를 누르면 칸이 바뀐다', () => {
@@ -84,7 +84,7 @@ describe('한눈에 성적표 (REQ-20903)', () => {
     const { onToast } = draw()
     await act(async () => void fireEvent.click(within(card('한눈에 성적표')).getByRole('button', { name: '표 복사' })))
     expect(copied[0]!.split('\n')).toHaveLength(14)
-    expect(copied[0]!.split('\n')[2]!.split('\t')[8]).toBe(String(sumDeep(DAYS, monthPart('2026-11', LAST), true).revenue))
+    expect(copied[0]!.split('\n')[2]!.split('\t')[9]).toBe(String(sumDeep(DAYS, monthPart('2026-11', LAST), true).revenue))
     expect(onToast).toHaveBeenCalledWith('성적표를 복사했어요. 엑셀에 붙여 넣으세요')
   })
 })
@@ -109,12 +109,13 @@ describe('달력 · 볼 숫자 (REQ-20904)', () => {
     after.forEach((text, i) => expect(text).not.toBe(before[i]))
   })
 
-  it('AC-20902.2 매출을 모르는 계정은 매출 칸이 –이고 볼 숫자가 내원 · 신환뿐이다', () => {
+  it('AC-20902.2 접수만 아는 달은 내원이 나오고 매출 칸은 0이 아니라 –이다', () => {
     const wide = YEARS.slice(-60).map((row) => ({ schemaVersion: 2, quality: 'valid', day: row.date, partial: false, totals: { patients: row.visits!, newPatients: row.newPatients!, returning: row.returnVisits!, unknown: 0 } }) as unknown as DayPayload)
-    draw({ sales: [], wide })
-    expect(within(screen.getByRole('group', { name: '볼 숫자' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['내원', '신환'])
-    const first = within(card('한눈에 성적표')).getAllByRole('row')[1]!
-    expect(within(first).getAllByRole('cell')[7]!.textContent).toBe('–')
+    // 12월은 매출 줄이 있고 11월은 접수만 있다
+    draw({ sales: YEARS.filter((row) => row.date >= '2026-12-01'), wide })
+    const november = within(within(card('한눈에 성적표')).getAllByRole('row')[2]!).getAllByRole('cell')
+    expect(november[1]!.textContent).toBe(`${sumDeep(DAYS, monthPart('2026-11', LAST), true).visits!.toLocaleString('ko-KR')}건`)
+    expect(november[8]!.textContent).toBe('–')
   })
 })
 
@@ -162,6 +163,17 @@ describe('달라진 때 · 까닭 · 말할 거리', () => {
 })
 
 describe('비트와 맞춰 보기 줄 (REQ-20908)', () => {
+  it('AC-20903.1 · AC-20907.1 매출을 하나도 모르는 의원은 매출 칸과 돈 종류를 보이지 않는다', () => {
+    const wide = YEARS.map(({ date, visits, newPatients }) => ({ day: date, partial: false, totals: { patients: visits, newPatients } })) as unknown as DeepTabProps['wide']
+    draw({ sales: [], wide, uis: true })
+    const heads = (name: string) => within(card(name)).getAllByRole('columnheader').map((one) => one.textContent)
+    expect(heads('한눈에 성적표')).toEqual(['달', '진료한 날', '내원', '작년보다 내원', '하루 평균 내원', '신환', '신환 비율', '재진', '신환 1명당 내원'])
+    expect(heads('월초 · 중순 · 월말')).toEqual(['때', '진료한 날', '하루 평균 내원', '하루 평균 신환'])
+    expect(heads('붐비는 날과 한산한 날')).toEqual(['묶음', '하루 내원', '날 수', '하루 평균 신환'])
+    expect(screen.queryByRole('button', { name: '돈 종류' })).toBeNull()
+    expect(within(screen.getByRole('group', { name: '볼 숫자' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원', '신환'])
+  })
+
   it('AC-20908.5 비트를 못 불러오는 곳은 안내 글이고, 의사랑은 줄이 없다', () => {
     const { rerender } = draw()
     expect(screen.getByText('비트 PC에서 열면 비트와 맞춰 볼 수 있어요')).toBeTruthy()

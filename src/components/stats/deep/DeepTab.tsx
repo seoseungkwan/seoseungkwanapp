@@ -101,9 +101,9 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
       </div>
       <div className={PAIR}>
         <RankCard days={days} end={end} measure={measure} />
-        <ThirdsCard days={days} end={end} />
+        <ThirdsCard days={days} end={end} money={money} />
       </div>
-      <CrowdCard days={days} end={end} />
+      <CrowdCard days={days} end={end} money={money} />
     </div>
   )
 }

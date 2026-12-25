@@ -10,7 +10,7 @@ import { DoctorCheckRow } from './DoctorCheckRow'
 import { foldAll, readFold, toggleFold, writeFold } from './fold'
 import { GroupBlock, cardDomId } from './GroupBlock'
 import { periodText } from './periods'
-import { BOARD_TABS, REPORT_TAB, groupsOf, itemById, itemsOf } from './registry'
+import { BOARD_TABS, DEEP_TAB, REPORT_TAB, groupsOf, itemById, itemsOf } from './registry'
 import { RxBanner, rxName, rxNotice, sameRx } from './RxBanner'
 import { SummaryRow } from './SummaryRow'
 
@@ -26,6 +26,8 @@ import { SummaryRow } from './SummaryRow'
 // 위 칸 자리에 안내 카드를 둔다. 탭 줄 숫자 · 탭 머리 수 · 묶음 차례 · 묶음(카드가 있는 것만)은 그린 카드로 센다. 체크로는 정하지 않는다(AC-10052.2)
 // 원장님 탭 묶음 고르기(REQ-10053, design.md §33 '잇기'): 화면이 groupPick(고른 묶음 picks · 바꾸기 onPick, 상태는 useGroupPick)을 주면 카드 칸이 하나라도
 // 있을 때만 ctx에 picks를 싣고(없거나 빈 객체면 지금 ctx 모양 그대로 — skip과 같은 방식) hooks.onPick으로 카드 안 `묶음 고르기`에 잇는다
+
+// 깊이 보기 탭(spec stats-deep REQ-20901): 화면이 deep 칸을 주면 보고 앞에 탭이 하나 더 있다. 고른 기간과 상관없는 칸이라 체크 줄이 없고 오른쪽 글이 다르다
 
 export type CardMode = 'stats' | 'preview'
 /** 카드가 통계 탭 틀에 알리는 길: 처방별 한눈에 줄 누르기(onRxPick) · 다른 카드로 가기(onJump) · 원장님 탭 묶음 고르기(onPick, groupPick을 받았을 때만) */
@@ -64,6 +66,8 @@ type Props = {
   renderValue: RenderValue
   /** 보고 탭 안(보고 탭 화면 — TASK-9 ReportTab) */
   report: ReactNode
+  /** 깊이 보기 탭 안(없으면 탭도 없음) */
+  deep?: ReactNode
   /** 잠깐 뜨는 알림 하나(화면 알림과 같은 자리) */
   onNotice: (text: string) => void
   /** 관점 탭 첫 묶음 앞 자리(예: 의사랑 의원 엑셀 카드는 환자 탭 첫 묶음 앞) */
@@ -74,6 +78,7 @@ type Props = {
   groupPick?: { picks: GroupPicks; onPick: OnGroupPick }
 }
 
+const DEEP_NOTE = '위에서 고른 기간과 상관없이 봐요'
 const NO_SKIP: readonly string[] = []
 const NO_PICKS: GroupPicks = {}
 // 원장님 한 분이면 원장님 탭에 남기는 카드(나머지는 '원장님 한 분' 한 줄뿐이라 그리지 않음). 51은 병원 전체 Block 줄(stats-restore AC-17706.4)
@@ -93,7 +98,7 @@ export function boardItems(tab: BoardTabId, data: BoardData): BoardItem[] {
   return shownItems(tab, oneDoctor(data))
 }
 
-export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {}, docs, groupPick }: Props) {
+export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, deep, onNotice, lead = {}, docs, groupPick }: Props) {
   const [rx, setRx] = useState<RxPick>(ALL_RX)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const [jump, setJump] = useState<ItemId | null>(null)
@@ -154,7 +159,11 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
   const onPick = groupPick?.onPick
   const hooks = useMemo<CardHooks>(() => (onPick === undefined ? { onRxPick, onJump } : { onRxPick, onJump, onPick }), [onRxPick, onJump, onPick])
 
-  const tabs = [...BOARD_TABS.map((tab) => ({ id: tab.id as BoardViewId, name: tab.name, count: boardItems(tab.id, data).length })), { id: REPORT_TAB.id as BoardViewId, name: REPORT_TAB.name, count: items.length }]
+  const tabs: { id: BoardViewId; name: string; count: number }[] = [
+    ...BOARD_TABS.map((tab) => ({ id: tab.id, name: tab.name, count: boardItems(tab.id, data).length })),
+    ...(deep === undefined ? [] : [DEEP_TAB]),
+    { ...REPORT_TAB, count: items.length },
+  ]
   const [nameOf, restOf] = splitPeriod(periodText(data.period), data.period.name)
 
   return (
@@ -178,14 +187,20 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
           ))}
         </div>
         <span className="line-clamp-2 min-w-0 flex-[1_1_0%] text-right text-small break-keep text-muted">
-          <b className="font-semibold text-ink-2">{nameOf}</b>
-          {restOf}
+          {view === DEEP_TAB.id ? (
+            DEEP_NOTE
+          ) : (
+            <>
+              <b className="font-semibold text-ink-2">{nameOf}</b>
+              {restOf}
+            </>
+          )}
         </span>
       </div>
-      {docs === undefined ? null : <DoctorCheckRow names={docs.names} skip={skip} onToggle={docs.onToggle} />}
-      {view === REPORT_TAB.id ? (
+      {docs === undefined || view === DEEP_TAB.id ? null : <DoctorCheckRow names={docs.names} skip={skip} onToggle={docs.onToggle} />}
+      {view === REPORT_TAB.id || view === DEEP_TAB.id ? (
         <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(view)} className="mt-5">
-          {report}
+          {view === DEEP_TAB.id ? deep : report}
         </div>
       ) : (
         <TabBody

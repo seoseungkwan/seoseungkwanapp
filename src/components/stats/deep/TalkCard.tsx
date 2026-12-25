@@ -37,7 +37,7 @@ export function TalkCard({ days, end, gaps, hospitalName, onToast }: Props) {
       {lines.length === 0 ? (
         <p className="text-body text-st-ink-2">숫자가 더 모이면 보여요</p>
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul className="flex list-none flex-col gap-2.5">
           {lines.map((line) => (
             <li key={line} className="border-l-2 border-accent-rim pl-3 text-body break-keep text-st-ink">
               {line}

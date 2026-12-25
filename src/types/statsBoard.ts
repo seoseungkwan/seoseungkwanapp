@@ -4,7 +4,7 @@
 // ── 항목 목록 ─────────────────────────────────────────────
 
 export type BoardTabId = 'summary' | 'revenue' | 'patients' | 'retention' | 'rx' | 'people' | 'ops'
-export type BoardViewId = BoardTabId | 'report'
+export type BoardViewId = BoardTabId | 'deep' | 'report'
 export type ItemId = string // 'c1'~'c101' · 'c53a'~'c53d' · 'cRX'
 export type ItemSize = 'S' | 'M' | 'L'
 // a 이미 있음 · b저장 저장된 숫자로 브라우저가 셈 · b비트 비트 PC 자료로 · b 새로 셈 · c 도우미·서버 고침 · d 비트 칸 확인

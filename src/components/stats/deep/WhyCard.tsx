@@ -72,7 +72,7 @@ export function WhyCard({ days, end, gaps, months }: { days: readonly DeepDay[];
       ) : (
         <>
           <p className="text-body font-semibold break-keep text-st-ink">{`${periodText(range)} 매출 ${formatWon(now.revenue!)}, ${periodText(before)}보다 ${signedWon(view.total)}`}</p>
-          <ul className="mt-2">
+          <ul className="mt-2 list-none">
             {view.parts.map((part) => (
               <Part key={part.id} part={part} max={Math.max(...view.parts.map(({ won }) => Math.abs(won)))} />
             ))}

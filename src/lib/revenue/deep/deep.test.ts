@@ -96,7 +96,7 @@ describe('성적표 (REQ-20903)', () => {
   it('AC-20903.1 최근 13달이 새 달부터이고 칸은 정해 둔 열셋이다', () => {
     expect(rows.map((r) => r.month)).toEqual(['2026-12', '2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01', '2025-12'])
     expect(rows.map((r) => r.partial)).toEqual([true, ...Array(12).fill(false)])
-    expect(BASE_COLUMNS.map((c) => c.name)).toEqual(['진료한 날', '내원', '하루 평균 내원', '신환', '신환 비율', '재진', '신환 1명당 내원', '매출', '하루 평균 매출', '한 번 평균 진료비', '비급여 비율', '작년보다 내원', '작년보다 매출'])
+    expect(BASE_COLUMNS.map((c) => c.name)).toEqual(['진료한 날', '내원', '작년보다 내원', '하루 평균 내원', '신환', '신환 비율', '재진', '신환 1명당 내원', '매출', '작년보다 매출', '하루 평균 매출', '한 번 평균 진료비', '비급여 비율'])
     const row = rows[0]!
     const value = (name: string) => BASE_COLUMNS.find((c) => c.name === name)!.of(row)
     expect(value('재진')).toBe(row.sum.visits! - row.sum.fresh!)
@@ -133,8 +133,8 @@ describe('성적표 (REQ-20903)', () => {
     expect(lines.every((l) => l.length === 14)).toBe(true)
     expect(lines[0]!.slice(0, 3)).toEqual(['달', '진료한 날', '내원'])
     expect(lines[1]![0]).toBe('2026-12 (24일까지)')
-    expect(lines[2]![8]).toBe(String(rows[1]!.sum.revenue))
-    expect(lines[2]![5]).toMatch(/^\d+\.\d%$/)
+    expect(lines[2]![9]).toBe(String(rows[1]!.sum.revenue))
+    expect(lines[2]![6]).toMatch(/^\d+\.\d%$/)
     const none = monthsTsv(monthRows(toDeepDays([], [{ day: '2026-12-01', visits: 10, fresh: 1 }]), '2026-12-01', true), MONEY_COLUMNS).split('\n')
     expect(none[1]).toBe(`2026-12 (1일까지)${'\t'.repeat(9)}`)
   })

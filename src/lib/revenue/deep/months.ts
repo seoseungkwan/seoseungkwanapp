@@ -46,17 +46,17 @@ const floor = (n: number | null) => (n === null ? null : Math.floor(n))
 export const BASE_COLUMNS: readonly DeepColumn[] = [
   { name: '진료한 날', unit: '일', needs: 'visits', of: ({ sum }) => sum.workDays },
   { name: '내원', unit: '건', needs: 'visits', of: ({ sum }) => sum.visits },
+  { name: '작년보다 내원', unit: 'change', needs: 'visits', of: (row) => row.visitsChange },
   { name: '하루 평균 내원', unit: 'avg', needs: 'visits', of: ({ sum }) => perDay(sum, 'visits') },
   { name: '신환', unit: '명', needs: 'visits', of: ({ sum }) => sum.fresh },
   { name: '신환 비율', unit: '%', needs: 'visits', of: ({ sum }) => rateOf(sum.fresh, sum.visits) },
   { name: '재진', unit: '건', needs: 'visits', of: ({ sum }) => sum.back },
   { name: '신환 1명당 내원', unit: 'avg', needs: 'visits', of: ({ sum }) => (sum.visits === null || !sum.fresh ? null : sum.visits / sum.fresh) },
   { name: '매출', unit: '원', needs: 'revenue', of: ({ sum }) => sum.revenue },
+  { name: '작년보다 매출', unit: 'change', needs: 'revenue', of: (row) => row.revenueChange },
   { name: '하루 평균 매출', unit: '원', needs: 'revenue', of: ({ sum }) => floor(perDay(sum, 'revenue')) },
   { name: '한 번 평균 진료비', unit: '원', needs: 'fee', of: ({ sum }) => feeOf(sum) },
   { name: '비급여 비율', unit: '%', needs: 'revenue', of: ({ sum }) => nonPayRate(sum) },
-  { name: '작년보다 내원', unit: 'change', needs: 'visits', of: (row) => row.visitsChange },
-  { name: '작년보다 매출', unit: 'change', needs: 'revenue', of: (row) => row.revenueChange },
 ]
 
 export const MONEY_COLUMNS: readonly DeepColumn[] = [

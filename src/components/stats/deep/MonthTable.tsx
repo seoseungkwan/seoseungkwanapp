@@ -38,7 +38,8 @@ function lackOf({ sum }: MonthRow, money: boolean): string | null {
 
 export function MonthTable({ rows, money, onToast }: { rows: readonly MonthRow[]; money: boolean; onToast: (text: string) => void }) {
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('base')
-  const columns = view === 'base' ? BASE_COLUMNS : MONEY_COLUMNS
+  // 매출을 하나도 모르면 매출 칸은 빈 칸뿐이라 보이지 않는다
+  const columns = !money ? BASE_COLUMNS.filter(({ needs }) => needs === 'visits') : view === 'base' ? BASE_COLUMNS : MONEY_COLUMNS
   const marks = columns.map((column) => extremeOf(rows, column))
   const copy = async () => {
     try {
@@ -54,7 +55,7 @@ export function MonthTable({ rows, money, onToast }: { rows: readonly MonthRow[]
       desc="최근 13달 · 최고와 최저는 끝난 달끼리 견줘요"
       action={
         <span className="flex items-center gap-2">
-          <Seg label="성적표 칸" items={VIEWS} value={view} onPick={setView} />
+          {money && <Seg label="성적표 칸" items={VIEWS} value={view} onPick={setView} />}
           <button type="button" onClick={copy} className={ds.button.compact}>
             표 복사
           </button>
