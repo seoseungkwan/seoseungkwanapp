@@ -274,7 +274,7 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
     expect(item.old).toEqual({ how: 'append', text: '앞에 있던 메모' })
   })
 
-  it('AC-19107.1 폰이 부른 다시 읽기(keepChoices)는 PC에서 고른 [바꾸지 않기] · [뒤에 붙이기]를 지우지 않는다. PC [자료 불러오기]는 지금처럼 지운다', async () => {
+  it('AC-19107.1 폰이 부른 다시 읽기(keepChoices)는 PC에서 고른 [바꾸지 않기] · [뒤에 붙이기]를 저장되지 않았어도 지우지 않는다. PC [자료 불러오기]에서는 저장된 작업에 있는 것만 남는다(account-share AC-20904.1)', async () => {
     const { keys } = await readyWith(3)
     const bit = { [keys[0]]: '바꾸지 않을 메모', [keys[1]]: '앞에 있던 메모' }
     const view = await viewOf(await ready())

@@ -40,7 +40,7 @@
 - Step: Phase 2
 - REQ: REQ-20904
 - AC: AC-20904.1, AC-20904.2, AC-20904.3, AC-20904.4, AC-20904.5, AC-20904.6
-- Files: src/workers/precheck/jobs.ts, src/workers/precheck/*.test.ts, src/lib/precheck/share/state.ts, src/lib/precheck/share/state.test.ts, src/types/precheck.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/rows/leftGroups.ts, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel.test.tsx
+- Files: src/workers/precheck/jobs.ts, src/workers/precheck/*.test.ts, src/workers/precheck/*.test.data.ts, src/lib/precheck/share/state.ts, src/lib/precheck/share/state.test.ts, src/types/precheck.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen*.test.tsx, src/components/claim/rows/leftGroups.ts, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel.test.tsx
 - Tests: src/workers/precheck/picks.test.ts
 - TDD: required
 

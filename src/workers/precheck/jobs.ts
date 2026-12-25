@@ -101,6 +101,14 @@ const recordKey = (visitKey: string) => APPEND_RECORD + visitKey
  */
 const HAND_RECORD = ' hand:'
 const handKey = (visitKey: string) => HAND_RECORD + visitKey
+/**
+ * 비트에 다른 메모가 있는 사람에게 고른 것(account-share REQ-20904)의 drafts 칸 키 머리: 키는 머리 + 내원번호, 값은 [바꾸지 않기]면 'keep', [뒤에 붙이기]면 'append' + 줄바꿈 + 고를 때 본 비트 메모.
+ * 붙임 기록과 같은 까닭으로 겹치지 않고 옛 판 웹도 거절하지 않는다. 다른 컴퓨터와는 메모와 따로 한 묶음으로 맞춘다(lib/precheck/share/state.ts groupOf)
+ */
+const PICK = ' pick:'
+const PICK_KEEP = 'keep'
+const PICK_APPEND = 'append\n'
+const pickKey = (visitKey: string) => PICK + visitKey
 /** store.save visits의 한도(lib/bridge/commands.json) */
 const MAX_SAVE_VISITS = 10_000
 const MAX_VISIT_KEY = 64
@@ -186,8 +194,8 @@ function takeCells(work: StoredWork, month: string, drafts: Iterable<[string, st
     if (typeof value === 'string') work.saved.set(key, value)
   }
   for (const [key, value] of drafts) {
-    // 맞춘 표시 · 진 글(specs/claim-share AC-20603.6)도 고친 메모가 아니다
-    if (isShareMark(key) || takeExtra(extraStore.drafts, key, value)) continue
+    // 맞춘 표시 · 진 글(specs/claim-share AC-20603.6)과 고른 것(account-share AC-20904.5)도 고친 메모가 아니다
+    if (isShareMark(key) || key.startsWith(PICK) || takeExtra(extraStore.drafts, key, value)) continue
     if (!key.startsWith(HAND_RECORD)) work.saved.set(key, value)
     else if (value === '1') work.byHand.add(key.slice(HAND_RECORD.length))
   }
@@ -579,13 +587,15 @@ export function createPrecheckJobs(deps: {
   // ── 메모 칸(TASK-18). 모두 Worker 메모리에만 있다 ──
   /** 직접 확인 기록이 남은 사람의 승인: 내원번호 → 승인한 비트 글(AC-018.14). 풀 때는 지운다: visitMemos는 글이 같으면 다시 승인으로 치므로 남기면 X→Y→X에 되살아난다 */
   const approved = new Map<string, string>()
-  /** [바꾸지 않기]를 누른 사람과 [직접 확인했어요]로 보낸 사람(AC-018.14·AC-016.3). 글이 달라져도 풀지 않고 새 [자료 불러오기]만 지운다 */
+  /** [바꾸지 않기]를 누른 사람과 [직접 확인했어요]로 보낸 사람(AC-018.14·AC-016.3). 글이 달라져도 풀지 않고, 달 작업 파일에 남아 다시 불러와도 그대로다(account-share AC-20904.1) */
   const declined = new Set<string>()
   /**
    * [뒤에 붙이기]를 고른 사람: 내원번호 → 그때 화면에서 본 비트 메모(AC-6611.1·AC-6611.2). 묶음 항목의 appends가 된다. 사람이 고를 때만 생기고 저절로 생기지 않는다.
-   * [바꾸지 않기]·[이 메모로 바꾸기]·[직접 확인했어요]·완료·새 [자료 불러오기]가 지우고, 다시 불러온 비트 메모가 그 글이 아니면 지우고 [바꾸지 않기]로 둔다
+   * [바꾸지 않기]·[이 메모로 바꾸기]·[직접 확인했어요]·완료가 지우고, 다시 불러온 비트 메모가 그 글이 아니면 지우고 [바꾸지 않기]로 둔다. 달 작업 파일에 남는다(account-share AC-20904.2)
    */
   const appended = new Map<string, string>()
+  /** 고른 것(declined · appended)이 바뀌었는데 저장 답을 아직 못 받은 사람: 내원번호 → 달. 저장된 것 · 다른 컴퓨터의 것보다 앞선다(account-share AC-20904.6) */
+  const unsavedPicks = new Map<string, string>()
   /** 묻지 않기(AC-018.22): PC 창만 생략하고 묶음은 이 값과 상관없다. 끝 JSON으로만 바뀌고 오류 봉투로는 바뀌지 않는다. 새 통로에서 거짓으로 돌아간다 */
   let noAsk = false
   /** 지난번 건너뛴 사람: 내원번호 → 그때 글(AC-018.20). 원본 nmAutoHeld처럼 메모리에만 둔다 */
@@ -675,7 +685,7 @@ export function createPrecheckJobs(deps: {
     file: (month) => work.months.get(month),
     finished: (key) => work.journal.get(key) === 'done' && !work.released.has(key),
     entered: (key) => work.journal.get(key) === 'done',
-    touched: (key) => unsaved.has(key) || editedHere.has(key) || doneChanged.has(key) || extras.isUnsaved(key),
+    touched: (key) => unsaved.has(key) || editedHere.has(key) || doneChanged.has(key) || unsavedPicks.has(key) || extras.isUnsaved(key),
     apply: applyShared,
   })
 
@@ -773,6 +783,7 @@ export function createPrecheckJobs(deps: {
       visits.delete(key)
       doneChanged.delete(key)
       unsaved.delete(key)
+      unsavedPicks.delete(key)
       extras.saved(key)
       settled.push(key)
     }
@@ -848,8 +859,50 @@ export function createPrecheckJobs(deps: {
       if (release) releaseDone(key, month)
       keepDirty(month, key)
     }
+    for (const [key, month] of unsavedPicks) {
+      putPick(key, month)
+      keepDirty(month, key)
+    }
     for (const { month, visitKey } of extras.apply()) keepDirty(month, visitKey)
     viewsCache = null
+  }
+
+  // ── 고른 것([바꾸지 않기] · [뒤에 붙이기])을 달 작업 파일에 둔다(specs/account-share REQ-20904) ──
+
+  const pickOf = (key: string): string | undefined => {
+    const seen = appended.get(key)
+    return declined.has(key) ? PICK_KEEP : seen === undefined ? undefined : PICK_APPEND + seen
+  }
+  function putPick(key: string, month: string) {
+    const drafts = work.months.get(month)?.drafts
+    const cell = pickOf(key)
+    if (cell === undefined) drafts?.delete(pickKey(key))
+    else drafts?.set(pickKey(key), cell)
+  }
+  /** 고른 것이 바뀐 사람을 저장할 진료로 둔다. 그대로면 아무것도 하지 않는다. save가 거짓이면 바로 보내지 않는다(뒤에 saveDirtyMonths가 보내는 곳) */
+  function keepPick(key: string, save = true) {
+    const month = current?.visits.find((visit) => visit.key === key)?.month
+    if (month === undefined || pickOf(key) === work.months.get(month)?.drafts.get(pickKey(key))) return
+    putPick(key, month)
+    unsavedPicks.set(key, month)
+    markVisit(month, key)
+    if (save) saveMonth(month)
+  }
+  /** 저장된 칸 하나 → 고른 것. 이 화면에서 고르고 아직 저장하지 못한 것이 앞선다 */
+  function takePick(key: string, cell: string | undefined) {
+    if (unsavedPicks.has(key)) return
+    declined.delete(key)
+    appended.delete(key)
+    if (cell === undefined) return
+    approved.delete(key)
+    if (cell.startsWith(PICK_APPEND)) appended.set(key, cell.slice(PICK_APPEND.length))
+    else declined.add(key) // 모르는 값도 비트 글을 바꾸지 않는 쪽으로 본다
+  }
+  /** 저장된 작업을 읽었다: 고른 것을 그 칸대로 되살린다 */
+  function takePicks() {
+    const cells = new Map<string, string>()
+    for (const file of work.months.values()) for (const [key, value] of file.drafts) if (key.startsWith(PICK)) cells.set(key.slice(PICK.length), value)
+    for (const key of new Set([...declined, ...appended.keys(), ...cells.keys()])) takePick(key, cells.get(key))
   }
 
   /**
@@ -930,6 +983,7 @@ export function createPrecheckJobs(deps: {
       const store = extraStoreOf(work.extras, month)
       for (const cells of [store.drafts, store.done]) for (const cell of cells.keys()) if (ownerOf(cell) === key) cells.delete(cell)
       takeCells(work, month, Object.entries(state.d), Object.entries(state.x))
+      takePick(key, state.d[pickKey(key)])
       mark(key, month, print)
     }
     for (const { visit, print } of marks) if (work.months.has(visit.month)) mark(visit.key, visit.month, print)
@@ -979,7 +1033,7 @@ export function createPrecheckJobs(deps: {
   /** 사람이 고친 글이 있는 진료(달 칸 drafts·저장 답을 못 받은 고친 글, claim-learn AC-9318.1) */
   function draftedKeys(): ReadonlySet<string> {
     const keys = new Set(unsaved.keys())
-    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key) && !key.startsWith(HAND_RECORD) && !isShareMark(key)) keys.add(key)
+    for (const file of work.months.values()) for (const key of file.drafts.keys()) if (!isExtraKey(key) && !key.startsWith(HAND_RECORD) && !key.startsWith(PICK) && !isShareMark(key)) keys.add(key)
     return keys
   }
 
@@ -1503,6 +1557,7 @@ export function createPrecheckJobs(deps: {
         approved.delete(person.key)
         appended.delete(person.key)
         declined.add(person.key)
+        keepPick(person.key)
       }
       const row = rowOf.get(person.key)
       const visit = visitOf.get(person.key)
@@ -1560,6 +1615,7 @@ export function createPrecheckJobs(deps: {
         const before = line.reason === APPENDED_REASON ? (item?.appends ?? appended.get(key)) : undefined
         approved.delete(key)
         appended.delete(key)
+        keepPick(key, false)
         held.delete(key)
         // 붙인 사람의 칸 글은 '본 글 + 줄바꿈 + 우리 메모'다: 고쳐 완료를 풀면 그 글과 견준다(AC-2202.3·AC-6611.2)
         afterEntry.set(key, item ? (before === undefined ? item.memo : joinedMemo(before, item.memo)) : null)
@@ -2468,11 +2524,12 @@ export function createPrecheckJobs(deps: {
         lastLearn.clear()
         waitFrom.clear() // 같은 진료 가리기는 이 불러오기 안에서만이다(claim-memo-tune AC-9403.3·AC-9406.1)
         missFrom.clear()
-        // 폰이 부른 다시 읽기는 PC에서 고른 것을 남긴다: 자동 승인이 [바꾸지 않기]를 누른 메모를 지우면 안 된다(phone-memo AC-19107.1). 비트 글이 바뀐 승인 · 붙이기는 견줄 때 풀린다(visitMemos · withAppend)
+        // [바꾸지 않기] · [뒤에 붙이기]는 저장된 작업이 오면 그 칸대로 되살린다(takePicks, account-share REQ-20904). 아직 저장하지 못한 것은 고친 메모처럼 메모리의 것을 남긴다.
+        // 폰이 부른 다시 읽기는 저장된 작업이 막혀도 PC에서 고른 것을 남긴다: 자동 승인이 [바꾸지 않기]를 누른 메모를 지우면 안 된다(phone-memo AC-19107.1). 비트 글이 바뀐 승인 · 붙이기는 견줄 때 풀린다(visitMemos · withAppend)
+        if (m.keepEdits !== true && m.keepChoices !== true) unsavedPicks.clear()
         if (m.keepChoices !== true) {
           approved.clear()
-          declined.clear()
-          appended.clear() // 새 불러오기에서 저절로 붙이지 않는다(AC-6611.2)
+          for (const key of [...declined, ...appended.keys()]) takePick(key, undefined)
         }
         held.clear()
         foundByPc.clear()
@@ -2549,6 +2606,7 @@ export function createPrecheckJobs(deps: {
                 if (inBit === undefined || !sameText(seen, inBit)) {
                   appended.delete(key)
                   declined.add(key)
+                  keepPick(key)
                 }
               }
               afterEntry.clear()
@@ -2566,6 +2624,7 @@ export function createPrecheckJobs(deps: {
               storeBlocked = false // 달 칸이 읽혔다(AC-018.17)
               keepDone(before)
               applyUnsaved()
+              takePicks()
               releaseEdited(before, wasDone, storeLoad === load)
               storeLoad = load
               // 그 달을 읽었는데 기록이 쓰다 멈춤이 아니면 풀린 사람이다(떠나 있는 동안 끝났을 수 있다). 읽지 않은 달은 모른다
@@ -2655,6 +2714,7 @@ export function createPrecheckJobs(deps: {
           // 직접 확인 기록이 남은 사람만 승인이 있어야 든다: 보인 비트 메모를 담는다(AC-018.14)
           if (row?.compare === '다름' && row.lastJournal === 'skippedByHand' && row.inBit !== undefined) approved.set(row.key, row.inBit)
         }
+        keepPick(m.visitKey)
       } else if (m.type === 'noteCodes' && typeof m.on === 'boolean') {
         extras.set({ on: m.on, codes: m.codes, hide: m.hide }) // 답은 없다. 다음 memoView · 묶음부터 쓴다(specs/dx-input AC-18501.5)
       } else if (m.type === 'noteEdit' && typeof m.visitKey === 'string' && typeof m.code === 'string' && typeof m.text === 'string') {

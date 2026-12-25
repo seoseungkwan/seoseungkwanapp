@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "account-share",
-  "approved_at": "2026-12-25T06:30:46Z",
+  "approved_at": "2026-12-25T07:00:34Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "11218fa0f7d6dd7ee91416f7277bda6931a89d365ebb3fe46215a6d6295c3446",
+  "spec_sha256": "afeb1caf388a9fa5a4caeaeb3e355c2fa751ff17ea129d0ccf3866d76a50f80a",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -44,6 +44,7 @@
     "src/workers/patients/jobs.ts",
     "src/workers/patients/share.test.ts",
     "src/workers/patients/share.ts",
+    "src/workers/precheck/*.test.data.ts",
     "src/workers/precheck/*.test.ts",
     "src/workers/precheck/jobs.ts",
     "src/workers/precheck/picks.test.ts",

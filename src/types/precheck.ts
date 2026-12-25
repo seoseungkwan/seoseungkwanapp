@@ -291,6 +291,7 @@ export type ClaimMemosJson = { version: 1; period: DateRange; truncated: boolean
  * done에는 붙임 기록도 있다(clinic-profile AC-6611.3): 키 ' appendedFrom:' + 내원번호(공백으로 시작해 내원번호와 겹치지 않는다) → [뒤에 붙이기]로 넣을 때 본 앞 글(끝 공백 뺌, 글자)
  * 특정내역 · 상병(specs/dx-input)도 빈칸으로 시작하는 열쇠다: ' note:' + 내원번호|처방코드(대문자) → 글, ' dx:' + 내원번호 → 상병코드(쉼표). drafts는 적은 것 · 고른 것, done은 넣은 것이고 메모 완료가 아니다
  * 부위 메모가 없는 진료에 사람이 직접 썼다는 표시(memo-write-own)도 drafts에 있다: ' hand:' + 내원번호 → '1'
+ * 비트에 다른 메모가 있는 사람에게 고른 것(account-share REQ-20904)도 drafts에 있다: ' pick:' + 내원번호 → 'keep'([바꾸지 않기]) 또는 'append' + 줄바꿈 + 고를 때 본 비트 메모([뒤에 붙이기])
  * journal: 내원번호 → 입력 기록의 마지막 상태(writing·done·skipped·skippedByHand·check·writeUnconfirmed, 도우미만 쓴다)
  */
 export type StoreMonthJson = { drafts: Record<string, string>; done: Record<string, string | boolean>; journal: Record<string, string> }

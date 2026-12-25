@@ -3155,7 +3155,7 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
       }
     })
 
-    it('AC-018.14: [바꾸지 않기]는 우리 메모·비트 메모 글이 달라져도 그대로이고 새 [자료 불러오기]가 지운다', async () => {
+    it('AC-018.14 · AC-20904.6: [바꾸지 않기]는 우리 메모·비트 메모 글이 달라져도 그대로다. 저장 답을 못 받은 채 새 [자료 불러오기]를 하면 고친 메모처럼 남고, 화면을 떠나면 버린다(저장된 것은 저장된 작업이 되살린다, picks.test)', async () => {
       const made = await ready({ bit: FIRST })
       await decline(made, A.key)
       await made.jobs.fromScreen({ type: 'editMemo', visitKey: A.key, text: '고친 글' } satisfies PrecheckFromScreen)
@@ -3184,7 +3184,9 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
         await stream(again.jobs, 'memos2', memosJson(FIRST))
         await again.jobs.fromScreen({ type: 'loadPart', part: 'memos', id: 'memos2', load: 2 } satisfies PrecheckFromScreen)
         await again.jobs.fromScreen({ type: 'check', check: 2, load: 2, visible: DAY, settings: SETTINGS } satisfies PrecheckFromScreen)
-        expect(batchRow(await viewOf(again), A.key)).toMatchObject({ replaces: '처음 메모', chip: '메모 바꿈' })
+        const now = await viewOf(again)
+        if (keepEdits) expect(keysIn(now, 'diff')).toEqual([A.key])
+        else expect(batchRow(now, A.key)).toMatchObject({ replaces: '처음 메모', chip: '메모 바꿈' })
       }
     })
 
@@ -3540,7 +3542,7 @@ describe('AC-018 메모 화면: Worker가 정하고 보낸다', { timeout: 60_00
       expect(batchRow(await viewOf(kept), A.key)).toMatchObject({ appended: '첫 줄\n둘째 줄' })
     })
 
-    it('AC-6611.2: 새 [자료 불러오기]는 붙이기를 지운다(저절로 붙이지 않는다)', async () => {
+    it('AC-6611.2: 저장된 작업에 고른 것이 없으면 새 [자료 불러오기]에서 저절로 붙이지 않는다(저장된 것은 되살아난다, account-share AC-20904.2)', async () => {
       const made = await ready({ bit: OTHER })
       await appendFromDiff(made, A.key)
       await loadInto(made.jobs, 'month2', MEMO_MONTH, 2)
