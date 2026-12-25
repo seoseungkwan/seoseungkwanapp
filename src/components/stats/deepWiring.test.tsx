@@ -8,6 +8,7 @@ import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { LATEST_HELPER } from '@/lib/bridge/versions'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
+import { madeMonths } from '@/lib/revenue/deep/who/fixture'
 import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
@@ -21,7 +22,7 @@ import { readReportTemplates } from '@/lib/storage/reportTemplates'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readSnapshots } from '@/lib/storage/snapshots'
 import { createStaffStore } from '@/lib/storage/staff'
-import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
+import { readCoverage, readDays, readMonths, readMonthSections, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { listSunapDays, loadSunapSettings } from '@/lib/storage/sunap'
 import { readUisHave, readUisPeriods } from '@/lib/storage/uisarang'
@@ -41,7 +42,7 @@ import { statsRange } from './view'
 // 통계 탭 [깊이 보기] 잇기(specs/stats-deep TASK-3, REQ-20901 · AC-20908.1 · AC-20908.5 · specs/stats-deep-rx TASK-3, REQ-21101 · AC-21109.1): 탭을 열 때만 25달치를 읽고, 비트 PC에서는 같은 연결로 맞춰 본다.
 // 가짜 Worker · 가짜 chrome.runtime · 가짜 저장은 reportWiring 시험을 본떴다. 의원 이름과 숫자는 모두 지어낸 값이다
 
-vi.mock('@/lib/storage/stats', () => ({ readDays: vi.fn(), readMonths: vi.fn(), readCoverage: vi.fn(), saveStats: vi.fn() }))
+vi.mock('@/lib/storage/stats', () => ({ readDays: vi.fn(), readMonths: vi.fn(), readMonthSections: vi.fn(), readCoverage: vi.fn(), saveStats: vi.fn() }))
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks: vi.fn(), addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
 vi.mock('@/lib/storage/statsRxGroups', () => ({ listStatsRxGroups: vi.fn(), saveStatsRxGroups: vi.fn(), StatsRxGroupStoreError: class extends Error {} }))
 vi.mock('@/workers/statsClient', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/workers/statsClient')>()), createStatsWorker: vi.fn() }))
@@ -207,6 +208,7 @@ beforeEach(() => {
   vi.mocked(saveStatsRxGroups).mockResolvedValue([PLAIN])
   vi.mocked(readDays).mockImplementation(async (range) => read(daysIn(range)))
   vi.mocked(readMonths).mockResolvedValue([] as never)
+  vi.mocked(readMonthSections).mockResolvedValue([])
   vi.mocked(readCoverage).mockResolvedValue([{ from: '2024-01-01', to: '2026-11-12' }])
   vi.mocked(saveStats).mockResolvedValue({ saved: 1 })
   vi.mocked(readRxPicks).mockResolvedValue([])
@@ -289,11 +291,11 @@ describe('AC-20901 탭 잇기', () => {
 })
 
 describe('AC-21101 [처방] 잇기', () => {
-  it('AC-21101.1 · AC-21101.2 탭 줄은 깊이 보기 15이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21101.1 · AC-21101.2 탭 줄은 깊이 보기 21이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
     draw()
-    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 15' })).toBeTruthy()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 21' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     await settle()
@@ -316,7 +318,7 @@ describe('AC-21101 [처방] 잇기', () => {
     expect(panel().getAllByRole('region')).toHaveLength(6)
   }, 30_000)
 
-  it('AC-21101.1 의사랑은 깊이 보기 9이고 [처방] 단추가 없다', async () => {
+  it('AC-21101.1 의사랑은 깊이 보기 9이고 [처방] · [환자] 단추가 없다', async () => {
     silentChrome()
     clinicOverride.view = UIS_VIEW
     draw()
@@ -324,6 +326,31 @@ describe('AC-21101 [처방] 잇기', () => {
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     expect(panel().queryByRole('button', { name: '처방' })).toBeNull()
+    expect(panel().queryByRole('button', { name: '환자' })).toBeNull()
+  }, 30_000)
+})
+
+describe('AC-21201 [환자] 잇기', () => {
+  it('AC-21201.1 · AC-21201.2 [환자]를 눌러야 달 합계를 읽고, 옮겼다 와도 그대로이며, 새로 저장됐을 때만 다시 읽는다', async () => {
+    silentChrome()
+    vi.mocked(readMonthSections).mockResolvedValue(madeMonths(BIT_YEARS))
+    draw()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    await settle()
+    expect(readMonthSections).not.toHaveBeenCalled()
+    fireEvent.click(panel().getByRole('button', { name: '환자' }))
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    expect(panel().getByRole('region', { name: '환자 한 분' })).toBeTruthy()
+    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-12', to: '2026-12' })
+    expect(rxReads()).toBe(0)
+    showTab('요약')
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    await settle()
+    expect(readMonthSections).toHaveBeenCalledTimes(1)
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(readMonthSections).toHaveBeenCalledTimes(2))
   }, 30_000)
 })
 

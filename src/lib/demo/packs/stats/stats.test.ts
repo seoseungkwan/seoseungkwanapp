@@ -10,6 +10,8 @@ import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { parseAiReport } from '@/lib/ai/output'
 import { daySalesOf } from '@/lib/revenue/daySales'
 import { diffDays } from '@/lib/revenue/deep/check'
+import { deepSpan, toDeepDays } from '@/lib/revenue/deep/days'
+import { makeWho, whoRange } from '@/lib/revenue/deep/who/book'
 import { readMyUploadPlan, readStatsMarks } from '@/lib/storage/autoUpload'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, saveAdCost, saveDoctorGoal, saveGroupGoal } from '@/lib/storage/boardTables'
 import { saveDashDays } from '@/lib/storage/dashDays'
@@ -23,7 +25,7 @@ import { readReportTemplates, saveReportTemplate } from '@/lib/storage/reportTem
 import { createRevenueStore } from '@/lib/storage/revenue'
 import { addRxPick, readRxPicks, removeRxPick } from '@/lib/storage/rxPicks'
 import { readSnapshots } from '@/lib/storage/snapshots'
-import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
+import { readCoverage, readDays, readMonths, readMonthSections, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { addStayCode, readStayCodes, removeStayCode } from '@/lib/storage/stayCodes'
 import type { DayPayload } from '@/types/payload'
@@ -149,6 +151,16 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(after.months).toEqual(before.months)
     expect(settled(after.days, whole.from)).toEqual(settled(before.days, whole.from))
     expect(after.days.filter(({ day }) => day < whole.from)).toEqual(before.days.filter(({ day }) => day < whole.from))
+  })
+
+  it('AC-21202.2 체험판의 끝난 달은 모두 하루 매출 줄과 접수가 맞고 원장님 매출 합도 맞는다', async () => {
+    const thin = thinWorld(TODAY)
+    demo = open(thin)
+    const sales = await createRevenueStore(client()).loadDays(deepSpan(YESTERDAY))
+    const book = makeWho(toDeepDays(sales, []), YESTERDAY, await readMonthSections(whoRange(YESTERDAY)))
+    expect(book.months.length).toBeGreaterThan(20)
+    expect(book.months.filter(({ state }) => state !== 'ok').map(({ month }) => month)).toEqual([])
+    for (const { doctors } of book.months) for (const { amount } of doctors ?? []) expect(amount).not.toBeNull()
   })
 
   it('AC-14005.1 24달을 통째로 다시 불러와도(작은 의원) 처음 준 줄과 같다', async () => {
