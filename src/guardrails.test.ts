@@ -1207,6 +1207,19 @@ describe('AC-013.7 청구 화면 폴더: 오류 보고 패키지 금지', SLOW, 
     expect(await errorRules("window.sessionStorage.setItem('a', 'b')", filePath)).toContain('no-restricted-properties')
   })
 
+  it('AC-20707.1: 저절로 점검의 기록 파일(morning/memo.ts)만 localStorage를 쓴다. 다른 저장소와, 같은 폴더의 다른 파일은 그대로 막힌다', async () => {
+    const MEMO = 'src/components/claim/morning/memo.ts'
+    expect(await lint("localStorage.setItem('a', 'b')", MEMO)).toEqual([])
+    expect(await errorRules("sessionStorage.setItem('a', 'b')", MEMO)).toContain('no-restricted-globals')
+    expect(await errorRules("window.indexedDB.open('a')", MEMO)).toContain('no-restricted-properties')
+    expect(await errorRules("import * as Sentry from '@sentry/browser'\nexport {}", MEMO)).toContain('no-restricted-imports')
+    for (const file of ['useMorning.ts', 'ClaimMorning.tsx', 'parts.tsx']) expect(await errorRules("localStorage.setItem('a', 'b')", `src/components/claim/morning/${file}`), file).toContain('no-restricted-globals')
+    // 환자 자료 모양을 모르는 파일이다: 날짜 도구만 가져오고, 적는 칸은 정해 둔 여덟뿐이다
+    const source = readFileSync(fileURLToPath(new URL(`../${MEMO}`, import.meta.url)), 'utf-8')
+    expect([...source.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual(['@/lib/analytics/dates'])
+    expect(source).toContain('export type MorningMemo = { used?: string; day?: string; tries?: number; off?: true; done?: true; from?: string; to?: string; fix?: number }')
+  })
+
   it('AC-013.7: components/claim(줄 밖)은 설정·건수를 읽으려고 supabase·storage를 import할 수 있다', async () => {
     const code = [
       "import { supabaseBrowser } from '@/lib/supabase/browser'",

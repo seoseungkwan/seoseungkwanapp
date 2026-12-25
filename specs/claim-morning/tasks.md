@@ -40,7 +40,7 @@
 - Step: Phase 3
 - REQ: REQ-20701, REQ-20705
 - AC: AC-20701.3, AC-20701.4, AC-20701.5, AC-20701.8, AC-20705.1
-- Files: src/components/claim/morning/**, src/components/shell/AppShell.tsx, src/components/shell/TabBar.tsx, src/components/shell/*.test.tsx, src/lib/bridge/webSourceGuard*.ts, src/guardrails.test.ts, eslint.config.mjs
+- Files: src/components/claim/morning/**, src/components/shell/AppShell.tsx, src/components/shell/TabBar.tsx, src/components/shell/*.test.tsx, src/lib/helperLink/backgroundLanes.test.ts, src/guardrails.test.ts, eslint.config.mjs
 - Tests: src/components/claim/morning/ClaimMorning.test.tsx, src/components/claim/morning/badge.test.tsx, src/components/shell/shell.test.tsx
 - TDD: required
 
@@ -48,6 +48,6 @@
 - Step: Phase 3
 - REQ: REQ-20701
 - AC: AC-20701.6
-- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
+- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
 - Tests: 문서
 - TDD: exempt

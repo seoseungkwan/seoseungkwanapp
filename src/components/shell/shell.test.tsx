@@ -63,6 +63,9 @@ vi.mock('@/components/revisit/auto/RevisitAuto', () => ({ RevisitAuto: revisitAu
 // 카톡알림 저절로 보내기(kakao-alimtalk AC-11312.5)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 kakao/auto 시험이 본다)
 const { kakaoAuto } = vi.hoisted(() => ({ kakaoAuto: vi.fn<(props?: object) => null>(() => null) }))
 vi.mock('@/components/kakao/auto/KakaoAuto', () => ({ KakaoAuto: kakaoAuto }))
+// 저절로 청구 점검(claim-morning AC-20701.3)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 claim/morning 시험이 본다)
+const { claimMorning } = vi.hoisted(() => ({ claimMorning: vi.fn<(props?: object) => null>(() => null) }))
+vi.mock('@/components/claim/morning/ClaimMorning', () => ({ ClaimMorning: claimMorning }))
 
 const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 // 공통 아이콘 그림(svg 안쪽 글자)
@@ -3212,5 +3215,33 @@ describe('앱 틀 잇기 (kakao-alimtalk AC-11312.5)', () => {
       expect(kakaoAuto.mock.calls.every(([props]) => Object.keys((props ?? {}) as object).length === 0)).toBe(true)
       unmount()
     }
+  })
+})
+
+// ── claim-morning REQ-20701: 앱 틀에 저절로 점검 잇기 ─────────────────────────────
+describe('앱 틀 잇기 (claim-morning AC-20701.3 · AC-20701.5)', () => {
+  const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
+  const shows = (extra: object) => {
+    claimMorning.mockClear()
+    pathname.mockReturnValue('/dashboard')
+    const { unmount } = render(
+      <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={false} {...extra}>
+        <p>본문</p>
+      </AppShell>,
+    )
+    const drawn = claimMorning.mock.calls.length > 0
+    unmount()
+    return drawn
+  }
+
+  it('AC-20701.3: 원장 앱 틀은 저절로 점검 부품을 그린다', () => {
+    expect(shows({})).toBe(true)
+    expect(shows({ isAdmin: true })).toBe(true)
+  })
+
+  it('AC-20701.5: 데스크 · 다른 의원을 보는 중 · 청구 탭이 가려진 계정이면 그리지 않는다', () => {
+    expect(shows({ desk: true })).toBe(false)
+    expect(shows({ isAdmin: true, viewing: VIEWING })).toBe(false)
+    expect(shows({ hiddenTabs: ['/claim'] })).toBe(false)
   })
 })

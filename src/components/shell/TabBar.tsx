@@ -15,6 +15,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { ClaimFixBadge } from '@/components/claim/morning/ClaimFixBadge'
 import { useDemo } from '@/components/demo/useDemo'
 import { fillStatus } from '@/lib/gsheet/status'
 import { LoadBar } from './LoadBar'
@@ -51,7 +52,7 @@ import { usePhone } from './usePhone'
 // 묶음 사이에는 칸막이(글자 없는 aria-hidden span, 1px × 20px line-strong · 좌우 6px · 세로 가운데)를 둔다. 숨김으로 빈 묶음은 버리고 남은 묶음 사이에만 그린다 — 맨 앞 · 맨 끝 · 이어진 칸막이가 없다(AC-16901.3).
 // '공지' 자리(AC-16902.1): 고시·공지(/notices)와 공지사항(/announce, ANNOUNCE_TAB) 가운데 보이는 것들(NOTICE_MEMBERS 차례). 이름 '공지', 주소는 보이는 첫 항목(고시·공지가 숨김이면 /announce),
 // 둘 다 숨김(체험판에서 둘 다 끔)이면 자리가 없다. 지금 탭은 지금 탭 이름이 보이는 둘 가운데 하나일 때(/notices · /notices/week · /announce와 그 아래, AC-16902.2), 누른 탭은 누른 주소가 보이는 둘 가운데 하나일 때다.
-// 옆 숫자는 보이는 쪽의 안 읽은 수 합(NoticeSumBadge, AC-16902.3). 수납일지 옆에는 넣기 멈춤 점. 다른 탭에는 붙는 것이 없다.
+// 옆 숫자는 보이는 쪽의 안 읽은 수 합(NoticeSumBadge, AC-16902.3). 수납일지 옆에는 넣기 멈춤 점, 청구 옆에는 고칠 환자 수. 다른 탭에는 붙는 것이 없다.
 // 주요 메뉴 가운데 카톡알림은 환자 탭 도구 줄에 있어 여기에는 없다(specs/kakao-alimtalk AC-11301.1).
 // 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약·카톡알림과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 칸막이 · [더보기]가 없다(공지 · 숫자 없음, AC-2759.4 · AC-16901.4).
 // 관리자 값(isAdmin)은 탭 띠 맨 끝의 컨설팅(specs/consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(specs/location AC-7901.1). 데스크에게는 관리자 값이 참이어도 둘 다 없다.
@@ -110,9 +111,10 @@ function SheetStopDot() {
   )
 }
 
-/** 탭 이름 뒤에 붙는 것: 원장·데스크 수납일지의 넣기 멈춤 점. 원장 '공지' 자리의 합 숫자는 그 자리가 붙인다(NoticeSumBadge) */
+/** 탭 이름 뒤에 붙는 것: 원장·데스크 수납일지의 넣기 멈춤 점, 청구의 고칠 환자 수(specs/claim-morning AC-20705.1). 원장 '공지' 자리의 합 숫자는 그 자리가 붙인다(NoticeSumBadge) */
 function badgeOf(path: MenuPath): ReactNode {
   if (path === '/sunap') return <SheetStopDot />
+  if (path === '/claim') return <ClaimFixBadge />
   return null
 }
 
