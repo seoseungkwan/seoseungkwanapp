@@ -106,6 +106,11 @@ export type MemoSource = {
   entered?: ReadonlyMap<string, string>
   /** 붙임 기록(AC-6611.3): 내원번호 → [뒤에 붙이기]로 넣을 때 본 앞 글(끝 공백 뺌). 이 진료만 앞 글 + 줄바꿈 + 우리 메모가 같음이다 */
   appendedFrom?: ReadonlyMap<string, string>
+  /**
+   * 비트 메모가 있어 학습을 쓰지 않은 진료(claim-learn AC-9302.5)에 학습을 썼다면 나왔을 글과 그 확인 표시: 내원번호 → 글(memo-same-pc).
+   * 완료 표시는 넣은 컴퓨터에만 있다: 다른 컴퓨터는 비트 글이 이 글과 같은지로 이미 넣은 것을 안다
+   */
+  learned?: ReadonlyMap<string, { text: string; unfinished: boolean }>
 }
 
 /** 그 진료를 견줄 비트 글. undefined면 읽지 못한 것이다(AC-016.6·AC-016.7·AC-2202.3) */
@@ -118,7 +123,8 @@ function inBitOf(visit: Visit, source: MemoSource): string | undefined {
 /**
  * 진료마다 비교 상태. 메모를 만들지 않은 진료는 줄이 없다(AC-014.8). 승인은 지금 비트 메모와 같을 때만 친다: 글이 바뀌었으면 도우미가 어차피 건너뛴다(AC-037.2).
  * [바꾸지 않기]는 비교가 다름일 때만 친다: 같음·비트에 없음이면 바꿀 메모가 없어 표시와 상관없이 그 비교대로다(AC-018.14).
- * 고친 글이 아니고 빈 줄만 다르면 비트 글을 우리 글로 보고 같음이다(memo-blank-choice AC-18803.1): 빈 줄 모양을 바꿔도 이미 넣은 메모를 다시 넣자고 하지 않는다
+ * 고친 글이 아니고 빈 줄만 다르면 비트 글을 우리 글로 보고 같음이다(memo-blank-choice AC-18803.1): 빈 줄 모양을 바꿔도 이미 넣은 메모를 다시 넣자고 하지 않는다.
+ * 비트 글이 학습을 쓴 글과 같아도 그렇다(memo-same-pc AC-20501.1): 다른 컴퓨터가 넣은 메모를 학습을 뺀 글로 바꾸자고 하지 않는다. 메모가 필요 없는 진료는 보지 않는다
  */
 export function visitMemos(visits: readonly Visit[], views: readonly VisitMemoView[], source: MemoSource): VisitMemo[] {
   const viewOf = new Map(views.map((view) => [view.visitKey, view]))
@@ -128,11 +134,16 @@ export function visitMemos(visits: readonly Visit[], views: readonly VisitMemoVi
     if (!view) continue
     const inBit = inBitOf(visit, source)
     const exact = compareMemo(view.text, inBit, source.appendedFrom?.get(visit.key))
-    const kept = exact === '다름' && !view.edited && inBit !== undefined && filledLines(view.text) === filledLines(inBit) ? lf(inBit) : null
+    const other = exact === '다름' && !view.edited && inBit !== undefined ? filledLines(inBit) : null
+    const gapOnly = other !== null && filledLines(view.text) === other
+    const learned = other !== null && !gapOnly && view.hasMemo ? source.learned?.get(visit.key) : undefined
+    const learnedInBit = learned !== undefined && filledLines(learned.text) === other
+    const kept = inBit !== undefined && (gapOnly || learnedInBit) ? lf(inBit) : null
     const compare = kept === null ? exact : '같음'
-    const row: VisitMemo = { key: visit.key, date: visit.date, text: kept ?? view.text, hasMemo: view.hasMemo, unfinished: view.unfinished, compare }
+    const row: VisitMemo = { key: visit.key, date: visit.date, text: kept ?? view.text, hasMemo: view.hasMemo, unfinished: learnedInBit ? learned.unfinished : view.unfinished, compare }
     if (inBit !== undefined && (compare === '같음' || compare === '다름')) row.inBit = inBit
-    if (kept !== null) row.gapOnly = true
+    if (gapOnly) row.gapOnly = true
+    if (learnedInBit) row.learnedInBit = true
     if (view.typed) row.typed = true
     const approved = source.approved?.get(visit.key)
     if (compare === '다름' && approved !== undefined && compareMemo(approved, inBit) === '같음') row.approved = approved

@@ -509,4 +509,63 @@ describe('AC-016.6·AC-016.7 visitMemos: 진료마다 비교 상태', () => {
     expect(rows.map((r) => r.compare)).toEqual(['다름', '다름', '다름', '다름', '다름'])
     expect(rows.every((r) => r.text === ours && !('gapOnly' in r))).toBe(true)
   })
+
+  // 비트 메모가 있는 진료에는 학습을 쓰지 않는다(claim-learn AC-9302.5). 다른 컴퓨터가 학습을 쓴 글로 넣었으면 그 글과 견준다(specs/memo-same-pc)
+  const LEARNED = '◈가 시행\n\n◈나'
+  const learned = (keys: readonly string[], text = LEARNED, unfinished = false) => new Map(keys.map((key) => [key, { text, unfinished }]))
+
+  it('AC-20501.1: 비트 글이 학습을 쓴 글과 같으면(줄바꿈 모양 · 공백뿐인 줄만 다른 것 포함) 같음이고 비트 글을 보인다', () => {
+    const memos = memosOf([
+      { v: 'v1', p: '1', m: LEARNED },
+      { v: 'v2', p: '2', m: '◈가 시행\r\n\r\n◈나' },
+      { v: 'v3', p: '3', m: '◈가 시행\n◈나\n' },
+    ])
+    const keys = ['v1', 'v2', 'v3']
+    const rows = visitMemos(keys.map((key) => visit(key, key.slice(1))), keys.map((key) => view(key, '◈가\n\n◈나')), { atLoad: memos, latest: memos, journal: none, learned: learned(keys) })
+    expect(rows.map((r) => r.compare)).toEqual(['같음', '같음', '같음'])
+    expect(rows.map((r) => r.text)).toEqual([LEARNED, LEARNED, '◈가 시행\n◈나\n'])
+    expect(rows.map((r) => r.inBit)).toEqual([LEARNED, '◈가 시행\r\n\r\n◈나', '◈가 시행\n◈나\n'])
+    expect(rows.every((r) => r.learnedInBit === true && !('gapOnly' in r))).toBe(true)
+    const plan = inputPlan(rows)
+    expect(plan.batch).toEqual([])
+    expect(plan.done.map((r) => r.key)).toEqual(keys)
+    expect(dayMemoCounts(rows).map(({ needMemo, entered, already }) => [needMemo, entered, already])).toEqual([[3, 3, 0]])
+  })
+
+  it('AC-20501.2: 학습을 쓴 글과 글자 · 줄 차례가 다르거나, 고친 메모이거나, 메모가 필요 없는 진료이거나, 비트를 못 읽었으면 지금과 같다', () => {
+    const ours = '◈가\n\n◈나'
+    const inBit = { v1: '◈가 시행함\n◈나', v2: '◈나\n◈가 시행', v3: LEARNED, v4: LEARNED }
+    const memos = memosOf(Object.entries(inBit).map(([v, m]) => ({ v, p: v.slice(1), m })))
+    const keys = Object.keys(inBit)
+    const visits = keys.map((key) => visit(key, key.slice(1)))
+    const views = keys.map((key) => ({ ...view(key, ours), edited: key === 'v3', hasMemo: key !== 'v4' }))
+    const rows = visitMemos(visits, views, { atLoad: memos, latest: memos, journal: none, learned: learned(keys) })
+    expect(rows).toEqual(visitMemos(visits, views, { atLoad: memos, latest: memos, journal: none }))
+    expect(rows.map((r) => r.compare)).toEqual(['다름', '다름', '다름', '다름'])
+    expect(rows.every((r) => r.text === ours && !('learnedInBit' in r))).toBe(true)
+    // 비트를 읽지 못했거나 비트에 없으면 학습 글로 바꾸지 않는다
+    expect(visitMemos([visit('v1', '1')], [view('v1', ours)], { atLoad: null, latest: null, journal: none, learned: learned(['v1']) })[0]).toMatchObject({ compare: '조회 못함', text: ours })
+    const empty = memosOf([])
+    expect(visitMemos([visit('v1', '1')], [view('v1', ours)], { atLoad: empty, latest: empty, journal: none, learned: learned(['v1']) })[0]).toMatchObject({ compare: '비트에 없음', text: ours })
+    // 우리 글과 빈 줄만 다르면 지금처럼 빈 줄만 다른 줄이다
+    const gap = memosOf([{ v: 'v1', p: '1', m: '◈가\n◈나' }])
+    expect(visitMemos([visit('v1', '1')], [view('v1', ours)], { atLoad: gap, latest: gap, journal: none, learned: learned(['v1'], '◈가\n◈나') })[0]).toMatchObject({ compare: '같음', gapOnly: true })
+  })
+
+  it('AC-20501.3: 학습을 쓴 글로 같음이 된 줄의 확인 표시는 보이는 글의 것이다', () => {
+    const memos = memosOf([
+      { v: 'v1', p: '1', m: LEARNED },
+      { v: 'v2', p: '2', m: '◈가 [부위 확인]' },
+    ])
+    const views = [{ ...view('v1', '◈가 [부위 확인]'), unfinished: true }, view('v2', '◈가')]
+    const texts = new Map([
+      ['v1', { text: LEARNED, unfinished: false }],
+      ['v2', { text: '◈가 [부위 확인]', unfinished: true }],
+    ])
+    const rows = visitMemos([visit('v1', '1'), visit('v2', '2')], views, { atLoad: memos, latest: memos, journal: none, learned: texts })
+    expect(rows.map((r) => [r.compare, r.unfinished])).toEqual([
+      ['같음', false],
+      ['같음', true],
+    ])
+  })
 })

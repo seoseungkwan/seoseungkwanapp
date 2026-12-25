@@ -246,6 +246,26 @@ describe('AC-19107 폰 목록', { timeout: 60_000 }, () => {
     expect(list.counts.check).toBe(before.counts.check + 1)
   })
 
+  it('AC-20502.2 다른 컴퓨터가 학습이 쓰인 메모를 넣어 비트에 있으면 그 사람은 목록에 없다', async () => {
+    const key = 'm41'
+    const rule = { id: 'l0000a001', name: 'LA358 · 허리', kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] }, on: true, left: 3, made: '2026-11-01' }
+    const settings: CheckSettings = { ...SETTINGS, phrases: { ...ourClinicPhrases(), learned: [rule] } }
+    const id = createHash('sha256').update(key).digest('hex')
+    const all = (await viewOf(await ready({ settings }))).targets.batch
+    const text = all.find((row) => row.key === key)!.text
+    expect(text).toContain('시행 (C-arm guide 하에)')
+    // 두 사람과 이 사람만 남긴다
+    const keep = new Set([key, ...all.map((row) => row.key).filter((other) => other !== key).slice(0, 2)])
+    const store = { done: Object.fromEntries(all.filter((row) => !keep.has(row.key)).map((row) => [row.key, true as const])) }
+    expect((await listOf(await ready({ settings, store }))).items.map((item) => item.id)).toContain(id)
+    const month = (data: MonthData) => {
+      for (const row of data.history) if (row.v === key) row.m = text
+    }
+    const list = await listOf(await ready({ settings, store, month, bit: { [key]: text } }))
+    expect(list.items).toHaveLength(2)
+    expect(list.items.map((item) => item.id)).not.toContain(id)
+  })
+
   it('AC-19107.7 PC에서 [뒤에 붙이기]를 고른 사람은 old가 append다', async () => {
     const { keys } = await readyWith(2)
     const { made } = await readyWith(2, { bit: { [keys[0]]: '앞에 있던 메모' } })
