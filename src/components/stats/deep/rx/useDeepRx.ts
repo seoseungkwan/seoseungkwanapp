@@ -37,7 +37,8 @@ async function readTotals(store: RevenueRangeStore, ranges: readonly DateRange[]
   return totals
 }
 
-async function readNames({ first, end }: RxSpan): Promise<ReadonlyMap<string, string>> {
+/** 처방 이름([하루 치료량]도 함께 쓴다) */
+export async function readRxNames({ first, end }: RxSpan): Promise<ReadonlyMap<string, string>> {
   try {
     const { rows } = await readMonths({ from: first, to: monthOf(end) })
     const names = new Map<string, string>()
@@ -51,7 +52,7 @@ async function readNames({ first, end }: RxSpan): Promise<ReadonlyMap<string, st
 async function readBook(sales: readonly SavedRevenueDay[], lastDay: string): Promise<Got> {
   const span = rxSpanOf(sales, lastDay)
   if (span === null) return NOTHING
-  const [totals, names] = await Promise.all([readTotals(createRevenueStore(supabaseBrowser()), rxRanges(span)), readNames(span)])
+  const [totals, names] = await Promise.all([readTotals(createRevenueStore(supabaseBrowser()), rxRanges(span)), readRxNames(span)])
   return { book: makeBook(sales, span, totals), names }
 }
 

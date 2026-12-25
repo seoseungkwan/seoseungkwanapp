@@ -7,7 +7,7 @@ import { ds } from '@/components/ui/classes'
 import { lackName, type WhoBook } from '@/lib/revenue/deep/who/book'
 import { peopleExtremes, peopleRows, peopleTsv, two } from '@/lib/revenue/deep/who/people'
 import { DeepCard, HIGH_TAG, LACK_TAG, LOW_TAG, monthText, NONE, NOTE, signedRate, TABLE_WRAP, TH_NUM } from '../parts'
-import { CopyTable } from './CopyTable'
+import { CopyTable } from '../CopyTable'
 
 // 환자 한 분(spec stats-deep-who REQ-21203): 달마다 다녀간 사람 수, 한 분이 온 횟수, 한 분당 매출
 

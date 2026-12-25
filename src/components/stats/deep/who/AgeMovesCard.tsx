@@ -6,7 +6,7 @@ import { ds } from '@/components/ui/classes'
 import { shownOf, type WhoBook } from '@/lib/revenue/deep/who/book'
 import { ageMoves, agesTsv } from '@/lib/revenue/deep/who/people'
 import { DeepCard, GapBar, monthText, NOTE, Seg, SELECT, signedPeople, TABLE_WRAP, TH_NUM } from '../parts'
-import { CopyTable } from './CopyTable'
+import { CopyTable } from '../CopyTable'
 
 // 늘고 준 나이대(spec stats-deep-who REQ-21204): 나이 차례 그대로. 줄을 모두 더하면 환자 수 차이와 1명까지 같다
 

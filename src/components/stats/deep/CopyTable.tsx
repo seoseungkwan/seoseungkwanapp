@@ -1,9 +1,9 @@
 'use client'
 
 import { ds } from '@/components/ui/classes'
-import { copyText } from '../../uismerge/useUisMerge'
+import { copyText } from '../uismerge/useUisMerge'
 
-/** [표 복사]: 엑셀에 붙는 글을 복사하고 알린다(spec stats-deep-who AC-21208.2) */
+/** [표 복사]: 엑셀에 붙는 글을 복사하고 알린다(spec stats-deep-who AC-21208.2 · stats-deep-daily AC-21308.2) */
 export function CopyTable({ text, onToast }: { text: () => string; onToast: (text: string) => void }) {
   const copy = async () => {
     try {

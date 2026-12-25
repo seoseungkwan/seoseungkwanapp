@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
 import { madeMonths } from '@/lib/revenue/deep/who/fixture'
@@ -9,12 +10,13 @@ import type { DayPayload } from '@/types/payload'
 import type { RevenueDayCodeRow, RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
 import { useBitCheck } from './useBitCheck'
 import { useDeepDays } from './useDeepDays'
+import { useDeepDaily } from './daily/useDeepDaily'
 import { useDeepRx } from './rx/useDeepRx'
 import { useDeepWho } from './who/useDeepWho'
 
 // 깊이 보기 읽기 · 비트와 맞춰 보기 훅(specs/stats-deep TASK-2). 저장소와 비트 답은 가짜이고 숫자는 모두 지어낸 값이다
 
-const store = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), monthCodes: vi.fn() }))
+const store = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), dayCounts: vi.fn(), monthCodes: vi.fn() }))
 vi.mock('@/lib/storage/revenue', () => ({ createRevenueStore: vi.fn(() => store) }))
 const { readDays, readMonths, readMonthSections } = vi.hoisted(() => ({ readDays: vi.fn(), readMonths: vi.fn(), readMonthSections: vi.fn() }))
 vi.mock('@/lib/storage/stats', () => ({ readDays, readMonths, readMonthSections }))
@@ -31,6 +33,7 @@ beforeEach(() => {
   store.loadDays.mockReset().mockResolvedValue([])
   store.dayCodes.mockReset().mockResolvedValue([])
   store.codeTotals.mockReset().mockResolvedValue([])
+  store.dayCounts.mockReset().mockResolvedValue([])
   readMonths.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null })
   readMonthSections.mockReset().mockResolvedValue([])
   readDays.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null, fromFile: false })
@@ -149,6 +152,59 @@ describe('useDeepRx (REQ-21101)', () => {
   it('AC-21101.3 저장된 날이 없으면 읽지 않는다', () => {
     const { result } = read({ on: true, sales: [] })
     expect(store.codeTotals).not.toHaveBeenCalled()
+    expect(result.current).toMatchObject({ state: 'ready', book: null })
+  })
+})
+
+describe('useDeepDaily (REQ-21301)', () => {
+  const SALES = madeSaved(YEARS)
+  const CODES = madeDaily(YEARS)
+  const COUNTS = madeCounts(CODES)
+  const read = (props: { on: boolean; sales?: typeof SALES }) =>
+    renderHook(({ on, sales = SALES }: { on: boolean; sales?: typeof SALES }) => useDeepDaily({ on, sales, lastDay: LAST }), { initialProps: props })
+
+  it('AC-21301.2 [하루 치료량]을 누르기 전에는 읽지 않고, 누르면 25달치 건수와 13달 금액을 한 번씩 읽고 다시 와도 또 읽지 않는다', async () => {
+    store.dayCounts.mockResolvedValue(COUNTS)
+    store.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
+    readMonths.mockResolvedValue({ rows: [{ month: '2026-12', rx: [{ code: 'mt030', name: '도수치료 30분' }] }], dropped: 0, latest: null })
+    const { result, rerender } = read({ on: false })
+    expect(store.dayCounts).not.toHaveBeenCalled()
+    rerender({ on: true })
+    expect(result.current.state).toBe('reading')
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(store.dayCounts).toHaveBeenCalledExactlyOnceWith({ from: '2024-12-01', to: LAST })
+    expect(store.codeTotals).toHaveBeenCalledExactlyOnceWith({ from: '2025-12-01', to: LAST })
+    expect(result.current.names.get('MT030')).toBe('도수치료 30분')
+    expect(result.current.book!.days).toHaveLength(YEARS.filter(({ visits }) => visits !== 0).length)
+    rerender({ on: false })
+    rerender({ on: true })
+    expect(store.dayCounts).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-21301.2 날 줄을 새로 읽었으면 앞 숫자를 보인 채 다시 읽는다', async () => {
+    store.dayCounts.mockResolvedValue(COUNTS)
+    const { result, rerender } = read({ on: true })
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    const before = result.current.book
+    rerender({ on: true, sales: SALES.slice(-3) })
+    expect(result.current).toMatchObject({ state: 'ready', book: before })
+    await waitFor(() => expect(result.current.book!.months).toEqual(['2026-12']))
+  })
+
+  it.each(['dayCounts', 'codeTotals'] as const)('AC-21301.3 %s를 못 읽으면 failed이고 [다시 읽기]로 다시 읽는다. 이름만 못 읽으면 넘어간다', async (which) => {
+    store[which].mockRejectedValueOnce(failWith('E-STATS-READ-FAILED'))
+    readMonths.mockRejectedValue(failWith('E-STATS-READ-FAILED'))
+    const { result } = read({ on: true })
+    await waitFor(() => expect(result.current.state).toBe('failed'))
+    expect(result.current.book).toBeNull()
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(result.current.names.size).toBe(0)
+  })
+
+  it('AC-21301.3 저장된 날이 없으면 읽지 않는다', () => {
+    const { result } = read({ on: true, sales: [] })
+    expect(store.dayCounts).not.toHaveBeenCalled()
     expect(result.current).toMatchObject({ state: 'ready', book: null })
   })
 })

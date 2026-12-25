@@ -7,7 +7,7 @@ import { ds } from '@/components/ui/classes'
 import { lackName, shownOf, type WhoBook } from '@/lib/revenue/deep/who/book'
 import { ageGrid, doctorGrid, gridTsv, peakAt, timeGrid, unknownOf, type AgeMeasure, type DoctorMeasure, type GridRow, type GridUnit, type TimeAxis, type TimeMeasure, type WhoGrid } from '@/lib/revenue/deep/who/grid'
 import { DeepCard, NONE, NOTE, Seg, TABLE_WRAP, TH_NUM } from '../parts'
-import { CopyTable } from './CopyTable'
+import { CopyTable } from '../CopyTable'
 
 // 나이대 · 요일 시간 · 원장님 성적표(spec stats-deep-who REQ-21205 ~ REQ-21207): 줄마다 새 달부터 13달. 최고 달은 굵은 파란 글자와 읽어 주는 글로 함께 알린다
 
