@@ -239,8 +239,8 @@ export function RunCard({ period, step, onStop, foot }: { /** 아직 날짜를 �
               const state = STATE[index < at ? 2 : index === at ? 1 : 0]
               return (
                 <li key={name} className="flex flex-col gap-2 rounded-control bg-field px-3.75 py-3.25">
-                  <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-line">
-                    <span className={`block h-full bg-accent transition-[width] ${state.bar}`} />
+                  <span aria-hidden="true" className="block h-1 overflow-clip rounded-float bg-line">
+                    <span className={`block h-full bg-accent ${state.bar}`} />
                   </span>
                   <span className={`text-body font-medium ${state.name}`}>{name}</span>
                   <span className={`text-small ${state.note}`}>{state.word}</span>

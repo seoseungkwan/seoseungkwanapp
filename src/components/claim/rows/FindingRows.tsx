@@ -53,7 +53,8 @@ function DxPicks({ picks }: { picks: readonly DxPickRow[] }) {
         {picks.map((pick) => (
           <li key={pick.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-surface px-3 py-2">
             <b className="min-w-16 font-semibold text-subtitle text-ink">{pick.code}</b>
-            <span className="min-w-0 flex-1 text-subtitle text-ink">
+            {/* 칸이 좁으면(1024) 쓴 수와 [복사]가 다음 줄로 내려간다: 이름 위에 겹치지 않게 */}
+            <span className="min-w-32 flex-1 text-subtitle text-ink">
               {pick.name}
               {pick.more && <span className="text-small text-muted"> · 세부 코드로 넣으세요</span>}
             </span>

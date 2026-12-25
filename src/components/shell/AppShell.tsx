@@ -68,9 +68,9 @@ const INNER = 'mx-auto w-[min(89%,1540px)]'
 // 리비짓 저절로 넣기(spec revisit-sync AC-9710.1): 그 다음에 RevisitAuto도 늘 그린다 — 아무것도 그리지 않고 보는 중이면 쉰다(원장·데스크 둘 다 돈다)
 // 카톡알림 저절로 보내기(spec kakao-alimtalk AC-11312.5): 그 다음에 KakaoAuto도 늘 그린다 — 아무것도 그리지 않고 보는 중이면 쉰다(원장·데스크 둘 다 돈다). 안 켠 의원은 30분에 한 번 설정만 읽는다
 // 열린 창 이름(claim-learn AC-9313.5): OpenTabsAnswer도 늘 그린다 — 아무것도 그리지 않고, 다른 창이 물으면 지금 화면의 메뉴 이름만 답한다(비트 연결이 다른 창에 있다는 안내가 어느 창인지 보인다)
-// 저절로 청구 점검(spec claim-morning AC-20701.3·AC-20701.5): 내 의원 원장이고 청구 탭이 보이면 ClaimMorning도 그린다 — 아무것도 보이지 않고, 하루 한 번 어제까지 덜 끝난 날을 점검해 둔다
 // 공지 확인(spec announce AC-2758.1·AC-2758.7): 데스크가 아니면 그 다음에 AnnounceLive를 그린다 — 켤 때·60초마다 안 읽은 공지를 묻고 탭 숫자를 맞추며
 // 안 읽은 공지를 가운데 창으로 띄운다(띄울 글이 없으면 아무것도 그리지 않는다). 보는 중이면 숫자만 맞추고 창은 없다. 데스크는 묻지도 띄우지도 않는다
+// 저절로 청구 점검(spec claim-morning AC-20701.3·AC-20701.5): 내 의원 원장이고 청구 탭이 보이면 ClaimMorning도 그린다 — 아무것도 보이지 않고, 하루 한 번 어제까지 덜 끝난 날을 점검해 둔다
 // 의사랑 자료 불러오기(spec uis-helper 7절): 내 의원 화면이면(데스크 · 보는 중 · 체험판 아님) UisPullProvider가 본문을 싸 탭을 옮겨도 이어진다.
 // 그리는 것은 없고, 의사랑 병원이 아니면 아무 일도 하지 않는다. 의원 번호(hospitalId)는 원장일 때만 온다
 export function AppShell({
@@ -122,8 +122,8 @@ export function AppShell({
       <RevisitAuto />
       <KakaoAuto />
       <OpenTabsAnswer />
-      {!desk && !viewing && !hidden.includes('/claim') && <ClaimMorning />}
       {!desk && <AnnounceLive viewing={viewing !== null} />}
+      {!desk && !viewing && !hidden.includes('/claim') && <ClaimMorning />}
       <PointerGlow />
       <BackCloses />
       <div data-app-header="" className="sticky top-0 z-10 print:hidden">

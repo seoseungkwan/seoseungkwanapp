@@ -39,8 +39,8 @@ export function AutoSwitch({ on, onToggle }: { on: boolean; onToggle(on: boolean
           </p>
         </div>
         <button type="button" role="switch" aria-checked={on} aria-labelledby={titleId} aria-busy={busy || undefined} className={KNOB} onClick={() => void toggle()}>
-          <span aria-hidden="true" className={`relative inline-flex h-4.5 w-8 shrink-0 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-line-strong'}`}>
-            <span className={`absolute top-0.5 size-3.5 rounded-full bg-surface ${on ? 'left-4' : 'left-0.5'}`} />
+          <span aria-hidden="true" className={`relative inline-flex h-4.5 w-8 shrink-0 rounded-float ${on ? 'bg-accent' : 'bg-line-strong'}`}>
+            <span className={`absolute top-0.5 size-3.5 rounded-float bg-surface ${on ? 'left-4' : 'left-0.5'}`} />
           </span>
           {on ? '켜짐' : '꺼짐'}
         </button>
