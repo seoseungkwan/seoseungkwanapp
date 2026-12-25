@@ -543,6 +543,8 @@ export function createPrecheckJobs(deps: {
   let kindsCache: Map<string, readonly string[]> = new Map()
   /** 메모 보기와 함께 만드는 진료마다의 학습 덧씌우기 결과와 그때의 학습 재료(claim-learn design.md 4절). 메모 보기와 함께 버린다 */
   let learnCache: Map<string, VisitLearn> = new Map()
+  /** 학습을 쓰지 않은 진료(완료했거나 비트 메모가 있음)에 학습을 썼다면 나왔을 글(memo-same-pc). 메모 보기와 함께 만들고 버린다 */
+  let unusedLearned: Map<string, { text: string; unfinished: boolean }> = new Map()
   let learnNow: LearnSetup | null = null
   /** 그 메모 보기를 만든 엔진(빈칸 후보 siteChoices, claim-learn AC-9307.2). 메모 보기와 함께 버린다 */
   let engineNow: MemoEngine | null = null
@@ -903,6 +905,7 @@ export function createPrecheckJobs(deps: {
         fillOut: fillCache,
         cartilageOut: (names) => (cartilageNow = names),
       })
+      unusedLearned = new Map([...learnCache].flatMap(([key, { eligible, used, text }]) => (eligible || !used.length ? [] : [[key, { text, unfinished: unfinished(text) }] as const])))
     }
     return viewsCache
   }
@@ -974,7 +977,7 @@ export function createPrecheckJobs(deps: {
     for (const visit of inside) sameDay.set(`${visit.chart}|${visit.date}`, (sameDay.get(`${visit.chart}|${visit.date}`) ?? 0) + 1)
     const visitOf = new Map(inside.map((visit) => [visit.key, visit]))
     const drafted = draftedKeys()
-    const rows = visitMemos(inside, views.memos, { atLoad: memosAtLoad, latest: bitMemos, journal: work.journal, approved, declined, entered: enteredReleased(), appendedFrom: work.appendedFrom })
+    const rows = visitMemos(inside, views.memos, { atLoad: memosAtLoad, latest: bitMemos, journal: work.journal, approved, declined, entered: enteredReleased(), appendedFrom: work.appendedFrom, learned: unusedLearned })
       .map(withUnread)
       .map(withAppend)
       .map((row) => withLearnMarks(row, visitOf.get(row.key)!, sameDay, drafted))
@@ -1317,8 +1320,8 @@ export function createPrecheckJobs(deps: {
    */
   function seenOf(row: VisitMemo): Pick<MemoItem, 'replaces' | 'appends'> {
     if (row.appended !== undefined && !row.unfinished) return { appends: row.appended }
-    // 빈 줄만 달라 비트 글을 보이는 사람이 다시 보내는 묶음에 들면 본 글을 싣는다: 그새 바뀐 비트 글을 덮지 않는다(memo-blank-choice AC-18803.4)
-    if (row.gapOnly && row.inBit !== undefined && !row.unfinished) return { replaces: row.inBit }
+    // 빈 줄만 다르거나 학습을 쓴 글과 같아 비트 글을 보이는 사람이 다시 보내는 묶음에 들면 본 글을 싣는다: 그새 바뀐 비트 글을 덮지 않는다(memo-blank-choice AC-18803.4 · memo-same-pc AC-20502.4)
+    if ((row.gapOnly || row.learnedInBit) && row.inBit !== undefined && !row.unfinished) return { replaces: row.inBit }
     const replaces = replacesOf(row)
     return replaces === undefined ? {} : { replaces }
   }
@@ -1628,7 +1631,7 @@ export function createPrecheckJobs(deps: {
     if (!visit) return
     // 글이 그대로면 고친 것이 아니다: 저장하면 자동 메모가 얼어 설정을 바꿔도 다시 만들어지지 않는다(AC-014.11)
     const shownMemo = currentViews().memos.find((memo) => memo.visitKey === visit.key)
-    // 견주는 글은 화면에 보인 글이다: 빈 줄만 다른 진료는 비트 글을 보인다(memo-blank-choice AC-18803.3)
+    // 견주는 글은 화면에 보인 글이다: 빈 줄만 다르거나 학습을 쓴 글과 같은 진료는 비트 글을 보인다(memo-blank-choice AC-18803.3 · memo-same-pc AC-20502.5)
     const shownText = memoRows().rows.find((row) => row.key === visit.key)?.text ?? shownMemo?.text
     if (shownText !== undefined && sameTyped(shownText, text)) return
     // 저절로 학습의 재료는 고친 글을 적기 전에 잡는다: 보이던 글(엔진 + 학습)과 그 출처(claim-learn design.md 5-1절)

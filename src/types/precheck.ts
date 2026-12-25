@@ -317,6 +317,8 @@ export type VisitMemo = {
   inBit?: string
   /** 고치지 않은 메모와 비트 글이 빈 줄만 달라 text가 비트 글인 줄(memo-blank-choice AC-18803.1). 그때만 칸이 있고 compare는 같음이다 */
   gapOnly?: true
+  /** 비트 글이 학습을 쓴 글과 같아 text가 비트 글인 줄(memo-same-pc AC-20501.1): 다른 컴퓨터가 넣은 메모다. 그때만 칸이 있고 compare는 같음이다 */
+  learnedInBit?: true
   approved?: string
   declined?: true
   appended?: string
