@@ -144,13 +144,17 @@ export function MoversCard({ book, unit }: { book: RxBook; unit: RxUnit }) {
       }
     >
       {'lack' in view ? (
-        <p className="text-body text-st-ink-2">{`${periodText(ranges.now)} · ${periodText(ranges.before)}에 처방을 모르는 날이 ${view.lack}일 있어 견주지 않아요`}</p>
+        <p className="text-body text-st-ink-2">
+          {view.absent
+            ? `${monthText(monthOf(ranges.before.from))}은 저장된 숫자가 없어 견주지 않아요`
+            : `${periodText(ranges.now)} · ${periodText(ranges.before)}에 처방을 모르는 날이 ${view.lack}일 있어 견주지 않아요`}
+        </p>
       ) : (
         <>
           <p className="mb-3 text-body font-semibold break-keep text-st-ink">{`${periodText(ranges.now)} 처방 금액 ${formatWon(view.now)}, ${periodText(ranges.before)}보다 ${signedWon(view.now - view.before)}`}</p>
           <MoversTable view={view} unit={unit} what={what} />
           <p className={`mt-3 ${NOTE}`}>
-            {view.blind > 0 && `금액을 모르는 ${what} ${view.blind}가지는 빼고 견줬어요. `}
+            {view.blind > 0 && `금액을 모르는 처방 ${view.blind}가지는 빼고 견줬어요. `}
             줄마다 두 몫을 더하면 금액 차이이고, 모든 줄을 더하면 처방 금액 차이와 1원까지 같아요.
             {grouped && ' 묶음 안에서 비싼 처방이 늘어도 한 건 값이 달라진 몫에 들어가요.'}
           </p>

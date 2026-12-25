@@ -19,7 +19,7 @@ const END = '2026-12-24'
 const YEARS = madeYears()
 const CODES = madeDayCodes(YEARS)
 const won = (n: number) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}원`
-const some = (count: number, amount: number, blind = false): RxSum => ({ count, won: amount, blind })
+const some = (count: number, amount: number, blind = false): RxSum => ({ count, won: blind ? 0 : amount, priced: blind ? 0 : count, blind })
 
 function bookOf(rows = YEARS, codes: readonly RevenueDayCodeRow[] = CODES, blank: readonly string[] = [], lastDay = END): RxBook {
   const sales = madeSaved(rows, blank)
@@ -81,7 +81,7 @@ describe('처방 숫자 규칙 (REQ-21102)', () => {
     expect(lackOf(book, { from: '2026-11-01', to: '2026-11-30' })).toBe(2)
     expect(lackOf(book, { from: '2026-10-01', to: '2026-10-31' })).toBe(0)
     const view = moversOf(book, moverRanges('2026-11', 'year', END), byCode)
-    expect(view).toEqual({ lack: 2 })
+    expect(view).toEqual({ absent: false, lack: 2 })
     expect(peakOf(rxTable(book, byCode), rxTable(book, byCode).rows[0]!, 'count')).not.toBe('2026-11')
   })
 
@@ -98,6 +98,38 @@ describe('처방 숫자 규칙 (REQ-21102)', () => {
     if ('lack' in view) throw new Error('견줄 수 있어야 한다')
     expect(view.blind).toBe(1)
     expect(view.moves.some(({ key }) => key === 'CRYO')).toBe(false)
+  })
+
+  // 묶음 '주사' 안의 C-arm 하나가 금액을 모른다
+  const foggy = (day: string) => CODES.map((row): RevenueDayCodeRow => (row[1] === 'CARM1' && row[0] === day ? [row[0], row[1], row[2], null, 1] : row))
+  const month = (from: string, to: string, code: string) => CODES.filter((row) => row[1] === code && row[0] >= from && row[0] <= to)
+  const total = (rows: readonly RevenueDayCodeRow[]) => ({ count: rows.reduce((n, row) => n + row[2], 0), won: rows.reduce((n, row) => n + row[3]!, 0) })
+
+  it('AC-21102.2 · AC-21102.4 금액을 모르는 처방이 묶음 안에 있어도 그 처방만 빠지고, 묶음으로 더한 금액은 처방 하나씩과 같다', () => {
+    const book = bookOf(YEARS, foggy('2026-12-02'))
+    const [each, grouped] = [rxTable(book, byCode), rxTable(book, byGroup)]
+    expect(grouped.all.sums).toEqual(each.all.sums)
+    expect([each.blind, grouped.blind]).toEqual([1, 1])
+    const shot = grouped.rows.find(({ name }) => name === '주사')!.sums[0]!
+    const [carm, rest] = [total(month('2026-12-01', END, 'CARM1')), total([...month('2026-12-01', END, 'LA222'), ...month('2026-12-01', END, 'NEWA1')])]
+    expect(shot).toEqual({ count: carm.count + rest.count, won: rest.won, priced: rest.count, blind: false })
+    // 한 건 값은 금액을 아는 건수로만 나눈다
+    expect(valueOf(shot, 100, 'price')).toBe(Math.floor(rest.won / rest.count))
+    const [a, b] = [byCode, byGroup].map((unit) => moversOf(book, moverRanges('2026-12', 'year', END), unit))
+    if ('lack' in a! || 'lack' in b!) throw new Error('견줄 수 있어야 한다')
+    expect([b!.before, b!.now, b!.blind]).toEqual([a!.before, a!.now, 1])
+    expect(a!.now).toBe(each.all.sums[0]!.won)
+  })
+
+  it('AC-21102.4 금액을 모르는 처방뿐인 묶음은 금액이 –이고, 그런 달은 금액 최고로 뽑지 않는다', () => {
+    const only = CODES.map((row): RevenueDayCodeRow => (row[1] === 'ESWT1' && row[0] === '2025-12-03' ? [row[0], row[1], row[2], null, 1] : row))
+    const table = rxTable(bookOf(YEARS, only), byGroup)
+    const row = table.rows.find(({ name }) => name === '충격파')!
+    expect(valueOf(row.sums[12]!, 100, 'won')).toBeNull()
+    expect(peakOf(rxTable(BOOK, byGroup), rxTable(BOOK, byGroup).all, 'won')).not.toBeNull()
+    const best = peakOf(rxTable(BOOK, byGroup), rxTable(BOOK, byGroup).all, 'won')!
+    const day = CODES.find((one) => one[1] === 'CARM1' && one[0].startsWith(best))![0]
+    expect(peakOf(rxTable(bookOf(YEARS, foggy(day)), byGroup), rxTable(bookOf(YEARS, foggy(day)), byGroup).all, 'won')).not.toBe(best)
   })
 
   it('AC-21102.1 저장된 첫 달보다 앞은 달이 없고, 끝 날은 저장된 마지막 날과 끝난 날 가운데 이른 날이다', () => {
@@ -152,7 +184,13 @@ describe('늘고 준 처방 (REQ-21103)', () => {
     if ('lack' in view) throw new Error('견줄 수 있어야 한다')
     expect(view.down[0]!.key).toBe('MT030')
     expect(view.up.find(({ key }) => key === 'NEWA1')!.from.count).toBe(0)
-    expect(moversOf(BOOK, moverRanges('2024-12', 'year', END), byCode)).toEqual({ lack: 31 })
+    expect(moversOf(BOOK, moverRanges('2024-12', 'year', END), byCode)).toEqual({ absent: true, lack: 0 })
+  })
+
+  it('AC-21102.3 저장된 첫 달보다 앞은 모르는 날로 세지 않고 달 자체가 없는 것으로 본다', () => {
+    const young = bookOf(YEARS.filter(({ date }) => date >= '2026-11-01'))
+    expect(moversOf(young, moverRanges('2026-12', 'year', END), byCode)).toEqual({ absent: true, lack: 0 })
+    expect('lack' in moversOf(young, moverRanges('2026-12', 'month', END), byCode)).toBe(false)
   })
 })
 
@@ -276,7 +314,8 @@ describe('몇 가지 처방에 몰렸나 (REQ-21106)', () => {
 
 describe('한 건 값이 달라진 처방 (REQ-21107)', () => {
   it('AC-21107.1 석 달과 작년 같은 석 달의 한 건 값이 3% 이상 달라진 처방을 금액 몫이 큰 차례로', () => {
-    const list = priceOf(BOOK)!
+    const { lines: list, blind } = priceOf(BOOK)!
+    expect(blind).toBe(0)
     expect(list.map(({ key }) => key)).toEqual(['ESWT1', 'AA157', 'AA154'])
     const { from, to, pct, byPrice } = list[0]!
     expect(from.won / from.count).toBe(60_000)
@@ -293,7 +332,7 @@ describe('한 건 값이 달라진 처방 (REQ-21107)', () => {
       const now = range.from >= '2026-09-01' && range.from <= '2026-11-01'
       return [range, [totals('A', 10, now ? 10_300 : 10_000), totals('B', 10, now ? 10_299 : 10_000), totals('C', 9, now ? 9_900 : 9_000)]]
     })))
-    expect(priceOf(book)!.map(({ key }) => key)).toEqual(['A'])
+    expect(priceOf(book)!.lines.map(({ key }) => key)).toEqual(['A'])
   })
 
   it('AC-21107.2 작년 석 달이 모자라거나 모르는 날이 있으면 없다', () => {
@@ -327,6 +366,27 @@ describe('원장님께 말할 거리 (REQ-21108)', () => {
   })
 })
 
+describe('금액을 모르는 처방과 말할 거리 (REQ-21108)', () => {
+  it('AC-21102.4 몰림은 두 12달에서 저마다 뺀 수를, 한 건 값은 견주지 못한 수를 센다. 뺀 것이 있는 비중은 말하지 않는다', () => {
+    const lost = (code: string, day: string) => bookOf(YEARS, CODES.map((row): RevenueDayCodeRow => (row[1] === code && row[0] === day ? [row[0], row[1], row[2], null, 1] : row)))
+    const share = (book: RxBook) => [shareOf(book)!.now.blind, shareOf(book)!.before!.blind]
+    const said = (book: RxBook) => talkRx({ book, unit: byCode, names: byCode, won }).find((line) => line.startsWith('금액이 큰 처방 다섯'))
+    const [early, late] = [lost('MT030', '2025-03-04'), lost('ESWT1', '2026-10-07')]
+    expect([share(BOOK), share(early), share(late)]).toEqual([[0, 0], [0, 1], [1, 0]])
+    expect(said(early)).toMatch(/^금액이 큰 처방 다섯 가지가 최근 12달 처방 금액의 \d+\.\d%예요\.$/)
+    expect(said(late)).toBeUndefined()
+    expect(priceOf(late)).toMatchObject({ blind: 1 })
+    expect(priceOf(late)!.lines.map(({ key }) => key)).toEqual(['AA157', 'AA154'])
+    expect(priceOf(early)).toMatchObject({ blind: 0 })
+  })
+
+  it('AC-21108.1 작년 처방 하나만 금액을 몰라도 이번 달 금액은 성적표의 모두와 같고, 작년과 견준 말은 하지 않는다', () => {
+    const codes = CODES.map((row): RevenueDayCodeRow => (row[1] === 'CARM1' && row[0] === '2025-12-03' ? [row[0], row[1], row[2], null, 1] : row))
+    const book = bookOf(YEARS, codes)
+    for (const unit of [byCode, byGroup]) expect(talkRx({ book, unit, names: byCode, won })[0]).toBe(`12월 1~24일 처방 금액은 ${won(rxTable(book, unit).all.sums[0]!.won)}이에요.`)
+  })
+})
+
 describe('비트와 맞춰 보기에 처방까지 (REQ-21109)', () => {
   const range = { from: '2026-12-01', to: '2026-12-03' }
   const days = [madeRow('2026-12-01', 50, 5, { insurer: 1, copay: 1, noncovered: 1, other: 0 }), madeRow('2026-12-02', 40, 4, { insurer: 2, copay: 1, noncovered: 1, other: 0 }), madeRow('2026-12-03', 0, 0, { insurer: 0, copay: 0, noncovered: 0, other: 0 })]
@@ -338,8 +398,20 @@ describe('비트와 맞춰 보기에 처방까지 (REQ-21109)', () => {
   })
 
   it('AC-21109.1 하나라도 다르거나 한쪽에만 있으면 처방 몇 가지가 다른지 알려 준다', () => {
-    const other: RevenueDayCodeRow[] = [['2026-12-01', 'A1', 3, 301], ['2026-12-01', 'B1', 1, 0], ['2026-12-01', 'C1', 1, 10], ['2026-12-02', 'A1', 2, 200]]
+    const other: RevenueDayCodeRow[] = [['2026-12-01', 'A1', 3, 301], ['2026-12-01', 'B1', 2, null], ['2026-12-01', 'C1', 1, 10], ['2026-12-02', 'A1', 2, 200]]
     expect(diffDays(days, days, range, { saved: other, bit, blank: new Set() }).diffs).toEqual([{ day: '2026-12-01', missing: false, changes: [{ name: '처방', from: null, to: 3, rx: 'differ' }] }])
+  })
+
+  it('AC-21109.1 대문자 · 소문자만 다른 코드는 한 처방으로 합쳐 견준다', () => {
+    const mixed: RevenueDayCodeRow[] = [['2026-12-01', 'a1', 1, 100], ['2026-12-01', 'A1', 2, 200], ['2026-12-01', 'b1', 1, null], ['2026-12-02', 'a1', 2, 200]]
+    expect(diffDays(days, days, range, { saved: mixed, bit, blank: new Set() }).diffs).toEqual([])
+    const off = mixed.with(3, ['2026-12-02', 'a1', 2, 201])
+    expect(diffDays(days, days, range, { saved: off, bit, blank: new Set() }).diffs).toEqual([{ day: '2026-12-02', missing: false, changes: [{ name: '처방', from: null, to: 1, rx: 'differ' }] }])
+  })
+
+  it('AC-21109.1 저장된 처방 금액이 비트에서는 비어 있으면 덮지 않고 견주지 않은 날로 센다', () => {
+    const known: RevenueDayCodeRow[] = [['2026-12-01', 'A1', 3, 300], ['2026-12-01', 'B1', 1, 50], ['2026-12-02', 'A1', 2, 200]]
+    expect(diffDays(days, days, range, { saved: known, bit, blank: new Set() })).toEqual({ days: 2, saved: 2, diffs: [], unread: [], unsure: ['2026-12-01'] })
   })
 
   it('AC-21109.2 처방 줄 없이 저장된 진료한 날은 접수 · 금액이 같아도 다른 날이고, 쉰 날은 아니다', () => {

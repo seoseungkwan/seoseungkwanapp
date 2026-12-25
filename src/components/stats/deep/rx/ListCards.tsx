@@ -78,7 +78,11 @@ export function ShareCard({ book, names }: Props) {
         <p className={BODY}>끝난 12달이 빠짐없이 저장되면 보여요</p>
       </DeepCard>
     )
-  const { now, before, five, blind } = share
+  const { now, before, five } = share
+  const left = [
+    { name: '끝난 12달', blind: now.blind },
+    { name: '그 앞 12달', blind: before?.blind ?? 0 },
+  ].flatMap(({ name, blind }) => (blind > 0 ? [`${name} ${blind}가지`] : []))
   const both = (text: (facts: ShareFacts) => string): Cell[] => (before === null ? [now] : [now, before]).map((facts) => ({ text: text(facts) }))
   return (
     <DeepCard title="몇 가지 처방에 몰렸나" desc={`${spanText(book, YEAR)} 처방 금액`}>
@@ -108,19 +112,24 @@ export function ShareCard({ book, names }: Props) {
           { key: 'kinds', name: '쓴 처방', cells: both(({ kinds }) => `${formatCount(kinds)}가지`) },
         ]}
       />
-      {blind > 0 && <p className={`mt-3 ${NOTE}`}>{`금액을 모르는 처방 ${blind}가지는 금액에서 뺐어요`}</p>}
+      {left.length > 0 && <p className={`mt-3 ${NOTE}`}>{`금액을 모르는 처방은 금액에서 뺐어요(${left.join(' · ')})`}</p>}
     </DeepCard>
   )
 }
 
 export function PriceCard({ book, names }: Props) {
-  const lines = useMemo(() => priceOf(book), [book])
+  const view = useMemo(() => priceOf(book), [book])
+  const lines = view?.lines ?? null
+  const skipped = view === null || view.blind === 0 ? '' : `금액을 모르는 처방 ${view.blind}가지는 견주지 않았어요.`
   return (
     <DeepCard title="한 건 값이 달라진 처방" desc={lines === null ? undefined : `${spanText(book, QUARTER)}과 작년 같은 석 달`}>
       {lines === null ? (
         <p className={BODY}>작년 같은 석 달까지 빠짐없이 저장되면 보여요</p>
       ) : lines.length === 0 ? (
-        <p className={BODY}>3% 넘게 달라진 처방이 없어요</p>
+        <>
+          <p className={BODY}>3% 넘게 달라진 처방이 없어요</p>
+          {skipped !== '' && <p className={`mt-3 ${NOTE}`}>{skipped}</p>}
+        </>
       ) : (
         <>
           <RowsTable
@@ -138,7 +147,7 @@ export function PriceCard({ book, names }: Props) {
             }))}
           />
           <p className={`mt-3 ${NOTE}`}>
-            양쪽 다 30건 이상이고 3% 이상 달라진 처방이에요{lines.length > PRICED && `(모두 ${lines.length}가지 가운데 금액 몫이 큰 열 가지)`}. 한 번에 받는 양 · 일수가 달라져도 한 건 값이 달라져요.
+            양쪽 다 30건 이상이고 3% 이상 달라진 처방이에요{lines.length > PRICED && `(모두 ${lines.length}가지 가운데 금액 몫이 큰 열 가지)`}. 한 번에 받는 양 · 일수가 달라져도 한 건 값이 달라져요. {skipped}
           </p>
         </>
       )}

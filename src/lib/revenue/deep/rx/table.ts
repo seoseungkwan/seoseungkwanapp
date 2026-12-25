@@ -1,6 +1,6 @@
 import { monthPart } from '../days'
 import { one } from '../sum'
-import { isWhole, lackOf, linesIn, NO_SUM, regroup, visitsIn, type RxBook, type RxSum, type RxUnit } from './book'
+import { blindCodes, isWhole, lackOf, linesIn, NO_SUM, pool, regroup, visitsIn, type RxBook, type RxSum, type RxUnit } from './book'
 import type { DateRange } from '@/types/dates'
 
 // 처방 성적표(spec stats-deep-rx REQ-21104): 최근 13달을 처방마다 한 줄씩 + 최고 달 + 표 복사 글
@@ -18,17 +18,17 @@ export type RxTable = {
   more: readonly RxRow[]
   rest: RxRow | null
   all: RxRow
-  /** 금액을 모르는 줄 수 */
+  /** 금액을 모르는 줄이 든 처방 수(묶음으로 보아도 처방으로 센다) */
   blind: number
 }
 
-const wonOf = ({ sums }: RxRow) => sums.reduce((sum, one) => sum + (one.blind ? 0 : one.won), 0)
+const wonOf = ({ sums }: RxRow) => sums.reduce((sum, { won }) => sum + won, 0)
 const countOf = ({ sums }: RxRow) => sums.reduce((sum, { count }) => sum + count, 0)
-/** 여러 줄의 달마다 합. 금액을 모르는 칸은 금액에서만 뺀다 */
+/** 여러 줄의 달마다 합 */
 const totalOf = (key: string, name: string, rows: readonly RxRow[], months: number): RxRow => ({
   key,
   name,
-  sums: Array.from({ length: months }, (_, i) => rows.reduce<RxSum>((sum, { sums }) => ({ count: sum.count + sums[i]!.count, won: sum.won + (sums[i]!.blind ? 0 : sums[i]!.won), blind: false }), NO_SUM)),
+  sums: Array.from({ length: months }, (_, i) => pool(rows.map(({ sums }) => sums[i]!))),
 })
 
 export function rxTable(book: RxBook, unit: RxUnit): RxTable {
@@ -37,7 +37,8 @@ export function rxTable(book: RxBook, unit: RxUnit): RxTable {
     const lack = lackOf(book, range)
     return { month, range, partial: !isWhole(month, book.end), lack, empty: lack === Number(range.to.slice(8)), visits: visitsIn(book, range) }
   })
-  const lines = months.map(({ range }) => regroup(linesIn(book, range), unit))
+  const raw = months.map(({ range }) => linesIn(book, range))
+  const lines = raw.map((one) => regroup(one, unit))
   const rows = [...new Set(lines.flatMap((one) => [...one.keys()]))].map((key): RxRow => ({ key, name: unit.nameOf(key), sums: lines.map((one) => one.get(key) ?? NO_SUM) }))
   rows.sort((a, b) => wonOf(b) - wonOf(a) || countOf(b) - countOf(a) || (a.key < b.key ? -1 : 1))
   // 묶음에 없는 처방은 묶음이 아니라 차례와 상관없이 맨 뒤 한 줄이다
@@ -50,25 +51,27 @@ export function rxTable(book: RxBook, unit: RxUnit): RxTable {
     more,
     rest: more.length === 0 ? null : totalOf('rest', `그 밖 ${more.length}가지`, more, months.length),
     all: totalOf('all', '모두', rows, months.length),
-    blind: rows.filter(({ sums }) => sums.some(({ blind }) => blind)).length,
+    blind: blindCodes(raw).size,
   }
 }
 
-/** 한 칸의 값. 한 건 값은 원 미만 버림, 내원 100건당은 실수. 모르면 null */
-export function valueOf({ count, won, blind }: RxSum, visits: number | null, measure: RxMeasure): number | null {
+/** 한 칸의 값. 한 건 값은 금액을 아는 건수로 나눠 원 미만 버림, 내원 100건당은 실수. 모르면 null */
+export function valueOf({ count, won, priced, blind }: RxSum, visits: number | null, measure: RxMeasure): number | null {
   if (measure === 'count') return count
   if (measure === 'per') return visits === null || visits === 0 ? null : (count / visits) * 100
   if (blind) return null
-  return measure === 'won' ? won : count === 0 ? null : Math.floor(won / count)
+  return measure === 'won' ? won : priced === 0 ? null : Math.floor(won / priced)
 }
 
 /** 표 한 칸: 처방을 하루도 모르는 달은 0이 아니라 모름이다 */
 export const cellOf = ({ months }: RxTable, { sums }: RxRow, i: number, measure: RxMeasure): number | null => (months[i]!.empty ? null : valueOf(sums[i]!, months[i]!.visits, measure))
 
-/** 빠짐없이 아는 끝난 달 셋 이상에서 가장 많은 달(같은 값이면 새 달). 모두 같으면 없음(AC-21104.2) */
+/** 빠짐없이 아는 끝난 달 셋 이상에서 가장 많은 달(같은 값이면 새 달). 모두 같으면 없음(AC-21104.2). 금액을 모르는 처방이 섞인 달은 금액으로 견주지 않는다 */
 export function peakOf({ months }: RxTable, { sums }: RxRow, measure: RxMeasure): string | null {
   const sure = months.flatMap(({ month, partial, lack, visits }, i) => {
-    const value = partial || lack > 0 ? null : valueOf(sums[i]!, visits, measure)
+    const sum = sums[i]!
+    const foggy = (measure === 'won' || measure === 'price') && sum.priced !== sum.count
+    const value = partial || lack > 0 || foggy ? null : valueOf(sum, visits, measure)
     return value === null ? [] : [{ month, value }]
   })
   const max = Math.max(...sure.map(({ value }) => value))

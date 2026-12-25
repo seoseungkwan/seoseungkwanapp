@@ -138,9 +138,20 @@ describe('늘고 준 처방 (REQ-21103)', () => {
     draw({}, { book: bookOf(YEARS, CODES, ['2026-12-01', '2026-12-02']) })
     expect(card('늘고 준 처방').textContent).toContain('처방을 모르는 날이 2일 있어 견주지 않아요')
     cleanup()
+    draw({}, { book: bookOf(YEARS.filter(({ date }) => date >= '2026-10-01')) })
+    expect(card('늘고 준 처방').textContent).toContain('2025년 12월은 저장된 숫자가 없어 견주지 않아요')
+    cleanup()
     draw({}, { book: bookOf(YEARS, CODES.map((row): RevenueDayCodeRow => (row[1] === 'CRYO' && row[0] === '2026-12-02' ? [row[0], row[1], row[2], null, 1] : row))) })
     expect(card('늘고 준 처방').textContent).toContain('금액을 모르는 처방 1가지는 빼고 견줬어요')
     expect(within(rowOf('냉동치료 (CRYO)', '처방 성적표')).getAllByRole('cell')[0]!.textContent).toBe('–')
+    expect(card('처방 성적표').textContent).toContain('금액을 모르는 줄이 든 처방 1가지는 그 달 금액에서 뺐어요.')
+    expect(card('몇 가지 처방에 몰렸나').textContent).not.toContain('금액을 모르는')
+    cleanup()
+    // 도수 30분은 두 12달에, 충격파는 최근 석 달에 금액이 빈 날이 있다
+    const lost = ['2025-03-04 MT030', '2026-05-06 MT030', '2026-10-07 ESWT1']
+    draw({}, { book: bookOf(YEARS, CODES.map((row): RevenueDayCodeRow => (lost.includes(`${row[0]} ${row[1]}`) ? [row[0], row[1], row[2], null, 1] : row))) })
+    expect(card('몇 가지 처방에 몰렸나').textContent).toContain('금액을 모르는 처방은 금액에서 뺐어요(끝난 12달 2가지 · 그 앞 12달 1가지)')
+    expect(card('한 건 값이 달라진 처방').textContent).toContain('금액을 모르는 처방 1가지는 견주지 않았어요.')
   })
 })
 

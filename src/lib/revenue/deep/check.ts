@@ -72,25 +72,31 @@ export function runsOf({ diffs, unread, unsure }: Pick<CheckAnswer, 'diffs' | 'u
   return runs
 }
 
-type CodeSums = ReadonlyMap<string, string>
+type CodeSum = { count: number; won: number | null }
+type CodeSums = ReadonlyMap<string, CodeSum>
 const NO_CODES: CodeSums = new Map()
 
-/** 날 → 처방 코드 → '건수|금액'. 총투여량은 이 화면에서 쓰지 않아 견주지 않는다 */
+/** 날 → 처방 코드 → 건수 · 금액. 화면의 셈처럼 대문자 · 소문자만 다른 코드는 한 처방으로 합친다. 총투여량은 이 화면에서 쓰지 않아 견주지 않는다 */
 function codesByDay(rows: readonly RevenueDayCodeRow[]): Map<string, CodeSums> {
-  const days = new Map<string, Map<string, string>>()
-  for (const [day, code, count, amount] of rows) {
-    const codes = days.get(day) ?? new Map<string, string>()
-    days.set(day, codes.set(code, `${count}|${amount}`))
+  const days = new Map<string, Map<string, CodeSum>>()
+  for (const [day, raw, count, amount] of rows) {
+    const code = raw.toUpperCase()
+    const codes = days.get(day) ?? new Map<string, CodeSum>()
+    const was = codes.get(code) ?? { count: 0, won: 0 }
+    days.set(day, codes.set(code, { count: was.count + count, won: was.won === null || amount === null ? null : was.won + amount }))
   }
   return days
 }
+
+/** 저장된 처방 금액이 비트에서는 비어 있음: 아는 금액을 모름으로 덮지 않는다 */
+const losesWon = (saved: CodeSums, bit: CodeSums) => [...bit].some(([code, { won }]) => won === null && (saved.get(code)?.won ?? null) !== null)
 
 const isClosed = (row: RevenueDayRow) => row.visits === 0 && REVENUE_MONEY_KEYS.every((key) => row[key] === 0)
 
 /** 그날 처방 줄이 다른가. 처방 줄 없이 저장된 날은 접수 · 금액이 같아도 채울 날이다(쉰 날은 채울 것이 없다) */
 function rxChange(now: RevenueDayRow, blank: boolean, saved: CodeSums, bit: CodeSums): CheckChange[] {
   if (blank) return isClosed(now) && bit.size === 0 ? [] : [{ name: '처방', from: null, to: bit.size, rx: 'fill' }]
-  const kinds = [...new Set([...saved.keys(), ...bit.keys()])].filter((code) => saved.get(code) !== bit.get(code)).length
+  const kinds = [...new Set([...saved.keys(), ...bit.keys()])].filter((code) => saved.get(code)?.count !== bit.get(code)?.count || saved.get(code)?.won !== bit.get(code)?.won).length
   return kinds === 0 ? [] : [{ name: '처방', from: null, to: kinds, rx: 'differ' }]
 }
 
@@ -107,7 +113,8 @@ export function diffDays(saved: readonly RevenueDayRow[], bit: readonly RevenueD
       answer.unread.push(day)
       continue
     }
-    if (isUnsure(was, now)) {
+    const [savedRx, bitRx] = [mineRx.get(day) ?? NO_CODES, realRx.get(day) ?? NO_CODES]
+    if (isUnsure(was, now) || losesWon(savedRx, bitRx)) {
       answer.unsure.push(day)
       continue
     }
@@ -122,7 +129,7 @@ export function diffDays(saved: readonly RevenueDayRow[], bit: readonly RevenueD
       const to = now[key] ?? null
       return from === to ? [] : [{ name: NAMES[key], from, to }]
     })
-    if (codes !== undefined) changes.push(...rxChange(now, codes.blank.has(day), mineRx.get(day) ?? NO_CODES, realRx.get(day) ?? NO_CODES))
+    if (codes !== undefined) changes.push(...rxChange(now, codes.blank.has(day), savedRx, bitRx))
     if (changes.length > 0) answer.diffs.push({ day, missing: false, changes })
   }
   return answer

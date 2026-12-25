@@ -11,8 +11,8 @@ const MONTHS_READ = 25
 export const REST_CODE_NAME = '코드가 특이해 합친 처방'
 const NO_GROUP_NAME = '묶음에 없는 처방'
 
-/** blind = 금액을 모르는 줄이 들어 있어 이 처방의 금액은 쓰지 않는다(건수는 쓴다) */
-export type RxSum = { count: number; won: number; blind: boolean }
+/** count = 건수 모두, won = 금액을 아는 처방의 금액, priced = 그 금액에 든 건수(한 건 값은 이것으로 나눈다). blind = 금액을 몰라 쓰지 않는다(건수는 쓴다) */
+export type RxSum = { count: number; won: number; priced: number; blind: boolean }
 export type RxLines = ReadonlyMap<string, RxSum>
 export type RxSpan = { end: string; /** 저장된 첫 달 */ first: string }
 export type RxBook = {
@@ -26,9 +26,25 @@ export type RxBook = {
 }
 export type RxItem = { key: string; month: string; count: number; won: number | null }
 
-export const NO_SUM: RxSum = { count: 0, won: 0, blind: false }
+export const NO_SUM: RxSum = { count: 0, won: 0, priced: 0, blind: false }
 const keyOfRange = ({ from, to }: DateRange) => `${from}|${to}`
-const add = (a: RxSum, b: RxSum): RxSum => ({ count: a.count + b.count, won: a.won + b.won, blind: a.blind || b.blind })
+
+/** 같은 처방끼리 더하기(달 · 대소문자): 한 줄이라도 금액을 모르면 그 처방의 금액은 모른다 */
+function add(a: RxSum, b: RxSum): RxSum {
+  const blind = a.blind || b.blind
+  return { count: a.count + b.count, won: blind ? 0 : a.won + b.won, priced: blind ? 0 : a.priced + b.priced, blind }
+}
+
+/** 다른 처방끼리 더하기(묶음 · 그 밖 · 모두): 금액을 모르는 처방은 금액에서만 뺀다(AC-21102.4). 그래야 어떻게 나눠 보아도 모두 더한 금액이 같다 */
+export function pool(list: Iterable<RxSum>): RxSum {
+  const sum = { count: 0, won: 0, priced: 0 }
+  for (const { count, won, priced } of list) {
+    sum.count += count
+    sum.won += won
+    sum.priced += priced
+  }
+  return { ...sum, blind: sum.count > 0 && sum.priced === 0 }
+}
 
 /** 여러 줄 묶음을 열쇠마다 더한다 */
 function gather(list: Iterable<readonly [string, RxSum]>): RxLines {
@@ -67,7 +83,7 @@ const isClosed = (row: SavedRevenueDay) => row.visits === 0 && REVENUE_MONEY_KEY
 export function makeBook(sales: readonly SavedRevenueDay[], span: RxSpan, totals: ReadonlyMap<DateRange, readonly RevenueCodeTotal[]>): RxBook {
   const sums = new Map<string, RxLines>()
   for (const [range, rows] of totals)
-    sums.set(keyOfRange(range), gather(rows.map(({ code, count, amount, missing }) => [code.toUpperCase(), { count, won: amount, blind: missing }] as const)))
+    sums.set(keyOfRange(range), gather(rows.map(({ code, count, amount, missing }) => [code.toUpperCase(), missing ? { count, won: 0, priced: 0, blind: true } : { count, won: amount, priced: count, blind: false }] as const)))
   return {
     end: span.end,
     months: monthsOf(span),
@@ -134,7 +150,14 @@ export function groupUnit(groups: readonly RxGroup[]): RxUnit {
   }
 }
 
-export const regroup = (lines: RxLines, unit: RxUnit): RxLines => gather([...lines].map(([code, sum]) => [unit.keyOf(code), sum] as const))
+export function regroup(lines: RxLines, unit: RxUnit): RxLines {
+  const parts = new Map<string, RxSum[]>()
+  for (const [code, sum] of lines) parts.set(unit.keyOf(code), [...(parts.get(unit.keyOf(code)) ?? []), sum])
+  return new Map([...parts].map(([key, sums]) => [key, pool(sums)]))
+}
+
+/** 금액을 모르는 줄이 든 처방 코드 */
+export const blindCodes = (list: readonly RxLines[]): ReadonlySet<string> => new Set(list.flatMap((lines) => [...lines].flatMap(([code, { blind }]) => (blind ? [code] : []))))
 
 /** 도우미가 코드 모양이 특이해 하나로 합친 줄은 처방 하나가 아니다 */
 export const isOneRx = (code: string) => code !== REVENUE_REST_CODE

@@ -12,8 +12,8 @@ import { DeepCard, NONE, NOTE, Seg, TABLE_WRAP, TH_NUM } from '../parts'
 // 처방 성적표(spec stats-deep-rx REQ-21104): 처방마다 한 줄, 새 달부터 13달. 최고 달은 굵은 파란 글자와 읽어 주는 글로 함께 알린다
 
 const MEASURES: readonly { id: RxMeasure; name: string }[] = [
-  { id: 'won', name: '금액' },
   { id: 'count', name: '건수' },
+  { id: 'won', name: '금액' },
   { id: 'price', name: '한 건 값' },
   { id: 'per', name: '내원 100건당' },
 ]
@@ -108,7 +108,7 @@ export function RxTable({ book, unit, onToast }: { book: RxBook; unit: RxUnit; o
       </div>
       <p className={`mt-3 ${NOTE}`}>
         금액은 만 원 아래를 버려서 보여요(마우스를 대면 원 단위). 한 건 값은 금액을 건수로 나눈 값이에요. [표 복사]는 {what} 모두를 원 단위로 복사해요.
-        {table.blind > 0 && ` 금액을 모르는 줄이 든 ${what} ${table.blind}가지는 그 칸이 –이고 합에서 빠졌어요.`}
+        {table.blind > 0 && ` 금액을 모르는 줄이 든 처방 ${table.blind}가지는 그 달 금액에서 뺐어요.`}
       </p>
     </DeepCard>
   )
