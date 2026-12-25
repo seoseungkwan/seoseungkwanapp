@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import * as openTabs from '@/components/shell/openTabs'
 import type { RxGroupDef } from '@/types/analysis'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DayPayload } from '@/types/payload'
@@ -204,6 +205,16 @@ afterEach(() => {
 describe('readBitDays', () => {
   it('진짜 Worker를 StatsWorkerLike로 넘길 수 있다(타입 시험)', () => {
     expectTypeOf<Worker>().toExtend<StatsWorkerLike>()
+  })
+
+  it('AC-20701.4(claim-morning): 읽기 앞에 같은 브라우저의 다른 창에 알린다(뒤에서 하던 점검이 비키게)', async () => {
+    const said = vi.spyOn(openTabs, 'askLane')
+    const leaving = new AbortController()
+    const reading = setup({}, () => null).read(undefined, leaving.signal)
+    expect(said).toHaveBeenCalledTimes(1)
+    leaving.abort()
+    await reading
+    said.mockRestore()
   })
 
   describe('AC-601.1 차례', () => {

@@ -138,6 +138,8 @@ const auto = vi.hoisted(() => ({
   markMemoAutoSeen: vi.fn(),
 }))
 vi.mock('@/lib/storage/memoAuto', () => auto)
+// 저절로 점검(specs/claim-morning)은 morning/screen.test.tsx가 본다. 여기서는 꺼 둔 병원이다(입구가 켜 주어도 사람이 눌러 불러온다)
+vi.mock('@/lib/storage/claimMorning', () => ({ readMorningOn: async () => false, saveMorningOn: async () => undefined }))
 
 // ── 가짜 자료 ──────────
 

@@ -285,6 +285,36 @@ describe('AC-10711.1 불러오기 차례(켠 병원)', () => {
   })
 })
 
+describe('AC-20702.4 숨어서 끝낸 점검을 되살릴 때(specs/claim-morning)', () => {
+  it('AC-20702.4: resume은 서버 기록 · 문구만 읽어 띠를 다시 세운다(만들기 · 넣기 · 다듬기 없음)', async () => {
+    store.readMemoAuto.mockImplementation(() => (log.push('readMemoAuto'), Promise.resolve(st({ ...MADE_STATE, pending: [], asks: TUNED.asks, lastEval: lastEval({ first: FIRST, warns: [WARN] }) }))))
+    const { load, now } = start()
+    log.length = 0
+    await act(() => now().resume(load))
+    expect(now().bands).toEqual({ asks: [ask('a1')], warns: [WARN], changed: [], first: { eval: FIRST, changes: MADE_CHANGES }, few: null })
+    expect(log).toEqual(['readMemoAuto', READ_PHRASES])
+  })
+
+  it('AC-20702.4: 새 불러오기가 시작됐거나 읽지 못했거나 데스크 · 보는 중이면 띠를 세우지 않는다', async () => {
+    const state = st({ lastEval: lastEval({ warns: [WARN] }) })
+    store.readMemoAuto.mockResolvedValue(state)
+    const late = start()
+    late.channel.startLoad()
+    await act(() => late.now().resume(late.load))
+    expect(late.now().bands).toBeNull()
+    store.readMemoAuto.mockRejectedValue(new Error('x'))
+    const failed = start()
+    await act(() => failed.now().resume(failed.load))
+    expect(failed.now().bands).toBeNull()
+    store.readMemoAuto.mockResolvedValue(state)
+    for (const who of [{ desk: true }, { viewing: true }]) {
+      const idle = start(who)
+      await act(() => idle.now().resume(idle.load))
+      expect(idle.now().bands).toBeNull()
+    }
+  })
+})
+
 describe('AC-10711.2 실패 갈래: 지금 설정으로 점검 · 띠 없음 · 다음 불러오기에 다시', () => {
   it('AC-10711.2: 처음 만들기가 ok: false면 저장하지 않고 띠가 없으며 beforeCheck는 그대로 끝난다', async () => {
     const { worker, now, before, after } = start()

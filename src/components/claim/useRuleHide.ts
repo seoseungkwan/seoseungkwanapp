@@ -10,6 +10,8 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 type Change = (now: readonly string[]) => readonly string[]
 export type RuleHide = {
   hidden: readonly string[]
+  /** 저장된 목록을 다 읽었다(못 읽은 것도). 그 앞에는 hidden이 비어 있어 세면 안 된다(specs/claim-morning AC-20705.2) */
+  ready: boolean
   /** 마지막 저장이 안 됐다 */
   failed: boolean
   change(apply: Change): void
@@ -17,6 +19,7 @@ export type RuleHide = {
 
 export function useRuleHide(): RuleHide {
   const [hidden, setHidden] = useState<readonly string[]>([])
+  const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const waiting = useRef<Change[]>([])
   const saving = useRef(false)
@@ -26,9 +29,11 @@ export function useRuleHide(): RuleHide {
     let alive = true
     readHiddenRules(supabaseBrowser()).then(
       (list) => {
-        if (alive && !touched.current) setHidden(list)
+        if (!alive) return
+        if (!touched.current) setHidden(list)
+        setReady(true)
       },
-      () => {}, // 못 읽으면 모두 보인다. 끄면 저장할 때 다시 읽는다
+      () => alive && setReady(true), // 못 읽으면 모두 보인다. 끄면 저장할 때 다시 읽는다
     )
     return () => {
       alive = false
@@ -63,5 +68,5 @@ export function useRuleHide(): RuleHide {
     [save],
   )
 
-  return { hidden, failed, change }
+  return { hidden, ready, failed, change }
 }
