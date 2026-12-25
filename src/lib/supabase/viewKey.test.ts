@@ -101,6 +101,8 @@ describe('AC-8004.3 VIEW_READ_RPCS — 보는 중에도 보내는 함수', () =>
   it('AC-8004.3: design.md의 목록 그대로다', () => {
     expect([...VIEW_READ_RPCS]).toEqual([
       'sales_code_totals',
+      // spec stats-deep-daily AC-21302.1: 날마다 처방 건수를 하루 한 줄로 읽기
+      'sales_day_counts',
       'notice_list',
       'notice_search',
       'notice_unread_count',

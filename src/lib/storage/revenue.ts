@@ -6,6 +6,7 @@ import {
   type RevenueCodeRow,
   type RevenueCodeTotal,
   type RevenueDayCodeRow,
+  type RevenueDayCounts,
   type RevenueDayRow,
   type RevenueDaysResult,
   type RevenueMonthCode,
@@ -30,7 +31,7 @@ export class RevenueStoreError extends Error {
   }
 }
 
-/** 통계 매출(specs/stats-revenue design.md '저장소'). 저장은 함수 하나(한 트랜잭션), 읽기 넷은 1,000줄씩 끝까지 */
+/** 통계 매출(specs/stats-revenue design.md '저장소'). 저장은 함수 하나(한 트랜잭션), 읽기는 1,000줄씩 끝까지 */
 export type RevenueRangeStore = {
   /** 덩어리 하나(31일까지)를 save_revenue_range로 저장. 실패 E-REVENUE-SAVE-FAILED */
   saveRange(range: DateRange, result: RevenueDaysResult): Promise<void>
@@ -40,6 +41,8 @@ export type RevenueRangeStore = {
   codeTotals(range: DateRange): Promise<RevenueCodeTotal[]>
   /** 범위 안 날 단위 처방 줄 그대로(총투여량은 뺌, 비트와 맞춰 볼 때 쓴다 — specs/stats-deep-rx AC-21109.1). 실패 E-STATS-READ-FAILED */
   dayCodes(range: DateRange): Promise<RevenueDayCodeRow[]>
+  /** 범위 안 날마다 처방 건수(sales_day_counts, 하루 한 줄 — specs/stats-deep-daily AC-21302.1). 실패 E-STATS-READ-FAILED */
+  dayCounts(range: DateRange): Promise<RevenueDayCounts[]>
   /** 옛 달 합계(sales_codes) 첫 달~끝 달('YYYY-MM'). 실패 E-STATS-READ-FAILED */
   monthCodes(fromMonth: string, toMonth: string): Promise<RevenueMonthCode[]>
 }
@@ -50,6 +53,7 @@ const SAVE_RANGE_FUNCTION = 'save_revenue_range'
 // 데스크 계정 올리기(admin-view REQ-8024 AC-8024.6): 같은 인자·같은 검사를 데스크 병원에 하는 정의자 함수(데스크는 매출 표 정책이 없다)
 const DESK_SAVE_RANGE_FUNCTION = 'desk_save_revenue_range'
 const CODE_TOTALS_FUNCTION = 'sales_code_totals'
+const DAY_COUNTS_FUNCTION = 'sales_day_counts'
 
 type DayKey = (typeof REVENUE_DAY_KEYS)[number]
 type DbDayRow = Record<string, unknown>
@@ -57,6 +61,7 @@ type DbCodeRow = RevenueCodeRow & { month: string }
 type DbSavedDay = Record<string, unknown> & { day_codes: boolean; rough_total?: number | null; day_qty?: unknown }
 type DbCodeTotal = RevenueCodeTotal
 type DbDayCode = { day: string; code: string; count: number; amount: number | null }
+type DbDayCounts = { day: string; counts: unknown }
 
 /** camelCase → snake_case. date만 표에서 day다 */
 const columnOf = (key: DayKey) => (key === 'date' ? 'day' : key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`))
@@ -90,6 +95,10 @@ const toDbDayCode = (row: RevenueDayCodeRow) => {
 /** 저장 표시의 day_qty: 참거짓일 때만 dayQty로 옮기고, 없거나 null(옛 줄 · 체험판)은 열쇠를 두지 않는다 */
 const dayQtyOf = (row: DbSavedDay): { dayQty?: boolean } => (typeof row.day_qty === 'boolean' ? { dayQty: row.day_qty } : {})
 
+/** 건수는 0 이상 정수만. 하나라도 모양이 다르면 읽기 실패로 본다(일부만 세면 평균이 틀린다) */
+const isCounts = (value: unknown): value is Record<string, number> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every((count) => Number.isSafeInteger(count) && (count as number) >= 0)
+
 const fromDbMonthCode = (row: DbCodeRow): RevenueMonthCode => ({
   month: row.month.slice(0, 7),
   code: row.code,
@@ -122,7 +131,7 @@ async function readOrFail<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-/** desk 참 = 데스크 계정 저절로 올리기(saveRange만 desk_save_revenue_range로, 읽기 넷은 그대로 — 데스크는 부르지 않는다) */
+/** desk 참 = 데스크 계정 저절로 올리기(saveRange만 desk_save_revenue_range로, 읽기는 그대로 — 데스크는 부르지 않는다) */
 export function createRevenueStore(client: SupabaseClient, options: { desk?: boolean } = {}): RevenueRangeStore {
   const saveFunction = options.desk === true ? DESK_SAVE_RANGE_FUNCTION : SAVE_RANGE_FUNCTION
   // 날 줄은 정해 둔 열다섯 칸 + rough_total, 코드 줄은 {day, code, count, amount}(칸 다섯이면 + qty)만 새 객체로. 옛 도우미(dayCodes 없음)면 null → 서버가 그 범위 코드 줄을 지우고 day_codes 거짓
@@ -166,6 +175,11 @@ export function createRevenueStore(client: SupabaseClient, options: { desk?: boo
           client.from('sales_day_codes').select(DAY_CODE_SELECT).gte('day', range.from).lte('day', range.to).order('day').order('code').range(from, to),
         )
         return rows.map(({ day, code, count, amount }): RevenueDayCodeRow => [day, code, count, amount])
+      }),
+    dayCounts: (range) =>
+      readOrFail(async () => {
+        const rows = await readAll<DbDayCounts>((from, to) => client.rpc(DAY_COUNTS_FUNCTION, { p_from: range.from, p_to: range.to }).order('day').range(from, to))
+        return rows.map(({ day, counts }): RevenueDayCounts => (isCounts(counts) ? { day, counts } : fail(STATS_READ_FAILED)))
       }),
     monthCodes: (fromMonth, toMonth) =>
       readOrFail(async () => {

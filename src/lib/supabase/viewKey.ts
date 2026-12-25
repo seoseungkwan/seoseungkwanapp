@@ -46,6 +46,8 @@ export function dropViewKey(): void {
 /** 보는 중에도 보내는 함수(읽기만 하거나 보기 시작·끝·관리자 함수) */
 export const VIEW_READ_RPCS: readonly string[] = [
   'sales_code_totals',
+  // 날마다 처방 건수를 하루 한 줄로 읽기(spec stats-deep-daily AC-21302.1): 부른 사람 권한, 읽기만
+  'sales_day_counts',
   'notice_list',
   'notice_search',
   'notice_unread_count',

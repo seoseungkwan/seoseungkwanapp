@@ -128,9 +128,9 @@ function expectFailure(error: unknown, code: string) {
 
 // 옛 매출 탭 저장(saveMonth·loadRevenue)과 그 시험은 지웠다(stats-revenue TASK-8, AC-4110.4). 통계 매출 칸은 아래 saveRange·읽기 셋만 쓴다
 describe('AC-4110.4 옛 매출 탭 저장 함수가 없다', () => {
-  it('AC-4110.4 저장소에는 saveRange·loadDays·codeTotals·dayCodes·monthCodes만 있고 saveMonth·loadRevenue가 없다', () => {
+  it('AC-4110.4 저장소에는 saveRange·loadDays·codeTotals·dayCodes·dayCounts·monthCodes만 있고 saveMonth·loadRevenue가 없다', () => {
     const store = createRevenueStore(fakeClient().client)
-    expect(Object.keys(store).sort()).toEqual(['codeTotals', 'dayCodes', 'loadDays', 'monthCodes', 'saveRange'])
+    expect(Object.keys(store).sort()).toEqual(['codeTotals', 'dayCodes', 'dayCounts', 'loadDays', 'monthCodes', 'saveRange'])
     expect('saveMonth' in store).toBe(false)
     expect('loadRevenue' in store).toBe(false)
   })
@@ -387,6 +387,43 @@ describe('AC-4104.4 codeTotals', () => {
   })
 })
 
+describe('AC-21302.1 dayCounts', () => {
+  const rowDb = (d: string, counts: unknown) => ({ day: d, counts, hospital_id: 'h-1' })
+
+  it('AC-21302.1 sales_day_counts 함수를 인자 p_from · p_to로 부르고 day 차례로 읽어 날마다 처방 건수만 준다', async () => {
+    const { client, calls } = pagedClient({ sales_day_counts: [rowDb('2026-09-01', { AA100: 7, _REST: 2 }), rowDb('2026-09-02', { AA100: 0 })] })
+    await expect(createRevenueStore(client).dayCounts(RANGE)).resolves.toEqual([
+      { day: '2026-09-01', counts: { AA100: 7, _REST: 2 } },
+      { day: '2026-09-02', counts: { AA100: 0 } },
+    ])
+    expect([...new Set(calls.map((call) => `${call.table} ${call.op}`))]).toEqual(['sales_day_counts rpc'])
+    expect(calls[0].args).toEqual({ p_from: RANGE.from, p_to: RANGE.to })
+    expect(calls[0].orders).toEqual(['day'])
+  })
+
+  it('AC-21302.1 서버가 한 번에 주는 줄이 적어도 빈 쪽까지 읽는다', async () => {
+    const rows = Array.from({ length: 1200 }, (_, i) => rowDb(`d${i}`, { AA100: i }))
+    const { client } = pagedClient({ sales_day_counts: rows }, 500)
+    expect((await createRevenueStore(client).dayCounts(RANGE)).map((row) => row.counts.AA100)).toEqual(rows.map((_, i) => i))
+  })
+
+  it.each([
+    ['목록', []],
+    ['null', null],
+    ['글자 건수', { AA100: '7' }],
+    ['소수 건수', { AA100: 1.5 }],
+    ['음수 건수', { AA100: -1 }],
+  ])('AC-21302.1 건수 모양이 다르면(%s) 일부만 돌려주지 않고 E-STATS-READ-FAILED다', async (_name, counts) => {
+    const { client } = pagedClient({ sales_day_counts: [rowDb('2026-09-01', { AA100: 7 }), rowDb('2026-09-02', counts)] })
+    expectFailure(await failure(() => createRevenueStore(client).dayCounts(RANGE)), 'E-STATS-READ-FAILED')
+  })
+
+  it('AC-21302.1 함수 오류면 번호만 던진다', async () => {
+    const { client } = fakeClient(() => ({ error: { message: RAW } }))
+    expectFailure(await failure(() => createRevenueStore(client).dayCounts(RANGE)), 'E-STATS-READ-FAILED')
+  })
+})
+
 describe('AC-21109.1 dayCodes', () => {
   const lineDb = (d: string, c: string, amount: number | null = 900) => ({ day: d, code: c, count: 3, amount, hospital_id: 'h-1', qty: 3 })
 
@@ -573,9 +610,9 @@ describe('AC-8024.6 createRevenueStore(client, { desk: true }).saveRange', () =>
     }
   })
 
-  it('AC-8024.6 데스크 가게도 열쇠 넷은 같고, { desk: false }·옵션 없음은 지금 save_revenue_range다', async () => {
+  it('AC-8024.6 데스크 가게도 열쇠는 같고, { desk: false }·옵션 없음은 지금 save_revenue_range다', async () => {
     const { client, calls } = fakeClient()
-    expect(Object.keys(createRevenueStore(client, { desk: true })).sort()).toEqual(['codeTotals', 'dayCodes', 'loadDays', 'monthCodes', 'saveRange'])
+    expect(Object.keys(createRevenueStore(client, { desk: true })).sort()).toEqual(['codeTotals', 'dayCodes', 'dayCounts', 'loadDays', 'monthCodes', 'saveRange'])
     await createRevenueStore(client, { desk: false }).saveRange(RANGE, withCodes())
     await createRevenueStore(client, {}).saveRange(RANGE, withCodes())
     expect(steps(calls)).toEqual([
