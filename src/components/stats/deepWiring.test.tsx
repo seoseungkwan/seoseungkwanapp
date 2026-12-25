@@ -6,6 +6,7 @@ import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { LATEST_HELPER } from '@/lib/bridge/versions'
+import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
 import { madeMonths } from '@/lib/revenue/deep/who/fixture'
@@ -46,7 +47,7 @@ vi.mock('@/lib/storage/stats', () => ({ readDays: vi.fn(), readMonths: vi.fn(), 
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks: vi.fn(), addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
 vi.mock('@/lib/storage/statsRxGroups', () => ({ listStatsRxGroups: vi.fn(), saveStatsRxGroups: vi.fn(), StatsRxGroupStoreError: class extends Error {} }))
 vi.mock('@/workers/statsClient', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/workers/statsClient')>()), createStatsWorker: vi.fn() }))
-const revenueStore = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), monthCodes: vi.fn() }))
+const revenueStore = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), dayCounts: vi.fn(), monthCodes: vi.fn() }))
 vi.mock('@/lib/storage/revenue', () => ({ createRevenueStore: vi.fn(() => revenueStore) }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) }))
 vi.mock('@/lib/storage/sunap', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/sunap')>()), loadSunapSettings: vi.fn(), listSunapDays: vi.fn() }))
@@ -226,6 +227,7 @@ beforeEach(() => {
   revenueStore.loadDays.mockImplementation(async ({ from, to }: DateRange) => YEARS.filter((row) => row.date >= from && row.date <= to))
   revenueStore.codeTotals.mockResolvedValue([])
   revenueStore.dayCodes.mockResolvedValue([])
+  revenueStore.dayCounts.mockResolvedValue([])
   revenueStore.monthCodes.mockResolvedValue([])
   revenueStore.saveRange.mockResolvedValue(undefined)
   vi.mocked(saveInjWeeks).mockResolvedValue({ saved: 0 })
@@ -291,11 +293,11 @@ describe('AC-20901 탭 잇기', () => {
 })
 
 describe('AC-21101 [처방] 잇기', () => {
-  it('AC-21101.1 · AC-21101.2 탭 줄은 깊이 보기 21이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21101.1 · AC-21101.2 탭 줄은 깊이 보기 27이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
     draw()
-    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 21' })).toBeTruthy()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 27' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     await settle()
@@ -318,15 +320,43 @@ describe('AC-21101 [처방] 잇기', () => {
     expect(panel().getAllByRole('region')).toHaveLength(6)
   }, 30_000)
 
-  it('AC-21101.1 의사랑은 깊이 보기 9이고 [처방] · [환자] 단추가 없다', async () => {
+  it('AC-21101.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [환자] 단추가 없다', async () => {
     silentChrome()
     clinicOverride.view = UIS_VIEW
     draw()
     expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 9' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    expect(panel().queryByRole('button', { name: '처방' })).toBeNull()
-    expect(panel().queryByRole('button', { name: '환자' })).toBeNull()
+    for (const name of ['처방', '하루 치료량', '환자']) expect(panel().queryByRole('button', { name })).toBeNull()
+  }, 30_000)
+})
+
+describe('AC-21301 [하루 치료량] 잇기', () => {
+  it('AC-21301.1 · AC-21301.2 단추는 처방 다음이고, 눌러야 날마다 건수를 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+    silentChrome()
+    const codes = madeDaily(BIT_YEARS)
+    revenueStore.dayCounts.mockResolvedValue(madeCounts(codes))
+    revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(codes, range))
+    vi.mocked(listStatsRxGroups).mockResolvedValue([{ id: 'g1', name: '가짜 도수', codes: ['mt030'], sortOrder: 0 }])
+    draw()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '환자'])
+    await settle()
+    expect(revenueStore.dayCounts).not.toHaveBeenCalled()
+    fireEvent.click(panel().getByRole('button', { name: '하루 치료량' }))
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    expect(panel().getByRole('region', { name: '치료마다 하루 평균' })).toBeTruthy()
+    expect((panel().getByRole('combobox', { name: '볼 치료' }) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('가짜 도수')
+    expect(revenueStore.dayCounts).toHaveBeenCalledExactlyOnceWith(DEEP_SPAN)
+    expect(readMonthSections).not.toHaveBeenCalled()
+    showTab('요약')
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    await settle()
+    expect(revenueStore.dayCounts).toHaveBeenCalledTimes(1)
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(revenueStore.dayCounts).toHaveBeenCalledTimes(2))
   }, 30_000)
 })
 

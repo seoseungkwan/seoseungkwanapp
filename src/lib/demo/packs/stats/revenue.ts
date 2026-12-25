@@ -111,3 +111,14 @@ export function codeTotals({ p_from, p_to }: Row, db: DemoDb): Row[] {
   }
   return [...totals.values()].sort((a, b) => (a.code < b.code ? -1 : 1))
 }
+
+/** sales_day_counts: 범위 안 처방 줄을 하루 한 줄 {코드: 건수}로 묶는다(날 차례) */
+export function dayCounts({ p_from, p_to }: Row, db: DemoDb): Row[] {
+  const days = new Map<string, Record<string, number>>()
+  for (const { day, code, count } of db.rows('sales_day_codes').filter(within(p_from, p_to))) {
+    const counts = days.get(String(day)) ?? {}
+    counts[String(code)] = Number(count)
+    days.set(String(day), counts)
+  }
+  return [...days].map(([day, counts]) => ({ day, counts })).sort((a, b) => (a.day < b.day ? -1 : 1))
+}

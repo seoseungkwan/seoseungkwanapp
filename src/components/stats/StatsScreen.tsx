@@ -56,6 +56,8 @@ import { boardWithAppts, readExportSources, reportSources, useBoardSources, with
 import { UisLacksBox } from './board/UisLacksBox'
 import { openDays, setMany, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { yearAgoOf } from './board/yearAgo'
+import { DailyPane } from './deep/daily/DailyPane'
+import { useDeepDaily } from './deep/daily/useDeepDaily'
 import { DeepTab, type DeepSide } from './deep/DeepTab'
 import { RxPane } from './deep/rx/RxPane'
 import { useDeepRx } from './deep/rx/useDeepRx'
@@ -557,10 +559,12 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     if (salesTurn > 0) refreshBase()
   }, [salesTurn, refreshBase])
   const deep = useDeepDays({ on: view === 'deep' && clinic.state !== 'loading', lastDay, revision: salesTurn + autoSaves, uis })
-  // 깊이 보기 [처방](spec stats-deep-rx) · [환자](spec stats-deep-who), 비트 병원만: 눌러야 달마다 합을 읽는다. 어느 쪽을 보는지는 탭을 옮겨도 남는다
+  // 깊이 보기 [처방](spec stats-deep-rx) · [하루 치료량](spec stats-deep-daily) · [환자](spec stats-deep-who), 비트 병원만: 눌러야 읽는다. 어느 쪽을 보는지는 탭을 옮겨도 남는다
   const [deepSide, setDeepSide] = useState<DeepSide>('base')
   const sideOn = view === 'deep' && !uis && deep.state === 'ready'
+  const savedGroups = groups.state === 'ready' && !groups.suggested ? groups.groups : null
   const deepRx = useDeepRx({ on: sideOn && deepSide === 'rx', sales: deep.sales, lastDay })
+  const deepDaily = useDeepDaily({ on: sideOn && deepSide === 'daily', sales: deep.sales, lastDay })
   const deepWho = useDeepWho({ on: sideOn && deepSide === 'who', sales: deep.sales, lastDay })
   // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
   const bitFixed = useCallback(() => {
@@ -1251,7 +1255,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             onToast={say}
             side={deepSide}
             onSide={setDeepSide}
-            rx={uis ? undefined : <RxPane rx={deepRx} groups={groups.state === 'ready' && !groups.suggested ? groups.groups : null} hospitalName={hospitalName} onToast={say} />}
+            rx={uis ? undefined : <RxPane rx={deepRx} groups={savedGroups} hospitalName={hospitalName} onToast={say} />}
+            daily={uis ? undefined : <DailyPane daily={deepDaily} groups={savedGroups} hospitalName={hospitalName} onToast={say} />}
             who={uis ? undefined : <WhoPane who={deepWho} hospitalName={hospitalName} onToast={say} />}
           />
         }

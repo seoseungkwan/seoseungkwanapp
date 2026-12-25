@@ -4,7 +4,7 @@ import type { DemoPack, DemoWorld, Row } from '../../types'
 import { sumVisits, visitsIn } from '../../world'
 import { aiTables, reportAnswer } from './ai'
 import { statsRows } from './raw'
-import { codeTotals, revenueDays, revenueRules, revenueTables, saveRevenue } from './revenue'
+import { codeTotals, dayCounts, revenueDays, revenueRules, revenueTables, saveRevenue } from './revenue'
 import { INJ_GROUP, saveGroups, settingRules, settingTables } from './settings'
 import { monthsReady, saveDashDays, statsRules, statsTables } from './tables'
 
@@ -57,6 +57,7 @@ export const pack: DemoPack = {
     save_dash_days: saveDashDays,
     save_revenue_range: (args, db) => saveRevenue(args, db, fail),
     sales_code_totals: codeTotals,
+    sales_day_counts: dayCounts,
     save_stats_rx_groups: ({ groups }, db) => saveGroups(groups, db, fail),
     stats_peer_medians: ({ p_key }, _db, w) => peerMedians(p_key, w),
     auto_upload_inj_group: (_args, db) => db.rows('stats_rx_groups').find(({ name }) => name === INJ_GROUP.name)?.id ?? null,

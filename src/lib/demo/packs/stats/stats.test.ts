@@ -124,6 +124,10 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     const saved = await store.dayCodes(range)
     expect(saved.length).toBe(answer.dayCodes!.length)
     expect(diffDays(before.days, answer.days, range, { saved, bit: answer.dayCodes!, blank: new Set() }).diffs).toEqual([])
+    // 하루 치료량(stats-deep-daily AC-21302.1): 같은 줄을 하루 한 줄로 묶어 준다
+    const counts = await store.dayCounts(range)
+    expect(counts.map(({ day }) => day)).toEqual([...new Set(saved.map(([day]) => day))].sort())
+    expect(counts.flatMap(({ day, counts }) => Object.entries(counts).map(([code, count]) => `${day} ${code} ${count}`)).sort()).toEqual(saved.map(([day, code, count]) => `${day} ${code} ${count}`).sort())
     await store.saveRange(range, answer)
     expect(await read()).toEqual(before)
     // 하루만 다시 저장하면 그날 처방 줄만 바뀐다
