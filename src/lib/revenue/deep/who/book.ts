@@ -1,6 +1,7 @@
-import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
+import type { DateRange } from '@/types/dates'
 import type { MonthSections } from '@/types/payload'
-import type { DeepDay } from '../days'
+import { deepSpan, type DeepDay } from '../days'
 import { known, sumDeep } from '../sum'
 
 // 환자 보기의 바탕(spec stats-deep-who REQ-21202, design.md 1절). 순수 함수: 저장된 달 합계 + 하루 숫자 → 끝난 달마다 쓸 수 있는 숫자.
@@ -25,6 +26,8 @@ export type WhoMonth = {
   revenue: number | null
   /** 두 분 이상이 지금 셈으로 저장된 달만 */
   doctors: readonly WhoDoctor[] | null
+  /** 두 분 이상인데 옛 셈으로 저장돼 원장님 숫자를 못 쓰는 달 */
+  oldDoctors: boolean
 }
 export type WhoBook = {
   /** 끝난 달만, 새 달부터 저장된 첫 달까지 */
@@ -33,14 +36,27 @@ export type WhoBook = {
   running: string | null
 }
 
-/** 읽을 달: 끝난 날이 든 달까지 25달 */
-export const whoRange = (lastDay: string) => ({ from: addMonths(monthOf(lastDay), 1 - MONTHS_READ), to: monthOf(lastDay) })
-
 const add = (list: readonly number[]) => list.reduce((sum, n) => sum + n, 0)
-const isWhole = (month: string, end: string) => monthRange(month).to <= end
+const isWhole = (month: string, lastDay: string) => monthRange(month).to <= lastDay
+/** 어제까지로 다 끝난 마지막 달 */
+const lastWhole = (lastDay: string) => addMonths(monthOf(lastDay), isWhole(monthOf(lastDay), lastDay) ? 0 : -1)
+/** 달이 끝난 때(한국 시각 다음 달 1일 0시) */
+const closedAt = (month: string) => Date.parse(`${addDays(monthRange(month).to, 1)}T00:00:00+09:00`)
+
+/** 읽을 달: 다 끝난 25달(보이는 13달마다 작년 같은 달이 있게) */
+export const whoRange = (lastDay: string) => ({ from: addMonths(lastWhole(lastDay), 1 - MONTHS_READ), to: lastWhole(lastDay) })
+
+/** 깊이 보기가 이미 읽은 날 줄(deepSpan)보다 앞이라 더 읽을 날. 없으면 null */
+export function earlyDays(lastDay: string): DateRange | null {
+  const { from } = monthRange(whoRange(lastDay).from)
+  const read = deepSpan(lastDay).from
+  return from < read ? { from, to: addDays(read, -1) } : null
+}
+
+const isOld = (savedAt: string) => !(Date.parse(savedAt) >= DOCTORS_SINCE)
 
 function doctorsOf({ doctors }: MonthSections, savedAt: string, revenue: number | null): readonly WhoDoctor[] | null {
-  if (doctors.length < 2 || !(Date.parse(savedAt) >= DOCTORS_SINCE)) return null
+  if (doctors.length < 2 || isOld(savedAt)) return null
   const sure = revenue !== null && add(doctors.map(({ amount }) => amount)) === revenue
   return doctors.map(({ name, patients, newPatients, amount }) => ({ name, patients, fresh: newPatients, amount: sure ? amount : null }))
 }
@@ -50,19 +66,21 @@ function monthOfBook(days: readonly DeepDay[], month: string, saved: SavedSectio
   const visits = sum.visits ?? 0
   const revenue = known(sum, 'revenue') ? sum.revenue : null
   const sections = saved?.sections ?? null
-  const blank = { month, sections: null, visits, revenue, doctors: null }
+  const blank = { month, sections: null, visits, revenue, doctors: null, oldDoctors: false }
   if (saved === undefined || sections === null) return { ...blank, state: 'none' }
-  const same = !sections.partial && known(sum, 'visits') && add(sections.hours.weekdays) + sections.hours.unknown === visits && sections.mix.people > 0
-  return same ? { month, state: 'ok', sections, visits, revenue, doctors: doctorsOf(sections, saved.savedAt, revenue) } : { ...blank, state: 'stale' }
+  const closed = !sections.partial && Date.parse(saved.savedAt) >= closedAt(month)
+  const same = known(sum, 'visits') && add(sections.hours.weekdays) + sections.hours.unknown === visits
+  if (!closed || !same || sections.mix.people === 0) return { ...blank, state: 'stale' }
+  return { month, state: 'ok', sections, visits, revenue, doctors: doctorsOf(sections, saved.savedAt, revenue), oldDoctors: sections.doctors.length > 1 && isOld(saved.savedAt) }
 }
 
-/** days는 저장된 날 전부(날짜 차례), end = 저장된 마지막 끝난 날 */
-export function makeWho(days: readonly DeepDay[], end: string, saved: readonly SavedSections[]): WhoBook {
-  const last = monthOf(end)
-  const first = days.length === 0 ? last : monthOf(days[0]!.day)
+/** days는 저장된 날 전부(날짜 차례), lastDay = 어제. 저장된 마지막 날이 아니라 어제로 끝난 달을 정한다(덜 저장된 지난달은 '다시 불러올 달') */
+export function makeWho(days: readonly DeepDay[], lastDay: string, saved: readonly SavedSections[]): WhoBook {
+  const last = lastWhole(lastDay)
+  const first = days.length === 0 ? null : monthOf(days[0]!.day)
   const kept = new Map(saved.map((row) => [row.month, row]))
-  const months = Array.from({ length: MONTHS_READ }, (_, i) => addMonths(last, -i)).filter((month) => month >= first && isWhole(month, end))
-  return { months: months.map((month) => monthOfBook(days, month, kept.get(month))), running: isWhole(last, end) ? null : last }
+  const months = Array.from({ length: MONTHS_READ }, (_, i) => addMonths(last, -i)).filter((month) => first !== null && month >= first)
+  return { months: months.map((month) => monthOfBook(days, month, kept.get(month))), running: last === monthOf(lastDay) ? null : monthOf(lastDay) }
 }
 
 /** 보이는 달: 최근 13달 */

@@ -21,16 +21,19 @@ export type WhoPaneProps = { who: DeepWho; hospitalName: string; onToast: (text:
 
 function Cards({ book, hospitalName, onToast }: Omit<WhoPaneProps, 'who'> & { book: WhoBook }) {
   const lines = useMemo(() => talkWho(book, formatWon), [book])
-  const blank = shownOf(book).filter(({ state }) => state !== 'ok').length
+  const blank = shownOf(book).filter(({ state }) => state !== 'ok')
+  const last = book.months[0]!.month
+  // 하루 숫자 쪽이 옛 값이면 그 달을 다시 불러와도 안 맞는다(매출은 빈 날과 어제만 다시 읽는다) → 맞춰 보기로 하루 숫자를 고친다
+  const more = blank.some(({ state }) => state === 'stale') ? ' 그래도 비어 있으면 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.' : ''
   return (
     <>
       <div className="flex flex-col gap-1">
         <p className={NOTE}>{`끝난 달만 담았어요.${book.running === null ? '' : ` ${Number(book.running.slice(5))}월은 끝나면 보여요.`}`}</p>
-        {blank > 0 && <p className="text-small text-st-warn-ink">{`비어 있는 달 ${blank}개는 통계에서 그 달을 다시 불러오면 보여요.`}</p>}
+        {blank.length > 0 && <p className="text-small text-st-warn-ink">{`비어 있는 달 ${blank.length}개는 통계에서 그 달을 다시 불러오면 보여요.${more}`}</p>}
       </div>
-      <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2">
-        <TalkLines lines={lines} end={monthRange(book.months[0]!.month).to} hospitalName={hospitalName} onToast={onToast} />
-        <AgeMovesCard book={book} />
+      <div className="grid grid-cols-1 gap-5 min-[1280px]:grid-cols-2">
+        <TalkLines lines={lines} none={`${Number(last.slice(5))}월 숫자가 비어 있어 아직 말할 거리가 없어요`} end={monthRange(last).to} hospitalName={hospitalName} onToast={onToast} />
+        <AgeMovesCard book={book} onToast={onToast} />
       </div>
       <PeopleCard book={book} onToast={onToast} />
       <AgeGridCard book={book} onToast={onToast} />

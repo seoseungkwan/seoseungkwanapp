@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { formatCount, truncatedOne } from '@/components/charts/format'
 import { formatWon } from '@/components/revenue/money'
 import { ds } from '@/components/ui/classes'
-import { lackName, type WhoBook } from '@/lib/revenue/deep/who/book'
+import { lackName, shownOf, type WhoBook } from '@/lib/revenue/deep/who/book'
 import { ageGrid, doctorGrid, gridTsv, peakAt, timeGrid, unknownOf, type AgeMeasure, type DoctorMeasure, type GridRow, type GridUnit, type TimeAxis, type TimeMeasure, type WhoGrid } from '@/lib/revenue/deep/who/grid'
 import { DeepCard, NONE, NOTE, Seg, TABLE_WRAP, TH_NUM } from '../parts'
 import { CopyTable } from './CopyTable'
@@ -154,7 +154,7 @@ const DOCTOR_MEASURES: readonly { id: DoctorMeasure; name: string }[] = [
   { id: 'patients', name: '환자' },
   { id: 'fresh', name: '신환' },
   { id: 'won', name: '매출' },
-  { id: 'per', name: '한 분당 매출' },
+  { id: 'per', name: '환자 한 분당 매출' },
 ]
 
 export function DoctorGridCard({ book, onToast }: Props) {
@@ -163,7 +163,7 @@ export function DoctorGridCard({ book, onToast }: Props) {
   if (grid === null)
     return (
       <DeepCard title="원장님 성적표">
-        <p className="text-body text-st-ink-2">원장님 두 분 이상이 진료한 달이 있으면 보여요</p>
+        <p className="text-body text-st-ink-2">{shownOf(book).some(({ oldDoctors }) => oldDoctors) ? '2026년 12월 10일 전에 저장한 달은 통계에서 그 달을 다시 불러오면 보여요' : '원장님 두 분 이상이 진료한 달이 있으면 보여요'}</p>
       </DeepCard>
     )
   return (

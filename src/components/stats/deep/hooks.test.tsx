@@ -28,7 +28,7 @@ const failWith = (code: string) => Object.assign(new Error(code), { code })
 
 beforeEach(() => {
   store.saveRange.mockReset().mockResolvedValue(undefined)
-  store.loadDays.mockReset()
+  store.loadDays.mockReset().mockResolvedValue([])
   store.dayCodes.mockReset().mockResolvedValue([])
   store.codeTotals.mockReset().mockResolvedValue([])
   readMonths.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null })
@@ -158,15 +158,19 @@ describe('useDeepWho (REQ-21201)', () => {
   const read = (props: { on: boolean; sales?: typeof SALES }) =>
     renderHook(({ on, sales = SALES }: { on: boolean; sales?: typeof SALES }) => useDeepWho({ on, sales, lastDay: LAST }), { initialProps: props })
 
-  it('AC-21201.2 [환자]를 누르기 전에는 읽지 않고, 누르면 25달치를 한 번 읽고 다시 와도 또 읽지 않는다', async () => {
-    readMonthSections.mockResolvedValue(madeMonths(YEARS))
+  it('AC-21201.2 [환자]를 누르기 전에는 읽지 않고, 누르면 끝난 25달치를 한 번 읽고 다시 와도 또 읽지 않는다', async () => {
+    const early = madeYears({ from: '2024-11-01', to: '2024-11-30' })
+    store.loadDays.mockResolvedValue(madeSaved(early))
+    readMonthSections.mockResolvedValue([...madeMonths(early), ...madeMonths(YEARS)])
     const { result, rerender } = read({ on: false })
     expect(readMonthSections).not.toHaveBeenCalled()
     rerender({ on: true })
     expect(result.current.state).toBe('reading')
     await waitFor(() => expect(result.current.state).toBe('ready'))
-    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-12', to: '2026-12' })
-    expect(result.current.book!.months).toHaveLength(24)
+    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-11', to: '2026-11' })
+    // 날 줄은 깊이 보기가 읽은 것보다 앞선 한 달만 더 읽는다
+    expect(store.loadDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-11-01', to: '2024-11-30' })
+    expect(result.current.book!.months).toHaveLength(25)
     expect(result.current.book!.months.every(({ state }) => state === 'ok')).toBe(true)
     rerender({ on: false })
     rerender({ on: true })

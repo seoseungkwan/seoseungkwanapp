@@ -342,7 +342,7 @@ describe('AC-21201 [환자] 잇기', () => {
     fireEvent.click(panel().getByRole('button', { name: '환자' }))
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
     expect(panel().getByRole('region', { name: '환자 한 분' })).toBeTruthy()
-    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-12', to: '2026-12' })
+    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-11', to: '2026-11' })
     expect(rxReads()).toBe(0)
     showTab('요약')
     showTab('깊이 보기')

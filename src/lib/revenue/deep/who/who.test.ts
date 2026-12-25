@@ -3,10 +3,10 @@ import type { MonthSections } from '@/types/payload'
 import type { RevenueDayRow } from '@/types/revenue'
 import { toDeepDays } from '../days'
 import { closedRow, madeRow, madeYears } from '../fixture'
-import { makeWho, shownOf, whoRange, type SavedSections, type WhoBook } from './book'
+import { earlyDays, makeWho, shownOf, whoRange, type SavedSections, type WhoBook } from './book'
 import { DOC_A, DOC_B, madeMonths, madeSections, SAVED_AT } from './fixture'
 import { ageGrid, doctorGrid, gridTsv, peakAt, timeGrid, unknownOf } from './grid'
-import { ageMoves, peopleExtremes, peopleRows, peopleTsv } from './people'
+import { ageMoves, agesTsv, peopleExtremes, peopleRows, peopleTsv, perPerson } from './people'
 import { talkWho } from './talk'
 
 // 환자 보기 셈(specs/stats-deep-who TASK-1). 이름과 숫자는 모두 지어낸 값이다
@@ -39,16 +39,37 @@ function tiny(over: Partial<Record<string, Partial<MonthSections>>> = {}) {
 }
 
 describe('REQ-21202 비트와 맞는 달만', () => {
-  it('AC-21202.1 끝난 달만 새 달부터이고, 읽는 범위는 25달이며 보이는 것은 13달이다', () => {
-    expect(whoRange(END)).toEqual({ from: '2024-12', to: '2026-12' })
-    const book = bookOf()
-    expect(book.months.map(({ month }) => month)).toEqual(Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2026, 10 - i, 1)).toISOString().slice(0, 7)))
+  it('AC-21202.1 끝난 달만 새 달부터 25달이고 보이는 것은 13달이다. 읽는 범위도 마지막으로 끝난 달부터 25달이다', () => {
+    expect(whoRange(END)).toEqual({ from: '2024-11', to: '2026-11' })
+    expect(whoRange('2026-12-31')).toEqual({ from: '2024-12', to: '2026-12' })
+    // 깊이 보기가 읽은 날 줄(이번 달까지 25달)보다 앞에 한 달이 더 든다. 말일이면 더 읽을 것이 없다
+    expect(earlyDays(END)).toEqual({ from: '2024-11-01', to: '2024-11-30' })
+    expect(earlyDays('2026-12-31')).toBeNull()
+    const rows = madeYears({ from: '2024-10-01' })
+    const book = bookOf(rows, madeMonths(rows))
+    expect(book.months.map(({ month }) => month)).toEqual(Array.from({ length: 25 }, (_, i) => new Date(Date.UTC(2026, 10 - i, 1)).toISOString().slice(0, 7)))
     expect(book.running).toBe('2026-12')
     expect(shownOf(book)).toHaveLength(13)
     expect(book.months.every(({ state }) => state === 'ok')).toBe(true)
-    const whole = bookOf(madeYears({ to: '2026-12-31' }), madeMonths(madeYears({ to: '2026-12-31' })), '2026-12-31')
-    expect(whole.months[0]!.month).toBe('2026-12')
+    expect(peopleRows(book).every(({ peopleRate, wonRate }) => peopleRate !== null && wonRate !== null)).toBe(true) // 가장 옛 달도 작년과 견준다
+    const year = madeYears({ to: '2026-12-31' })
+    const whole = bookOf(year, madeMonths(year, '2027-01-01T01:00:00+00:00'), '2026-12-31')
+    expect(whole.months[0]).toMatchObject({ month: '2026-12', state: 'ok' })
     expect(whole.running).toBeNull()
+  })
+
+  it('AC-21202.1 · AC-21202.3 끝난 달인데 날 줄이 덜 저장됐으면 덜 끝난 달이 아니라 다시 불러올 달이다', () => {
+    const book = bookOf(YEARS.filter(({ date }) => date <= '2026-11-29'))
+    expect(book.months[0]).toMatchObject({ month: '2026-11', state: 'stale' })
+    expect(book.running).toBe('2026-12')
+  })
+
+  it('AC-21202.2 접수 합이 맞아도 달이 끝나기 전에 저장된 것은 쓰지 않는다(한국 시각 다음 달 1일 0시부터)', () => {
+    const at = (savedAt: string) => monthIn(bookOf(YEARS, swap('2026-10', (one) => one, savedAt)), '2026-10').state
+    expect(at('2026-10-15T03:00:00+00:00')).toBe('stale')
+    expect(at('2026-10-31T14:59:59+00:00')).toBe('stale')
+    expect(at('2026-10-31T15:00:00+00:00')).toBe('ok')
+    expect(at('')).toBe('stale')
   })
 
   it('AC-21202.2 접수 합이 1건이라도 다르거나, 빠진 날이 있거나, 덜 끝났을 때 저장된 달은 쓰지 않는다', () => {
@@ -75,8 +96,9 @@ describe('REQ-21202 비트와 맞는 달만', () => {
 
   it('AC-21202.4 옛 셈으로 저장된 원장님 숫자는 쓰지 않고, 매출은 합이 그 달 매출과 같을 때만 쓴다', () => {
     const book = bookOf(YEARS, swap('2026-10', (one) => one, '2026-12-09T14:59:59+00:00'))
-    expect(monthIn(book, '2026-10')).toMatchObject({ state: 'ok', doctors: null })
-    expect(monthIn(bookOf(YEARS, swap('2026-10', (one) => one, '2026-12-09T15:00:00+00:00')), '2026-10').doctors).toHaveLength(2)
+    expect(monthIn(book, '2026-10')).toMatchObject({ state: 'ok', doctors: null, oldDoctors: true })
+    expect(monthIn(bookOf(YEARS, swap('2026-10', (one) => one, '2026-12-09T15:00:00+00:00')), '2026-10')).toMatchObject({ oldDoctors: false, doctors: [{}, {}] })
+    expect(monthIn(bookOf(YEARS, swap('2026-01', (one) => one, '2026-12-01T00:00:00+00:00')), '2026-01')).toMatchObject({ state: 'ok', oldDoctors: false }) // 한 분만 진료한 달
     const off = bookOf(YEARS, swap('2026-10', (one) => ({ ...one, doctors: one.doctors.map((doctor, i) => (i === 0 ? { ...doctor, amount: doctor.amount + 1 } : doctor)) })))
     expect(monthIn(off, '2026-10').doctors!.every(({ amount }) => amount === null)).toBe(true)
     expect(monthIn(off, '2026-10').doctors![0]!.patients).toBeGreaterThan(0)
@@ -85,6 +107,11 @@ describe('REQ-21202 비트와 맞는 달만', () => {
 })
 
 describe('REQ-21203 환자 한 분', () => {
+  it('AC-21203.1 돌려준 돈이 더 많은 달도 원 미만은 버린다', () => {
+    const month = tiny().months[0]!
+    expect(perPerson({ ...month, revenue: -12_003 }).won).toBe(-2400) // 5명
+  })
+
   it('AC-21203.1 환자 · 작년보다 · 한 분이 온 횟수 · 한 분당 매출을 달마다 준다', () => {
     const rows = peopleRows(tiny())
     expect(rows.map(({ month }) => month)).toEqual(['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01', '2025-12', '2025-11'])
@@ -128,6 +155,19 @@ describe('REQ-21204 늘고 준 나이대', () => {
   it('AC-21204.2 어느 한쪽을 쓸 수 없으면 그 달을 준다', () => {
     expect(ageMoves(tiny(), '2026-10', 'year')).toEqual({ lack: ['2025-10'] })
     expect(ageMoves(tiny(), '2026-09', 'month')).toEqual({ lack: ['2026-09', '2026-08'] })
+  })
+
+  it('AC-21208.2 [표 복사]는 두 달 환자 · 비율 · 차이와 모두 줄이다', () => {
+    const view = ageMoves(tiny(), '2026-11', 'year')
+    if ('lack' in view) throw new Error('견줄 수 있어야 한다')
+    expect(agesTsv(view, '2026-11').split('\n')).toEqual([
+      '나이대\t2025-11 환자\t2026-11 환자\t2025-11 비율\t2026-11 비율\t차이',
+      '20대\t1\t0\t25.0%\t0.0%\t-1',
+      '30대\t0\t1\t0.0%\t20.0%\t1',
+      '40대\t2\t1\t50.0%\t20.0%\t-1',
+      '50대\t1\t3\t25.0%\t60.0%\t2',
+      '모두\t4\t5\t\t\t1',
+    ])
   })
 })
 

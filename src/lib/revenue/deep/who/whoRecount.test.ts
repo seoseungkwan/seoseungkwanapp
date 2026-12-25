@@ -19,7 +19,7 @@ const comma = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
 /** 저장에 구멍이 있는 자료: 빠진 달 · 하루가 빈 달 · 접수가 다른 달 · 금액을 모르는 달 · 옛 셈으로 저장된 원장님 */
 function rough(): { rows: RevenueDayRow[]; saved: SavedSections[] } {
-  const rows = madeYears({ seed: 31 }).filter(({ date }) => date !== '2026-03-10')
+  const rows = madeYears({ from: '2024-11-01', seed: 31 }).filter(({ date }) => date !== '2026-03-10')
   const fog = rows.map((row) => (row.date === '2026-07-07' ? { ...row, total: null, roughTotal: null, insurer: null, copay: null, noncovered: null, otherTotal: null, unconfirmed: true } : row))
   const saved = madeMonths(fog).flatMap((one): SavedSections[] => {
     if (one.month === '2026-01') return []
@@ -31,7 +31,7 @@ function rough(): { rows: RevenueDayRow[]; saved: SavedSections[] } {
 }
 
 function recount({ rows, saved }: { rows: readonly RevenueDayRow[]; saved: readonly SavedSections[] }) {
-  const months = Array.from({ length: 24 }, (_, i) => back('2026-11', i))
+  const months = Array.from({ length: 25 }, (_, i) => back('2026-11', i))
   const of = (month: string) => {
     const days = rows.filter(({ date }) => date.startsWith(month))
     const size = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate()
@@ -46,7 +46,7 @@ function recount({ rows, saved }: { rows: readonly RevenueDayRow[]; saved: reado
 }
 
 describe.each([
-  ['빠짐없는 자료', { rows: madeYears(), saved: madeMonths(madeYears()) }],
+  ['빠짐없는 자료', { rows: madeYears({ from: '2024-11-01' }), saved: madeMonths(madeYears({ from: '2024-11-01' })) }],
   ['구멍 난 자료', rough()],
 ])('AC-21209.1 따로 다시 센 값과 여섯 칸이 모두 같다: %s', (_, input) => {
   const book = makeWho(toDeepDays(input.rows, []), END, input.saved)
@@ -55,7 +55,7 @@ describe.each([
 
   it('AC-21209.1 쓸 수 있는 달', () => {
     expect(book.months.map(({ month, state }) => [month, state === 'ok'])).toEqual(again.months.map((month) => [month, again.of(month) !== null]))
-    expect(book.months.filter(({ state }) => state !== 'ok').length).toBe(input.saved.length === 25 ? 0 : 3)
+    expect(book.months.filter(({ state }) => state !== 'ok').length).toBe(input.saved.length === 26 ? 0 : 3)
   })
 
   it('AC-21209.1 환자 한 분', () => {

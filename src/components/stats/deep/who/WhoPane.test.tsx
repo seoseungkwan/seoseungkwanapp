@@ -68,12 +68,25 @@ describe('REQ-21202 달', () => {
   it('AC-21202.3 쓸 수 없는 달은 –와 꼬리표이고, 어떻게 하면 되는지 맨 위에 적는다', () => {
     const saved = SAVED.filter(({ month }) => month !== '2026-09').map((one) => (one.month === '2026-08' ? { ...one, sections: { ...one.sections!, partial: true } } : one))
     draw({ book: bookOf(saved) })
-    expect(screen.getByText('비어 있는 달 2개는 통계에서 그 달을 다시 불러오면 보여요.')).toBeTruthy()
+    expect(screen.getByText('비어 있는 달 2개는 통계에서 그 달을 다시 불러오면 보여요. 그래도 비어 있으면 위 [비트와 맞춰 보기]에서 그 달을 맞춰 주세요.')).toBeTruthy()
     expect(within(rowOf('2026년 9월', '환자 한 분')).getByText('저장 안 됨')).toBeTruthy()
     expect(within(rowOf('2026년 8월', '환자 한 분')).getByText('다시 불러올 달')).toBeTruthy()
     expect(cells(rowOf('2026년 9월', '환자 한 분'))).toEqual(['–', '–', '–', '–', '–'])
     expect(cells(rowOf('40대', '나이대 성적표'))[2]).toBe('–')
     expect(card('나이대 성적표').getByText('저장 안 됨')).toBeTruthy()
+  })
+})
+
+describe('AC-21202.3 까닭에 맞는 안내', () => {
+  it('AC-21202.3 저장만 안 된 달이면 맞춰 보라는 말은 없다', () => {
+    draw({ book: bookOf(SAVED.filter(({ month }) => month !== '2026-09')) })
+    expect(screen.getByText('비어 있는 달 1개는 통계에서 그 달을 다시 불러오면 보여요.')).toBeTruthy()
+  })
+
+  it('AC-21208.1 마지막으로 끝난 달을 쓸 수 없으면 말할 거리에 그 달을 말한다', () => {
+    draw({ book: bookOf(SAVED.filter(({ month }) => month !== '2026-11')) })
+    expect(card('원장님께 말할 거리').getByText('11월 숫자가 비어 있어 아직 말할 거리가 없어요')).toBeTruthy()
+    expect(card('원장님께 말할 거리').queryByRole('button')).toBeNull()
   })
 })
 
@@ -111,6 +124,16 @@ describe('REQ-21204 늘고 준 나이대', () => {
     expect(cells(rowOf('60대', title))[0]).toBe(`${at(mixOf('2026-10'), '60대')}명 → ${at(now, '60대')}명`)
     fireEvent.change(card(title).getByRole('combobox', { name: '달' }), { target: { value: '2026-09' } })
     expect(cells(rowOf('60대', title))[0]).toBe(`${at(mixOf('2026-08'), '60대')}명 → ${at(mixOf('2026-09'), '60대')}명`)
+  })
+
+  it('AC-21208.2 견준 표도 [표 복사]로 복사되고, 견줄 수 없으면 단추가 없다', async () => {
+    const { onToast } = draw()
+    await act(async () => press(title, '표 복사'))
+    expect(copied[0]!.split('\n')[0]).toBe('나이대\t2025-11 환자\t2026-11 환자\t2025-11 비율\t2026-11 비율\t차이')
+    expect(onToast).toHaveBeenCalledWith('표를 복사했어요. 엑셀에 붙여 넣으세요')
+    cleanup()
+    draw({ book: bookOf(SAVED.filter(({ month }) => month !== '2025-11')) })
+    expect(card(title).queryByRole('button', { name: '표 복사' })).toBeNull()
   })
 
   it('AC-21204.1 막대의 0 자리가 줄마다 같도록 숫자 칸 너비가 정해져 있다', () => {
@@ -165,6 +188,7 @@ describe('REQ-21205 ~ REQ-21207 성적표', () => {
     expect(cells(rowOf(DOC_A, title)).at(-1)).toBe('–')
     expect(cells(rowOf(DOC_B, title))[0]).toMatch(/^\d/)
     expect(card(title).getByText(/한 분만 진료한 달/)).toBeTruthy()
+    expect(within(card(title).getByRole('group', { name: '원장님 숫자' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['환자', '신환', '매출', '환자 한 분당 매출'])
     press(title, '매출')
     expect(cells(rowOf(DOC_A, title))[0]).toMatch(/만/)
     expect(within(rowOf(DOC_A, title)).getAllByRole('cell')[0]!.getAttribute('title')).toMatch(/^[\d,]+원$/)
@@ -174,6 +198,19 @@ describe('REQ-21205 ~ REQ-21207 성적표', () => {
     draw({ book: bookOf(SAVED.map((one) => ({ ...one, sections: { ...one.sections!, doctors: [] } }))) })
     expect(card('원장님 성적표').getByText('원장님 두 분 이상이 진료한 달이 있으면 보여요')).toBeTruthy()
     expect(card('원장님 성적표').queryByRole('button')).toBeNull()
+  })
+
+  it('AC-21207.2 두 분이 진료했지만 모두 옛 셈으로 저장된 달이면 다시 불러오라고 말한다', () => {
+    draw({ book: bookOf(SAVED.map((one) => ({ ...one, savedAt: '2026-12-09T00:00:00+00:00' }))) })
+    expect(card('원장님 성적표').getByText('2026년 12월 10일 전에 저장한 달은 통계에서 그 달을 다시 불러오면 보여요')).toBeTruthy()
+  })
+
+  it('AC-21202.4 원장님 매출 합이 그 달 매출과 다르면 매출만 –이다', () => {
+    const title = '원장님 성적표'
+    draw({ book: bookOf(SAVED.map((one) => (one.month === '2026-11' ? { ...one, sections: { ...one.sections!, doctors: one.sections!.doctors.map((doctor) => ({ ...doctor, amount: doctor.amount + 1 })) } } : one))) })
+    expect(cells(rowOf(DOC_A, title))[0]).toMatch(/^\d/)
+    press(title, '매출')
+    expect(cells(rowOf(DOC_A, title)).slice(0, 2)).toEqual(['–', expect.stringMatching(/만$/)])
   })
 })
 

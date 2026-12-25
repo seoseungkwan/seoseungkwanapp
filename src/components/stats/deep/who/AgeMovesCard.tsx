@@ -4,8 +4,9 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { formatCount, truncatedOne } from '@/components/charts/format'
 import { ds } from '@/components/ui/classes'
 import { shownOf, type WhoBook } from '@/lib/revenue/deep/who/book'
-import { ageMoves } from '@/lib/revenue/deep/who/people'
+import { ageMoves, agesTsv } from '@/lib/revenue/deep/who/people'
 import { DeepCard, GapBar, monthText, NOTE, Seg, SELECT, signedPeople, TABLE_WRAP, TH_NUM } from '../parts'
+import { CopyTable } from './CopyTable'
 
 // 늘고 준 나이대(spec stats-deep-who REQ-21204): 나이 차례 그대로. 줄을 모두 더하면 환자 수 차이와 1명까지 같다
 
@@ -28,7 +29,7 @@ function Row({ name, people, share = '', gap }: { name: string; people: string; 
   )
 }
 
-export function AgeMovesCard({ book }: { book: WhoBook }) {
+export function AgeMovesCard({ book, onToast }: { book: WhoBook; onToast: (text: string) => void }) {
   const [picked, setPicked] = useState<string | null>(null)
   const [against, setAgainst] = useState<(typeof AGAINST)[number]['id']>('year')
   const months = shownOf(book).map(({ month }) => month)
@@ -39,7 +40,7 @@ export function AgeMovesCard({ book }: { book: WhoBook }) {
     <DeepCard
       title="늘고 준 나이대"
       action={
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2">
           <select aria-label="달" value={month} onChange={(event) => setPicked(event.target.value)} className={SELECT}>
             {months.map((one) => (
               <option key={one} value={one}>
@@ -48,6 +49,7 @@ export function AgeMovesCard({ book }: { book: WhoBook }) {
             ))}
           </select>
           <Seg label="견줄 때" items={AGAINST} value={against} onPick={setAgainst} />
+          {!('lack' in view) && <CopyTable text={() => agesTsv(view, month)} onToast={onToast} />}
         </span>
       }
     >

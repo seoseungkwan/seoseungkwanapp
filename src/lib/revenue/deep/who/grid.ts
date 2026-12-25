@@ -61,7 +61,7 @@ const DOCTOR_UNIT: Record<DoctorMeasure, GridUnit> = { patients: '명', fresh: '
 function doctorValue({ patients, fresh, amount }: WhoDoctor, measure: DoctorMeasure): number | null {
   if (measure === 'patients') return patients
   if (measure === 'fresh') return fresh
-  return measure === 'won' ? amount : amount === null || patients === 0 ? null : Math.floor(amount / patients)
+  return measure === 'won' ? amount : amount === null || patients === 0 ? null : Math.trunc(amount / patients)
 }
 
 /** 두 분 이상 진료한 달이 하나도 없으면 null. 보이는 달 환자를 모두 더해 많은 차례 */

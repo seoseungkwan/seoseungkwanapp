@@ -2,11 +2,11 @@
 
 ## 0. 큰 결정
 - 새 표 · 새 함수 · 도우미 명령 없음. 이미 저장된 `stats_months.sections`(달마다 합계, 이름 · 차트번호 없음)를 읽는 함수 하나만 더한다
-- 숫자를 믿을 수 있는지는 이미 읽은 날 줄(깊이 보기 25달치)과 견줘 정한다: 접수 합이 1건이라도 다르거나 빠진 날이 있으면 그 달을 통째로 비운다
+- 숫자를 믿을 수 있는지는 이미 읽은 날 줄(깊이 보기 25달치)과 견줘 정한다(이번 달이 덜 끝났으면 작년과 견줄 달이 하나 모자라 앞선 한 달의 날 줄만 더 읽는다): 접수 합이 1건이라도 다르거나 빠진 날이 있으면 그 달을 통째로 비운다
 - 덜 끝난 달은 사람 수를 같은 날까지 자를 수 없어 쓰지 않는다
 
 ## 1. 셈 `src/lib/revenue/deep/who/` (순수 함수)
-- `book.ts`: `makeWho(days, end, saved) → WhoBook`(끝난 달마다 쓸 수 있는지와 숫자) · `shownOf`(13달) · `monthOfBook`
+- `book.ts`: `makeWho(days, lastDay, saved) → WhoBook`(끝난 달마다 쓸 수 있는지와 숫자) · `shownOf`(13달) · `monthOfBook`
 - `people.ts`: `peopleRows(book)` · `peopleTsv` · `ageMoves(book, month, against)`
 - `grid.ts`: `ageGrid` · `timeGrid` · `doctorGrid` → 줄 × 달 숫자(모르면 null) · `peakAt` · `gridTsv`
 - `talk.ts`: `talkWho`

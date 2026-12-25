@@ -24,7 +24,7 @@ export type PeopleRow = Pick<WhoMonth, 'month' | 'state'> & {
 export function perPerson(month: WhoMonth | null): Pick<PeopleRow, 'people' | 'times' | 'won'> {
   if (month === null || month.sections === null) return { people: null, times: null, won: null }
   const { people } = month.sections.mix
-  return { people, times: month.visits / people, won: month.revenue === null ? null : Math.floor(month.revenue / people) }
+  return { people, times: month.visits / people, won: month.revenue === null ? null : Math.trunc(month.revenue / people) }
 }
 
 const rate = (now: number | null, before: number | null) => (before === null || before <= 0 ? null : (compare(now, before)?.rate ?? null))
@@ -68,4 +68,11 @@ export function ageMoves(book: WhoBook, month: string, against: 'year' | 'month'
     return { name, from, to, fromShare: rateOf(from, before.people)!, toShare: rateOf(to, now.people)! }
   })
   return { other, before: before.people, now: now.people, rows: rows.filter(({ from, to }) => from > 0 || to > 0) }
+}
+
+/** 표 복사 글(보이는 표 그대로) */
+export function agesTsv({ other, before, now, rows }: Extract<AgeMoves, { rows: unknown }>, month: string): string {
+  const head = ['나이대', `${other} 환자`, `${month} 환자`, `${other} 비율`, `${month} 비율`, '차이']
+  const body = rows.map(({ name, from, to, fromShare, toShare }) => [name, from, to, `${one(fromShare)}%`, `${one(toShare)}%`, to - from])
+  return [head, ...body, ['모두', before, now, '', '', now - before]].map((line) => line.join('\t')).join('\n')
 }

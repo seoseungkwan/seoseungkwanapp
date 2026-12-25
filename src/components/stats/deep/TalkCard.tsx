@@ -18,8 +18,8 @@ export function TalkCard({ days, gaps, ...shared }: Shared & { days: readonly De
   return <TalkLines lines={lines} {...shared} />
 }
 
-/** 문장 목록 칸(처방 보기도 함께 쓴다) */
-export function TalkLines({ lines, end, hospitalName, onToast }: Shared & { lines: readonly string[] }) {
+/** 문장 목록 칸(처방 · 환자 보기도 함께 쓴다). none = 문장이 없을 때 글 */
+export function TalkLines({ lines, none = '숫자가 더 모이면 보여요', end, hospitalName, onToast }: Shared & { lines: readonly string[]; none?: string }) {
   const copy = async () => {
     try {
       await copyText([`${hospitalName} · ${fullDay(end)}까지`, ...lines.map((line) => `· ${line}`)].join('\n'))
@@ -41,7 +41,7 @@ export function TalkLines({ lines, end, hospitalName, onToast }: Shared & { line
       }
     >
       {lines.length === 0 ? (
-        <p className="text-body text-st-ink-2">숫자가 더 모이면 보여요</p>
+        <p className="text-body text-st-ink-2">{none}</p>
       ) : (
         <ul className="flex list-none flex-col gap-2.5">
           {lines.map((line) => (
