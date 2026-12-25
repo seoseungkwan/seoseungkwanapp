@@ -21,7 +21,7 @@ export function partText({ from, to }: DateRange): string {
   return to === from ? `${month} 1일` : `${month} 1~${Number(to.slice(8))}일`
 }
 
-const against = (rate: number, before: string) =>
+export const against = (rate: number, before: string) =>
   one(rate) === '0.0' ? `작년 같은 때(${before})와 거의 같아요.` : `작년 같은 때 ${before}보다 ${one(rate)}% ${rate > 0 ? '늘었어요' : '줄었어요'}.`
 
 function partValue({ id, from, to }: WhyPart, won: (n: number) => string): string {

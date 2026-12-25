@@ -1,6 +1,6 @@
 import { addDays, eachDay } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import { REVENUE_MAX_DAYS, type RevenueDayRow } from '@/types/revenue'
+import { REVENUE_MAX_DAYS, REVENUE_MONEY_KEYS, type RevenueDayCodeRow, type RevenueDayRow } from '@/types/revenue'
 import { dayRevenue } from '../summary'
 
 // 비트와 맞춰 보기(spec stats-deep REQ-20908): 저장된 날 줄과 방금 비트에서 읽은 날 줄을 하루 · 칸마다 견준다. 1원 · 1건이라도 다르면 다른 날이다.
@@ -23,7 +23,10 @@ const NAMES = {
 } as const satisfies Partial<Record<keyof RevenueDayRow, string>>
 const KEYS = Object.keys(NAMES) as (keyof typeof NAMES)[]
 
-export type CheckChange = { name: string; from: number | null; to: number | null }
+/** rx = 처방 줄이 다름(spec stats-deep-rx REQ-21109): differ면 to가 다른 처방 가짓수, fill이면 처방 줄 없이 저장된 날에 채울 처방 가짓수 */
+export type CheckChange = { name: string; from: number | null; to: number | null; rx?: 'differ' | 'fill' }
+/** 날마다 처방 줄 둘(저장 · 비트). blank = 처방 줄 없이 저장된 날(옛 도우미) */
+export type CheckCodes = { saved: readonly RevenueDayCodeRow[]; bit: readonly RevenueDayCodeRow[]; blank: ReadonlySet<string> }
 export type CheckDay = {
   day: string
   /** 저장된 줄이 없었음 */
@@ -69,7 +72,31 @@ export function runsOf({ diffs, unread, unsure }: Pick<CheckAnswer, 'diffs' | 'u
   return runs
 }
 
-export function diffDays(saved: readonly RevenueDayRow[], bit: readonly RevenueDayRow[], range: DateRange): CheckAnswer {
+type CodeSums = ReadonlyMap<string, string>
+const NO_CODES: CodeSums = new Map()
+
+/** 날 → 처방 코드 → '건수|금액'. 총투여량은 이 화면에서 쓰지 않아 견주지 않는다 */
+function codesByDay(rows: readonly RevenueDayCodeRow[]): Map<string, CodeSums> {
+  const days = new Map<string, Map<string, string>>()
+  for (const [day, code, count, amount] of rows) {
+    const codes = days.get(day) ?? new Map<string, string>()
+    days.set(day, codes.set(code, `${count}|${amount}`))
+  }
+  return days
+}
+
+const isClosed = (row: RevenueDayRow) => row.visits === 0 && REVENUE_MONEY_KEYS.every((key) => row[key] === 0)
+
+/** 그날 처방 줄이 다른가. 처방 줄 없이 저장된 날은 접수 · 금액이 같아도 채울 날이다(쉰 날은 채울 것이 없다) */
+function rxChange(now: RevenueDayRow, blank: boolean, saved: CodeSums, bit: CodeSums): CheckChange[] {
+  if (blank) return isClosed(now) && bit.size === 0 ? [] : [{ name: '처방', from: null, to: bit.size, rx: 'fill' }]
+  const kinds = [...new Set([...saved.keys(), ...bit.keys()])].filter((code) => saved.get(code) !== bit.get(code)).length
+  return kinds === 0 ? [] : [{ name: '처방', from: null, to: kinds, rx: 'differ' }]
+}
+
+/** codes를 주면 날마다 처방 줄까지 견준다 */
+export function diffDays(saved: readonly RevenueDayRow[], bit: readonly RevenueDayRow[], range: DateRange, codes?: CheckCodes): CheckAnswer {
+  const [mineRx, realRx] = [codesByDay(codes?.saved ?? []), codesByDay(codes?.bit ?? [])]
   const mine = new Map(saved.map((row) => [row.date, row]))
   const real = new Map(bit.map((row) => [row.date, row]))
   const answer: CheckAnswer = { days: 0, saved: 0, diffs: [], unread: [], unsure: [] }
@@ -95,6 +122,7 @@ export function diffDays(saved: readonly RevenueDayRow[], bit: readonly RevenueD
       const to = now[key] ?? null
       return from === to ? [] : [{ name: NAMES[key], from, to }]
     })
+    if (codes !== undefined) changes.push(...rxChange(now, codes.blank.has(day), mineRx.get(day) ?? NO_CODES, realRx.get(day) ?? NO_CODES))
     if (changes.length > 0) answer.diffs.push({ day, missing: false, changes })
   }
   return answer
