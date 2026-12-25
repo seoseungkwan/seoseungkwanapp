@@ -367,6 +367,12 @@ describe('원장님께 말할 거리 (REQ-21108)', () => {
 })
 
 describe('금액을 모르는 처방과 말할 거리 (REQ-21108)', () => {
+  it('AC-21108.1 이번 달에 금액을 모르는 처방이 있으면 합계 문장에 몇 가지를 뺀 값인지 적는다', () => {
+    const codes = CODES.map((row): RevenueDayCodeRow => (row[1] === 'CARM1' && row[0] === '2026-12-02' ? [row[0], row[1], row[2], null, 1] : row))
+    const book = bookOf(YEARS, codes)
+    for (const unit of [byCode, byGroup]) expect(talkRx({ book, unit, names: byCode, won })[0]).toBe(`12월 1~24일 처방 금액은 ${won(rxTable(book, unit).all.sums[0]!.won)}이에요(금액을 모르는 처방 1가지를 뺀 값).`)
+  })
+
   it('AC-21102.4 몰림은 두 12달에서 저마다 뺀 수를, 한 건 값은 견주지 못한 수를 센다. 뺀 것이 있는 비중은 말하지 않는다', () => {
     const lost = (code: string, day: string) => bookOf(YEARS, CODES.map((row): RevenueDayCodeRow => (row[1] === code && row[0] === day ? [row[0], row[1], row[2], null, 1] : row)))
     const share = (book: RxBook) => [shareOf(book)!.now.blind, shareOf(book)!.before!.blind]

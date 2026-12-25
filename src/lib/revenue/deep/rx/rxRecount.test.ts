@@ -231,8 +231,9 @@ describe.each(CASES)('AC-21109.3 따로 센 값과 같다 — $name', ({ rows, b
     const whole = (one: Tally) => [...one.values()].reduce((n, { won }) => n + won, 0)
     const total = whole(re.tally(`${month}-01`, to))
     const [was, now] = [re.tally(`${year}-01`, same, name, skip), re.tally(`${month}-01`, to, name, skip)]
-    expect(lines[0]).toContain(`처방 금액은 ${total}원이에요.`)
-    if (skip.size > 0) expect(lines[0]).toMatch(/이에요\.$/)
+    const fogNow = re.fogOf(`${month}-01`, to).size
+    expect(lines[0]).toContain(`처방 금액은 ${total}원이에요${fogNow === 0 ? '' : `(금액을 모르는 처방 ${fogNow}가지를 뺀 값)`}.`)
+    if (skip.size > 0) expect(lines[0]).not.toContain('작년')
     else {
       const rate = Math.abs(cut((whole(now) / whole(was) - 1) * 100)).toFixed(1)
       expect(lines[0]).toContain(`작년 같은 때 ${whole(was)}원보다 ${rate}% `)

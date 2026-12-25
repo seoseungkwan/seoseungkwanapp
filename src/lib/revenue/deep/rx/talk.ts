@@ -3,7 +3,7 @@ import { compare } from '../../summary'
 import { monthPart } from '../days'
 import { one, rateOf } from '../sum'
 import { against, partText } from '../talk'
-import { isOneRx, lackOf, linesIn, pool, type RxBook, type RxUnit } from './book'
+import { blindCodes, isOneRx, lackOf, linesIn, pool, type RxBook, type RxUnit } from './book'
 import { moverRanges, moversOf, type Move } from './movers'
 import { shareOf } from './share'
 import { startedOf } from './turnover'
@@ -24,9 +24,11 @@ export function talkRx({ book, unit, names, won }: Input): string[] {
     const view = moversOf(book, moverRanges(month, 'year', book.end), unit)
     const known = 'lack' in view ? null : view
     // 이번 달 금액은 성적표의 '모두'와 같은 값이다. 금액을 모르는 처방이 있으면 뺀 채로 작년과 견주어 말하지 않는다
-    const total = pool(linesIn(book, range).values()).won
+    const mine = linesIn(book, range)
+    const total = pool(mine.values()).won
+    const left = blindCodes([mine]).size
     const rate = known === null || known.blind > 0 || known.before <= 0 ? null : (compare(known.now, known.before)?.rate ?? null)
-    lines.push(`${partText(range)} 처방 금액은 ${won(total)}이에요.${rate === null ? '' : ` ${against(rate, won(known!.before))}`}`)
+    lines.push(`${partText(range)} 처방 금액은 ${won(total)}이에요${left === 0 ? '' : `(금액을 모르는 처방 ${left}가지를 뺀 값)`}.${rate === null ? '' : ` ${against(rate, won(known!.before))}`}`)
     // 묶음에 없는 처방 · 합친 줄은 이름을 댈 수 있는 처방이 아니다
     const moves = known === null ? [] : known.moves.filter(({ key }) => key !== unit.aside && isOneRx(key))
     const what = unit.by === 'group' ? '묶음' : '처방'
