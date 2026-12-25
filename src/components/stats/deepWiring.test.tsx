@@ -9,6 +9,7 @@ import { LATEST_HELPER } from '@/lib/bridge/versions'
 import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
+import { madeGiven, madePayloads } from '@/lib/revenue/deep/treated/fixture'
 import { madeMonths } from '@/lib/revenue/deep/who/fixture'
 import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
@@ -38,6 +39,7 @@ import type { RxSplitView, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest }
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
 import { createStatsWorker } from '@/workers/statsClient'
 import { StatsScreen } from './StatsScreen'
+import { groupDefs } from './treatmentView'
 import { statsRange } from './view'
 
 // 통계 탭 [깊이 보기] 잇기(specs/stats-deep TASK-3, REQ-20901 · AC-20908.1 · AC-20908.5 · specs/stats-deep-rx TASK-3, REQ-21101 · AC-21109.1): 탭을 열 때만 25달치를 읽고, 비트 PC에서는 같은 연결로 맞춰 본다.
@@ -293,11 +295,11 @@ describe('AC-20901 탭 잇기', () => {
 })
 
 describe('AC-21101 [처방] 잇기', () => {
-  it('AC-21101.1 · AC-21101.2 탭 줄은 깊이 보기 27이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21101.1 · AC-21101.2 · AC-21401.1 탭 줄은 깊이 보기 33이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
     draw()
-    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 27' })).toBeTruthy()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 33' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     await settle()
@@ -320,14 +322,14 @@ describe('AC-21101 [처방] 잇기', () => {
     expect(panel().getAllByRole('region')).toHaveLength(6)
   }, 30_000)
 
-  it('AC-21101.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [환자] 단추가 없다', async () => {
+  it('AC-21101.1 · AC-21401.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [치료받은 분] · [환자] 단추가 없다', async () => {
     silentChrome()
     clinicOverride.view = UIS_VIEW
     draw()
     expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 9' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    for (const name of ['처방', '하루 치료량', '환자']) expect(panel().queryByRole('button', { name })).toBeNull()
+    for (const name of ['처방', '하루 치료량', '치료받은 분', '환자']) expect(panel().queryByRole('button', { name })).toBeNull()
   }, 30_000)
 })
 
@@ -341,7 +343,7 @@ describe('AC-21301 [하루 치료량] 잇기', () => {
     draw()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '환자'])
+    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '환자'])
     await settle()
     expect(revenueStore.dayCounts).not.toHaveBeenCalled()
     fireEvent.click(panel().getByRole('button', { name: '하루 치료량' }))
@@ -350,6 +352,40 @@ describe('AC-21301 [하루 치료량] 잇기', () => {
     expect((panel().getByRole('combobox', { name: '볼 치료' }) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('가짜 도수')
     expect(revenueStore.dayCounts).toHaveBeenCalledExactlyOnceWith(DEEP_SPAN)
     expect(readMonthSections).not.toHaveBeenCalled()
+    showTab('요약')
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    await settle()
+    expect(revenueStore.dayCounts).toHaveBeenCalledTimes(1)
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(revenueStore.dayCounts).toHaveBeenCalledTimes(2))
+  }, 30_000)
+})
+
+describe('AC-21401 [치료받은 분] 잇기', () => {
+  it('AC-21401.1 · AC-21401.2 눌러야 끝난 25달치를 읽고, 저장된 묶음으로 시작하며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+    silentChrome()
+    const codes = madeDaily(BIT_YEARS)
+    const groups: RxGroup[] = [{ id: 'g1', name: '가짜 도수', codes: ['mt030', 'MT060'], sortOrder: 0 }]
+    vi.mocked(listStatsRxGroups).mockResolvedValue(groups)
+    vi.mocked(readMonths).mockResolvedValue({ rows: madePayloads(BIT_YEARS, madeGiven(BIT_YEARS, codes), groupDefs(groups)), dropped: 0, latest: null })
+    vi.mocked(readMonthSections).mockResolvedValue(madeMonths(BIT_YEARS))
+    revenueStore.dayCounts.mockResolvedValue(madeCounts(codes))
+    draw()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    await settle()
+    expect(readMonthSections).not.toHaveBeenCalled()
+    expect(revenueStore.dayCounts).not.toHaveBeenCalled()
+    fireEvent.click(panel().getByRole('button', { name: '치료받은 분' }))
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    expect(panel().getByRole('region', { name: '건수가 왜 달라졌나' })).toBeTruthy()
+    expect((panel().getByRole('combobox', { name: '볼 치료' }) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('가짜 도수')
+    // 저장된 묶음 열쇠와 맞아 모르는 달이 없다
+    expect(panel().queryByText(/다시 불러오지 않은 달/)).toBeNull()
+    expect(revenueStore.dayCounts).toHaveBeenCalledExactlyOnceWith({ from: '2024-11-01', to: '2026-11-30' })
+    expect(readMonthSections).toHaveBeenCalledExactlyOnceWith({ from: '2024-11', to: '2026-11' })
+    expect(rxReads()).toBe(0)
     showTab('요약')
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))

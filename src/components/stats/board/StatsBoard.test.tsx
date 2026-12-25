@@ -114,9 +114,9 @@ describe('AC-10002.1 탭 줄', () => {
     expect(onView).toHaveBeenCalledWith('deep')
   })
 
-  it('AC-21101.1: 화면이 처방 칸까지 있다고 하면 그 수가 탭에 보인다', () => {
-    draw({ deep: <div>깊이 보기 안</div>, deepCount: 27 })
-    expect(screen.getByRole('tab', { name: '깊이 보기 27' })).toBeTruthy()
+  it('AC-21101.1 · AC-21401.1: 화면이 처방 칸까지 있다고 하면 그 수가 탭에 보인다', () => {
+    draw({ deep: <div>깊이 보기 안</div>, deepCount: 33 })
+    expect(screen.getByRole('tab', { name: '깊이 보기 33' })).toBeTruthy()
   })
 
   it('AC-20901.3: 깊이 보기 탭은 받은 칸만 그리고, 오른쪽 글은 고른 기간과 상관없다는 말이며 원장님 체크 줄 · 카드가 없다', () => {

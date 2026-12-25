@@ -4,6 +4,7 @@ import { saveBitDays } from '@/components/dashboard/live/saveBitDays'
 import { planLoad, partSave, type LoadSpan } from '@/components/stats/loadPlan'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { composeSnapshot } from '@/components/stats/snapshot/compose'
+import { groupItems } from '@/components/stats/deep/treated/items'
 import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { statsRange } from '@/components/stats/view'
 import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
@@ -11,6 +12,8 @@ import { parseAiReport } from '@/lib/ai/output'
 import { daySalesOf } from '@/lib/revenue/daySales'
 import { diffDays } from '@/lib/revenue/deep/check'
 import { deepSpan, toDeepDays } from '@/lib/revenue/deep/days'
+import { makeDaily, dailyRange } from '@/lib/revenue/deep/daily/book'
+import { codeItems, figuresOf, makeTreated, treatedShown, treatedSpan, treatedView } from '@/lib/revenue/deep/treated/book'
 import { makeWho, whoRange } from '@/lib/revenue/deep/who/book'
 import { readMyUploadPlan, readStatsMarks } from '@/lib/storage/autoUpload'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, saveAdCost, saveDoctorGoal, saveGroupGoal } from '@/lib/storage/boardTables'
@@ -165,6 +168,26 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(book.months.length).toBeGreaterThan(20)
     expect(book.months.filter(({ state }) => state !== 'ok').map(({ month }) => month)).toEqual([])
     for (const { doctors } of book.months) for (const { amount } of doctors ?? []) expect(amount).not.toBeNull()
+  })
+
+  it('AC-21402.2 · AC-21402.3 체험판의 끝난 달은 묶음 · 처방마다 받은 분과 건수를 모두 안다', async () => {
+    const thin = thinWorld(TODAY)
+    demo = open(thin)
+    const store = createRevenueStore(client())
+    const sales = await store.loadDays(deepSpan(YESTERDAY))
+    const span = treatedSpan(YESTERDAY)
+    const who = makeWho(toDeepDays(sales, []), YESTERDAY, await readMonthSections(whoRange(YESTERDAY)))
+    const book = makeTreated(who, (await readMonths(whoRange(YESTERDAY))).rows, makeDaily(sales, span, await store.dayCounts(dailyRange(span)), []))
+    for (const items of [groupItems(await listStatsRxGroups()), codeItems(book)]) {
+      const view = treatedView(book, items)
+      expect(view.items.length).toBeGreaterThan(3)
+      for (const month of treatedShown(book))
+        for (const item of view.items) {
+          const { people, count } = figuresOf(month, item)
+          expect(people, `${month.month} ${item.name}`).not.toBeNull()
+          if (item.plain) expect(count, `${month.month} ${item.name}`).not.toBeNull()
+        }
+    }
   })
 
   it('AC-14005.1 24달을 통째로 다시 불러와도(작은 의원) 처음 준 줄과 같다', async () => {
