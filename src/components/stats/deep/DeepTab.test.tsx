@@ -99,8 +99,22 @@ describe('AC-21101.1 [내원 · 매출] · [처방]', () => {
     expect(screen.queryAllByRole('region')).toEqual([])
   })
 
+  it('AC-21401.1 치료받은 분 칸을 주면 하루 치료량과 환자 사이에 단추가 있고, 고른 쪽만 보인다', () => {
+    const onSide = vi.fn()
+    const { rerender } = draw({ rx: <p>처방 칸</p>, daily: <p>하루 칸</p>, treated: <p>받은 분 칸</p>, who: <p>환자 칸</p>, side: 'base', onSide })
+    const buttons = within(screen.getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button')
+    expect(buttons.map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '환자'])
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(buttons[3]!)
+    expect(onSide).toHaveBeenCalledWith('treated')
+    rerender({ side: 'treated' })
+    expect(screen.getByText('받은 분 칸')).toBeTruthy()
+    expect(screen.queryByText('하루 칸')).toBeNull()
+    expect(screen.queryAllByRole('region')).toEqual([])
+  })
+
   it('AC-21101.1 처방 칸이 없으면(의사랑) 단추가 없고 아홉 칸이다', () => {
-    for (const side of ['rx', 'daily', 'who'] as const) {
+    for (const side of ['rx', 'daily', 'treated', 'who'] as const) {
       draw({ side })
       expect(screen.queryByRole('group', { name: '깊이 볼 것' })).toBeNull()
       expect(screen.getAllByRole('region')).toHaveLength(9)
