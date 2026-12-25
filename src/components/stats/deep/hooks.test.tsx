@@ -2,18 +2,20 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { madeYears } from '@/lib/revenue/deep/fixture'
+import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
 import type { RevenueDayCodeRow, RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
 import { useBitCheck } from './useBitCheck'
 import { useDeepDays } from './useDeepDays'
+import { useDeepRx } from './rx/useDeepRx'
 
 // 깊이 보기 읽기 · 비트와 맞춰 보기 훅(specs/stats-deep TASK-2). 저장소와 비트 답은 가짜이고 숫자는 모두 지어낸 값이다
 
-const store = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), monthCodes: vi.fn() }))
+const store = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), monthCodes: vi.fn() }))
 vi.mock('@/lib/storage/revenue', () => ({ createRevenueStore: vi.fn(() => store) }))
-const readDays = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/storage/stats', () => ({ readDays }))
+const { readDays, readMonths } = vi.hoisted(() => ({ readDays: vi.fn(), readMonths: vi.fn() }))
+vi.mock('@/lib/storage/stats', () => ({ readDays, readMonths }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) }))
 
 const LAST = '2026-12-24'
@@ -25,6 +27,9 @@ const failWith = (code: string) => Object.assign(new Error(code), { code })
 beforeEach(() => {
   store.saveRange.mockReset().mockResolvedValue(undefined)
   store.loadDays.mockReset()
+  store.dayCodes.mockReset().mockResolvedValue([])
+  store.codeTotals.mockReset().mockResolvedValue([])
+  readMonths.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null })
   readDays.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null, fromFile: false })
 })
 
@@ -75,6 +80,73 @@ describe('useDeepDays (REQ-20901)', () => {
     await waitFor(() => expect(result.current.state).toBe('failed'))
     act(() => result.current.retry())
     await waitFor(() => expect(result.current.state).toBe('ready'))
+  })
+})
+
+describe('useDeepRx (REQ-21101)', () => {
+  const SALES = madeSaved(YEARS)
+  const CODES = madeDayCodes(YEARS)
+  const month = (id: string, name: string) => ({ month: id, rx: [{ code: 'mt030', name }] })
+  const read = (props: { on: boolean; sales?: typeof SALES }) =>
+    renderHook(({ on, sales = SALES }: { on: boolean; sales?: typeof SALES }) => useDeepRx({ on, sales, lastDay: LAST }), { initialProps: props })
+
+  it('AC-21101.2 [처방]을 누르기 전에는 읽지 않고, 누르면 달마다 합과 견줄 두 합을 한 번 읽고 다시 와도 또 읽지 않는다', async () => {
+    let now = 0
+    let most = 0
+    store.codeTotals.mockImplementation(async (range: DateRange) => {
+      most = Math.max(most, ++now)
+      await Promise.resolve()
+      now--
+      return madeTotals(CODES, range)
+    })
+    readMonths.mockResolvedValue({ rows: [month('2026-10', '옛 이름'), month('2026-12', '도수치료 30분')], dropped: 0, latest: null })
+    const { result, rerender } = read({ on: false })
+    expect(store.codeTotals).not.toHaveBeenCalled()
+    rerender({ on: true })
+    expect(result.current.state).toBe('reading')
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(store.codeTotals).toHaveBeenCalledTimes(27)
+    expect(most).toBeLessThanOrEqual(6)
+    expect(readMonths).toHaveBeenCalledExactlyOnceWith({ from: '2024-12', to: '2026-12' })
+    expect(result.current.names.get('MT030')).toBe('도수치료 30분')
+    expect(result.current.book!.months).toHaveLength(25)
+    rerender({ on: false })
+    rerender({ on: true })
+    expect(store.codeTotals).toHaveBeenCalledTimes(27)
+  })
+
+  it('AC-21101.2 날 줄을 새로 읽었으면 앞 숫자를 보인 채 다시 읽고, 늦게 온 앞 답은 버린다', async () => {
+    store.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
+    const { result, rerender } = read({ on: true })
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    const before = result.current.book
+    const late: (() => void)[] = []
+    store.codeTotals.mockImplementation((range: DateRange) => new Promise((ok) => late.push(() => ok(madeTotals(CODES, range)))))
+    rerender({ on: true, sales: [...SALES] })
+    expect(result.current).toMatchObject({ state: 'ready', book: before })
+    store.codeTotals.mockImplementation(async () => [])
+    rerender({ on: true, sales: SALES.slice(-3) })
+    await waitFor(() => expect(result.current.book!.months).toEqual(['2026-12']))
+    const last = result.current.book
+    await act(async () => late.forEach((ok) => ok()))
+    expect(result.current.book).toBe(last)
+  })
+
+  it('AC-21101.3 합을 하나라도 못 읽으면 failed이고 [다시 읽기]로 다시 읽는다. 이름만 못 읽으면 넘어간다', async () => {
+    store.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range)).mockRejectedValueOnce(failWith('E-STATS-READ-FAILED'))
+    readMonths.mockRejectedValue(failWith('E-STATS-READ-FAILED'))
+    const { result } = read({ on: true })
+    await waitFor(() => expect(result.current.state).toBe('failed'))
+    expect(result.current.book).toBeNull()
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(result.current.names.size).toBe(0)
+  })
+
+  it('AC-21101.3 저장된 날이 없으면 읽지 않는다', () => {
+    const { result } = read({ on: true, sales: [] })
+    expect(store.codeTotals).not.toHaveBeenCalled()
+    expect(result.current).toMatchObject({ state: 'ready', book: null })
   })
 })
 
@@ -132,11 +204,53 @@ describe('useBitCheck (REQ-20908)', () => {
     const codes: RevenueDayCodeRow[] = ['2026-12-01', '2026-12-02', '2026-12-09'].map((date) => [date, 'A1', 1, 100, 2])
     const bit = YEARS.map((row) => (row.date === '2026-12-04' ? { ...row, visits: null, newPatients: null, returnVisits: null } : row))
     call.mockImplementation(async (range) => ({ ...answerOf(bit, range), dayCodes: codes }))
+    store.dayCodes.mockImplementation(async ({ from, to }: DateRange) => codes.filter(([day]) => day >= from && day <= to).map(([day, code, count, amount]) => [day, code, count, amount]))
     await act(() => result.current.check({ from: '2026-12-01', to: LAST }))
     expect(store.saveRange.mock.calls.map(([range, answer]) => [range, answer.dayCodes])).toEqual([
       [{ from: '2026-12-02', to: '2026-12-02' }, [codes[1]]],
       [{ from: '2026-12-09', to: '2026-12-09' }, [codes[2]]],
     ])
+  })
+
+  it('AC-21109.1 접수 · 금액이 같아도 처방 줄이 다르면 그날을 비트 값으로 고치고, 처방 줄까지 다시 읽어 확인한다', async () => {
+    const { call, onSaved, result } = setup(madeSaved(YEARS))
+    const range = { from: '2026-12-01', to: LAST }
+    const bit: RevenueDayCodeRow[] = [['2026-12-02', 'A1', 2, 200, 2], ['2026-12-03', 'A1', 1, 100, 1]]
+    call.mockImplementation(async (span) => ({ ...answerOf(YEARS, span), dayCodes: bit }))
+    const table: RevenueDayCodeRow[] = [['2026-12-02', 'A1', 2, 199], ['2026-12-03', 'A1', 1, 100]]
+    store.dayCodes.mockImplementation(async ({ from, to }: DateRange) => table.filter(([day]) => day >= from && day <= to))
+    const save = store.saveRange.getMockImplementation()!
+    store.saveRange.mockImplementation(async (span: DateRange, answer: RevenueDaysResult) => {
+      await save(span, answer)
+      table[0] = ['2026-12-02', 'A1', 2, 200]
+    })
+    await act(() => result.current.check(range))
+    expect(store.dayCodes.mock.calls.map(([span]) => span)).toEqual([range, { from: '2026-12-02', to: '2026-12-02' }])
+    expect(store.saveRange.mock.calls.map(([span, answer]) => [span, answer.dayCodes])).toEqual([[{ from: '2026-12-02', to: '2026-12-02' }, [bit[0]]]])
+    expect(result.current.view).toMatchObject({ kind: 'done', days: 24, left: 0, stop: null, diffs: [{ day: '2026-12-02', changes: [{ name: '처방', to: 1, rx: 'differ' }] }] })
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-21109.1 고친 뒤에도 처방 줄이 비트와 다르면 고쳤다고 말하지 않는다', async () => {
+    const { call, result } = setup(madeSaved(YEARS))
+    call.mockImplementation(async (span) => ({ ...answerOf(YEARS, span), dayCodes: [['2026-12-02', 'A1', 2, 200, 2]] }))
+    await act(() => result.current.check({ from: '2026-12-01', to: LAST }))
+    expect(store.saveRange).toHaveBeenCalledTimes(1)
+    expect(result.current.view).toMatchObject({ kind: 'done', diffs: [], left: 1, stop: { code: 'E-REVENUE-SAVE-FAILED' } })
+  })
+
+  it('AC-21109.2 처방 줄 없이 저장된 진료한 날은 비트 처방으로 채운다', async () => {
+    const { call, result, table } = setup(madeSaved(YEARS, ['2026-12-02']))
+    const bit: RevenueDayCodeRow[] = [['2026-12-02', 'A1', 2, 200, 2], ['2026-12-02', 'B1', 1, 50, 1]]
+    call.mockImplementation(async (span) => ({ ...answerOf(YEARS, span), dayCodes: bit }))
+    let filled = false
+    store.dayCodes.mockImplementation(async () => (filled ? bit : []))
+    store.saveRange.mockImplementation(async (_span: DateRange, answer: RevenueDaysResult) => {
+      filled = true
+      for (const row of answer.days) table.set(row.date, { ...row, dayCodes: true } as RevenueDayRow)
+    })
+    await act(() => result.current.check({ from: '2026-12-01', to: LAST }))
+    expect(result.current.view).toMatchObject({ kind: 'done', left: 0, stop: null, diffs: [{ day: '2026-12-02', changes: [{ name: '처방', to: 2, rx: 'fill' }] }] })
   })
 
   it('AC-20908.3 고치다가 멈추면 고친 날과 못 고친 날을 가른다', async () => {

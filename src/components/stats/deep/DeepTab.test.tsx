@@ -57,6 +57,29 @@ describe('AC-20901.4 읽는 중 · 실패 · 없음', () => {
   })
 })
 
+describe('AC-21101.1 [내원 · 매출] · [처방]', () => {
+  it('AC-21101.1 처방 칸을 주면 단추 둘이 맞춰 보기 줄 아래에 있고, 고른 쪽만 보인다', () => {
+    const onSide = vi.fn()
+    const { rerender } = draw({ rx: <p>처방 칸</p>, side: 'base', onSide })
+    const buttons = within(screen.getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button')
+    expect(buttons.map((one) => [one.textContent, one.getAttribute('aria-pressed')])).toEqual([['내원 · 매출', 'true'], ['처방', 'false']])
+    expect(screen.getAllByRole('region')).toHaveLength(9)
+    expect(screen.queryByText('처방 칸')).toBeNull()
+    fireEvent.click(buttons[1]!)
+    expect(onSide).toHaveBeenCalledWith('rx')
+    rerender({ side: 'rx' })
+    expect(screen.getByText('처방 칸')).toBeTruthy()
+    expect(screen.queryAllByRole('region')).toEqual([])
+    expect(screen.getByText('비트 PC에서 열면 비트와 맞춰 볼 수 있어요')).toBeTruthy()
+  })
+
+  it('AC-21101.1 처방 칸이 없으면(의사랑) 단추가 없고 아홉 칸이다', () => {
+    draw({ side: 'rx' })
+    expect(screen.queryByRole('group', { name: '깊이 볼 것' })).toBeNull()
+    expect(screen.getAllByRole('region')).toHaveLength(9)
+  })
+})
+
 describe('한눈에 성적표 (REQ-20903)', () => {
   const rows = () => within(card('한눈에 성적표')).getAllByRole('row')
 
@@ -246,6 +269,17 @@ describe('비트와 맞춰 보기 줄 (REQ-20908)', () => {
     expect(screen.getByRole('status').textContent).toContain('24일 가운데 2일이 달라서 비트 값으로 고쳤어요')
     expect(screen.getByText('매출 1,000원 → 2,500원 · 내원 모름 → 3건')).toBeTruthy()
     expect(screen.getByText('저장된 적이 없어 새로 넣었어요')).toBeTruthy()
+  })
+
+  it('AC-21109.1 · AC-21109.2 처방이 달라 고친 날은 몇 가지인지, 채운 날은 모름에서 몇 가지가 됐는지 보인다', () => {
+    const diffs = [
+      { day: '2026-12-02', missing: false, changes: [{ name: '처방', from: null, to: 3, rx: 'differ' as const }] },
+      { day: '2026-12-03', missing: false, changes: [{ name: '내원', from: 80, to: 81 }, { name: '처방', from: null, to: 41, rx: 'fill' as const }] },
+    ]
+    draw({ can: 'yes', check: makeCheck({ kind: 'done', range: { from: '2026-12-01', to: LAST }, checkedFrom: '2026-12-01', at: '19:00', days: 24, diffs, left: 0, unread: [], unsure: [], stop: null }) })
+    const rows = within(screen.getByRole('list', { name: '고친 날' })).getAllByRole('listitem').map((one) => one.textContent)
+    expect(rows[0]).toContain('처방 3가지')
+    expect(rows[1]).toContain('내원 80건 → 81건 · 처방 모름 → 41가지')
   })
 
   it('AC-20908.4 · AC-20908.6 멈추면 오류 카드나 까닭을 보이고 똑같다고 말하지 않는다', () => {

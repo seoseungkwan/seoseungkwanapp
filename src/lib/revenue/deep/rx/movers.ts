@@ -17,7 +17,10 @@ export type MoversView = {
   moves: Move[]
   up: Move[]
   down: Move[]
-  rest: { kinds: number; won: number }
+  /** 보이지 않는 나머지 */
+  rest: Change & { kinds: number }
+  /** 모든 줄의 합 = 두 기간 처방 금액의 차이 */
+  total: Change
   /** 금액을 몰라 뺀 줄 수 */
   blind: number
 }
@@ -33,11 +36,15 @@ export function splitChange(from: RxSum, to: RxSum): Change {
   return { byCount, byPrice: won - byCount, won }
 }
 
+const NO_CHANGE: Change = { byCount: 0, byPrice: 0, won: 0 }
+const addUp = (list: readonly Change[]): Change =>
+  list.reduce<Change>((sum, one) => ({ byCount: sum.byCount + one.byCount, byPrice: sum.byPrice + one.byPrice, won: sum.won + one.won }), NO_CHANGE)
+
 export function moversOf(book: RxBook, { before, now }: MoverRanges, unit: RxUnit): MoversView | { lack: number } {
   const lack = lackOf(book, before) + lackOf(book, now)
   if (lack > 0) return { lack }
   const [was, is] = [regroup(linesIn(book, before), unit), regroup(linesIn(book, now), unit)]
-  const view: MoversView = { before: 0, now: 0, moves: [], up: [], down: [], rest: { kinds: 0, won: 0 }, blind: 0 }
+  const view: MoversView = { before: 0, now: 0, moves: [], up: [], down: [], rest: { kinds: 0, ...NO_CHANGE }, total: NO_CHANGE, blind: 0 }
   for (const key of new Set([...is.keys(), ...was.keys()])) {
     const from = was.get(key) ?? NO_SUM
     const to = is.get(key) ?? NO_SUM
@@ -52,7 +59,13 @@ export function moversOf(book: RxBook, { before, now }: MoverRanges, unit: RxUni
   view.moves.sort((a, b) => b.won - a.won || (a.key < b.key ? -1 : 1))
   view.up = view.moves.filter(({ won }) => won > 0).slice(0, SHOWN)
   view.down = view.moves.filter(({ won }) => won < 0).reverse().slice(0, SHOWN)
-  const shown = [...view.up, ...view.down].reduce((sum, { won }) => sum + won, 0)
-  view.rest = { kinds: view.moves.length - view.up.length - view.down.length, won: view.now - view.before - shown }
+  const shown = addUp([...view.up, ...view.down])
+  view.total = addUp(view.moves)
+  view.rest = {
+    kinds: view.moves.length - view.up.length - view.down.length,
+    byCount: view.total.byCount - shown.byCount,
+    byPrice: view.total.byPrice - shown.byPrice,
+    won: view.total.won - shown.won,
+  }
   return view
 }

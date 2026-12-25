@@ -8,12 +8,18 @@ import { talkOf } from '@/lib/revenue/deep/talk'
 import { copyText } from '../uismerge/useUisMerge'
 import { DeepCard, fullDay } from './parts'
 
-// 원장님께 말할 거리(spec stats-deep REQ-20909): 다른 칸과 같은 셈으로 만든 사실 문장. 합계만 있고 환자 이름은 없다
+// 원장님께 말할 거리(spec stats-deep REQ-20909 · stats-deep-rx REQ-21108): 다른 칸과 같은 셈으로 만든 사실 문장. 합계만 있고 환자 이름은 없다
 
-type Props = { days: readonly DeepDay[]; end: string; gaps: boolean; hospitalName: string; onToast: (text: string) => void }
+type Shared = { end: string; hospitalName: string; onToast: (text: string) => void }
 
-export function TalkCard({ days, end, gaps, hospitalName, onToast }: Props) {
+export function TalkCard({ days, gaps, ...shared }: Shared & { days: readonly DeepDay[]; gaps: boolean }) {
+  const { end } = shared
   const lines = useMemo(() => talkOf({ days, end, gaps, won: formatWon }), [days, end, gaps])
+  return <TalkLines lines={lines} {...shared} />
+}
+
+/** 문장 목록 칸(처방 보기도 함께 쓴다) */
+export function TalkLines({ lines, end, hospitalName, onToast }: Shared & { lines: readonly string[] }) {
   const copy = async () => {
     try {
       await copyText([`${hospitalName} · ${fullDay(end)}까지`, ...lines.map((line) => `· ${line}`)].join('\n'))

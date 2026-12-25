@@ -28,7 +28,8 @@ function rangeOf(pick: string, end: string): DateRange {
   return long === undefined ? monthPart(pick, end) : { from: monthRange(addMonths(monthOf(end), -long.back)).from, to: end }
 }
 
-function changeText({ name, from, to }: CheckChange): string {
+function changeText({ name, from, to, rx }: CheckChange): string {
+  if (rx !== undefined) return `${name} ${rx === 'fill' ? '모름 → ' : ''}${formatCount(to ?? 0)}가지`
   const unit = COUNT_UNITS[name]
   const text = (value: number | null) => (value === null ? '모름' : unit === undefined ? formatWon(value) : `${formatCount(value)}${unit}`)
   return `${name} ${text(from)} → ${text(to)}`
@@ -121,7 +122,7 @@ export function CheckBar({ end, check, can, busy }: { end: string; check: BitChe
           <button type="button" disabled={stuck && !running} aria-busy={running || undefined} onClick={() => (stuck ? undefined : void check.check(rangeOf(chosen, end)))} className={ds.button.primarySmall}>
             {running ? `비트와 맞춰 보는 중 ${view.done + 1}/${view.total}` : '비트와 맞춰 보기'}
           </button>
-          <span className={NOTE}>{can === 'wait' ? '병원 정보를 아직 읽지 못해 맞춰 볼 수 없어요.' : '비트를 다시 읽어 저장된 숫자와 하루씩 견주고, 다르면 비트 값으로 고쳐요.'}</span>
+          <span className={NOTE}>{can === 'wait' ? '병원 정보를 아직 읽지 못해 맞춰 볼 수 없어요.' : '비트를 다시 읽어 저장된 내원 · 매출 · 처방과 하루씩 견주고, 다르면 비트 값으로 고쳐요.'}</span>
         </div>
       )}
       {view?.kind === 'done' && <Result view={view} />}

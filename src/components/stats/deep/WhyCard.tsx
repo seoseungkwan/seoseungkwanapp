@@ -3,12 +3,11 @@
 import { useState } from 'react'
 import { truncatedOne } from '@/components/charts/format'
 import { formatWon } from '@/components/revenue/money'
-import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
+import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { matchRange, monthPart, type DeepDay } from '@/lib/revenue/deep/days'
 import { sumDeep } from '@/lib/revenue/deep/sum'
 import { whyOf, type WhyPart } from '@/lib/revenue/deep/why'
-import type { DateRange } from '@/types/dates'
-import { DeepCard, monthText, NOTE, Seg, SELECT, signedWon } from './parts'
+import { DeepCard, monthText, NOTE, periodText, Seg, SELECT, signedWon } from './parts'
 
 // 매출이 달라진 까닭(spec stats-deep REQ-20906): 네 몫을 가운데 0에서 좌우로 뻗는 막대로. 합이 실제 차이와 1원까지 같다
 
@@ -16,8 +15,6 @@ const AGAINST = [
   { id: 'year', name: '작년 같은 달', back: 12 },
   { id: 'month', name: '지난달', back: 1 },
 ] as const
-
-const periodText = ({ from, to }: DateRange) => (to === monthRange(monthOf(from)).to ? monthText(monthOf(from)) : `${monthText(monthOf(from))} 1~${Number(to.slice(8))}일`)
 
 function changeText({ id, from, to }: WhyPart): string {
   if (id === 'days') return `${from}일 → ${to}일`

@@ -4,8 +4,10 @@ import type { ReactNode } from 'react'
 import { formatCount, truncatedOne } from '@/components/charts/format'
 import { formatManWon, formatWon } from '@/components/revenue/money'
 import { ds } from '@/components/ui/classes'
+import { monthOf, monthRange } from '@/lib/analytics/dates'
 import type { DeepDay, Measure } from '@/lib/revenue/deep/days'
 import { dayText, weekdayText } from '@/lib/revenue/deep/talk'
+import type { DateRange } from '@/types/dates'
 import { StatsCard } from '../sections/parts'
 
 // 깊이 보기 칸이 함께 쓰는 글 · 나눔 단추 · 표(spec stats-deep). 보이는 숫자는 버린다(반올림 없음), 큰 금액은 만 원 아래를 버리고 title에 원 단위 그대로 둔다
@@ -33,6 +35,8 @@ export function signedRate(rate: number): string {
 }
 export const monthText = (month: string) => `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월`
 export const fullDay = (day: string) => `${day.slice(0, 4)}년 ${dayText(day)}`
+/** 한 달 통째면 '2026년 11월', 덜 끝났으면 '2026년 12월 1~24일' */
+export const periodText = ({ from, to }: DateRange) => (to === monthRange(monthOf(from)).to ? monthText(monthOf(from)) : `${monthText(monthOf(from))} 1~${Number(to.slice(8))}일`)
 export const dayName = (day: string) => `${dayText(day)}(${weekdayText(day)})`
 
 export const MEASURES: readonly { id: Measure; name: string }[] = [
@@ -82,9 +86,9 @@ export const cell = (value: number | null, text: (n: number) => string, title?: 
 export const wonCell = (value: number | null): Cell => cell(value === null ? null : Math.floor(value), shortWon, formatWon)
 
 /** 첫 칸이 줄 이름인 표 */
-export function RowsTable({ head, rows }: { head: readonly string[]; rows: readonly { key: string; name: ReactNode; cells: readonly Cell[] }[] }) {
+export function RowsTable({ head, rows, wrap = TABLE_WRAP }: { head: readonly string[]; rows: readonly { key: string; name: ReactNode; cells: readonly Cell[] }[]; wrap?: string }) {
   return (
-    <div className={TABLE_WRAP}>
+    <div className={wrap}>
       <table className={ds.table.table}>
         <thead>
           <tr>

@@ -9,7 +9,7 @@ const MONTHS_SHOWN = 13
 const ROWS_SHOWN = 15
 
 export type RxMeasure = 'count' | 'won' | 'price' | 'per'
-export type RxMonth = { month: string; range: DateRange; partial: boolean; /** 처방을 모르는 날 수 */ lack: number; /** 처방을 아는 날의 내원 */ visits: number | null }
+export type RxMonth = { month: string; range: DateRange; partial: boolean; /** 처방을 모르는 날 수 */ lack: number; /** 하루도 모름(0이 아니라 빈 칸으로 보인다) */ empty: boolean; /** 처방을 아는 날의 내원 */ visits: number | null }
 export type RxRow = { key: string; name: string; sums: readonly RxSum[] }
 export type RxTable = {
   months: readonly RxMonth[]
@@ -34,7 +34,8 @@ const totalOf = (key: string, name: string, rows: readonly RxRow[], months: numb
 export function rxTable(book: RxBook, unit: RxUnit): RxTable {
   const months = book.months.slice(0, MONTHS_SHOWN).map((month): RxMonth => {
     const range = monthPart(month, book.end)
-    return { month, range, partial: !isWhole(month, book.end), lack: lackOf(book, range), visits: visitsIn(book, range) }
+    const lack = lackOf(book, range)
+    return { month, range, partial: !isWhole(month, book.end), lack, empty: lack === Number(range.to.slice(8)), visits: visitsIn(book, range) }
   })
   const lines = months.map(({ range }) => regroup(linesIn(book, range), unit))
   const rows = [...new Set(lines.flatMap((one) => [...one.keys()]))].map((key): RxRow => ({ key, name: unit.nameOf(key), sums: lines.map((one) => one.get(key) ?? NO_SUM) }))
@@ -61,6 +62,9 @@ export function valueOf({ count, won, blind }: RxSum, visits: number | null, mea
   return measure === 'won' ? won : count === 0 ? null : Math.floor(won / count)
 }
 
+/** 표 한 칸: 처방을 하루도 모르는 달은 0이 아니라 모름이다 */
+export const cellOf = ({ months }: RxTable, { sums }: RxRow, i: number, measure: RxMeasure): number | null => (months[i]!.empty ? null : valueOf(sums[i]!, months[i]!.visits, measure))
+
 /** 빠짐없이 아는 끝난 달 셋 이상에서 가장 많은 달(같은 값이면 새 달). 모두 같으면 없음(AC-21104.2) */
 export function peakOf({ months }: RxTable, { sums }: RxRow, measure: RxMeasure): string | null {
   const sure = months.flatMap(({ month, partial, lack, visits }, i) => {
@@ -78,9 +82,9 @@ export function rxTsv(table: RxTable, measure: RxMeasure): string {
     const notes = [...(partial ? [`${Number(range.to.slice(8))}일까지`] : []), ...(lack > 0 ? [`모르는 날 ${lack}일`] : [])]
     return notes.length === 0 ? month : `${month} (${notes.join(' · ')})`
   })
-  const cells = ({ sums }: RxRow) =>
-    sums.map((sum, i) => {
-      const value = valueOf(sum, months[i]!.visits, measure)
+  const cells = (row: RxRow) =>
+    months.map((_, i) => {
+      const value = cellOf(table, row, i, measure)
       return value === null ? '' : measure === 'per' ? one(value) : String(value)
     })
   return [['처방', ...head], ...[...rows, ...more, all].map((row) => [row.name, ...cells(row)])].map((line) => line.join('\t')).join('\n')

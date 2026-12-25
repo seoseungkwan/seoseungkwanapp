@@ -30,7 +30,7 @@ export class RevenueStoreError extends Error {
   }
 }
 
-/** 통계 매출(specs/stats-revenue design.md '저장소'). 저장은 함수 하나(한 트랜잭션), 읽기 셋은 1,000줄씩 끝까지 */
+/** 통계 매출(specs/stats-revenue design.md '저장소'). 저장은 함수 하나(한 트랜잭션), 읽기 넷은 1,000줄씩 끝까지 */
 export type RevenueRangeStore = {
   /** 덩어리 하나(31일까지)를 save_revenue_range로 저장. 실패 E-REVENUE-SAVE-FAILED */
   saveRange(range: DateRange, result: RevenueDaysResult): Promise<void>
@@ -38,6 +38,8 @@ export type RevenueRangeStore = {
   loadDays(range: DateRange): Promise<SavedRevenueDay[]>
   /** 범위 안 날 단위 처방 줄의 코드별 합(sales_code_totals). 실패 E-STATS-READ-FAILED */
   codeTotals(range: DateRange): Promise<RevenueCodeTotal[]>
+  /** 범위 안 날 단위 처방 줄 그대로(총투여량은 뺌, 비트와 맞춰 볼 때 쓴다 — specs/stats-deep-rx AC-21109.1). 실패 E-STATS-READ-FAILED */
+  dayCodes(range: DateRange): Promise<RevenueDayCodeRow[]>
   /** 옛 달 합계(sales_codes) 첫 달~끝 달('YYYY-MM'). 실패 E-STATS-READ-FAILED */
   monthCodes(fromMonth: string, toMonth: string): Promise<RevenueMonthCode[]>
 }
@@ -54,6 +56,7 @@ type DbDayRow = Record<string, unknown>
 type DbCodeRow = RevenueCodeRow & { month: string }
 type DbSavedDay = Record<string, unknown> & { day_codes: boolean; rough_total?: number | null; day_qty?: unknown }
 type DbCodeTotal = RevenueCodeTotal
+type DbDayCode = { day: string; code: string; count: number; amount: number | null }
 
 /** camelCase → snake_case. date만 표에서 day다 */
 const columnOf = (key: DayKey) => (key === 'date' ? 'day' : key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`))
@@ -64,6 +67,7 @@ const ROUGH_COLUMN = 'rough_total'
 const QTY_DAY_COLUMN = 'day_qty'
 const SAVED_DAY_SELECT = [...REVENUE_DAY_KEYS.map(columnOf), ROUGH_COLUMN, 'day_codes', QTY_DAY_COLUMN].join(',')
 const CODE_SELECT = 'month,code,name,count,amount'
+const DAY_CODE_SELECT = 'day,code,count,amount'
 
 // 열쇠가 없는 답(옛 도우미·확인된 날)은 null로 보낸다
 const toDbDay = (row: RevenueDayRow) => ({
@@ -118,7 +122,7 @@ async function readOrFail<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-/** desk 참 = 데스크 계정 저절로 올리기(saveRange만 desk_save_revenue_range로, 읽기 셋은 그대로 — 데스크는 부르지 않는다) */
+/** desk 참 = 데스크 계정 저절로 올리기(saveRange만 desk_save_revenue_range로, 읽기 넷은 그대로 — 데스크는 부르지 않는다) */
 export function createRevenueStore(client: SupabaseClient, options: { desk?: boolean } = {}): RevenueRangeStore {
   const saveFunction = options.desk === true ? DESK_SAVE_RANGE_FUNCTION : SAVE_RANGE_FUNCTION
   // 날 줄은 정해 둔 열다섯 칸 + rough_total, 코드 줄은 {day, code, count, amount}(칸 다섯이면 + qty)만 새 객체로. 옛 도우미(dayCodes 없음)면 null → 서버가 그 범위 코드 줄을 지우고 day_codes 거짓
@@ -155,6 +159,13 @@ export function createRevenueStore(client: SupabaseClient, options: { desk?: boo
           client.rpc(CODE_TOTALS_FUNCTION, { p_from: range.from, p_to: range.to }).order('code').range(from, to),
         )
         return rows.map((row) => ({ code: row.code, count: row.count, amount: row.amount, missing: row.missing }))
+      }),
+    dayCodes: (range) =>
+      readOrFail(async () => {
+        const rows = await readAll<DbDayCode>((from, to) =>
+          client.from('sales_day_codes').select(DAY_CODE_SELECT).gte('day', range.from).lte('day', range.to).order('day').order('code').range(from, to),
+        )
+        return rows.map(({ day, code, count, amount }): RevenueDayCodeRow => [day, code, count, amount])
       }),
     monthCodes: (fromMonth, toMonth) =>
       readOrFail(async () => {

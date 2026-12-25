@@ -6,15 +6,15 @@ import { QTY_HELPER } from '@/lib/bridge/versions'
 import { isErrorCode } from '@/lib/errors'
 import { addDays } from '@/lib/analytics/dates'
 import { checkRanges, diffDays, runsOf, type CheckAnswer, type CheckDay } from '@/lib/revenue/deep/check'
-import { createRevenueStore } from '@/lib/storage/revenue'
+import { createRevenueStore, type RevenueRangeStore } from '@/lib/storage/revenue'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import { REVENUE_MAX_DAYS, type RevenueDaysResult } from '@/types/revenue'
 import type { RevenueCall } from '../useStatsRevenue'
 
-// 비트와 맞춰 보기(spec stats-deep REQ-20908). 두 걸음이다:
-// ① 고른 기간을 31일씩 새것부터 모두 읽어 저장된 날 줄과 하루 · 칸마다 견준다. 여기서는 아무것도 저장하지 않는다(다른 의원 비트인지 다 보고 나서 고친다).
+// 비트와 맞춰 보기(spec stats-deep REQ-20908 · stats-deep-rx REQ-21109). 두 걸음이다:
+// ① 고른 기간을 31일씩 새것부터 모두 읽어 저장된 날 줄 · 처방 줄과 하루 · 칸 · 처방마다 견준다. 여기서는 아무것도 저장하지 않는다(다른 의원 비트인지 다 보고 나서 고친다).
 // ② 다른 날이 든 자리만 비트 값으로 저장하고(비트가 모르는 날은 건드리지 않음), 저장된 것을 다시 읽어 비트와 같은지 한 번 더 본다. 그 뒤에야 '고쳤다'고 센다.
 // 비트 통로는 통계 훅이 쥔 같은 연결의 call을 받는다(두 번째 연결 = E-BRIDGE-BUSY). 옛 도우미(총투여량 모름)로 저장하면 처방 줄이 덜 채워져 읽은 답도 쓰지 않는다.
 // 거절하지 않는다: 멈춘 까닭은 view.stop이다. 결과는 React 상태에만 둔다
@@ -72,6 +72,13 @@ class Left extends Error {}
 
 type Fix = { bit: RevenueDaysResult; answer: CheckAnswer }
 
+/** 저장된 날 줄 · 날마다 처방 줄을 읽어 비트 답과 견준다 */
+async function compareSaved(store: RevenueRangeStore, bit: RevenueDaysResult, range: DateRange): Promise<CheckAnswer> {
+  const [rows, saved] = await Promise.all([store.loadDays(range), store.dayCodes(range)])
+  const blank = new Set(rows.filter(({ dayCodes }) => dayCodes === false).map(({ date }) => date))
+  return diffDays(rows, bit.days, range, { saved, bit: bit.dayCodes ?? [], blank })
+}
+
 export function useBitCheck({ call, helperVersion, onSaved }: { call: RevenueCall; helperVersion: string | null; onSaved: () => void }): BitCheck {
   const [view, setView] = useState<CheckView | null>(null)
   const running = useRef(false)
@@ -102,7 +109,7 @@ export function useBitCheck({ call, helperVersion, onSaved }: { call: RevenueCal
           stay()
           const bit = await call(chunk)
           if (!hasQty(bit)) throw new Halt({ code: 'E-HELPER-OLD' })
-          return { bit, answer: diffDays(await store.loadDays(chunk), bit.days, chunk) }
+          return { bit, answer: await compareSaved(store, bit, chunk) }
         }
         const refuse = (answer: Pick<CheckAnswer, 'saved' | 'diffs'>) => {
           const stranger = strangerOf(answer)
@@ -136,10 +143,10 @@ export function useBitCheck({ call, helperVersion, onSaved }: { call: RevenueCal
           for (const run of runsOf(answer)) {
             stay()
             const inRun = (day: string) => day >= run.from && day <= run.to
-            const days = bit.days.filter(({ date }) => inRun(date))
-            await store.saveRange(run, { days, codes: [], dayCodes: bit.dayCodes!.filter(([day]) => inRun(day)) })
+            const part: RevenueDaysResult = { days: bit.days.filter(({ date }) => inRun(date)), codes: [], dayCodes: bit.dayCodes!.filter(([day]) => inRun(day)) }
+            await store.saveRange(run, part)
             saved = true
-            const again = diffDays(await store.loadDays(run), days, run)
+            const again = await compareSaved(store, part, run)
             if (again.diffs.length > 0 || again.unsure.length > 0) throw new Halt({ code: SAVE_FAILED })
             fixed.push(...answer.diffs.filter(({ day }) => inRun(day)))
           }

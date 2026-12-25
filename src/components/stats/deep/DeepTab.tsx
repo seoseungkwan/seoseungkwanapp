@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { monthOf, monthRange } from '@/lib/analytics/dates'
@@ -21,7 +21,15 @@ import { WhyCard } from './WhyCard'
 import { YearCalendar } from './YearCalendar'
 
 // 통계 탭 [깊이 보기](spec stats-deep REQ-20901 ~ REQ-20909): 저장된 날마다 숫자 25달치로 세는 칸 아홉. 위에서 고른 기간과 상관없다.
+// 비트 병원은 [처방]을 누르면 처방 칸 여섯(rx, spec stats-deep-rx)이 대신 보인다. 어느 쪽인지는 화면이 든다(처방은 눌러야 읽는다).
 // 셈은 모두 lib/revenue/deep(순수)이고 여기는 그리기만 한다. 환자 줄은 없다(날마다 합계만)
+
+/** 깊이 볼 것: 내원 · 매출 아홉 칸 / 처방 여섯 칸 */
+export type DeepSide = 'base' | 'rx'
+const SIDES: readonly { id: DeepSide; name: string }[] = [
+  { id: 'base', name: '내원 · 매출' },
+  { id: 'rx', name: '처방' },
+]
 
 export type DeepTabProps = {
   state: DeepDaysState
@@ -38,12 +46,16 @@ export type DeepTabProps = {
   busy: boolean
   onRetry: () => void
   onToast: (text: string) => void
+  /** 처방 칸들. 없으면(의사랑) 단추도 없다 */
+  rx?: ReactNode
+  side?: DeepSide
+  onSide?: (side: DeepSide) => void
 }
 
 const MONEY: ReadonlySet<Measure> = new Set<Measure>(['revenue', 'fee'])
 const PAIR = 'grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2'
 
-export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast }: DeepTabProps) {
+export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast, rx, side = 'base', onSide }: DeepTabProps) {
   const [picked, setPicked] = useState<Measure>('visits')
   const days = useMemo(() => {
     const visits = wide.filter(({ partial }) => !partial).map(({ day, totals }) => ({ day, visits: totals.patients, fresh: totals.newPatients }))
@@ -84,28 +96,39 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
         </p>
         {!uis && <CheckBar end={end} check={check} can={can} busy={busy} />}
       </div>
-      <div className={PAIR}>
-        <TalkCard days={days} end={end} gaps={gaps} hospitalName={hospitalName} onToast={onToast} />
-        <WhyCard days={days} end={end} gaps={gaps} months={rows.map(({ month }) => month)} />
-      </div>
-      <MonthTable rows={rows} money={money} uis={uis} onToast={onToast} />
-      <div className="flex flex-wrap items-center gap-3 pt-1">
-        <span aria-hidden="true" className="text-st-15 font-semibold text-st-ink">
-          볼 숫자
-        </span>
-        <Seg label="볼 숫자" items={measures} value={measure} onPick={setPicked} />
-        <span className={NOTE}>아래 달력 · 달라진 때 · 흐름 · 많고 적었던 날이 함께 바뀌어요</span>
-      </div>
-      <YearCalendar {...view} />
-      <div className={PAIR}>
-        <ShiftCard {...view} />
-        <RollCard {...view} />
-      </div>
-      <div className={PAIR}>
-        <RankCard days={days} end={end} measure={measure} />
-        <ThirdsCard days={days} end={end} money={money} />
-      </div>
-      <CrowdCard days={days} end={end} money={money} />
+      {rx !== undefined && (
+        <div>
+          <Seg label="깊이 볼 것" items={SIDES} value={side} onPick={(next) => onSide?.(next)} />
+        </div>
+      )}
+      {rx !== undefined && side === 'rx' ? (
+        rx
+      ) : (
+        <>
+          <div className={PAIR}>
+            <TalkCard days={days} end={end} gaps={gaps} hospitalName={hospitalName} onToast={onToast} />
+            <WhyCard days={days} end={end} gaps={gaps} months={rows.map(({ month }) => month)} />
+          </div>
+          <MonthTable rows={rows} money={money} uis={uis} onToast={onToast} />
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <span aria-hidden="true" className="text-st-15 font-semibold text-st-ink">
+              볼 숫자
+            </span>
+            <Seg label="볼 숫자" items={measures} value={measure} onPick={setPicked} />
+            <span className={NOTE}>아래 달력 · 달라진 때 · 흐름 · 많고 적었던 날이 함께 바뀌어요</span>
+          </div>
+          <YearCalendar {...view} />
+          <div className={PAIR}>
+            <ShiftCard {...view} />
+            <RollCard {...view} />
+          </div>
+          <div className={PAIR}>
+            <RankCard days={days} end={end} measure={measure} />
+            <ThirdsCard days={days} end={end} money={money} />
+          </div>
+          <CrowdCard days={days} end={end} money={money} />
+        </>
+      )}
     </div>
   )
 }

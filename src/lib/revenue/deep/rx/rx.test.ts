@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RevenueCodeTotal, RevenueDayCodeRow } from '@/types/revenue'
+import { eachDay } from '@/lib/analytics/dates'
 import { groupTreatments } from '../../treatments'
 import { diffDays } from '../check'
 import { madeRow, madeYears } from '../fixture'
@@ -140,6 +141,9 @@ describe('늘고 준 처방 (REQ-21103)', () => {
       expect(view.down.every(({ won: n }, i) => n < 0 && (i === 0 || n >= view.down[i - 1]!.won))).toBe(true)
       expect([...view.up, ...view.down].reduce((sum, one) => sum + one.won, 0) + view.rest.won).toBe(view.now - view.before)
       expect(view.up.length + view.down.length + view.rest.kinds).toBe(view.moves.length)
+      expect(view.total.won).toBe(view.now - view.before)
+      for (const one of [view.total, view.rest]) expect(one.byCount + one.byPrice).toBe(one.won)
+      expect([...view.up, ...view.down].reduce((sum, one) => sum + one.byCount, view.rest.byCount)).toBe(view.total.byCount)
     }
   })
 
@@ -193,6 +197,14 @@ describe('처방 성적표 (REQ-21104)', () => {
     const short = rxTable(bookOf(YEARS.filter(({ date }) => date >= '2026-10-01')), byCode)
     expect(peakOf(short, short.rows[0]!, 'won')).toBeNull()
     expect(peakOf(table, table.rows.find(({ key }) => key === 'CARM1')!, 'price')).toBeNull()
+  })
+
+  it('AC-21104.1 처방을 하루도 모르는 달은 0이 아니라 빈칸이다', () => {
+    const blank = eachDay({ from: '2026-10-01', to: '2026-10-31' })
+    const holed = rxTable(bookOf(YEARS.filter(({ date }) => !date.startsWith('2026-10')), CODES.filter(([day]) => !day.startsWith('2026-10')), blank), byCode)
+    expect(holed.months[2]).toMatchObject({ month: '2026-10', empty: true })
+    expect(rxTsv(holed, 'count').split('\n').slice(1).every((line) => line.split('\t')[3] === '')).toBe(true)
+    expect(holed.months.filter(({ empty }) => empty)).toHaveLength(1)
   })
 
   it('AC-21104.3 표 복사 글은 처방 모두이고 금액은 원 단위 정수, 모르는 칸은 빈칸이다', () => {
