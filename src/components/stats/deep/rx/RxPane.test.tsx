@@ -170,7 +170,10 @@ describe('처방 성적표 (REQ-21104)', () => {
     const row = rowOf('도수치료 30분 (MT030)', '처방 성적표')
     const best = within(row).getAllByRole('cell').filter((one) => one.textContent!.includes('최고'))
     expect(best).toHaveLength(1)
-    expect(within(best[0]!).getByText('최고').className).toContain('sr-only')
+    const said = within(best[0]!).getByText('최고')
+    expect(said.className).toContain('sr-only')
+    // 숨은 글자의 자리가 표 칸 안이어야 좁은 화면에서 쪽이 옆으로 넘치지 않는다
+    expect(said.parentElement!.className).toContain('relative')
   })
 
   it('AC-21104.3 [표 복사]는 처방 모두를 원 단위로 복사하고 알린다', async () => {

@@ -333,7 +333,7 @@ describe('AC-20908 비트와 맞춰 보기 잇기', () => {
     const table = new Map(YEARS.map((row) => [row.date, row.date === '2026-12-02' ? { ...row, visits: row.visits! - 1, returnVisits: row.returnVisits! - 1 } : row]))
     revenueStore.loadDays.mockImplementation(async ({ from, to }: DateRange) => [...table.values()].filter((row) => row.date >= from && row.date <= to))
     revenueStore.saveRange.mockImplementation(async (_range: DateRange, answer: { days: RevenueDayRow[] }) => {
-      for (const row of answer.days) table.set(row.date, row)
+      for (const row of answer.days) table.set(row.date, { ...row, dayCodes: true })
     })
     draw()
     sayHello(port)

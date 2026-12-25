@@ -42,7 +42,7 @@ function Line({ table, row, measure, strong = false }: { table: Table; row: RxRo
         return (
           <td key={month} title={value !== null && isWon(measure) ? formatWon(value) : undefined} className={`${ds.table.tdNum} ${strong ? 'font-semibold' : ''}`}>
             {month === best ? (
-              <span className="font-semibold text-accent-strong">
+              <span className="relative font-semibold text-accent-strong">
                 {textOf(value, measure)}
                 <span className="sr-only">최고</span>
               </span>
