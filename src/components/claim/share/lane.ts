@@ -1,4 +1,4 @@
-import { addDays, addMonths, compareYmd, monthOf, todayInKorea } from '@/lib/analytics/dates'
+import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { putShareItems, putShareWraps, readShareHead, readShareItems, readShareRows, startShare, type HeadRead, type ItemsPut, type ItemsRead } from '@/lib/storage/claimShare'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ShareHead, SharePush, ShareRow } from '@/types/claimShare'
@@ -7,28 +7,19 @@ import type { PrecheckToScreen } from '@/types/precheck'
 import type { UseBridge } from '../useBridge'
 import type { ClaimChannel, ClaimStream } from '../claimLoad'
 import { bitMarkOf } from '../phone/host/hostCheck'
+import { DB_MS, KEY_REST_MS, openShareKey, within } from './openKey'
 
 // 컴퓨터끼리 고친 청구메모 · 완료 표시 맞추기의 차례(specs/claim-share design.md 6절, ADR-111). 잠긴 줄을 서버와 Worker 사이에서 나르기만 한다:
 // 여기에는 열쇠도 풀린 글도 없다. 한 번에 하나만 돌고, 안 되면 던지지 않고 '못 맞춤'(failed)만 알린다 — 점검 · 입력은 이 PC 것으로 지금처럼 된다
 
 /** 불러오기 · [비트에 입력]이 기다리는 시간. 넘으면 먼저 가고 뒤에서 마저 맞춘다(AC-20605.1) */
 const WAIT_MS = 3_000
-/** 답이 없는 서버를 실패로 보는 시간 */
-const DB_MS = 20_000
 /** 겹쳐 읽기를 그치는 시간: 마지막 줄을 본 지 이만큼 지나도 새 줄이 없으면 늦게 끝난 저장도 없다 */
 const SETTLE_MS = 10_000
 /** 그새 다른 PC가 바꿔 못 올린 줄이 있을 때 다시 합쳐 올리는 횟수 */
 const TURNS = 3
 /** 서버가 진료일이 이만큼 넘게 지난 줄을 지운다(claim_share_prune). 이만큼 지난 날까지는 있다 */
 const KEEP_DAYS = 120
-const DAY_MS = 86_400_000
-/** 도우미에 물어도 열쇠를 못 얻었으면 저절로 맞추기가 쉬는 시간: 20초마다 물으면 통로를 다른 창(저절로 올리기)에 비켜 주지 못한다 */
-const KEY_REST_MS = 5 * 60_000
-/** 풀리는 머리를 새로 고쳐 두는 날 수 · 아무도 못 푸는 머리를 새로 시작하는 날 수(서버 claim_share_start와 같다) */
-const REFRESH_DAYS = 20
-const RESTART_DAYS = 45
-/** 열쇠를 얻는 물음의 한도: 달 넷 읽기 · 새로 시작 · 마지막 답 */
-const KEY_STEPS = 8
 
 type KeyAnswer = Extract<PrecheckToScreen, { type: 'shareKey' }>
 type PullAnswer = Extract<PrecheckToScreen, { type: 'sharePull' }>
@@ -81,19 +72,6 @@ export const shareDeps = (call: UseBridge['call'], stream: ClaimStream): ShareDe
   now: Date.now,
 })
 
-/** 답 또는 시간 넘음(null) */
-async function within<A>(answer: Promise<A>, waitMs: number): Promise<A | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), waitMs)
-  })
-  try {
-    return await Promise.race([answer, late])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 const lanes = new WeakMap<ClaimChannel, { use(deps: ShareDeps): void; share: ClaimShare }>()
 
 /** Worker(통로) 하나에 하나: 다른 탭에 다녀와도 열쇠와 어디까지 읽었는지가 남는다. 다시 부르면 새 부품(다시 붙은 비트 통로)으로 바꿔 쓴다 */
@@ -140,42 +118,22 @@ function createLane(channel: ClaimChannel) {
     return queue
   }
 
-  /** 병원 열쇠 얻기(REQ-20601): 머리 → Worker가 달라는 달의 청구메모 → 새로 만들기 · 자리 더하기. off = 맞출 수 없는 병원(지난 메모가 거의 없음) */
+  /** 병원 열쇠 얻기(REQ-20601) */
   async function getKey(): Promise<'ok' | 'off' | 'failed'> {
-    const read = await within(deps.db.readHead(), DB_MS)
-    if (!read?.ok) return 'failed'
-    let { head, at } = read
-    const target = addMonths(monthOf(todayInKorea(new Date(deps.now()))), -2)
-    let id: string | null = null
-    let month: string | null = null
-    for (let step = 0; step < KEY_STEPS; step++) {
-      const answer: KeyAnswer = await channel.ask<KeyAnswer>({ type: 'shareKey', ask: channel.nextAsk(), head, target, id, month })
-      id = null
-      if (answer.ok) {
-        const old = at !== null && at < deps.now() - REFRESH_DAYS * DAY_MS
-        const next = answer.add ?? (old ? head : null)
-        if (next) await within(deps.db.putWraps(next), DB_MS)
-        kid = answer.kid ?? null
-        restUntil = 0
-        return kid === null ? 'failed' : 'ok'
-      }
-      if (answer.need) {
-        month = answer.need
-        restUntil = deps.now() + KEY_REST_MS
-        ;({ id } = await deps.stream('claim.memos', { from: `${month}-01`, to: `${month}-28` }))
-      } else if (answer.start) {
-        restUntil = deps.now() + KEY_REST_MS
-        const mark = await deps.mark()
-        if (mark === null) return 'failed'
-        head = await within(deps.db.start(answer.start, mark), DB_MS)
-        at = deps.now()
-        if (!head) return 'failed'
-      } else if (answer.why === 'key' && at !== null && at < deps.now() - RESTART_DAYS * DAY_MS) {
-        head = null
-        at = null
-      } else return answer.why === 'few' ? 'off' : 'failed'
-    }
-    return 'failed'
+    const got = await openShareKey({
+      readHead: () => deps.db.readHead(),
+      start: (head, mark) => deps.db.start(head, mark),
+      putWraps: (head) => deps.db.putWraps(head),
+      ask: (m) => channel.ask<KeyAnswer>({ type: 'shareKey', ask: channel.nextAsk(), ...m }),
+      memos: async (range) => (await deps.stream('claim.memos', range)).id,
+      mark: () => deps.mark(),
+      now: () => deps.now(),
+      rest: () => (restUntil = deps.now() + KEY_REST_MS),
+    })
+    if (typeof got === 'string') return got
+    kid = got.kid
+    restUntil = 0
+    return 'ok'
   }
 
   const oldestDay = () => addDays(todayInKorea(new Date(deps.now())), -KEEP_DAYS)
