@@ -73,10 +73,26 @@ describe('AC-21101.1 [내원 · 매출] · [처방]', () => {
     expect(screen.getByText('비트 PC에서 열면 비트와 맞춰 볼 수 있어요')).toBeTruthy()
   })
 
+  it('AC-21201.1 환자 칸을 주면 단추가 셋이고, 고른 쪽만 보인다', () => {
+    const onSide = vi.fn()
+    const { rerender } = draw({ rx: <p>처방 칸</p>, who: <p>환자 칸</p>, side: 'base', onSide })
+    const buttons = within(screen.getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button')
+    expect(buttons.map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '환자'])
+    fireEvent.click(buttons[2]!)
+    expect(onSide).toHaveBeenCalledWith('who')
+    rerender({ side: 'who' })
+    expect(screen.getByText('환자 칸')).toBeTruthy()
+    expect(screen.queryByText('처방 칸')).toBeNull()
+    expect(screen.queryAllByRole('region')).toEqual([])
+  })
+
   it('AC-21101.1 처방 칸이 없으면(의사랑) 단추가 없고 아홉 칸이다', () => {
-    draw({ side: 'rx' })
-    expect(screen.queryByRole('group', { name: '깊이 볼 것' })).toBeNull()
-    expect(screen.getAllByRole('region')).toHaveLength(9)
+    for (const side of ['rx', 'who'] as const) {
+      draw({ side })
+      expect(screen.queryByRole('group', { name: '깊이 볼 것' })).toBeNull()
+      expect(screen.getAllByRole('region')).toHaveLength(9)
+      cleanup()
+    }
   })
 })
 

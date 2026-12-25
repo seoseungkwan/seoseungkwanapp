@@ -60,6 +60,32 @@ export function dayLines({ work, visits, fresh, revenue }: DeepDay): string[] {
   return [`내원 ${count(visits, '건')} · 신환 ${count(fresh, '명')}`, `매출 ${revenue === null ? '모름' : formatWon(revenue)}`]
 }
 
+/** 달 줄 · 칸에 붙는 꼬리표 */
+const TAG = 'ml-1.5 inline-flex h-5 items-center rounded-full px-1.5 text-caption whitespace-nowrap'
+export const PARTIAL_TAG = `${TAG} border border-dashed border-warning bg-warning-soft font-semibold text-st-warn-ink`
+export const LACK_TAG = `${TAG} bg-st-h0 font-medium text-st-muted`
+export const HIGH_TAG = `${TAG} bg-accent-soft font-semibold text-accent-strong`
+export const LOW_TAG = `${TAG} bg-st-h0 font-semibold text-st-ink-2`
+
+/** 부호를 붙인 사람 수 */
+export const signedPeople = (n: number) => `${n > 0 ? '+' : ''}${formatCount(n)}명`
+
+/** 가운데 0에서 좌우로 뻗는 막대(max가 0이면 없음) + 부호 붙은 글 */
+export function GapBar({ value, max, text }: { value: number; max: number; text: string }) {
+  const width = `${max === 0 ? 0 : ((Math.abs(value) / max) * 100).toFixed(1)}%`
+  return (
+    <span className="flex items-center justify-end gap-3">
+      {max > 0 && (
+        <span aria-hidden="true" className="grid h-2.5 w-36 grid-cols-2">
+          <span className="flex justify-end border-r border-st-line-2">{value < 0 && <span className="h-2.5 rounded-tag bg-negative" style={{ width }} />}</span>
+          <span className="flex">{value > 0 && <span className="h-2.5 rounded-tag bg-positive" style={{ width }} />}</span>
+        </span>
+      )}
+      <span className={`font-semibold ${value === 0 ? '' : value > 0 ? 'text-positive' : 'text-negative'}`}>{text}</span>
+    </span>
+  )
+}
+
 /** 깊이 보기 칸 하나(통계 큰 카드 모양 그대로, 안은 한 덩어리) */
 export function DeepCard({ title, desc, action, children }: { title: string; desc?: string; action?: ReactNode; children: ReactNode }) {
   return (

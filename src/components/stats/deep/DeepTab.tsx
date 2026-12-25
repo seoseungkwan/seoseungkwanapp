@@ -21,14 +21,15 @@ import { WhyCard } from './WhyCard'
 import { YearCalendar } from './YearCalendar'
 
 // 통계 탭 [깊이 보기](spec stats-deep REQ-20901 ~ REQ-20909): 저장된 날마다 숫자 25달치로 세는 칸 아홉. 위에서 고른 기간과 상관없다.
-// 비트 병원은 [처방]을 누르면 처방 칸 여섯(rx, spec stats-deep-rx)이 대신 보인다. 어느 쪽인지는 화면이 든다(처방은 눌러야 읽는다).
+// 비트 병원은 [처방] · [환자]를 누르면 처방 칸 여섯(rx, spec stats-deep-rx) · 환자 칸 여섯(who, spec stats-deep-who)이 대신 보인다. 어느 쪽인지는 화면이 든다(눌러야 읽는다).
 // 셈은 모두 lib/revenue/deep(순수)이고 여기는 그리기만 한다. 환자 줄은 없다(날마다 합계만)
 
-/** 깊이 볼 것: 내원 · 매출 아홉 칸 / 처방 여섯 칸 */
-export type DeepSide = 'base' | 'rx'
+/** 깊이 볼 것: 내원 · 매출 아홉 칸 / 처방 여섯 칸 / 환자 여섯 칸 */
+export type DeepSide = 'base' | 'rx' | 'who'
 const SIDES: readonly { id: DeepSide; name: string }[] = [
   { id: 'base', name: '내원 · 매출' },
   { id: 'rx', name: '처방' },
+  { id: 'who', name: '환자' },
 ]
 
 export type DeepTabProps = {
@@ -46,8 +47,9 @@ export type DeepTabProps = {
   busy: boolean
   onRetry: () => void
   onToast: (text: string) => void
-  /** 처방 칸들. 없으면(의사랑) 단추도 없다 */
+  /** 처방 칸들 · 환자 칸들. 없으면(의사랑) 단추도 없다 */
   rx?: ReactNode
+  who?: ReactNode
   side?: DeepSide
   onSide?: (side: DeepSide) => void
 }
@@ -55,7 +57,7 @@ export type DeepTabProps = {
 const MONEY: ReadonlySet<Measure> = new Set<Measure>(['revenue', 'fee'])
 const PAIR = 'grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2'
 
-export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast, rx, side = 'base', onSide }: DeepTabProps) {
+export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast, rx, who, side = 'base', onSide }: DeepTabProps) {
   const [picked, setPicked] = useState<Measure>('visits')
   const days = useMemo(() => {
     const visits = wide.filter(({ partial }) => !partial).map(({ day, totals }) => ({ day, visits: totals.patients, fresh: totals.newPatients }))
@@ -87,6 +89,8 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
   const measures = MEASURES.filter(({ id }) => money || !MONEY.has(id))
   const measure = measures.some(({ id }) => id === picked) ? picked : 'visits'
   const view = { days, end, gaps, measure }
+  const others: Partial<Record<DeepSide, ReactNode>> = { rx, who }
+  const sides = SIDES.filter(({ id }) => id === 'base' || others[id] !== undefined)
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-st bg-surface px-6 py-5 shadow-st-card">
@@ -96,14 +100,12 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
         </p>
         {!uis && <CheckBar end={end} check={check} can={can} busy={busy} />}
       </div>
-      {rx !== undefined && (
+      {sides.length > 1 && (
         <div>
-          <Seg label="깊이 볼 것" items={SIDES} value={side} onPick={(next) => onSide?.(next)} />
+          <Seg label="깊이 볼 것" items={sides} value={side} onPick={(next) => onSide?.(next)} />
         </div>
       )}
-      {rx !== undefined && side === 'rx' ? (
-        rx
-      ) : (
+      {others[side] ?? (
         <>
           <div className={PAIR}>
             <TalkCard days={days} end={end} gaps={gaps} hospitalName={hospitalName} onToast={onToast} />

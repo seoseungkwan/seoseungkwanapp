@@ -6,7 +6,7 @@ import { formatWon } from '@/components/revenue/money'
 import { ds } from '@/components/ui/classes'
 import { BASE_COLUMNS, extremeOf, isMoney, lacksOf, MONEY_COLUMNS, monthsTsv, type ColumnUnit, type MonthRow } from '@/lib/revenue/deep/months'
 import { copyText } from '../uismerge/useUisMerge'
-import { DeepCard, monthText, NONE, NOTE, Seg, shortWon, signedRate, TABLE_WRAP, TH_NUM } from './parts'
+import { DeepCard, HIGH_TAG, LACK_TAG, LOW_TAG, monthText, NONE, NOTE, PARTIAL_TAG, Seg, shortWon, signedRate, TABLE_WRAP, TH_NUM } from './parts'
 
 // 한눈에 성적표(spec stats-deep REQ-20903): 최근 13달을 한 줄씩. 최고 · 최저는 끝난 달끼리만 견주고 색과 글자로 함께 알린다
 
@@ -14,11 +14,6 @@ const VIEWS = [
   { id: 'base', name: '기본' },
   { id: 'money', name: '돈 종류' },
 ] as const
-const TAG = 'ml-1.5 inline-flex h-5 items-center rounded-full px-1.5 text-caption whitespace-nowrap'
-const PARTIAL = `${TAG} border border-dashed border-warning bg-warning-soft font-semibold text-st-warn-ink`
-const LACK = `${TAG} bg-st-h0 font-medium text-st-muted`
-const HIGH = `${TAG} bg-accent-soft font-semibold text-accent-strong`
-const LOW = `${TAG} bg-st-h0 font-semibold text-st-ink-2`
 
 function textOf(value: number | null, unit: ColumnUnit): string {
   if (value === null) return NONE
@@ -77,9 +72,9 @@ export function MonthTable({ rows, money, uis, onToast }: { rows: readonly Month
                 <tr key={row.month} className={ds.table.row}>
                   <th scope="row" className={`${ds.table.td} sticky left-0 z-1 bg-surface text-left font-semibold`}>
                     {monthText(row.month)}
-                    {row.partial && <span className={PARTIAL}>{`${Number(row.lastDay.slice(8))}일까지`}</span>}
+                    {row.partial && <span className={PARTIAL_TAG}>{`${Number(row.lastDay.slice(8))}일까지`}</span>}
                     {lacks.length > 0 && (
-                      <span title={lacks.join(' · ')} className={LACK}>
+                      <span title={lacks.join(' · ')} className={LACK_TAG}>
                         {lacks[0]}
                       </span>
                     )}
@@ -90,8 +85,8 @@ export function MonthTable({ rows, money, uis, onToast }: { rows: readonly Month
                     return (
                       <td key={column.name} title={column.unit === '원' && value !== null ? formatWon(value) : undefined} className={ds.table.tdNum}>
                         <span className={toneOf(value, column.unit)}>{textOf(value, column.unit)}</span>
-                        {high === row.month && <span className={HIGH}>최고</span>}
-                        {low === row.month && <span className={LOW}>최저</span>}
+                        {high === row.month && <span className={HIGH_TAG}>최고</span>}
+                        {low === row.month && <span className={LOW_TAG}>최저</span>}
                       </td>
                     )
                   })}

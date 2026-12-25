@@ -8,7 +8,7 @@ import { monthOf } from '@/lib/analytics/dates'
 import type { RxBook, RxSum, RxUnit } from '@/lib/revenue/deep/rx/book'
 import { moverRanges, moversOf, type Change, type Move, type MoversView } from '@/lib/revenue/deep/rx/movers'
 import { valueOf } from '@/lib/revenue/deep/rx/table'
-import { DeepCard, monthText, NONE, NOTE, periodText, Seg, SELECT, signedWon, TABLE_WRAP, TH_NUM } from '../parts'
+import { DeepCard, GapBar, monthText, NONE, NOTE, periodText, Seg, SELECT, signedWon, TABLE_WRAP, TH_NUM } from '../parts'
 
 // 늘고 준 처방(spec stats-deep-rx REQ-21103): 금액 차이를 건수가 달라진 몫과 한 건 값이 달라진 몫으로. 보이는 줄 + 그 밖 = 실제 차이
 
@@ -19,27 +19,10 @@ const AGAINST = [
 ] as const
 const TAG = 'ml-1.5 inline-flex h-5 items-center rounded-full bg-st-h0 px-1.5 text-caption font-medium whitespace-nowrap text-st-muted'
 const HEAD = ['건수', '한 건 값', '건수가 달라진 몫', '한 건 값이 달라진 몫', '금액 차이'] as const
-const tone = (won: number) => (won === 0 ? '' : won > 0 ? 'text-positive' : 'text-negative')
 
 const priceText = (sum: RxSum) => {
   const price = valueOf(sum, null, 'price')
   return price === null ? NONE : formatWon(price)
-}
-
-/** 가운데 0에서 좌우로 뻗는 막대 + 부호 붙은 금액 */
-function Gap({ won, max }: { won: number; max: number }) {
-  const width = `${max === 0 ? 0 : ((Math.abs(won) / max) * 100).toFixed(1)}%`
-  return (
-    <span className="flex items-center justify-end gap-3">
-      {max > 0 && (
-        <span aria-hidden="true" className="grid h-2.5 w-36 grid-cols-2">
-          <span className="flex justify-end border-r border-st-line-2">{won < 0 && <span className="h-2.5 rounded-tag bg-negative" style={{ width }} />}</span>
-          <span className="flex">{won > 0 && <span className="h-2.5 rounded-tag bg-positive" style={{ width }} />}</span>
-        </span>
-      )}
-      <span className={`min-w-28 font-semibold ${tone(won)}`}>{signedWon(won)}</span>
-    </span>
-  )
 }
 
 function Row({ name, count = '', price = '', change, max = 0, strong = false }: { name: ReactNode; count?: string; price?: string; change: Change; max?: number; strong?: boolean }) {
@@ -54,7 +37,7 @@ function Row({ name, count = '', price = '', change, max = 0, strong = false }: 
       <td className={td}>{signedWon(change.byCount)}</td>
       <td className={td}>{signedWon(change.byPrice)}</td>
       <td className={td}>
-        <Gap won={change.won} max={max} />
+        <GapBar value={change.won} max={max} text={signedWon(change.won)} />
       </td>
     </tr>
   )
