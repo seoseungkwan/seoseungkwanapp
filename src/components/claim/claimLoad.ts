@@ -50,6 +50,8 @@ export type CheckedClaim = { load: number; check: number; visible: DateRange; vi
 /** 다른 탭에 다녀올 동안 남기는 것: 결과·기간·단계·설정 변경 띠·달 칸 저장 막힘. 환자 글자가 있으므로 이 메모리에만 둔다(저장소·주소 금지). 전체 페이지 이동(로그아웃)이면 Worker와 함께 사라진다 */
 /** brokenMonths: 저장 파일이 깨져 빈 채로 시작한 달(claim-learn AC-9315.2). 그 불러오기 동안 메모 단계 띠로 보인다 */
 export type KeptClaim = { result: CheckedClaim; period: DateRange; page: ClaimPage; stale: boolean; storeStuck?: boolean; brokenMonths?: string[]; look?: Look }
+/** 저절로 하던 점검이 끝나지 못하고 비키며 Worker에 남긴 것(저장하지 못한 고친 메모)의 주인과 읽던 기간(specs/claim-morning AC-20701.4). 다음에 쓰는 화면이 같은 사람 · 의원인지 본 뒤에만 쓴다 */
+export type LeftEdits = { owner: ClaimOwner; visible: DateRange }
 export type ClaimPage = 'dates' | 'result' | 'memo'
 /** 저절로 한 점검의 결과를 보는 모양(specs/claim-morning): 고칠 환자만 · 전체 결과(돌아가는 단추 있음). 사람이 불러온 결과에는 없다 */
 export type Look = 'fix' | 'all'
@@ -98,6 +100,9 @@ export type ClaimChannel = {
   /** 맡긴 결과. 새 loadStart는 Worker의 달을 비우므로 함께 지운다 */
   kept(): KeptClaim | null
   keep(next: KeptClaim | null): void
+  /** 비킨 점검이 남긴 것. 새 loadStart(drop도)를 보내면 없어진다 */
+  left(): LeftEdits | null
+  keepLeft(next: LeftEdits): void
   keptMemo(): KeptMemo | null
   keepMemo(next: KeptMemo | null): void
 }
@@ -114,6 +119,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
   let latestLoad: number | null = null
   let latestCheck: number | null = null
   let keptClaim: KeptClaim | null = null
+  let leftEdits: LeftEdits | null = null
   let keptMemoState: KeptMemo | null = null
   let run = 0
   let latestRun: number | null = null
@@ -180,6 +186,7 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
       load += 1
       latestLoad = load
       keptClaim = null
+      leftEdits = null
       keptMemoState = options?.keepChoices && keptMemoState?.result ? { result: keptMemoState.result, bit: null } : null
       busy = false
       worker.postMessage({ type: 'loadStart', load, ...(options?.keepEdits ? { keepEdits: true as const } : {}), ...(options?.keepChoices ? { keepChoices: true as const } : {}) } satisfies PrecheckFromScreen, [])
@@ -249,6 +256,10 @@ export function claimChannel(worker: ClaimWorker): ClaimChannel {
     kept: () => keptClaim,
     keep(next) {
       keptClaim = next
+    },
+    left: () => leftEdits,
+    keepLeft(next) {
+      leftEdits = next
     },
     keptMemo: () => keptMemoState,
     keepMemo(next) {

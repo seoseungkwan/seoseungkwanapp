@@ -34,15 +34,22 @@ describe('이 브라우저의 기록', () => {
     expect(readMemo(USER)).toEqual({ used: TODAY, day: '2026-12-26', tries: 1 })
   })
   it('AC-20701.3: 14일 안에 청구 탭을 썼을 때만, AC-20701.4: 하루 다섯 번까지, AC-20701.7: 멈춘 날은 하지 않는다', () => {
+    const NOON = new Date(`${TODAY}T12:00:00+09:00`)
     expect(usedLately({}, TODAY)).toBe(false)
     expect(usedLately({ used: '2026-12-11' }, TODAY)).toBe(true)
     expect(usedLately({ used: '2026-12-10' }, TODAY)).toBe(false)
-    expect(mayStart({}, TODAY)).toBe(true)
-    expect(mayStart({ day: TODAY, tries: MAX_TRIES - 1 }, TODAY)).toBe(true)
-    expect(mayStart({ day: TODAY, tries: MAX_TRIES }, TODAY)).toBe(false)
-    expect(mayStart({ day: '2026-12-24', tries: MAX_TRIES, off: true }, TODAY)).toBe(true)
-    expect(mayStart({ day: TODAY, off: true }, TODAY)).toBe(false)
+    expect(mayStart({}, TODAY, NOON)).toBe(true)
+    expect(mayStart({ day: TODAY, tries: MAX_TRIES - 1 }, TODAY, NOON)).toBe(true)
+    expect(mayStart({ day: TODAY, tries: MAX_TRIES }, TODAY, NOON)).toBe(false)
+    expect(mayStart({ day: '2026-12-24', tries: MAX_TRIES, off: true }, TODAY, NOON)).toBe(true)
+    expect(mayStart({ day: TODAY, off: true }, TODAY, NOON)).toBe(false)
   })
+  it('AC-20701.8: 밤 11시 45분부터 자정까지는 시작하지 않는다', () => {
+    expect(mayStart({}, '2026-12-25', new Date('2026-12-25T23:44:00+09:00'))).toBe(true)
+    expect(mayStart({}, '2026-12-25', new Date('2026-12-25T23:46:00+09:00'))).toBe(false)
+    expect(mayStart({}, '2026-12-26', new Date('2026-12-26T00:00:00+09:00'))).toBe(true)
+  })
+
   it('AC-20705.2: 이 창과 다른 창에서 바뀌면 알린다', () => {
     const seen = vi.fn()
     const stop = subscribeMemo(seen)

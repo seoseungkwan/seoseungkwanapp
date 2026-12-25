@@ -1,4 +1,5 @@
 import { enterScreen, leaveScreen } from '@/components/claim/bitLane'
+import { askLane } from '@/components/shell/openTabs'
 import { addDays } from '@/lib/analytics/dates'
 import { copyGroupDef } from '@/lib/analytics/groupDef'
 import { BridgeError } from '@/lib/bridge/protocol'
@@ -131,6 +132,7 @@ export async function readBitDays(deps: {
   try {
     const deadline = Date.now() + timeoutMs
     entered = true
+    askLane() // 다른 창이 뒤에서 하던 저절로 점검이 있으면 비킨다(specs/claim-morning AC-20701.4)
     // 통로 차례가 비어 있으면 바로(지금 차례), 저절로 올리기가 쥐고 있으면 놓인 뒤에 Worker·통로를 만든다. 그 전에 끝났으면 만들지 않는다
     const reading = enterScreen(onFree) ? start(deadline) : free.then(() => (closed ? NOT_READY : start(deadline)))
     // hello·bit.check·stream에는 시간 제한이 없어 읽기 전체를 여기서 잰다. 다 되면 finally가 통로를 닫아 남은 단계도 끝난다

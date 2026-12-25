@@ -2,7 +2,8 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DemoContext } from '@/components/demo/useDemo'
-import { enterScreen, leaveScreen } from '../bitLane'
+import { askLane } from '@/components/shell/openTabs'
+import { enterScreen, leaveScreen, wantsLane } from '../bitLane'
 import type { KeptClaim } from '../claimLoad'
 import { ClaimMorning } from './ClaimMorning'
 import { readMemo, writeDay, writeUsed } from './memo'
@@ -74,18 +75,35 @@ const today = '2026-12-25'
 const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 const hidden = () => fake.shown as Hidden | null
 const end = (how: MorningEnd) => act(async () => hidden()!.morning.onEnd(how))
-const locks = { held: false }
+const locks = { held: false, wait: null as (() => void) | null }
+/** 창 사이 채널의 가짜: 같은 이름의 다른 채널에 바로 간다 */
+class Tabs {
+  static all = new Set<Tabs>()
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  constructor(readonly name: string) {
+    Tabs.all.add(this)
+  }
+  postMessage(data: unknown) {
+    for (const other of [...Tabs.all]) if (other !== this && other.name === this.name) other.onmessage?.({ data })
+  }
+  close() {
+    Tabs.all.delete(this)
+  }
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-25T08:30:00+09:00') })
   localStorage.clear()
   Object.assign(fake, { path: '/dashboard', user: 'user-1', on: true, reach: true, hello: { state: 'ready', helperVersion: '0.34.1' }, bit: true, kept: null, inputBusy: false, opened: [], shown: null, crash: false, log: [] })
-  locks.held = false
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (name: string, options: object, work: (lock: unknown) => unknown) => (expect([name, options]).toEqual(['ssk-claim-morning', { ifAvailable: true }]), work(locks.held ? null : {})) } })
+  Object.assign(locks, { held: false, wait: null })
+  Tabs.all.clear()
+  vi.stubGlobal('BroadcastChannel', Tabs)
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (name: string, options: object, work: (lock: unknown) => unknown) => (expect([name, options]).toEqual(['ssk-claim-morning', { ifAvailable: true }]), locks.wait?.(), work(locks.held ? null : {})) } })
   writeUsed('user-1', '2026-12-24')
 })
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -179,6 +197,47 @@ describe('앱을 열면 뒤에서 한 번', () => {
 })
 
 describe('비키기와 다시 하기', () => {
+  it('AC-20701.4: 점검하는 동안 통로를 바란다고 알려 쉬던 화면이 스스로 깨지 않게 하고, 끝나면 거둔다', async () => {
+    render(<ClaimMorning />)
+    await tick(8_100)
+    expect(wantsLane()).toBe(true)
+    await end('failed')
+    expect(wantsLane()).toBe(false)
+  })
+
+  it('AC-20701.4: 같은 브라우저의 다른 창이 비트에 붙으려 하면 비킨다', async () => {
+    render(<ClaimMorning />)
+    await tick(8_100)
+    await act(async () => askLane())
+    expect(fake.log).toEqual(['close', 'gone'])
+    expect(readMemo('user-1').tries).toBe(1)
+    fake.hello = { state: 'busy' }
+    await tick(5_100)
+    expect(fake.opened).toHaveLength(2)
+    expect(hidden()).toBeNull()
+    expect(wantsLane()).toBe(false)
+  })
+
+  it('AC-20701.4: 점검 중에 청구 탭을 열면 비키고 더 바라지 않는다(그 화면이 스스로 한다)', async () => {
+    const { rerender } = render(<ClaimMorning />)
+    await tick(8_100)
+    const onFree = vi.fn()
+    fake.path = '/claim'
+    act(() => void enterScreen(onFree))
+    rerender(<ClaimMorning />)
+    await tick(0)
+    expect(onFree).toHaveBeenCalled()
+    expect(wantsLane()).toBe(false)
+    leaveScreen(onFree)
+  })
+
+  it('AC-20701.3: 차례를 기다리는 사이 다른 창이 끝냈거나 사람이 멈췄으면 하지 않는다', async () => {
+    locks.wait = () => writeDay('user-1', today, { done: true })
+    render(<ClaimMorning />)
+    await tick(8_100)
+    expect(fake.opened).toHaveLength(0)
+  })
+
   it('AC-20701.4: 비트를 쓰는 화면이 오면 통로를 닫고 숨은 화면을 내린 뒤 차례를 넘기고, 통로가 비면 처음부터 다시 한다', async () => {
     render(<ClaimMorning />)
     await tick(8_100)

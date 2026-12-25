@@ -18,8 +18,9 @@ const server = vi.hoisted(() => ({
   hidden: [] as string[],
   /** 있으면 켜고 끄는 설정이 이것을 기다린다 */
   gate: null as Promise<void> | null,
-  counts: [] as unknown[],
+  counts: [] as unknown[] | null,
   autoState: vi.fn(),
+  institution: '12345678',
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => '/claim' }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { getSession: async () => ({ data: { session: { user: { id: 'user-1' } } }, error: null }) } }) }))
@@ -38,7 +39,10 @@ vi.mock('@/lib/storage/claimRuleHide', () => ({ readHiddenRules: async () => ser
 vi.mock('@/lib/storage/claimNoteCodes', () => ({ readClaimNoteCodes: async () => [], saveClaimNoteCodes: vi.fn() }))
 vi.mock('@/lib/storage/samSettings', () => ({ readSamSettings: async () => ({ pairs: [], cuts: [] }), saveSamSettings: vi.fn() }))
 vi.mock('@/lib/storage/ruleChanges', () => ({ readRuleUpdates: async () => [] }))
-vi.mock('@/lib/storage/claimCounts', async (original) => ({ ...(await original<typeof import('@/lib/storage/claimCounts')>()), readDayCounts: async () => server.counts, upsertDayCounts: async () => undefined }))
+vi.mock('@/lib/storage/claimCounts', async (original) => ({ ...(await original<typeof import('@/lib/storage/claimCounts')>()), readDayCounts: async () => {
+    if (server.counts === null) throw new Error('x')
+    return server.counts
+  }, upsertDayCounts: async () => undefined }))
 vi.mock('@/lib/storage/claimDayCloses', () => ({ readClosedDays: async () => [], closeDays: vi.fn(), reopenDays: vi.fn() }))
 vi.mock('@/lib/storage/claimSettings', async (original) => ({ ...(await original<typeof import('@/lib/storage/claimSettings')>()), readRuleSettings: async () => ({ schema: 1, off: [], on: [], grade: [] }), readHospitalSettings: async () => null, readInputMode: async () => null }))
 vi.mock('@/lib/storage/memoAuto', () => ({
@@ -122,7 +126,7 @@ function fakeWorker(answers: Answers = {}) {
 
 /** 도우미: 부른 명령을 모두 적는다. bit = 비트 연결 정상 */
 function helper() {
-  const state = { bit: true, days: DAYS, month: null as null | (() => Promise<{ id: string; count: number }>), datesFail: false, sent: [] as string[] }
+  const state = { bit: true, linked: true, days: DAYS, month: null as null | (() => Promise<{ id: string; count: number }>), datesFail: false, sent: [] as string[] }
   let next = 0
   const stream = vi.fn((cmd: string) => {
     state.sent.push(cmd)
@@ -131,16 +135,17 @@ function helper() {
   })
   const call = vi.fn((cmd: string) => {
     state.sent.push(cmd)
-    if (cmd === 'bit.check') return Promise.resolve({ steps: [{ name: 'db', ok: state.bit }], registered: true, institutionCode: '12345678' })
+    if (!state.linked) return Promise.reject(new BridgeError('E-BRIDGE-DISCONNECTED'))
+    if (cmd === 'bit.check') return Promise.resolve({ steps: [{ name: 'db', ok: state.bit }], registered: true, institutionCode: server.institution })
     return state.datesFail ? Promise.reject(new BridgeError('E-BIT-DB-FAILED')) : Promise.resolve({ days: state.days })
   })
   return { state, stream, call }
 }
 
-type Shown = { worker?: ReturnType<typeof fakeWorker>; link?: ReturnType<typeof helper>; morning?: Parameters<typeof ClaimScreen>[0]['morning']; channel?: ClaimChannel }
-function show({ worker = fakeWorker(), link = helper(), morning = { mode: 'tab' }, channel = claimChannel(worker) }: Shown = {}) {
+type Shown = { worker?: ReturnType<typeof fakeWorker>; link?: ReturnType<typeof helper>; morning?: Parameters<typeof ClaimScreen>[0]['morning']; channel?: ClaimChannel; reconnect?: () => Promise<boolean> }
+function show({ worker = fakeWorker(), link = helper(), morning = { mode: 'tab' }, channel = claimChannel(worker), reconnect }: Shown = {}) {
   const heads: (ClaimHeadline | null)[] = []
-  const view = render(<ClaimScreen channel={channel} call={link.call as never} stream={link.stream as never} morning={morning} onHeadline={(head) => heads.push(head)} />)
+  const view = render(<ClaimScreen channel={channel} call={link.call as never} stream={link.stream as never} morning={morning} reconnect={reconnect} onHeadline={(head) => heads.push(head)} />)
   return { worker, link, channel, head: () => heads[heads.length - 1], ...view }
 }
 const doneTable = () => screen.findByRole('table', { name: '고칠 환자' })
@@ -150,7 +155,7 @@ const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-25T08:41:00+09:00') })
   localStorage.clear()
-  Object.assign(server, { on: true, saves: [], saveFail: false, hidden: [], gate: null, counts: [DONE_23] })
+  Object.assign(server, { on: true, saves: [], saveFail: false, hidden: [], gate: null, counts: [DONE_23], institution: '12345678' })
   server.autoState.mockReset().mockRejectedValue(new Error('E-MEMO-AUTO-FAILED'))
 })
 afterEach(() => {
@@ -282,6 +287,17 @@ describe('하는 중 · 멈추기', () => {
     expect(readMemo('user-1').off).toBe(true)
   })
 
+  it('AC-20701.7: 설정을 읽기 전에 사람이 [자료 불러오기]를 눌러도 그날은 저절로 하지 않는다', async () => {
+    let open = () => {}
+    server.gate = new Promise((done) => (open = done))
+    show()
+    await screen.findByRole('table', { name: '진료한 날짜' })
+    fireEvent.click(screen.getByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('table', { name: '환자' })
+    open()
+    await waitFor(() => expect(readMemo('user-1').off).toBe(true))
+  })
+
   it('AC-20701.4: 점검하다 화면을 떠나면 한 번 비킨 것으로 적고 그날 기록은 끝남이 아니다', async () => {
     const link = helper()
     link.state.month = () => new Promise(() => {})
@@ -374,6 +390,39 @@ describe('못 했을 때', () => {
     expect(readMemo('user-1')).toMatchObject({ tries: 1, done: true })
   })
 
+  it('AC-20704.2: 도우미가 꺼졌다 켜지면 다시 붙어 저절로 다시 한다', async () => {
+    const link = helper()
+    link.state.month = () => {
+      link.state.linked = false
+      return Promise.reject(new BridgeError('E-HELPER-MISSING'))
+    }
+    let up = false
+    const reconnect = vi.fn(async () => (link.state.linked ||= up))
+    show({ link, reconnect })
+    await screen.findByText('연결되면 저절로 다시 점검해요 · 08:41에 해 봤어요')
+    await tick(60_000)
+    expect(reconnect).toHaveBeenCalled()
+    expect(link.state.sent.filter((cmd) => cmd === 'claim.month')).toHaveLength(1)
+    up = true
+    link.state.month = null
+    await tick(60_000)
+    await doneTable()
+  })
+
+  it('AC-20704.2 · AC-20706.3: 다시 할 때 입력 건수를 못 읽었거나 다른 컴퓨터에서 껐으면 불러오지 않는다', async () => {
+    const link = helper()
+    link.state.month = () => Promise.reject(new BridgeError('E-BIT-DB-FAILED'))
+    show({ link })
+    await screen.findByText('연결되면 저절로 다시 점검해요 · 08:41에 해 봤어요')
+    server.counts = null
+    await tick(60_000)
+    expect(link.state.sent.filter((cmd) => cmd === 'claim.month')).toHaveLength(1)
+    server.counts = [DONE_23]
+    server.on = false
+    await tick(60_000)
+    expect(link.state.sent.filter((cmd) => cmd === 'claim.month')).toHaveLength(1)
+  })
+
   it('AC-20704.2: 다섯 번 못 하면 더 하지 않고 그 글도 없다', async () => {
     writeDay('user-1', today, { tries: 4 })
     const link = helper()
@@ -418,6 +467,30 @@ describe('켜 둔 채 날이 바뀜', () => {
     await waitFor(() => expect(link.stream).toHaveBeenLastCalledWith('store.load', expect.anything()))
     expect(link.stream).toHaveBeenCalledWith('claim.month', expect.objectContaining({ to: '2026-12-25' }))
     await waitFor(() => expect(readMemo('user-1')).toMatchObject({ day: '2026-12-26', done: true, from: '2026-12-25', to: '2026-12-25' }))
+  })
+
+  it('AC-20702.4: 새 날의 점검은 앞 기간의 입력 결과를 남기지 않는다(메모 확인이 어제 결과로 열리지 않게)', async () => {
+    const { worker, channel, link } = show()
+    await doneTable()
+    channel.keepMemo({ result: { entered: 1 } as never, bit: null })
+    vi.setSystemTime(new Date('2026-12-26T08:30:00+09:00'))
+    server.counts = [DONE_23, { ...DONE_23, visit_date: '2026-12-24', visits: 4 }]
+    await tick(5 * 60_000)
+    await waitFor(() => expect(link.state.sent.filter((cmd) => cmd === 'claim.month')).toHaveLength(2))
+    expect(worker.of('loadStart').at(-1)).toMatchObject({ keepEdits: true })
+    expect(worker.of('loadStart').at(-1)).not.toHaveProperty('keepChoices')
+    expect(channel.keptMemo()?.result ?? null).toBeNull()
+  })
+
+  it('AC-20706.2: 다른 컴퓨터에서 껐으면 새 날에도 하지 않고 스위치도 꺼진다', async () => {
+    const { link } = show()
+    await doneTable()
+    vi.setSystemTime(new Date('2026-12-26T08:30:00+09:00'))
+    server.counts = [DONE_23, { ...DONE_23, visit_date: '2026-12-24', visits: 4 }]
+    server.on = false
+    await tick(15 * 60_000)
+    expect(link.state.sent.filter((cmd) => cmd === 'claim.month')).toHaveLength(1)
+    expect(screen.getByRole('switch', { name: '저절로 점검' }).getAttribute('aria-checked')).toBe('false')
   })
 
   it('AC-20701.8: 새 날에 할 것이 없으면 보던 화면 그대로 둔다', async () => {
@@ -466,5 +539,59 @@ describe('보이지 않게(quiet)', () => {
     show({ link, morning: failed.morning })
     await waitFor(() => expect(failed.onEnd.mock.calls).toEqual([['failed']]))
     expect(readMemo('user-1').tries).toBeUndefined()
+  })
+})
+
+describe('숨은 점검이 비키거나 못 했을 때 사람이 고친 것', () => {
+  const next = { morning: { mode: 'quiet' as const, onEnd: () => {} } }
+  /** 첫날 점검을 본 뒤, 다음 날 숨은 점검이 자료를 받다가 비킨다 */
+  async function interrupted() {
+    const one = show()
+    await doneTable()
+    one.unmount()
+    vi.setSystemTime(new Date('2026-12-26T08:30:00+09:00'))
+    server.counts = [DONE_23, { ...DONE_23, visit_date: '2026-12-24', visits: 4 }]
+    const link = helper()
+    link.state.month = () => new Promise(() => {})
+    const two = show({ worker: one.worker, channel: one.channel, link, ...next })
+    await waitFor(() => expect(link.state.sent).toContain('claim.month'))
+    two.unmount()
+    return one
+  }
+
+  it('AC-20701.4: 저장하지 못한 고친 메모를 남기고, 같은 사람 · 같은 의원이면 다음 점검이 이어받는다', async () => {
+    const { worker, channel } = await interrupted()
+    expect(worker.of('loadStart').at(-1)).toMatchObject({ keepEdits: true })
+    expect(channel.left()).toMatchObject({ owner: { user: 'user-1', institution: '12345678' } })
+    const starts = worker.of('loadStart').length
+    show({ worker, channel })
+    await doneTable()
+    expect(worker.of('loadStart').slice(starts)).toEqual([expect.objectContaining({ keepEdits: true })])
+    expect(channel.left()).toBeNull()
+  })
+
+  it('AC-20701.4: 그 사이 의원이 바뀌었으면 버린 뒤에 점검한다. 맡긴 결과가 남아 있어도 같다', async () => {
+    for (const cut of [true, false]) {
+      server.institution = '12345678'
+      vi.setSystemTime(new Date('2026-12-25T08:41:00+09:00'))
+      localStorage.clear()
+      server.counts = [DONE_23]
+      let one
+      if (cut) one = await interrupted()
+      else {
+        one = show()
+        await doneTable()
+        one.unmount()
+        vi.setSystemTime(new Date('2026-12-26T08:30:00+09:00'))
+      }
+      const { worker, channel } = one
+      const starts = worker.of('loadStart').length
+      server.institution = '87654321'
+      show({ worker, channel, ...next })
+      await waitFor(() => expect(channel.kept()).not.toBeNull())
+      await waitFor(() => expect(worker.of('loadStart').length).toBe(starts + 2))
+      expect(worker.of('loadStart')[starts]).not.toHaveProperty('keepEdits')
+      cleanup()
+    }
   })
 })

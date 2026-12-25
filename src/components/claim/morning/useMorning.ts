@@ -8,7 +8,6 @@ import type { DateRange } from '@/types/dates'
 import type { CheckedClaim } from '../claimLoad'
 import type { DateRow } from '../dateList'
 import type { DatesState } from '../DateStep'
-import type { UseBridge } from '../useBridge'
 import type { RuleHide } from '../useRuleHide'
 import { dayOf, mayStart, readMemo, writeDay, writeUsed } from './memo'
 import { fixVisits, morningPeriod } from './plan'
@@ -57,7 +56,6 @@ export type Morning = {
 
 export function useMorning(deps: {
   mode: MorningMode | undefined
-  call: UseBridge['call']
   dates: DatesState
   /** 하는 불러오기가 없다 */
   resting: boolean
@@ -70,6 +68,8 @@ export function useMorning(deps: {
   hide: RuleHide
   /** 불러오는 중 · 비트에 넣는 중 */
   busy(): boolean
+  /** 비트에 정상으로 붙어 있나. 도우미가 꺼졌다 켜졌으면 다시 붙어 본다(던질 수 있다) */
+  linked(): Promise<boolean>
   /** 날짜 목록을 처음부터 읽는다(못 읽으면 null) */
   loadDates(): Promise<DateRow[] | null>
   /** 보던 목록을 둔 채 다시 읽는다(못 읽거나 바쁘면 null) */
@@ -99,6 +99,8 @@ export function useMorning(deps: {
   const periodTouched = useRef(false)
   const touchedAt = useRef(Date.now())
   const ended = useRef(false)
+  /** 로그인을 읽기 전에 사람이 멈췄거나 불러왔다: 알게 되면 적는다(AC-20701.7) */
+  const offLate = useRef(false)
 
   const write = (patch: Parameters<typeof writeDay>[2]) => {
     if (seen.current.user !== null) writeDay(seen.current.user, todayInKorea(), patch)
@@ -123,6 +125,14 @@ export function useMorning(deps: {
     countTry()
     setFailedAt(new Date())
     end('failed')
+  }
+  /** 켜 둔 사이 다른 컴퓨터에서 껐을 수 있다: 저절로 하기 앞에 다시 본다(AC-20706.2). 못 읽으면 이번에는 하지 않는다 */
+  const stillOn = async () => {
+    const setting = await Promise.resolve()
+      .then(() => readMorningOn(supabaseBrowser()))
+      .catch(() => null)
+    if (setting === false) setOn(false)
+    return setting === true
   }
   const loadPeriod = async (period: DateRange, mine: number) => {
     running.current = true
@@ -149,6 +159,7 @@ export function useMorning(deps: {
     void Promise.allSettled([Promise.resolve().then(() => supabaseBrowser().auth.getSession()), Promise.resolve().then(() => readMorningOn(supabaseBrowser()))]).then(([session, setting]) => {
       if (!alive) return
       const id = session.status === 'fulfilled' ? (session.value.data.session?.user.id ?? null) : null
+      if (id !== null && offLate.current) writeDay(id, todayInKorea(), { off: true })
       setUser(id)
       setOn(setting.status === 'fulfilled' && id !== null ? setting.value : null)
       setKnown(true)
@@ -200,12 +211,8 @@ export function useMorning(deps: {
     const timer = window.setInterval(() => {
       if (asking) return
       asking = true
-      void now.current
-        .call('bit.check', {})
-        .then(
-          (check) => check.registered && check.steps.every((step) => step.ok),
-          () => false,
-        )
+      void (async () => (await now.current.linked()) && alive && (await stillOn()))()
+        .catch(() => false)
         .then((ok) => {
           asking = false
           if (alive && ok && !running.current) again()
@@ -231,7 +238,7 @@ export function useMorning(deps: {
       const memo = readMemo(user)
       if (dayOf(memo, today).done || !mayStart(memo, today)) return
       const { result, dates, refreshDates, loadDates } = now.current
-      if (result && todayInKorea(result.at) === today) return
+      if ((result && todayInKorea(result.at) === today) || !(await stillOn()) || !idle()) return
       const rows = await (dates.kind === 'ready' ? refreshDates() : loadDates())
       if (rows !== null && idle()) void check(rows, ++turn.current)
     }
@@ -248,7 +255,7 @@ export function useMorning(deps: {
       window.removeEventListener('focus', run)
       document.removeEventListener('visibilitychange', run)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- check는 ref만 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stillOn · check는 ref와 set만 본다
   }, [active, quiet])
 
   // 끝남과 고칠 환자 수를 적는다(AC-20705.2): 저절로 한 점검이거나, 오늘 센 기간을 모두 담은 점검이면. 안 볼 규칙을 다 읽은 뒤에만 센다
@@ -285,7 +292,9 @@ export function useMorning(deps: {
     turn.current += 1
     running.current = false
     setAuto(null)
-    if (by === 'hand' && now.current.mode) write({ off: true })
+    if (by !== 'hand' || !now.current.mode) return
+    if (seen.current.user === null) offLate.current = true
+    else write({ off: true })
   }
   return {
     on,

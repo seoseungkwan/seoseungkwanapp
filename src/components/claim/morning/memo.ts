@@ -1,4 +1,4 @@
-import { diffDays, isYmd } from '@/lib/analytics/dates'
+import { diffDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 
 // 저절로 점검의 이 브라우저 기록(specs/claim-morning design.md 3절, AC-20707.1): 로그인한 사람마다 한 칸. 날짜 · 수 · 표시뿐이고
 // 환자 글자(이름 · 차트번호 · 내원번호 · 메모)는 두지 않는다. 저장소가 막힌 브라우저에서는 조용히 아무것도 기억하지 않는다
@@ -65,10 +65,12 @@ export function writeDay(userId: string, today: string, patch: Omit<MorningMemo,
 /** 그날의 기록만(다른 날 것이면 빈 것) */
 export const dayOf = (memo: MorningMemo, today: string): MorningMemo => (memo.day === today ? memo : {})
 export const usedLately = (memo: MorningMemo, today: string) => memo.used !== undefined && diffDays(memo.used, today) <= USED_DAYS
-/** 오늘 저절로 해도 되나: 멈추지 않았고 다섯 번을 다 쓰지 않았다 */
-export const mayStart = (memo: MorningMemo, today: string) => {
+/** 자정 앞 이만큼은 시작하지 않는다: 점검하다 날이 바뀌면 새 날을 안 한 채 끝난 것이 된다(AC-20701.8) */
+const LATE_MS = 15 * 60_000
+/** 오늘 저절로 해도 되나: 자정 바로 앞이 아니고, 멈추지 않았고, 다섯 번을 다 쓰지 않았다 */
+export const mayStart = (memo: MorningMemo, today: string, now: Date = new Date()) => {
   const day = dayOf(memo, today)
-  return !day.off && (day.tries ?? 0) < MAX_TRIES
+  return todayInKorea(new Date(now.getTime() + LATE_MS)) === todayInKorea(now) && !day.off && (day.tries ?? 0) < MAX_TRIES
 }
 /** 탭에 보일 고칠 환자 수(AC-20705.1) */
 export const fixCount = (memo: MorningMemo, today: string) => {

@@ -139,6 +139,8 @@ async function readOwner(call: UseBridge['call']): Promise<ClaimOwner | null> {
   }
 }
 
+const sameOwner = (a: ClaimOwner | null | undefined, b: ClaimOwner | null | undefined) => a != null && b != null && a.user === b.user && a.institution === b.institution
+
 const codeOf = (error: unknown) => (error instanceof BridgeError ? error.code : 'E-BRIDGE-REJECTED')
 
 /** Worker가 만든 엑셀 바이트를 그 PC에 파일로 내려받는다(AC-013.4). 서버로 가지 않는다 */
@@ -306,6 +308,9 @@ export function ClaimScreen({
   const [page, setPage] = useState<ClaimPage>('dates')
   /** 지금 불러오기를 저절로 점검이 시켰다 */
   const autoLoad = useRef(false)
+  /** Worker가 쥔 자료 · 고친 메모의 주인(모르면 null)과 마지막으로 읽은 기간. 저절로 하던 점검이 비킬 때 남기고, 같은 기간을 다시 읽는지 본다(specs/claim-morning) */
+  const ownerNow = useRef<ClaimOwner | null>(null)
+  const lastRead = useRef<DateRange | null>(channel.kept()?.result.visible ?? channel.left()?.visible ?? null)
   const [memoStage, setMemoStage] = useState<InputStage>('pick')
   const [memoTitle, setMemoTitle] = useState<MemoHeadline>({ kind: 'plain' })
   /** 달 칸 저장이 막혔다(AC-018.17). 달 칸 store.load가 다음에 성공할 때까지 남는다 */
@@ -322,6 +327,8 @@ export function ClaimScreen({
   const afterLoad = useRef<ClaimPage>('result')
   const [run, setRun] = useState<Run>({ kind: 'idle' })
   const [result, setResult] = useState<CheckedClaim | null>(null)
+  const resultNow = useRef(result)
+  resultNow.current = result
   const quiet = morningMode?.mode === 'quiet'
   /** 저절로 한 점검의 결과를 보는 모양. 사람이 불러온 결과면 null */
   const [look, setLook] = useState<Look | null>(null)
@@ -331,8 +338,8 @@ export function ClaimScreen({
   const [rechecking, setRechecking] = useState(false)
   const [excelBusy, setExcelBusy] = useState(false)
   const [excelError, setExcelError] = useState<string | null>(null)
-  /** 맡긴 결과가 있어 누구 것인지 보는 중. 그동안 환자 글자를 그리지 않는다 */
-  const [verifying, setVerifying] = useState(() => !quiet && channel.kept() !== null)
+  /** 맡긴 결과나 비킨 점검이 남긴 것이 있어 누구 것인지 보는 중. 그동안 환자 글자를 그리지도, 저절로 불러오지도 않는다 */
+  const [verifying, setVerifying] = useState(() => channel.kept() !== null || channel.left() !== null)
   const onScreen = useRef(true)
   /** 돌아와서 되살린 결과에 쓴 설정. 앱 안에서 돌아오면 창 초점 사건이 없어 그때 한 번 읽어 견준다 */
   const restoredUsed = useRef<CheckSettings | null>(null)
@@ -533,7 +540,7 @@ export function ClaimScreen({
     if (phoneRelay) onPhone?.({ relay: phoneRelay, view: phoneView, working, loaded })
   }, [onPhone, phoneRelay, phoneView, working, loaded])
 
-  /** 읽은 목록. 못 읽었거나 그새 다시 물었으면 null */
+  /** 읽은 목록. 못 읽었거나(입력 건수 · 완료 표시만 못 읽은 것도) 그새 다시 물었으면 null */
   const loadDates = useCallback(async (): Promise<DateRow[] | null> => {
     const ask = ++datesAsk.current
     const today = todayInKorea()
@@ -555,7 +562,7 @@ export function ClaimScreen({
       const rows = buildDateList(days, counts, closed)
       setDates({ kind: 'ready', rows, countsFailed: readFailed })
       setPeriod((now) => (now.from || now.to ? now : defaultPeriod(rows, today)))
-      return rows
+      return readFailed ? null : rows
     } catch (error) {
       if (ask === datesAsk.current) setDates({ kind: 'failed', code: codeOf(error) })
       return null
@@ -668,7 +675,12 @@ export function ClaimScreen({
       channel.cancelPress() // claim.dates 답을 기다리는 불러오기는 시작하지 않는다(AC-013.2): 맡긴 결과가 남는다
       // 입력하는 동안 떠나면 끝 답이 이 화면에 오지 않는다(통로를 닫는다). 도우미는 끝까지 하고 작업 저장에 남기므로 맡긴 결과를 버리고 다시 읽게 한다(AC-018.5)
       if (channel.inputBusy()) channel.keep(null)
-      if (!channel.kept()) channel.drop()
+      if (channel.kept() || channel.left()) return // 비킨 점검이 남긴 것을 아직 쓰지 않았다: 다음 화면이 주인을 보고 쓴다
+      // 저절로 하던 점검은 사람이 멈춘 것이 아니다: 저장하지 못한 고친 메모를 주인과 함께 남긴다(specs/claim-morning AC-20701.4)
+      const owner = autoLoad.current && resultNow.current === null ? ownerNow.current : null
+      if (owner === null || lastRead.current === null) return channel.drop()
+      channel.drop({ keepEdits: true, keepChoices: true })
+      channel.keepLeft({ owner, visible: lastRead.current })
     }
   }, [channel])
 
@@ -735,7 +747,14 @@ export function ClaimScreen({
     setPage(auto ? 'result' : 'dates')
     if (auto) setPeriod(visible)
     setRun({ kind: 'loading', step: 'month' })
-    const loaded = await pressClaimLoad(channel, stream, call, visible, (step) => setRun({ kind: 'loading', step }), { keepEdits: true, keepChoices, hold })
+    const loaded = await pressClaimLoad(channel, stream, call, visible, (step) => setRun({ kind: 'loading', step }), {
+      keepEdits: true,
+      keepChoices,
+      hold: (load, visits) => {
+        lastRead.current = visible // 여기서 Worker가 새로 시작했다
+        hold(load, visits)
+      },
+    })
     if (loaded.status === 'replaced') return 'gone'
     if (loaded.status === 'failed') {
       // 불러오는 중에 도우미가 사라지면 그 자리 멈춤 안내다(AC-9315.1)
@@ -750,13 +769,13 @@ export function ClaimScreen({
       if (channel.lastPress() !== press) return 'gone' // 그새 [멈추기] · 다시 불러오기를 눌렀다
     }
     setRun({ kind: 'loading', step: 'check' })
-    return runCheck(loaded.load, visible, await readOwner(call), true)
+    ownerNow.current = await readOwner(call)
+    return runCheck(loaded.load, visible, ownerNow.current, true)
   }
 
   const showAuto = !quiet && page === 'result' && result === null
   const morning = useMorning({
     mode: morningMode,
-    call,
     dates,
     resting: run.kind === 'idle',
     result,
@@ -773,7 +792,13 @@ export function ClaimScreen({
       return loadDates()
     },
     refreshDates,
-    load: (visible) => load(visible, 'result', true, 'morning'),
+    linked: async () => {
+      if (reconnect && !(await reconnect())) return false
+      const check = await call('bit.check', {})
+      return check.registered && check.steps.every((step) => step.ok)
+    },
+    // 고른 것과 앞 입력 결과는 같은 기간을 다시 읽을 때만 남긴다: 새 기간의 메모 확인이 앞 결과로 열리지 않게
+    load: (visible) => load(visible, 'result', lastRead.current?.from === visible.from && lastRead.current.to === visible.to, 'morning'),
     toResult: () => setPage('result'),
   })
 
@@ -799,8 +824,6 @@ export function ClaimScreen({
     },
     [runCheck],
   )
-  const resultNow = useRef(result)
-  resultNow.current = result
   recheckNow.current = () => {
     if (resultNow.current) void recheck(resultNow.current)
   }
@@ -822,8 +845,7 @@ export function ClaimScreen({
 
   // 돌아왔을 때: 같은 사람·같은 의원이 아니면(모를 때도) 맡긴 결과를 보이지 않고 Worker의 달도 버린다. 달은 다시 읽지 않는다
   useEffect(() => {
-    if (quiet) return // 숨은 화면은 맡긴 결과를 건드리지 않는다(할 날이 없으면 그대로 남는다)
-    if (!channel.kept()) {
+    if (!channel.kept() && !channel.left()) {
       setVerifying(false)
       return
     }
@@ -832,11 +854,14 @@ export function ClaimScreen({
       if (!alive) return
       const kept = channel.kept() // 확인하는 사이 떠나기 전의 [다시 점검] 답이 왔을 수 있다
       setVerifying(false)
-      if (!kept) return
-      if (!now || now.user !== kept.result.owner?.user || now.institution !== kept.result.owner.institution) {
+      const owner = kept ? kept.result.owner : channel.left()?.owner
+      if (!kept && !owner) return
+      if (!sameOwner(now, owner)) {
         channel.drop()
         return
       }
+      ownerNow.current = now
+      if (!kept || quiet) return // 숨은 화면은 주인만 본다. 맡긴 결과는 그대로 둔다(할 날이 없으면 남는다)
       restoredUsed.current = kept.result.used
       setResult(kept.result)
       setPeriod(kept.period)
@@ -1087,10 +1112,10 @@ export function ClaimScreen({
           <RunCard period={morning.auto?.period ?? null} step={run.kind === 'loading' ? run.step : 'month'} onStop={stopLoad} foot={autoSwitch} />
         ) : (
           <OffView
-            code={run.kind === 'failed' ? run.code : dates.kind === 'failed' ? dates.code : HELPER_STOPPED}
+            code={run.kind === 'failed' ? run.code : dates.kind === 'failed' ? dates.code : dates.kind === 'ready' && dates.countsFailed ? 'E-COUNTS-FAILED' : HELPER_STOPPED}
             triedAt={checkedAtText(morning.failedAt ?? new Date()).slice(-5)}
             retries={morning.retries}
-            days={dates.kind === 'ready' ? leftDays(dates.rows, today) : null}
+            days={dates.kind === 'ready' && !dates.countsFailed ? leftDays(dates.rows, today) : null}
             onAgain={morning.again}
             onDates={() => setPage('dates')}
             foot={autoSwitch}

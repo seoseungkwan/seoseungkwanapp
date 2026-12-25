@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useDemo } from '@/components/demo/useDemo'
+import { onLaneAsked } from '@/components/shell/openTabs'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { canReachHelper, openHelper, type HelperLane } from '@/lib/helperLink/connect'
 import { readMorningOn } from '@/lib/storage/claimMorning'
@@ -67,9 +68,9 @@ export function ClaimMorning() {
       window.clearTimeout(timer)
       timer = window.setTimeout(look, Math.max(SETTLE_MS, openedAt + START_MS - Date.now()))
     }
-    /** 쉬는 화면이 비켜 주기를 바라고, 통로가 풀리면 다시 본다 */
+    /** 쉬는 화면이 비켜 주기를 바라고, 통로가 풀리면 다시 본다. 청구 탭으로 갔으면 그 화면이 스스로 한다 */
     const queueUp = () => {
-      if (!alive) return
+      if (!alive || atClaim(place.current)) return giveUp()
       dropWant ??= wantBackground()
       cancelWait ??= waitBackground(() => {
         cancelWait = null
@@ -84,7 +85,7 @@ export function ClaimMorning() {
     }
 
     /** 통로를 잡아 한 번 점검한다 */
-    const run = async (channel: ClaimChannel, Screen: typeof ClaimScreen, user: string) => {
+    const run = async (channel: ClaimChannel, Screen: typeof ClaimScreen, user: string): Promise<End> => {
       let finish: (how: End) => void = () => {}
       const ended = new Promise<End>((resolve) => {
         finish = resolve
@@ -95,8 +96,12 @@ export function ClaimMorning() {
         finish(how)
       }
       const release = enterBackground(() => quit('yield'))
-      if (release === null) return queueUp()
-      giveUp()
+      if (release === null) return 'yield'
+      // 하는 동안에도 바람은 쥔다: 놓으면 쉬던 화면이 스스로 깨어나 점검을 끊는다
+      cancelWait?.()
+      cancelWait = null
+      dropWant ??= wantBackground()
+      const deaf = onLaneAsked(() => quit('yield')) // 같은 브라우저의 다른 창이 비트에 붙으려 한다
       leave = () => quit('left')
       let limit = window.setTimeout(() => quit('away'), JOIN_MS)
       let shown = false
@@ -125,31 +130,36 @@ export function ClaimMorning() {
         return how
       } finally {
         window.clearTimeout(limit)
+        deaf()
         lane.now?.close()
         leave = () => {}
         release()
       }
     }
 
+    /** 자리와 이 브라우저의 기록으로 보아 지금 해도 되나 */
+    const mayGo = (user: string) => {
+      const today = todayInKorea()
+      const memo = readMemo(user)
+      return alive && !atClaim(place.current) && !document.hidden && usedLately(memo, today) && !dayOf(memo, today).done && mayStart(memo, today)
+    }
+
     const turn = async () => {
       if (atClaim(place.current) || document.hidden) return giveUp()
       const supabase = supabaseBrowser()
       const user = (await supabase.auth.getSession()).data.session?.user.id
-      if (!user) return giveUp()
-      const today = todayInKorea()
-      const memo = readMemo(user)
-      if (!usedLately(memo, today) || dayOf(memo, today).done || !mayStart(memo, today)) return giveUp()
+      if (!user || !mayGo(user)) return giveUp()
       if (!(await canReachHelper()) || !(await readMorningOn(supabase))) return giveUp()
       const [{ openClaimChannel }, { ClaimScreen: Screen }] = await Promise.all([import('../claimLoad'), import('../ClaimScreen')])
       const channel = openClaimChannel({ reachable: true })
       const kept = channel?.kept()
-      if (!channel || channel.inputBusy() || (kept && todayInKorea(kept.result.at) === today)) return giveUp()
-      // 읽는 사이 청구 탭으로 갔거나 앱 틀이 사라졌으면 그 화면의 차례다
-      if (!alive || atClaim(place.current)) return giveUp()
+      if (!channel || channel.inputBusy() || (kept && todayInKorea(kept.result.at) === todayInKorea())) return giveUp()
       const work = async () => {
-        if ((await run(channel, Screen, user)) === 'yield') queueUp()
+        // 읽고 차례를 기다리는 사이 청구 탭으로 갔거나, 다른 창이 끝냈거나, 사람이 멈췄을 수 있다
+        if (mayGo(user) && (await run(channel, Screen, user)) === 'yield') queueUp()
+        else giveUp()
       }
-      if (navigator.locks) await navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => (lock ? work() : undefined))
+      if (navigator.locks) await navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => (lock ? work() : giveUp()))
       else await work()
     }
     function look() {

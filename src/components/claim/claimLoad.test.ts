@@ -93,6 +93,16 @@ describe('AC-013.12 번호는 Worker 하나에 하나', () => {
     ])
   })
 
+  it('AC-20701.4: 저절로 하던 점검이 비키며 남긴 것의 주인은 새 불러오기를 시작하면 지워진다', () => {
+    const channel = claimChannel(fakeWorker())
+    const left = { owner: { user: 'u', institution: 'i' }, visible: { from: '2026-12-24', to: '2026-12-24' } }
+    channel.drop({ keepEdits: true })
+    channel.keepLeft(left)
+    expect(channel.left()).toEqual(left)
+    channel.startLoad({ keepEdits: true })
+    expect(channel.left()).toBeNull()
+  })
+
   it('AC-19107.1: 폰이 부른 다시 읽기(keepChoices)와 그 멈추기는 맡긴 입력 결과를 남긴다. PC 불러오기는 지금처럼 지운다', () => {
     const worker = fakeWorker()
     const channel = claimChannel(worker)
