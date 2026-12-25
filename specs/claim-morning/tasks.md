@@ -48,6 +48,6 @@
 - Step: Phase 3
 - REQ: REQ-20701
 - AC: AC-20701.6
-- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
+- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
 - Tests: 문서
 - TDD: exempt
