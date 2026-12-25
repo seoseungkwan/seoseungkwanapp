@@ -13,12 +13,15 @@ const LABELS: ReadonlySet<string> = new Set([...MENU, LOCATION_TAB, CONSULTING_T
 /** 이 창이 물은 번호. BroadcastChannel은 같은 창의 다른 채널에도 가므로, 같은 창의 답하는 쪽은 이 번호에 답하지 않는다 */
 const mine = new Set<string>()
 
+/** 비트 통로를 쓰려는 화면이 다른 창에 하는 말(specs/claim-morning AC-20701.4). 답은 없다 */
+type Lane = { type: 'lane' }
 type Who = { type: 'who'; id: string }
 type Here = { type: 'here'; id: string; label: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const isWho = (value: unknown): value is Who => isRecord(value) && value.type === 'who' && typeof value.id === 'string' && value.id !== ''
 const isHere = (value: unknown): value is Here => isRecord(value) && value.type === 'here' && typeof value.id === 'string' && typeof value.label === 'string'
+const isLane = (value: unknown): value is Lane => isRecord(value) && value.type === 'lane'
 const isMenuLabel = (label: string | null): label is string => label !== null && LABELS.has(label)
 
 /** 창 사이 채널. BroadcastChannel이 없는 곳(옛 브라우저·서버)에서는 null이다 */
@@ -74,4 +77,22 @@ export function askOpenTabs(done: (labels: string[]) => void, ms: number = ANSWE
   }, ms)
   channel.postMessage({ type: 'who', id } satisfies Who)
   return stop
+}
+
+/** 비트에 붙으려는 화면이 붙기 앞에 부른다: 다른 창에서 뒤로 하던 저절로 점검이 듣고 통로를 비운다(붙는 쪽은 바쁘면 스스로 다시 붙어 본다) */
+export function askLane(): void {
+  const channel = openChannel()
+  if (!channel) return
+  channel.postMessage({ type: 'lane' } satisfies Lane)
+  channel.close()
+}
+
+/** 뒤에서 비트를 쓰는 쪽이 쓰는 동안만 듣는다. 돌려받은 함수는 그만 듣는다 */
+export function onLaneAsked(asked: () => void): () => void {
+  const channel = openChannel()
+  if (!channel) return () => {}
+  channel.onmessage = (event: MessageEvent) => {
+    if (isLane(event.data)) asked()
+  }
+  return () => channel.close()
 }

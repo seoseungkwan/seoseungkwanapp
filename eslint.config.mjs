@@ -175,12 +175,14 @@ const claimStorageGlobals = (message) => STORAGE.map((name) => ({ name, message 
 const claimStorageProperties = (message) => STORAGE.map((property) => ({ property, message }))
 
 // 청구 화면 폴더 전체. 같은 규칙 이름은 뒤 설정이 덮으므로 아래 줄 화면 설정에도 같은 것을 넣었다
-function claimScreenRules() {
+// memo = 저절로 점검의 기록 파일 하나(specs/claim-morning AC-20707.1): 날짜 · 수 · 표시만 적는 localStorage 한 칸을 연다
+function claimScreenRules({ memo = false } = {}) {
+  const shut = (rules) => rules.filter(({ name, property }) => !memo || (name ?? property) !== 'localStorage')
   return {
     'no-restricted-imports': ['error', { patterns: [CLIENT_IMPORT, REPORTER_IMPORT] }],
     'no-restricted-syntax': ['error', CLIENT_IMPORT_SYNTAX, REPORTER_SYNTAX],
-    'no-restricted-globals': ['error', ...claimStorageGlobals(CLAIM_STORAGE_MESSAGE)],
-    'no-restricted-properties': ['error', ...claimStorageProperties(CLAIM_STORAGE_MESSAGE)],
+    'no-restricted-globals': ['error', ...shut(claimStorageGlobals(CLAIM_STORAGE_MESSAGE))],
+    'no-restricted-properties': ['error', ...shut(claimStorageProperties(CLAIM_STORAGE_MESSAGE))],
   }
 }
 
@@ -527,6 +529,11 @@ const eslintConfig = [
     // 청구 화면 폴더(AC-013.7): 오류 보고 패키지·브라우저 저장소 금지
     files: ['src/components/claim/**', 'src/app/\\(app\\)/claim/**'],
     rules: claimScreenRules(),
+  },
+  {
+    // 저절로 점검의 기록(날짜 · 수 · 표시뿐, specs/claim-morning AC-20707.1)과 그것을 확인하는 시험만
+    files: ['src/components/claim/morning/memo.ts', 'src/components/claim/morning/*.test.{ts,tsx}'],
+    rules: claimScreenRules({ memo: true }),
   },
   {
     // 환자 줄 화면(AC-013.7): 위 설정 + 네트워크·console·supabase·storage·auth 금지. JSX는 된다

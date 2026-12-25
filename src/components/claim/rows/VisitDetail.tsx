@@ -183,9 +183,10 @@ function dxPicks(now: readonly DxLine[]): DxPick[] {
   return [...picks.values()]
 }
 
-export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo, onHide, own }: { visit: ClaimVisitView; hiddenCount?: number; titles: ReadonlyMap<string, string>; hasDx: boolean; onOpenMemo?: (visitKey: string) => void; /** 이 규칙 안 보기 */ onHide?: (ruleId: string) => void; own?: VisitOwnDx }) {
+/** 이름 · 차트번호 · 진료일과 그날 처방 · 상병. 고칠 환자(rows/FixDetail)도 같이 쓴다 */
+export function VisitHead({ visit }: { visit: ClaimVisitView }) {
   return (
-    <div className="flex flex-col gap-3">
+    <>
       <h2 className="text-heading-m font-semibold text-ink">
         {visit.name}{' '}
         <span className="text-small font-normal text-muted">
@@ -196,6 +197,22 @@ export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo,
         <Fact name="처방">{visit.rx.length ? visit.rx.join(' · ') : '없음'}</Fact>
         <Fact name="상병">{dxNowText(visit.dxNow)}</Fact>
       </dl>
+    </>
+  )
+}
+
+export const MemoFixButton = ({ onOpen }: { onOpen(): void }) => (
+  <div>
+    <button type="button" className={ds.button.secondarySmall} onClick={onOpen}>
+      메모 확인에서 고치기
+    </button>
+  </div>
+)
+
+export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo, onHide, own }: { visit: ClaimVisitView; hiddenCount?: number; titles: ReadonlyMap<string, string>; hasDx: boolean; onOpenMemo?: (visitKey: string) => void; /** 이 규칙 안 보기 */ onHide?: (ruleId: string) => void; own?: VisitOwnDx }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <VisitHead visit={visit} />
       <h3 className="mt-1 text-body font-semibold text-ink">추천 상병 · 상병 확인</h3>
       <DxSection visit={visit} hasDx={hasDx} />
       <h3 className="mt-1 text-body font-semibold text-ink">
@@ -210,13 +227,7 @@ export function VisitDetail({ visit, hiddenCount = 0, titles, hasDx, onOpenMemo,
         <>
           <h3 className="mt-1 text-body font-semibold text-ink">메모 초안</h3>
           <p className="whitespace-pre-wrap break-words text-small text-ink-2">{visit.memo.text || '메모가 없어요.'}</p>
-          {onOpenMemo && (
-            <div>
-              <button type="button" className={ds.button.secondarySmall} onClick={() => onOpenMemo(visit.key)}>
-                메모 확인에서 고치기
-              </button>
-            </div>
-          )}
+          {onOpenMemo && <MemoFixButton onOpen={() => onOpenMemo(visit.key)} />}
         </>
       )}
     </div>

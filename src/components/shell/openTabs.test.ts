@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ANSWER_MS, answerOpenTabs, askOpenTabs, OPEN_TABS_CHANNEL } from './openTabs'
+import { ANSWER_MS, answerOpenTabs, askLane, askOpenTabs, onLaneAsked, OPEN_TABS_CHANNEL } from './openTabs'
 
 // 열린 창 이름 묻기(claim-learn AC-9313.5, design.md 11절). 같은 브라우저의 다른 탭은 같은 이름의 가짜 BroadcastChannel로 흉내 낸다.
 // 진짜 BroadcastChannel처럼 보낸 채널 자신에게는 가지 않고, 같은 창(탭)의 다른 채널에는 간다
@@ -154,5 +154,29 @@ describe('AC-9313.5 answerOpenTabs', () => {
     expect(channels[0].closed).toBe(true)
     vi.stubGlobal('BroadcastChannel', undefined)
     expect(() => answerOpenTabs(() => '청구')()).not.toThrow()
+  })
+})
+
+describe('AC-20701.4 비트 통로를 쓰려는 화면이 다른 창에 알린다', () => {
+  it('AC-20701.4: askLane은 한 번 보내고 채널을 닫는다. 듣는 쪽은 그 말에만 비키고, 끄면 듣지 않는다', () => {
+    const asked = vi.fn()
+    const stop = onLaneAsked(asked)
+    askLane()
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(channels.at(-1)!.closed).toBe(true)
+    askOpenTabs(vi.fn())
+    new FakeBroadcastChannel(OPEN_TABS_CHANNEL).postMessage({ type: 'other' })
+    expect(asked).toHaveBeenCalledTimes(1)
+    stop()
+    askLane()
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-20701.4: BroadcastChannel이 없으면 아무것도 하지 않는다', () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
+    expect(() => {
+      askLane()
+      onLaneAsked(vi.fn())()
+    }).not.toThrow()
   })
 })

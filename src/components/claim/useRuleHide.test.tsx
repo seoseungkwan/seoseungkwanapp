@@ -37,6 +37,18 @@ describe('안 보는 규칙', () => {
     await waitFor(() => expect(server.list).toEqual(['A', 'B', 'C']))
   })
 
+  it('AC-20705.2: 저장된 목록을 다 읽었거나 못 읽었으면 ready다. 그 앞에는 세지 않는다', async () => {
+    let open = () => {}
+    server.gate = new Promise((resolve) => (open = resolve))
+    const { result } = renderHook(() => useRuleHide())
+    expect(result.current.ready).toBe(false)
+    open()
+    await waitFor(() => expect(result.current.ready).toBe(true))
+    Object.assign(server, { gate: null, fail: true })
+    const failed = renderHook(() => useRuleHide())
+    await waitFor(() => expect(failed.result.current.ready).toBe(true))
+  })
+
   it('AC-15301.2: 다른 창이 그사이 끈 것도 저장 뒤 함께 보인다', async () => {
     const { result } = renderHook(() => useRuleHide())
     await act(async () => {})

@@ -371,14 +371,11 @@ export function DateStep({
           </div>
         )}
       </section>
-      {side ? (
-        <div className="flex min-w-0 flex-col gap-4">
-          {panel}
-          {side}
-        </div>
-      ) : (
-        panel
-      )}
+      {/* 늘 같은 틀이다: side(폰 카드 · 저절로 점검)가 늦게 와도 기간 칸을 새로 그리지 않는다 */}
+      <div className="flex min-w-0 flex-col gap-4">
+        {panel}
+        {side}
+      </div>
     </div>
   )
 }

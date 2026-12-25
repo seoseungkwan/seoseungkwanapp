@@ -32,7 +32,15 @@
 - `components/admin/HelperCells.tsx`: `HelperState` · `HelperNote`가 `{ bit, uisarang, emrs }`를 받는다(null = 못 읽음). 의원의 프로그램은 `emrs`에서 먼저 찾고, 없으면 가입 때 값을 쓴다.
 - `components/admin/AdminApplications.tsx`: 읽기 묶음에 `listClinicHelpers().catch(() => null)`을 더한다. 칸 폭 · 표 폭은 그대로다.
 
+## 4-1. 로그인하지 않은 PC (REQ-20504, `supabase/migrations/20261225150000_uis_key_helper_seen.sql`)
+- 함수 하나: `uis_key_helper_seen(p_key text, p_version text) returns void`(정의자, `search_path = ''`, 시간 한도 8초). 병원은 있는 안쪽 함수 `uis_key_hospital(열쇠)`로만 정한다: 끊기지 않은 종류 `uis` 열쇠 · 승인됨 · 숨기지 않음 · 지금 의사랑을 씀. `key_helper_seen`(비트)과 같은 모양이다.
+- anon에게 여는 함수는 이것 하나이고, 받는 것은 열쇠와 판 번호, 돌려주는 것은 없다. 열쇠가 새면 그 병원 줄의 판 글자와 때를 틀리게 적을 수 있다(다음에 이어질 때 바로잡힌다) — 비트 쪽과 같은 정도다.
+- `lib/storage/uisKeyClient.ts`: `rpc('uis_key_helper_seen', { p_version })`만 열쇠를 실어 보낸다. 그 밖의 이름은 지금처럼 거절.
+- `lib/storage/helperSeen.ts`: `noteQuietUis(client, 판)`. 던지지 않고 정한 시간까지만 기다린다(있는 `quietly`).
+- `components/uispull/quiet/quietPull.ts`: 이어진(짝까지 맞은) 바로 뒤 적기를 시작하고 답은 기다리지 않는다(답이 늦는 동안 통로가 끊겼다 다시 붙으면 옛 열쇠로 올릴 수 있다). 불러오기가 도중에 끊겨도 판은 남고, 창을 닫기 전에만 적기가 끝나기를 정한 시간까지 기다린다. 한 번 도는 쪽이라 한 시간마다 다시 적기는 없다(조용한 불러오기는 점심 한 번 · 저녁 한 번, 못 하면 다시 돈다. `3일째 연결 없음`에는 넉넉하다).
+- 의사랑 도우미 새 판은 필요 없다: 판은 인사(`hello`)에 이미 있다.
+
 ## 5. 올리는 차례
 - SQL 먼저, 그다음 사이트. SQL만 들어간 동안 옛 사이트는 그대로 돈다(아무도 새 함수를 부르지 않음).
-- 올린 직후 의사랑 의원은 모두 `기록 없음`이다. 그 PC에서 웹앱을 새로 열거나 늘 연결이 다시 열리면 채워진다.
+- 올린 직후 의사랑 의원은 모두 `기록 없음`이다. 그 PC에서 웹앱을 새로 열거나, 늘 연결이 다시 열리거나, 조용한 불러오기가 한 번 돌면 채워진다.
 - 결정 기록: ADR-101에 줄을 더한다.

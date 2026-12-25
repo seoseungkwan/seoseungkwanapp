@@ -8,6 +8,7 @@ import { HELPER_URL } from '@/lib/bridge/helperUrl'
 import { BUSY_RETRY_MS } from '@/lib/bridge/busyRetry'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
+import * as openTabs from '@/components/shell/openTabs'
 import { borrowScreenCall, enterBackground, enterScreen, leaveScreen, wantBackground } from './bitLane'
 import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 import { INPUT_QUIET_MS, PARK_CHECK_MS, PARK_IDLE_MS, useBridge } from './useBridge'
@@ -388,6 +389,15 @@ describe('useBridge: 비트 통로 차례 (admin-view AC-8021.8)', () => {
     const again = enterBackground(vi.fn())
     expect(again).toEqual(expect.any(Function))
     again!()
+  })
+
+  it('AC-20701.4(claim-morning): 붙기 앞에 같은 브라우저의 다른 창에 알린다(뒤에서 하던 점검이 비키게)', () => {
+    fakeChrome()
+    const said = vi.spyOn(openTabs, 'askLane')
+    const { unmount } = renderHook(() => useBridge())
+    expect(said).toHaveBeenCalledTimes(1)
+    unmount()
+    said.mockRestore()
   })
 
   it('AC-8021.8: 기다리는 동안 retry()를 눌러도 한 번만 붙는다', async () => {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { askLane } from '@/components/shell/openTabs'
 import { useReadOnly } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ParkingBridge, ScreenBridge, WokeResult, WorkerLike } from '@/lib/bridge/workerSink'
@@ -166,6 +167,7 @@ export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean; r
       new Promise<boolean>((resolve) => {
         if (gone) return resolve(false)
         inLane = true
+        askLane()
         const onFree = () => {
           wakeWait = null
           resolve(!gone)
@@ -247,6 +249,7 @@ export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean; r
     }
     const parkTimer = setInterval(checkPark, PARK_CHECK_MS)
 
+    askLane() // 다른 창이 뒤에서 하던 저절로 점검이 있으면 비킨다(specs/claim-morning AC-20701.4)
     if (enterScreen(connect)) connect()
     else {
       setHello(null)

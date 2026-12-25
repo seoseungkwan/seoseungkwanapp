@@ -24,6 +24,11 @@ export function noteQuietHelper(client: Pick<SupabaseClient, 'rpc'>, version: st
   return quietly(() => client.rpc('key_helper_seen', { p_version: version }))
 }
 
+/** 로그인 없는 의사랑 조용한 쪽(/uis-pull): 병원은 의사랑 열쇠에서만 정해진다 (REQ-20504) */
+export function noteQuietUis(client: Pick<SupabaseClient, 'rpc'>, version: string): Promise<void> {
+  return quietly(() => client.rpc('uis_key_helper_seen', { p_version: version }))
+}
+
 /** 웹앱을 며칠 켜 둔 PC가 '연결 없음'으로 보이지 않게 이만큼마다 다시 적는다 */
 const UIS_AGAIN_MS = 3_600_000
 /** 도우미가 짝을 확인해 주지 않으면 이만큼 뒤 다시 묻는다 */
