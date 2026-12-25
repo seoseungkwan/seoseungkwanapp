@@ -175,10 +175,10 @@ export class FakePc {
     for (const m of this.posts.splice(0).filter((m): m is Msg<'sharePush'> => m.type === 'sharePush')) if (!(await this.push(m.rows))) await this.pull()
     await rest()
   }
-  async open({ share = true, keepEdits = false } = {}) {
+  async open({ share = true, keepEdits = false, visits = true } = {}) {
     this.load++
     await this.screen({ type: 'loadStart', load: this.load, ...(keepEdits ? { keepEdits } : {}) })
-    await this.screen({ type: 'storeVisits', on: true })
+    await this.screen({ type: 'storeVisits', on: visits })
     let month = MONTH
     if (Object.keys(this.bit).length || Object.keys(this.moved).length) {
       const raw = JSON.parse(MONTH)

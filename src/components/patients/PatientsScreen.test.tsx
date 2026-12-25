@@ -220,8 +220,9 @@ function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: 
 }
 
 describe('PatientsScreen: 컴퓨터끼리 연락 표시 맞추기 (account-share)', () => {
+  const NOT_SHARED = '다른 컴퓨터와 연락 표시를 맞추지 못했어요. 이 컴퓨터에서 한 표시는 그대로 있어요.'
   it('AC-20901.7: 맞추지 못해도(가짜 서버에는 표가 없다) 명단은 그대로 보이고 안내 한 줄만 더 보인다. 맞추지 않는 화면에는 없다', async () => {
-    const NOT_SHARED = '다른 컴퓨터와 연락 표시를 맞추지 못했어요. 이 컴퓨터에서 한 표시는 그대로 있어요.'
+    vi.mocked(useClinicProfile).mockReturnValue(clinicView('ready'))
     const t = setup('followup', { share: true })
     expect(screen.queryByText(NOT_SHARED)).toBeNull()
     await t.toViews({ followup: FOLLOWUP_VIEW, recall: null, counts: null, codes: { recall: 'E-STORE-FAILED' } })
@@ -234,6 +235,29 @@ describe('PatientsScreen: 컴퓨터끼리 연락 표시 맞추기 (account-share
     await off.toViews({ followup: FOLLOWUP_VIEW, recall: null, counts: null, codes: { recall: 'E-STORE-FAILED' } })
     expect(screen.queryByText(NOT_SHARED)).toBeNull()
     expect(off.posted.filter(({ type }) => type.startsWith('share-'))).toEqual([])
+  })
+
+  it('AC-20901.7: 도우미 저장을 읽지 못했으면 맞추기를 시작하지 않는다. 다시 불러와 읽히면 맞춘다', async () => {
+    vi.mocked(useClinicProfile).mockReturnValue(clinicView('ready'))
+    const t = setup('followup', { share: true })
+    await t.answer('store-1')
+    await t.reply({ type: 'stored', ok: false, code: 'E-STORE-BROKEN', recall: [] })
+    await t.reply({ type: 'plan', followup: [], recall: [] })
+    await t.reply({ type: 'views', followup: FOLLOWUP_VIEW, recall: null, counts: null, codes: { recall: 'E-STORE-BROKEN', store: 'E-STORE-BROKEN' } })
+    expect(t.slot('followup')?.hidden).toBe(false)
+    expect(screen.queryByText(NOT_SHARED)).toBeNull()
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    expect(await screen.findByText(NOT_SHARED)).toBeTruthy()
+  })
+
+  it('AC-20902.3: 병원 정보를 읽는 동안에는 맞추기를 시작하지 않는다(의사랑 병원도 잠깐 이 화면이다)', async () => {
+    const t = setup('followup', { share: true })
+    await t.toViews({ followup: FOLLOWUP_VIEW, recall: null, counts: null, codes: { recall: 'E-STORE-FAILED' } })
+    await flush()
+    expect(screen.queryByText(NOT_SHARED)).toBeNull()
+    vi.mocked(useClinicProfile).mockReturnValue(clinicView('ready'))
+    t.show('followup')
+    expect(await screen.findByText(NOT_SHARED)).toBeTruthy()
   })
 })
 

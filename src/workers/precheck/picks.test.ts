@@ -20,6 +20,7 @@ async function pick(pc: FakePc, approved: boolean | 'append') {
 }
 const where = async (pc: FakePc) => (await pc.at(P)).where
 const batchRow = async (pc: FakePc) => (await pc.view()).targets.batch.find((row) => row.key === P)
+const pickCell = (pc: FakePc) => pc.file.drafts[CELL]
 /** 새로 고침: 메모리는 비고 도우미 파일만 남는다 */
 function fresh(pc: FakePc): FakePc {
   const next = new FakePc(pc.server, pc.bit)
@@ -97,6 +98,56 @@ describe('이 컴퓨터에서', () => {
     a.file.journal[P] = 'skippedByHand'
     await a.open({ share: false })
     expect(await where(a)).toBe('diff')
+  })
+
+  it('AC-20904.4: 넣는 사이 탭을 닫아 도우미 기록에만 완료가 남아도, 다시 열면 [뒤에 붙이기]로 고른 것은 남지 않는다', async () => {
+    const { a } = setup()
+    await a.open({ share: false })
+    await pick(a, 'append')
+    expect(await a.enter(P, true)).toMatchObject({ appends: OTHER })
+    expect(pickCell(a)).toBe(`append\n${OTHER}`)
+    const again = fresh(a)
+    await again.open({ share: false })
+    expect(await where(again)).not.toBe('입력할 사람')
+    expect(pickCell(again)).toBeUndefined()
+  })
+
+  it('AC-20904.2: 하루만 다시 읽으면 읽지 않은 날에 고른 것은 그대로다', async () => {
+    const { a } = setup()
+    await a.open({ share: false })
+    await pick(a, 'append')
+    const next = fresh(a)
+    next.day = { from: '2026-10-20', to: '2026-10-20' }
+    await next.open({ share: false })
+    await next.readBit(true)
+    await next.settle()
+    expect(pickCell(next)).toBe(`append\n${OTHER}`)
+  })
+
+  it('AC-20904.1: 불러온 자료에 없는 사람을 [직접 확인했어요]로 보내도 [바꾸지 않기]로 적힌다', async () => {
+    const { a } = setup()
+    const gone = 'V-gone'
+    a.file.journal[gone] = 'writing'
+    a.file.drafts[` pick:${gone}`] = `append\n${OTHER}`
+    a.day = { from: '2026-10-01', to: '2026-10-31' }
+    await a.open({ share: false })
+    await a.screen({ type: 'buildInputBatch', run: 1, what: 'byHand', selection: { mode: 'date', from: a.day.from, to: a.day.to, typed: '', chip: '', kind: 'range', day: a.day.from, rangeFrom: a.day.from, rangeTo: a.day.to } })
+    expect(a.sent.some((m) => m.cmd === 'bit.input')).toBe(true)
+    await a.settle()
+    expect(a.file.drafts[` pick:${gone}`]).toBe('keep')
+  })
+
+  it('AC-20904.2: 새 도우미인지 모르면 되살린 [뒤에 붙이기]를 묶음에 싣지 않는다: 붙이기를 모르는 옛 도우미는 묶음 전체를 거절한다', async () => {
+    const { a } = setup()
+    await a.open({ share: false })
+    await pick(a, 'append')
+    const old = fresh(a)
+    await old.open({ share: false, visits: false })
+    expect(await where(old)).toBe('diff')
+    expect(pickCell(old)).toBe(`append\n${OTHER}`)
+    // 이 화면에서 누를 수 있었으면(단추는 붙이기를 아는 도우미에만 보인다) 싣는다
+    await pick(old, 'append')
+    expect(await batchRow(old)).toMatchObject({ appended: OTHER })
   })
 
   it('AC-20904.5: 고른 것 자체는 고친 메모나 완료가 아니다: 우리 메모 글 · 날짜별 건수가 그대로다', async () => {
@@ -182,5 +233,47 @@ describe('다른 컴퓨터와', () => {
     await b.settle()
     await a.pull(false)
     expect(await where(a)).toBe('diff')
+  })
+
+  it.each([
+    ['[바꾸지 않기]', 'append', [false, true], false, 'keep', 'diff'],
+    ['지운 것', false, [true, 'append'], true, undefined, '입력할 사람'],
+  ] as const)('AC-20904.6: 저장하지 못한 %s은 다른 컴퓨터의 것을 받은 뒤 저장돼도 파일에 그대로 남고 다른 컴퓨터로도 간다', async (_name, first, others, mine, cell, at) => {
+    const { a, b } = setup()
+    await a.open()
+    await b.open()
+    await pick(a, first)
+    await b.pull(false)
+    for (const one of others) await pick(a, one)
+    b.busy = true
+    await b.screen({ type: 'memoApprove', visitKey: P, approved: mine })
+    await b.pull(false)
+    b.busy = false
+    await b.settle()
+    expect([await where(b), pickCell(b)]).toEqual([at, cell])
+    await a.pull(false)
+    expect([await where(a), pickCell(a)]).toEqual([at, cell])
+    const again = fresh(b)
+    await again.open()
+    expect(await where(again)).toBe(at)
+  })
+
+  it.each([false, 'append'] as const)('AC-20904.3: 비트 메모가 없던 때 불러온 PC는 다른 PC가 메모를 보고 고른 것(%s)을 받으면 비트를 다시 읽을 때까지 넣지 않는다', async (choice) => {
+    const { a, b } = pair()
+    await b.open()
+    expect(await where(b)).toBe('입력할 사람')
+    a.bit[P] = OTHER // 그새 누가 비트에 다른 메모를 적었다
+    await a.open()
+    await pick(a, choice)
+    await b.pull(false)
+    expect(await where(b)).toBe('unread')
+    await b.readBit(true)
+    await b.settle()
+    if (choice === false) expect(await where(b)).toBe('diff')
+    else expect(await batchRow(b)).toMatchObject({ appended: OTHER })
+    // 그 메모가 비트에서 지워졌으면 바꿀 것이 없다: 넣을 사람이다
+    delete b.bit[P]
+    await b.open()
+    expect(await where(b)).toBe('입력할 사람')
   })
 })

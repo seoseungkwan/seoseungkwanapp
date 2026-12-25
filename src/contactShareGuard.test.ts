@@ -16,7 +16,7 @@ const text = (path: string) => readFileSync(fileURLToPath(new URL(path, import.m
 const NOW = Date.parse('2026-11-03T09:00:00+09:00')
 const TODAY = '2026-11-03'
 const MARK = 'f'.repeat(64)
-/** 종류마다 하나: F/U 연락함 · 리비짓에 넣음 */
+/** F/U 연락함 · 정기 주사 완료 */
 const KEYS = ['f|V0001|900101|2026-11-04', 'r|cartilage|900102|2026-11-05']
 /** 저마다 도우미에 이미 있던 옛 표시(예약 보냄 · 장기 미방문 연락함) */
 const OLD = { 's|900103|202611041030': '2026-11-02', 'l|900104|2026-07-01': '2026-10-30' }

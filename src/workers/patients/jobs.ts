@@ -41,7 +41,7 @@ import type {
   VisitDoctor,
 } from '@/types/patients'
 import { FOLLOWUP_DAYS, type Range } from './plan'
-import { isMarkChange, type MarkTake } from './share'
+import { isAt, isMarkChange, type MarkTake } from './share'
 
 // 보기 모양·건수·저장 글자 만들기(AC-604.3·604.5·604.6·604.7) [환자 자료 구역]. 계산은 lib/patients(원본 옮김)가 하고 여기서는 잇기만 한다.
 // 도우미·저장에서 온 값을 열쇠로 쓰는 표는 모두 원형 없는 객체다: 열쇠가 __proto__·constructor여도 그냥 값이다
@@ -141,7 +141,7 @@ export function readStore(json: unknown): ContactStoreData {
     marks[key] = day
   }
   try {
-    return { v: 1, marks, recall: validateHistory(json.recall), ...readPend(json.pend) }
+    return { v: 1, marks, recall: validateHistory(json.recall), ...readPend(json.pend), ...(isAt(json.seen) ? { seen: json.seen } : {}) }
   } catch {
     throw new BridgeError(STORE_BROKEN)
   }

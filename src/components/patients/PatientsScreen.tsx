@@ -292,7 +292,6 @@ export function PatientsScreen({
 }) {
   const injections = useInjectionSettings()
   const load = usePatientsWorker(bridge, worker, injections.plan)
-  const notShared = useContactShare({ worker, bridge, on: share === true, ready: load.status === 'done' && load.views !== null })
   const bits = useBitList({ stream: bridge.stream, worker, tool, helperVersion, renew: load.reload })
   const { reservations, lapsed } = bits
   const views = load.status === 'done' ? load.views : null
@@ -300,6 +299,8 @@ export function PatientsScreen({
   const recall = views && !views.codes.recall ? views.recall : null
   const upload = useCountsUpload(supabaseBrowser(), followup && recall ? load.counts : null)
   const clinicView = useClinicProfile()
+  // 도우미 저장이 읽힌 뒤에만 맞춘다. 병원 정보를 읽기 전에는 의사랑 병원도 잠깐 이 화면이라 기다린다
+  const notShared = useContactShare({ worker, bridge, on: share === true, ready: load.status === 'done' && load.views !== null && bits.storeCode === null && clinicView.state !== 'loading' })
   const clinic = useMemo(() => clinicInfoOf(clinicView), [clinicView])
   const revisit = useMemo(() => {
     const closed: ClosedInfo =

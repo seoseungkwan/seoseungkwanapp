@@ -596,6 +596,8 @@ export function createPrecheckJobs(deps: {
   const appended = new Map<string, string>()
   /** 고른 것(declined · appended)이 바뀌었는데 저장 답을 아직 못 받은 사람: 내원번호 → 달. 저장된 것 · 다른 컴퓨터의 것보다 앞선다(account-share AC-20904.6) */
   const unsavedPicks = new Map<string, string>()
+  /** 이 도우미가 붙이기(appends)를 안다: 화면이 [뒤에 붙이기] 단추를 보여 한 번 눌렀다. 진료마다 저장을 아는 도우미(savesVisits)도 안다. 모르면 되살린 붙이기를 싣지 않는다(withAppend) */
+  let appendSeen = false
   /** 묻지 않기(AC-018.22): PC 창만 생략하고 묶음은 이 값과 상관없다. 끝 JSON으로만 바뀌고 오류 봉투로는 바뀌지 않는다. 새 통로에서 거짓으로 돌아간다 */
   let noAsk = false
   /** 지난번 건너뛴 사람: 내원번호 → 그때 글(AC-018.20). 원본 nmAutoHeld처럼 메모리에만 둔다 */
@@ -607,6 +609,8 @@ export function createPrecheckJobs(deps: {
    * 받은 사본은 입력 전 값이라, 이 사람을 고쳐 완료를 풀면 이 글과 견준다(AC-2202.3)
    */
   const afterEntry = new Map<string, string | null>()
+  /** 다른 컴퓨터가 비트의 다른 메모를 보고 골랐는데 이 화면이 받은 사본에는 메모가 없는 사람(account-share AC-20904.3): 비트를 다시 읽을 때까지 '조회 못함'이다(withUnread) */
+  const behind = new Set<string>()
   /** 이번 입력 결과가 완료가 아닌 사람: 내원번호 → 결과(날짜별 건수의 재료, AC-019.3). 새 [자료 불러오기]부터는 입력 기록이 대신한다 */
   const inputOutcomes = new Map<string, string>()
   /** 이 불러오기에서 복사로 새로 완료한 사람(AC-3104.4). 메모 보기에서만 완료 전 묶음·차례를 지키고 입력 묶음에는 들지 않는다. 새 loadStart가 비운다 */
@@ -879,9 +883,8 @@ export function createPrecheckJobs(deps: {
     if (cell === undefined) drafts?.delete(pickKey(key))
     else drafts?.set(pickKey(key), cell)
   }
-  /** 고른 것이 바뀐 사람을 저장할 진료로 둔다. 그대로면 아무것도 하지 않는다. save가 거짓이면 바로 보내지 않는다(뒤에 saveDirtyMonths가 보내는 곳) */
-  function keepPick(key: string, save = true) {
-    const month = current?.visits.find((visit) => visit.key === key)?.month
+  /** 고른 것이 바뀐 사람을 저장할 진료로 둔다. 그대로면 아무것도 하지 않는다. save가 거짓이면 바로 보내지 않는다(뒤에 saveDirtyMonths가 보내는 곳). month는 불러온 자료에 없는 사람의 달이다 */
+  function keepPick(key: string, save = true, month = current?.visits.find((visit) => visit.key === key)?.month) {
     if (month === undefined || pickOf(key) === work.months.get(month)?.drafts.get(pickKey(key))) return
     putPick(key, month)
     unsavedPicks.set(key, month)
@@ -898,11 +901,17 @@ export function createPrecheckJobs(deps: {
     if (cell.startsWith(PICK_APPEND)) appended.set(key, cell.slice(PICK_APPEND.length))
     else declined.add(key) // 모르는 값도 비트 글을 바꾸지 않는 쪽으로 본다
   }
-  /** 저장된 작업을 읽었다: 고른 것을 그 칸대로 되살린다 */
+  /** 저장된 작업을 읽었다: 고른 것을 그 칸대로 되살린다. 넣는 사이 탭을 닫아 도우미 기록에만 완료가 남은 사람의 [뒤에 붙이기]는 지운다(AC-20904.4) */
   function takePicks() {
-    const cells = new Map<string, string>()
-    for (const file of work.months.values()) for (const [key, value] of file.drafts) if (key.startsWith(PICK)) cells.set(key.slice(PICK.length), value)
-    for (const key of new Set([...declined, ...appended.keys(), ...cells.keys()])) takePick(key, cells.get(key))
+    const cells = new Map<string, { month: string; value: string }>()
+    for (const [month, file] of work.months) for (const [key, value] of file.drafts) if (key.startsWith(PICK)) cells.set(key.slice(PICK.length), { month, value })
+    for (const key of new Set([...declined, ...appended.keys(), ...cells.keys()])) takePick(key, cells.get(key)?.value)
+    const finished = finishedKeys()
+    for (const key of [...appended.keys()]) {
+      if (!finished.has(key)) continue
+      appended.delete(key)
+      keepPick(key, false, cells.get(key)?.month)
+    }
   }
 
   /**
@@ -983,7 +992,12 @@ export function createPrecheckJobs(deps: {
       const store = extraStoreOf(work.extras, month)
       for (const cells of [store.drafts, store.done]) for (const cell of cells.keys()) if (ownerOf(cell) === key) cells.delete(cell)
       takeCells(work, month, Object.entries(state.d), Object.entries(state.x))
-      takePick(key, state.d[pickKey(key)])
+      const cell = state.d[pickKey(key)]
+      if (unsavedPicks.has(key)) putPick(key, month) // 아직 저장하지 못한 것이 앞선다: 파일에도 다시 두어 함께 저장되고 다음에 올라가게(AC-20904.6)
+      else {
+        takePick(key, cell)
+        if (cell !== undefined && checkedLoad === latestLoad && bitMemoOf(bitMemos, visit) === '') behind.add(key) // 막 불러온 때의 사본은 새것이다
+      }
       mark(key, month, print)
     }
     for (const { visit, print } of marks) if (work.months.has(visit.month)) mark(visit.key, visit.month, print)
@@ -1243,13 +1257,15 @@ export function createPrecheckJobs(deps: {
   function withAppend(row: VisitMemo): VisitMemo {
     const seen = appended.get(row.key)
     if (seen === undefined || row.compare !== '다름' || row.inBit === undefined) return row
-    if (!sameText(seen, row.inBit)) return { ...row, declined: true }
+    // 되살린 붙이기인데 이 도우미가 붙이기를 아는지 모른다: 모르는 도우미는 묶음 전체를 거절한다
+    if (!sameText(seen, row.inBit) || !(savesVisits || appendSeen)) return { ...row, declined: true }
     return row.lastJournal === 'skippedByHand' ? { ...row, appended: seen, approved: seen } : { ...row, appended: seen }
   }
 
-  /** 완료를 푼 사람 가운데 비트 메모를 읽은 뒤 무엇인가 들어갔는데 그 글을 모르는 사람(afterEntry가 null, releaseEdited): 받은 사본은 옛 글이라 다시 읽을 때까지 읽지 못한 것이다 */
+  /** 완료를 푼 사람 가운데 비트 메모를 읽은 뒤 무엇인가 들어갔는데 그 글을 모르는 사람(afterEntry가 null, releaseEdited)과 behind: 받은 사본은 옛 글이라 다시 읽을 때까지 읽지 못한 것이다 */
+  const isUnread = (key: string) => behind.has(key) || (afterEntry.get(key) === null && work.released.has(key))
   function withUnread(row: VisitMemo): VisitMemo {
-    if (afterEntry.get(row.key) !== null || !work.released.has(row.key)) return row
+    if (!isUnread(row.key)) return row
     const unread: VisitMemo = { ...row, compare: '조회 못함' }
     delete unread.inBit
     return unread
@@ -1557,7 +1573,7 @@ export function createPrecheckJobs(deps: {
         approved.delete(person.key)
         appended.delete(person.key)
         declined.add(person.key)
-        keepPick(person.key)
+        keepPick(person.key, true, person.month)
       }
       const row = rowOf.get(person.key)
       const visit = visitOf.get(person.key)
@@ -1788,7 +1804,7 @@ export function createPrecheckJobs(deps: {
     if (!memoContext) return false
     const { rows, visitOf } = memoRows()
     const { left } = targetsFor(selection, rows, visitOf, memoContext.visible)
-    return left.some((group) => group.reason === 'unread' && group.rows.some((row) => afterEntry.get(row.key) === null))
+    return left.some((group) => group.reason === 'unread' && group.rows.some((row) => isUnread(row.key)))
   }
 
   /** 화면의 buildInputBatch: 묶음 글자는 여기서 만들어 포트로 바로 보낸다(AC-004.11). 답은 inputStart 하나다. planned면 적어 둔 것(inputPlan)과 같고 비트에 든 글을 모르는 사람이 없을 때만 보낸다 */
@@ -2534,6 +2550,7 @@ export function createPrecheckJobs(deps: {
         held.clear()
         foundByPc.clear()
         afterEntry.clear()
+        behind.clear()
         copiedNow.clear() // 새 불러오기에서는 복사로 한 완료도 지금 규칙대로 '이미 입력됨'에 든다(AC-3104.4)
         // 폰이 부른 다시 읽기는 앞 입력의 결과 · [이어서 하기] · [다시 하기]도 남긴다: 폰 끝 화면이 "PC 청구 탭의 입력 결과에도 그대로 남아요"라고 한다
         if (m.keepChoices !== true) {
@@ -2599,10 +2616,12 @@ export function createPrecheckJobs(deps: {
                 const inBit = visit ? bitMemoOf(memos.value, visit) : undefined
                 if (inBit === undefined || compareMemo(text, inBit) !== '같음') approved.delete(key)
               }
-              // 붙이려고 본 비트 글이 그새 바뀐 사람은 붙이기를 풀고 [바꾸지 않기]로 둔다: 글이 돌아와도 되살아나지 않고(X→Y→X) 저절로 바꾸지도 않는다(AC-6611.2)
+              // 붙이려고 본 비트 글이 그새 바뀐 사람은 붙이기를 풀고 [바꾸지 않기]로 둔다: 글이 돌아와도 되살아나지 않고(X→Y→X) 저절로 바꾸지도 않는다(AC-6611.2).
+              // 저장된 고른 것은 달 전체의 것이다: 이번에 읽지 않은 날의 사람은 바뀌었는지 모르니 그대로 둔다(account-share AC-20904.2)
               for (const [key, seen] of appended) {
                 const visit = current?.visits.find((row) => row.key === key)
-                const inBit = visit ? bitMemoOf(memos.value, visit) : undefined
+                if (!visit || !inRange(visit.date, memos.value.period)) continue
+                const inBit = bitMemoOf(memos.value, visit)
                 if (inBit === undefined || !sameText(seen, inBit)) {
                   appended.delete(key)
                   declined.add(key)
@@ -2610,6 +2629,7 @@ export function createPrecheckJobs(deps: {
                 }
               }
               afterEntry.clear()
+              behind.clear()
               postDayCounts()
             }
           }
@@ -2703,6 +2723,7 @@ export function createPrecheckJobs(deps: {
             approved.delete(row.key)
             declined.delete(row.key)
             appended.set(row.key, row.inBit)
+            appendSeen = true
           }
         } else if (m.approved !== true) {
           approved.delete(m.visitKey)

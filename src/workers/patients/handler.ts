@@ -415,12 +415,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
       const shown = { followup: views.followup?.full ? views.followup : null, recall: views.recall, lapsed: lists.lapsed?.data ?? null }
       const marks = pruneMarks(current.marks, shown, markDay())
       // 받은 것뿐이고 이 PC에 둘 것이 달라지지 않으면 저장하지 않는다: 기록까지 든 큰 파일이다(spec account-share AC-20901.6)
-      if (batch.every((job) => job.kind === 'merge') && sameMarks(marks, pruneMarks(store.marks, shown, markDay()))) {
+      if (batch.every((job) => job.kind === 'merge') && !share.slow() && sameMarks(marks, pruneMarks(store.marks, shown, markDay()))) {
         flight = null
         for (const job of batch) if (job.kind === 'merge') job.done(true)
         return pump()
       }
-      const fit = fitStore(dropPend({ ...current, marks }, share.landed))
+      const fit = fitStore(dropPend({ ...current, marks, ...share.seen() }, share.landed))
       flight = { ...flight, store: fit.store, trimmed: fit.trimmed }
       if (!port) throw new BridgeError(DISCONNECTED)
       port.postMessage({ type: 'send', ticket, cmd: 'store.save', payload: storePayload(fit.store) })
@@ -458,12 +458,13 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const history = done.batch.filter((job) => job.kind === 'history')
     if (current && !ok && history.length) codes.store = code
     for (const key of keys) replyMark(key, ok, code)
-    // 명단을 만들기 전에 받은 것은 곧 올 build가 보인다
-    const merged = views.followup || views.recall ? done.batch.flatMap((job) => (job.kind === 'merge' ? job.takes.map((take) => take.key) : [])) : []
+    const merged = done.batch.flatMap((job) => (job.kind === 'merge' ? job.takes.map((take) => take.key) : []))
     const changed = [...keys, ...merged]
+    // F/U · 정기 주사를 만들기 전에 받은 것은 곧 올 build가 보인다. 비트 명단은 그 둘과 따로 읽어 이미 보일 수 있다
+    const viewed = views.followup || views.recall ? changed : keys
     const owedBuild = current && history.some((job) => job.cycle === cycle)
     // 비트 명단 표시(s|·l|)만 바뀌었으면 F/U·정기 주사 보기 모양은 그대로라 views를 다시 보내지 않는다(AC-2806.1)
-    if (owedBuild || (current && ok && changed.some((key) => !isListKey(key)))) postViews()
+    if (owedBuild || (current && ok && viewed.some((key) => !isListKey(key)))) postViews()
     if (current && ok) for (const tool of BIT_LIST_TOOLS) if (changed.some((key) => key.startsWith(LIST_PREFIX[tool]))) postList(tool)
     for (const job of done.batch) if (job.kind === 'merge') job.done(current && ok)
     if (current && ok) share.saved(keys)

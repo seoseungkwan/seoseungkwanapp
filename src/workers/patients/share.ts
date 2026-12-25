@@ -23,8 +23,8 @@ const rowAad = (item: string, date: string) => `${HEAD}|row|${item}|${date}`
 /** 줄의 날: 표시한 날, 푼 것은 푼 날 */
 const dayOf = ({ on, at }: MarkChange) => on ?? todayInKorea(new Date(at))
 
-export const isMarkChange = (x: unknown): x is MarkChange =>
-  isRecord(x) && (x.on === null || (typeof x.on === 'string' && isYmd(x.on))) && typeof x.at === 'number' && Number.isSafeInteger(x.at) && x.at >= 0
+export const isAt = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
+export const isMarkChange = (x: unknown): x is MarkChange => isRecord(x) && (x.on === null || (typeof x.on === 'string' && isYmd(x.on))) && isAt(x.at)
 
 async function sealMark(by: ShareKey, key: string, change: MarkChange, prev: string | null): Promise<SharePush> {
   const item = await by.itemOf(key)
@@ -70,6 +70,10 @@ export function createContactShare(deps: ContactShareDeps) {
   /** 이 탭에서 그 줄에 마지막으로 준 때 */
   const given = new Map<string, number>()
   const waiting = new Set<string>()
+  /** 이 PC가 본 가장 나중 때 */
+  const latest = () => [...known.values()].reduce((top, { at }) => Math.max(top, at), deps.store()?.seen ?? 0)
+  /** 본 때가 이 PC의 시계보다 앞이고 아직 적어 두지 않았다: 탭을 닫으면 잊어, 다음에 누른 것이 본 것보다 앞이 된다 */
+  const slow = () => latest() > Math.max(Date.now(), deps.store()?.seen ?? 0)
   let timer: ReturnType<typeof setTimeout> | null = null
   const ring = createKeyring({
     read: async (id) => {
@@ -128,26 +132,31 @@ export function createContactShare(deps: ContactShareDeps) {
     stamp(keys: readonly string[]): number | undefined {
       if (!on) return undefined
       const pend = deps.store()?.pend
-      let at = Date.now()
-      for (const key of keys) at = Math.max(at, (known.get(key)?.at ?? -1) + 1, (given.get(key) ?? -1) + 1, (pend && Object.hasOwn(pend, key) ? pend[key].at : -1) + 1)
+      let at = Math.max(Date.now(), latest() + 1)
+      for (const key of keys) at = Math.max(at, (given.get(key) ?? -1) + 1, (pend && Object.hasOwn(pend, key) ? pend[key].at : -1) + 1)
       for (const key of keys) given.set(key, at)
       return at
     },
+    /** 저장할 때 함께 적을 본 때. 맞추기를 켜지 않았으면 적지 않는다 */
+    seen: (): Pick<ContactStoreData, 'seen'> => (on && latest() > 0 ? { seen: latest() } : {}),
+    slow,
     /** 이 바꿈은 더 남겨 둘 까닭이 없다: 서버에 있거나 더 나중 것이 있거나 너무 오래됐다 */
     landed: (key: string, change: MarkChange) => (known.get(key)?.at ?? -1) >= change.at || !keeps(change),
     async readKey({ ask, head, target, id, month }: Ask<'share-key'>) {
       deps.post({ type: 'share-key', ask, ...(await ring.answer({ head, target, id, month })) })
     },
     async pull({ ask, rows, all }: Ask<'share-pull'>) {
-      const fail = () => deps.post({ type: 'share-pull', ask, ok: false })
+      const fail = (why: 'store' | 'save') => deps.post({ type: 'share-pull', ask, ok: false, why })
       const by = ring.key()
-      if (!by || !deps.store()) return fail()
+      if (!deps.store()) return fail('store')
+      if (!by) return fail('save')
       // 아는 줄은 다시 풀지 않는다
       const seen = new Set([...known.values()].map((row) => row.iv))
       const ivOf = (row: unknown) => (isRecord(row) && typeof row.iv === 'string' ? row.iv : '')
       const opened = await Promise.all(rows.filter((row) => !seen.has(ivOf(row))).map((row) => openMark(by, row)))
       const store = deps.store()
-      if (by !== ring.key() || !store) return fail()
+      if (!store) return fail('store')
+      if (by !== ring.key()) return fail('save')
       if (all) {
         const there = new Set(rows.map(ivOf))
         for (const [key, row] of known) if (!there.has(row.iv)) known.delete(key)
@@ -168,7 +177,7 @@ export function createContactShare(deps: ContactShareDeps) {
         if (change && keeps(change)) push.push(change)
       }
       const before = store.marks
-      if (takes.length > 0 && !(await deps.merge(takes))) return fail()
+      if ((takes.length > 0 || slow()) && !(await deps.merge(takes))) return fail('save')
       deps.post({ type: 'share-pull', ask, ok: true, changed: deps.store()?.marks === before ? 0 : takes.length, push: await seal(by, push) })
     },
     /** 올라갔다는 답. dropped = 올라가지 못한 줄(다음 맞추기가 다시 합쳐 올린다) */

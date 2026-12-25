@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "account-share",
-  "approved_at": "2026-12-25T07:00:34Z",
+  "approved_at": "2026-12-25T07:39:04Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "afeb1caf388a9fa5a4caeaeb3e355c2fa751ff17ea129d0ccf3866d76a50f80a",
+  "spec_sha256": "9a22173501ba3cb12b74ce16d3c9d2d5b34e8f749b083a832857999a27bbccf0",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

@@ -302,6 +302,8 @@ export type ContactStoreData = {
   recall: RecallHistory
   /** 다른 컴퓨터에 아직 못 올린 바꿈(spec account-share, 줄 열쇠마다). 없으면 칸이 없다 */
   pend?: Record<string, MarkChange>
+  /** 다른 컴퓨터의 줄까지 이 PC가 본 가장 나중 때(ms). 탭을 다시 연 뒤 처음 맞추기 전에 누른 것도 본 것보다 나중이 되게 한다(시계가 느린 PC) */
+  seen?: number
 }
 /** 표시 바꿈 하나: on = 표시한 날(null이면 풀었다), at = 바꾼 때(ms) */
 export type MarkChange = { on: string | null; at: number }
@@ -479,7 +481,8 @@ export type PatientsWorkerMessage =
   // 연락 표시 맞추기 답(spec account-share). components/patients/share만 듣는다. share-push는 저장된 바꿈을 Worker가 스스로 내놓은 것
   | { type: 'share-key'; ask: number; ok: boolean; kid?: string; need?: string; start?: ShareHead; add?: ShareHead; why?: 'few' | 'key' | 'bad' }
   | { type: 'share-pull'; ask: number; ok: true; changed: number; push: SharePush[] }
-  | { type: 'share-pull'; ask: number; ok: false }
+  // why: store = 도우미 저장을 못 읽음(명단이 이미 알린다), save = 받은 것을 저장하지 못했거나 열쇠가 바뀜
+  | { type: 'share-pull'; ask: number; ok: false; why: 'store' | 'save' }
   | { type: 'share-push'; rows: SharePush[] }
 
 // 리비짓 칸(RevisitPanel)이 쓰는 좁은 형: usePatientsWorker의 ToolRequest를 기다리지 않게 둔다

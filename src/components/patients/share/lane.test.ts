@@ -19,7 +19,7 @@ function setup() {
   const posted: PatientsScreenMessage[] = []
   const answer = {
     key: (m: Asked<'share-key'>): Partial<Said<'share-key'>> | null => (m.head ? { ok: true, kid: m.head.kid } : { ok: false, start: HEAD }),
-    pull: (m: Asked<'share-pull'>): Record<string, unknown> => ({ ok: true, changed: m.rows.length, push: [] }),
+    pull: (m: Asked<'share-pull'>): Record<string, unknown> | null => ({ ok: true, changed: m.rows.length, push: [] }),
   }
   const emit = (data: object) => listeners.forEach((fn) => fn({ data } as unknown as Event))
   const worker: PatientsWorkerHandle = {
@@ -114,7 +114,24 @@ it('AC-20901.7: 서버가 안 되거나 답이 없으면 던지지 않고 못 �
   share.poll()
   await flush()
   expect(share.failed()).toBe(false)
-  answer.pull = () => ({ ok: false })
+  answer.pull = () => ({ ok: false, why: 'store' })
+  share.poll()
+  await flush()
+  expect(share.failed()).toBe(false)
+  // 받은 것을 도우미에 저장하지 못했거나 Worker가 답하지 않으면 다른 PC의 표시가 안 보이는 것이다: 명단이 모르는 일이라 알린다
+  answer.pull = () => ({ ok: false, why: 'save' })
+  share.poll()
+  await flush()
+  expect(share.failed()).toBe(true)
+  answer.pull = () => ({ ok: true, changed: 0, push: [] })
+  share.poll()
+  await flush()
+  expect(share.failed()).toBe(false)
+  answer.pull = () => null
+  share.poll()
+  await vi.advanceTimersByTimeAsync(90_000)
+  expect(share.failed()).toBe(true)
+  answer.pull = () => ({ ok: true, changed: 0, push: [] })
   share.poll()
   await flush()
   expect(share.failed()).toBe(false)
@@ -172,4 +189,26 @@ it('AC-20901.7: 화면이 사라지면 듣기를 그치고 기다리던 답을 �
   await flush()
   expect(db.readItems).toHaveBeenCalledTimes(1)
   expect(of('share-pull')).toHaveLength(1)
+})
+
+it('AC-20902.3 · AC-20901.7: 그친 뒤에는 기다리던 차례도 서버에 올리거나 Worker에 묻지 않는다. 다시 뜨면 막힌 것 없이 바로 맞춘다', async () => {
+  const { share, stop, db, emit, of } = setup()
+  share.open()
+  await flush()
+  let give!: (value: Awaited<ReturnType<ContactShareDeps['db']['readItems']>>) => void
+  db.readItems.mockReturnValueOnce(new Promise((resolve) => (give = resolve)))
+  share.poll()
+  await flush()
+  emit({ type: 'share-push', rows: [out(1)] })
+  stop()
+  const asked = of('share-pull').length
+  give({ ok: true, rows: [row(2)], last: 't1' })
+  await flush()
+  expect(db.putItems).not.toHaveBeenCalled()
+  expect(of('share-pull')).toHaveLength(asked)
+  share.listen()
+  share.open()
+  await flush()
+  expect(of('share-pull')).toHaveLength(asked + 1)
+  expect(share.failed()).toBe(false)
 })

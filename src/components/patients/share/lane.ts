@@ -109,11 +109,12 @@ function createLane(worker: PatientsWorkerHandle) {
   function enqueue(job: () => Promise<void>) {
     waiting++
     queue = queue
-      .then(job)
+      .then(() => (listening ? job() : undefined))
       .catch(() => settle(true))
       .finally(() => void waiting--)
   }
   function ask<T extends Question['type']>(question: Omit<Extract<Question, { type: T }>, 'ask'>): Promise<Said<T> | null> {
+    if (!listening) return Promise.resolve(null) // 그친 뒤에는 답을 못 듣는다
     const number = ++asks
     const answer = new Promise<PatientsWorkerMessage | null>((resolve) => answers.set(number, resolve))
     tell({ ...question, ask: number } as unknown as Question)
@@ -125,7 +126,8 @@ function createLane(worker: PatientsWorkerHandle) {
     if (rows.length === 0) return 'ok'
     // 서버가 바로 지울 지난 날은 이 PC에만 둔다. 열쇠가 없으면 다음 맞추기가 올린다
     const oldest = addDays(todayInKorea(new Date(deps.now())), -KEEP_DAYS)
-    const list = kid === null ? [] : rows.filter((row) => compareYmd(row.date, oldest) >= 0)
+    // 그친 뒤에는 올리지 않는다(관리자 보기로 바뀌었을 수 있다). 못 올린 것은 도우미 파일에 남아 있다
+    const list = kid === null || !listening ? [] : rows.filter((row) => compareYmd(row.date, oldest) >= 0)
     const put: ItemsPut = kid === null || list.length === 0 ? { ok: true, items: [] } : ((await within(deps.db.putItems(kid, list), DB_MS)) ?? { ok: false, items: [] })
     const sent = new Set(put.items)
     const isIn = (row: SharePush) => list.includes(row) && sent.has(row.item)
@@ -158,8 +160,8 @@ function createLane(worker: PatientsWorkerHandle) {
       const items = await within(deps.db.readItems({ from: addDays(today, -KEEP_DAYS), to: addDays(today, AHEAD_DAYS) }, since, since !== null && settled), DB_MS)
       if (!items?.ok) return settle(true)
       const answer = await ask<'share-pull'>({ type: 'share-pull', rows: items.rows, all: since === null })
-      // 저장을 못 읽었거나 저장이 막혔다(그 오류는 명단이 보인다): 다음에 같은 자리부터 다시 맞춘다
-      if (!answer?.ok) return settle(false)
+      // 다음에 같은 자리부터 다시 맞춘다. 저장을 못 읽은 것은 명단이 이미 알린다. 받은 것을 저장하지 못했거나 답이 없는 것은 여기서만 안다
+      if (!answer?.ok) return settle(answer?.why !== 'store')
       const same = since !== null && items.last === since
       settled = same && deps.now() - sinceAt >= SETTLE_MS
       if (!same) sinceAt = deps.now()

@@ -12,6 +12,11 @@ const MONTH = '2026-09'
 const SEEDS = { version: 1, truncated: false, rows: [0, 1, 2, 3].flatMap((week) => Array.from({ length: 30 }, (_, n) => ({ v: `V${week}-${n}`, p: `P${n}`, d: `${MONTH}-${String(week * 7 + 1 + (n % 7)).padStart(2, '0')}`, m: '가짜 글' }))) }
 const KEY = 'f|V0001|900101|2026-11-04'
 const SMS = 's|900102|202611041030'
+const SMS2 = 's|900103|202611041100'
+const LONG = 'l|900108|20260915'
+// 도우미의 비트 명단 답(contact.targets). 지어낸 값이다
+const RESERVATIONS = { v: 1, kind: 'reservation', from: '2026-10-04', to: '2026-11-17', today: TODAY, rows: [[SMS, '가상예약01'], [SMS2, '가상예약02']].map(([key, name]) => [key.split('|')[1], name, '010-0000-0000', key.split('|')[2], 'WR', null, 0, null]) }
+const LAPSED = { v: 1, kind: 'lapsed', from: '2024-11-04', to: '2026-10-03', today: TODAY, rows: [['900108', '가상미방01', '010-0000-0000', '20260915', 5, 0, []]] }
 const OLD_SMS = 's|900103|202609010900'
 
 type Contact = Partial<ContactStoreData>
@@ -93,6 +98,9 @@ function computer(server: Server, contact: Contact = {}) {
       // 예약 줄은 명단이 있어야 받는다: 여기서는 저장된 표시로만 다룬다
       expect(await reply('marked', { type: 'mark', key: markKey, on, today: day })).toMatchObject({ ok: true })
     },
+    /** 비트 명단(예약 · 장기 미방문)을 읽는다 */
+    list: (tool: 'reservations' | 'lapsed', value: object) => reply('list-view', { type: 'list', tool, id: deliver(value), today: TODAY }),
+    reply,
     /** 스스로 내놓은 올릴 줄 */
     pushed: () => posted.flatMap((message) => (message.type === 'share-push' ? message.rows : [])),
   }
@@ -160,6 +168,81 @@ it('AC-20901.4: 같은 분을 다르게 바꾸면 나중에 바꾼 쪽이 남고
   } finally {
     clock.mockRestore()
   }
+})
+
+it.each([
+  ['A의 표시를 받은 PC', {}],
+  ['저도 같은 날 표시해 두어 받아 바꿀 것이 없던 PC', { marks: { [KEY]: TODAY } }],
+])('AC-20901.4: 시계가 느린 PC(%s)가 탭을 다시 열어 처음 맞추기 전에 풀어도 나중 것이다', async (_name, contact) => {
+  const server = newServer()
+  const a = computer(server)
+  const b = computer(server, contact)
+  await a.open()
+  await b.open()
+  const clock = vi.spyOn(Date, 'now')
+  try {
+    clock.mockReturnValue(Date.parse('2026-11-03T10:00:00+09:00'))
+    await a.mark(KEY, true)
+    await a.sync()
+    clock.mockReturnValue(Date.parse('2026-11-03T09:59:00+09:00')) // B의 시계가 1분 느리다
+    await b.sync()
+    const saves = b.disk.saves
+    await b.sync()
+    expect(b.disk.saves).toBe(saves)
+    const again = computer(server, b.disk.contact)
+    await again.open()
+    await again.mark(KEY, false)
+    await again.sync()
+    await a.sync()
+    expect([a.disk.contact.marks, again.disk.contact.marks]).toEqual([{}, {}])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('AC-20901.1 · AC-20901.2: 여러 명을 한 번에 표시하거나 되돌린 것(예약 보냄 · 정기 주사 완료 · 리비짓에 넣음)도 다른 PC에 그대로 간다', async () => {
+  const server = newServer()
+  const [a, b] = [computer(server), computer(server)]
+  await a.open()
+  await b.open()
+  await a.list('reservations', RESERVATIONS)
+  a.handler.onScreen({ type: 'gcal-list', ask: 1, day: '2026-11-04', appts: [900104, 900105].map((chart, n) => ({ id: `g-${n}`, start: 600 + n * 30, len: 30, name: '가상예약자', chart: String(chart), kindName: '진료', staffMark: null, cancelled: false })) })
+  const view = await vi.waitFor(() => a.posted.flatMap((m) => (m.type === 'gcal-view' && m.ok ? [m.view] : []))[0] ?? Promise.reject(new Error('줄 없음')))
+  const done = ['r|cartilage|900106|2026-11-05', 'r|cartilage|900107|2026-11-06']
+  const revisit = view.rows.map((row) => `v|${row.key}`)
+  expect(revisit).toHaveLength(2)
+  const many = async (type: 'mark-many' | 'recall-mark' | 'revisit-mark', keys: string[], on: boolean) => expect(await a.reply('marked', { type, keys, on, today: TODAY })).toMatchObject({ ok: true })
+  await many('mark-many', [SMS, SMS2], true)
+  await many('recall-mark', done, true)
+  await many('revisit-mark', revisit, true)
+  await a.sync()
+  await b.sync()
+  expect(b.disk.contact.marks).toEqual(Object.fromEntries([SMS, SMS2, ...done, ...revisit].map((key) => [key, TODAY])))
+  await many('recall-mark', done, false)
+  await many('revisit-mark', revisit, false)
+  await a.sync()
+  await b.sync()
+  expect([a.disk.contact.marks, b.disk.contact.marks]).toEqual([{ [SMS]: TODAY, [SMS2]: TODAY }, { [SMS]: TODAY, [SMS2]: TODAY }])
+})
+
+it('AC-20901.1: F/U · 정기 주사를 못 읽은 PC도 열어 둔 예약 · 장기 미방문 명단에 다른 PC의 표시가 바로 보인다', async () => {
+  const server = newServer()
+  const [a, b] = [computer(server, { marks: { [SMS]: TODAY, [LONG]: TODAY } }), computer(server)]
+  await a.open()
+  await a.sync()
+  await b.open()
+  await b.list('reservations', RESERVATIONS)
+  await b.list('lapsed', LAPSED)
+  await b.reply('filtered', { type: 'filter', tool: 'reservations', filters: { day: '2026-11-04', withDate: true, unsentOnly: false, missedDays: 7, notYetOnly: false } })
+  await b.reply('filtered', { type: 'filter', tool: 'lapsed', filters: { bucket: '1-3', rx: { kind: 'all' }, groups: [] } })
+  const before = b.posted.length
+  await b.sync()
+  const sent = b.posted.slice(before)
+  expect(sent.flatMap((m) => (m.type === 'filtered' ? [m.tool] : [])).sort()).toEqual(['lapsed', 'reservations'])
+  const shown = JSON.stringify(sent.filter((m) => m.type === 'filtered'))
+  expect(shown).toContain(`"key":"${SMS}"`)
+  expect([shown.match(/"sent":true/g), shown.match(/"contacted":true/g)].map((found) => found?.length)).toEqual([1, 1])
+  expect(sent.some((m) => m.type === 'views')).toBe(false)
 })
 
 it('AC-20901.5: 올리지 못하고 닫은 것은 도우미 파일에 남아 다음에 올라가고, 그새 더 나중 것은 덮지 않는다', async () => {
@@ -241,14 +324,18 @@ it('AC-20901.7: 도우미 저장을 읽지 못했거나 저장하지 못하면 �
   await a.sync()
   b.handler.onScreen({ type: 'share-on' })
   await b.key()
-  expect(await b.pull()).toEqual({ type: 'share-pull', ask: expect.any(Number), ok: false })
+  // 저장을 못 읽은 것은 명단이 이미 보인다. 받은 것을 저장하지 못한 것은 맞추기만 안다
+  expect(await b.pull()).toEqual({ type: 'share-pull', ask: expect.any(Number), ok: false, why: 'store' })
   await b.load()
   b.disk.broken = true
-  expect(await b.pull()).toMatchObject({ ok: false })
+  expect(await b.pull()).toMatchObject({ ok: false, why: 'save' })
   b.disk.broken = false
   expect(await b.pull()).toMatchObject({ ok: true, changed: 1 })
   expect(b.disk.contact.marks).toEqual({ [KEY]: TODAY })
-  // 화면으로 간 맞추기 답에는 잠긴 글뿐이다
-  const text = JSON.stringify([...a.posted, ...b.posted].filter((message) => message.type.startsWith('share-')))
-  expect(text).not.toMatch(/9001|V000|\|/)
+  // 화면으로 간 맞추기 답에는 잠긴 글뿐이다. 아무 글자나 나오는 잠긴 칸은 빼고 본다: 짧은 번호와 우연히 같을 수 있다
+  const said = [...a.posted, ...b.posted].filter((message) => message.type.startsWith('share-'))
+  const rows = said.flatMap((message) => ('push' in message ? message.push : message.type === 'share-push' ? message.rows : []))
+  expect(rows.length).toBeGreaterThan(0)
+  for (const row of rows) expect(Object.keys(row).sort()).toEqual(['body', 'date', 'item', 'iv', 'prev'])
+  expect(JSON.stringify(said, (name, value: unknown) => (['body', 'item', 'iv', 'prev'].includes(name) ? undefined : value))).not.toMatch(/9001|V000|\|/)
 })
