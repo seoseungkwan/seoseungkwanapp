@@ -96,7 +96,7 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     }
   })
 
-  it('AC-14005.1 · AC-20908.2 매출 명령의 답이 세계의 수납과 같고, 저장해도 저장된 매출이 그대로다', async () => {
+  it('AC-14005.1 · AC-20908.2 · AC-21109.1 매출 명령의 답이 세계의 수납과 같고, 저장해도 저장된 매출이 그대로다', async () => {
     demo = open(w)
     const range = monthRange('2026-11')
     const answer = (await demo.ask('revenue.days', range)) as RevenueDaysResult
@@ -118,6 +118,10 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(before.days.map(({ date, total }) => [date, total])).toEqual(answer.days.map(({ date, total }) => [date, total]))
     expect(before.codes.reduce((sum, code) => sum + code.amount, 0)).toBe(all.total)
     expect(diffDays(before.days, answer.days, range)).toEqual({ days: 30, saved: 30, diffs: [], unread: [], unsure: [] }) // 맞춰 보면 모두 같다
+    // 처방 줄까지 맞춰 봐도 모두 같다
+    const saved = await store.dayCodes(range)
+    expect(saved.length).toBe(answer.dayCodes!.length)
+    expect(diffDays(before.days, answer.days, range, { saved, bit: answer.dayCodes!, blank: new Set() }).diffs).toEqual([])
     await store.saveRange(range, answer)
     expect(await read()).toEqual(before)
     // 하루만 다시 저장하면 그날 처방 줄만 바뀐다

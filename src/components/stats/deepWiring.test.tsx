@@ -7,6 +7,7 @@ import type { BoardTotals } from '@/lib/analytics/board'
 import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { LATEST_HELPER } from '@/lib/bridge/versions'
 import { madeYears } from '@/lib/revenue/deep/fixture'
+import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
 import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
@@ -37,14 +38,14 @@ import { createStatsWorker } from '@/workers/statsClient'
 import { StatsScreen } from './StatsScreen'
 import { statsRange } from './view'
 
-// 통계 탭 [깊이 보기] 잇기(specs/stats-deep TASK-3, REQ-20901 · AC-20908.1 · AC-20908.5): 탭을 열 때만 25달치를 읽고, 비트 PC에서는 같은 연결로 맞춰 본다.
+// 통계 탭 [깊이 보기] 잇기(specs/stats-deep TASK-3, REQ-20901 · AC-20908.1 · AC-20908.5 · specs/stats-deep-rx TASK-3, REQ-21101 · AC-21109.1): 탭을 열 때만 25달치를 읽고, 비트 PC에서는 같은 연결로 맞춰 본다.
 // 가짜 Worker · 가짜 chrome.runtime · 가짜 저장은 reportWiring 시험을 본떴다. 의원 이름과 숫자는 모두 지어낸 값이다
 
 vi.mock('@/lib/storage/stats', () => ({ readDays: vi.fn(), readMonths: vi.fn(), readCoverage: vi.fn(), saveStats: vi.fn() }))
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks: vi.fn(), addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
 vi.mock('@/lib/storage/statsRxGroups', () => ({ listStatsRxGroups: vi.fn(), saveStatsRxGroups: vi.fn(), StatsRxGroupStoreError: class extends Error {} }))
 vi.mock('@/workers/statsClient', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/workers/statsClient')>()), createStatsWorker: vi.fn() }))
-const revenueStore = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), monthCodes: vi.fn() }))
+const revenueStore = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), monthCodes: vi.fn() }))
 vi.mock('@/lib/storage/revenue', () => ({ createRevenueStore: vi.fn(() => revenueStore) }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) }))
 vi.mock('@/lib/storage/sunap', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/sunap')>()), loadSunapSettings: vi.fn(), listSunapDays: vi.fn() }))
@@ -88,7 +89,9 @@ const HELLO = { helperVersion: LATEST_HELPER, protocol: 1, extensionVersion: '0.
 const PLAIN: RxGroup = { id: 'g0', name: '가짜 묶음', codes: ['A100'], sortOrder: 0 }
 const BIT_VIEW = { state: 'ready' as const, profile: { ...defaultProfile(), emr: 'bit' as const }, saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }
 const UIS_VIEW = { state: 'ready' as const, profile: { ...defaultProfile(), emr: 'uisarang' as const }, saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }
-const YEARS = madeYears()
+const BIT_YEARS = madeYears()
+const YEARS = madeSaved(BIT_YEARS)
+const CODES = madeDayCodes(YEARS)
 const DEEP_SPAN = { from: '2024-12-01', to: LAST }
 
 const day = (ymd: string): DayPayload => ({
@@ -117,7 +120,7 @@ const wireRow = ({ roughTotal, ...row }: RevenueDayRow) => (row.unconfirmed ? { 
 
 class FakePort implements PortLike {
   sent: Record<string, unknown>[] = []
-  days: readonly RevenueDayRow[] = YEARS
+  days: readonly RevenueDayRow[] = BIT_YEARS
   private messageFns: ((m: unknown) => void)[] = []
   onMessage = { addListener: (fn: (m: unknown) => void) => void this.messageFns.push(fn) }
   private closeFns: (() => void)[] = []
@@ -191,6 +194,8 @@ const showTab = (name: string) => fireEvent.click(within(tabBar()).getByRole('ta
 const panel = () => within(screen.getAllByRole('tabpanel').find((one) => one.getAttribute('aria-labelledby') === 'board-tab-deep')!)
 /** 25달치를 읽은 횟수 */
 const deepReads = () => revenueStore.loadDays.mock.calls.filter(([range]) => (range as DateRange).from === DEEP_SPAN.from && (range as DateRange).to === DEEP_SPAN.to).length
+/** [처방]이 달마다 합을 읽은 횟수(25달치의 첫 달로 센다) */
+const rxReads = () => revenueStore.codeTotals.mock.calls.filter(([range]) => (range as DateRange).from === DEEP_SPAN.from).length
 const settle = async () => {
   for (let i = 0; i < 5; i++) await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 }
@@ -218,6 +223,7 @@ beforeEach(() => {
   for (const fn of Object.values(revenueStore)) fn.mockReset()
   revenueStore.loadDays.mockImplementation(async ({ from, to }: DateRange) => YEARS.filter((row) => row.date >= from && row.date <= to))
   revenueStore.codeTotals.mockResolvedValue([])
+  revenueStore.dayCodes.mockResolvedValue([])
   revenueStore.monthCodes.mockResolvedValue([])
   revenueStore.saveRange.mockResolvedValue(undefined)
   vi.mocked(saveInjWeeks).mockResolvedValue({ saved: 0 })
@@ -253,7 +259,7 @@ afterEach(() => {
 })
 
 describe('AC-20901 탭 잇기', () => {
-  it('AC-20901.1 · AC-20901.3 운영·예약 뒤 보고 앞에 깊이 보기 9가 있고, 열면 기간 글이 바뀌고 칸 아홉이 그려진다', async () => {
+  it('AC-20901.1 · AC-20901.3 운영·예약 뒤 보고 앞에 깊이 보기가 있고, 열면 기간 글이 바뀌고 칸 아홉이 그려진다', async () => {
     silentChrome()
     draw()
     const names = within(tabBar()).getAllByRole('tab').map((tab) => tab.textContent!.replace(/ \d+$/, ''))
@@ -282,6 +288,45 @@ describe('AC-20901 탭 잇기', () => {
   }, 30_000)
 })
 
+describe('AC-21101 [처방] 잇기', () => {
+  it('AC-21101.1 · AC-21101.2 탭 줄은 깊이 보기 15이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+    silentChrome()
+    revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
+    draw()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 15' })).toBeTruthy()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    await settle()
+    expect(rxReads()).toBe(0)
+    fireEvent.click(panel().getByRole('button', { name: '처방' }))
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    expect(rxReads()).toBe(1)
+    // 저장된 묶음(가짜 묶음)이 있어 묶음으로 시작한다
+    expect(panel().getByRole('button', { name: '묶음' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(panel().getByRole('button', { name: '내원 · 매출' }))
+    expect(panel().getAllByRole('region')).toHaveLength(9)
+    fireEvent.click(panel().getByRole('button', { name: '처방' }))
+    showTab('요약')
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    await settle()
+    expect(rxReads()).toBe(1)
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(rxReads()).toBe(2))
+    expect(panel().getAllByRole('region')).toHaveLength(6)
+  }, 30_000)
+
+  it('AC-21101.1 의사랑은 깊이 보기 9이고 [처방] 단추가 없다', async () => {
+    silentChrome()
+    clinicOverride.view = UIS_VIEW
+    draw()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 9' })).toBeTruthy()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    expect(panel().queryByRole('button', { name: '처방' })).toBeNull()
+  }, 30_000)
+})
+
 describe('AC-20908 비트와 맞춰 보기 잇기', () => {
   it('AC-20908.1 · AC-20908.3 비트 PC에서는 통계가 쥔 연결로 읽어 다른 날만 고치고, 칸 숫자도 다시 읽는다', async () => {
     const port = fakeChrome()
@@ -300,6 +345,23 @@ describe('AC-20908 비트와 맞춰 보기 잇기', () => {
     expect(port.sent.filter(({ cmd }) => cmd === 'revenue.days').map(({ args }) => args)).toEqual([{ from: '2026-12-01', to: LAST, qty: true }])
     expect(revenueStore.saveRange).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(deepReads()).toBe(before + 1))
+  }, 30_000)
+
+  it('AC-21109.1 저장된 처방 줄이 비트 답과 다르면 그날을 다른 날로 보인다', async () => {
+    const port = fakeChrome()
+    // 비트 답에는 처방 줄이 없는데 12월 2일에만 저장된 처방 한 줄이 남아 있다
+    let left = [['2026-12-02', 'A100', 1, 1000]]
+    revenueStore.dayCodes.mockImplementation(async () => left)
+    revenueStore.saveRange.mockImplementation(async () => {
+      left = []
+    })
+    draw()
+    sayHello(port)
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    fireEvent.click(panel().getByRole('button', { name: '비트와 맞춰 보기' }))
+    await waitFor(() => expect(panel().getByRole('status').textContent).toContain('24일 가운데 1일이 달라서 비트 값으로 고쳤어요'))
+    expect(panel().getByRole('list', { name: '고친 날' }).textContent).toContain('처방 1가지')
   }, 30_000)
 
   it('AC-20908.4 맞춰 보다가 연결이 끊겨도 어디까지 봤는지와 오류가 남는다', async () => {

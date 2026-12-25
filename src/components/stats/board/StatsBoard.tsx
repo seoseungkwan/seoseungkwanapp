@@ -68,6 +68,8 @@ type Props = {
   report: ReactNode
   /** 깊이 보기 탭 안(없으면 탭도 없음) */
   deep?: ReactNode
+  /** 깊이 보기 칸 수(비트 병원은 처방 칸까지) */
+  deepCount?: number
   /** 잠깐 뜨는 알림 하나(화면 알림과 같은 자리) */
   onNotice: (text: string) => void
   /** 관점 탭 첫 묶음 앞 자리(예: 의사랑 의원 엑셀 카드는 환자 탭 첫 묶음 앞) */
@@ -98,7 +100,7 @@ export function boardItems(tab: BoardTabId, data: BoardData): BoardItem[] {
   return shownItems(tab, oneDoctor(data))
 }
 
-export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, deep, onNotice, lead = {}, docs, groupPick }: Props) {
+export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, deep, deepCount = DEEP_TAB.count, onNotice, lead = {}, docs, groupPick }: Props) {
   const [rx, setRx] = useState<RxPick>(ALL_RX)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const [jump, setJump] = useState<ItemId | null>(null)
@@ -161,7 +163,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
 
   const tabs: { id: BoardViewId; name: string; count: number }[] = [
     ...BOARD_TABS.map((tab) => ({ id: tab.id, name: tab.name, count: boardItems(tab.id, data).length })),
-    ...(deep === undefined ? [] : [DEEP_TAB]),
+    ...(deep === undefined ? [] : [{ ...DEEP_TAB, count: deepCount }]),
     { ...REPORT_TAB, count: items.length },
   ]
   const [nameOf, restOf] = splitPeriod(periodText(data.period), data.period.name)

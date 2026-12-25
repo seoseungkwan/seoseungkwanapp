@@ -44,6 +44,7 @@ import { cardModel } from './board/models'
 import { PeriodHead } from './board/PeriodHead'
 import { PeriodLine } from './board/PeriodLine'
 import { boardPeriod, periodChoices, savedDaysRange, savedSales, statsChoiceOf, type PeriodPick } from './board/periods'
+import { DEEP_RX_COUNT, DEEP_TAB } from './board/registry'
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
 import { ReportTab, useReport, type ReportControl } from './board/report/ReportTab'
 import { spanOf, type OwnSources } from './board/sources'
@@ -55,7 +56,9 @@ import { boardWithAppts, readExportSources, reportSources, useBoardSources, with
 import { UisLacksBox } from './board/UisLacksBox'
 import { openDays, setMany, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { yearAgoOf } from './board/yearAgo'
-import { DeepTab } from './deep/DeepTab'
+import { DeepTab, type DeepSide } from './deep/DeepTab'
+import { RxPane } from './deep/rx/RxPane'
+import { useDeepRx } from './deep/rx/useDeepRx'
 import { useBitCheck } from './deep/useBitCheck'
 import { useDeepDays } from './deep/useDeepDays'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
@@ -552,6 +555,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     if (salesTurn > 0) refreshBase()
   }, [salesTurn, refreshBase])
   const deep = useDeepDays({ on: view === 'deep' && clinic.state !== 'loading', lastDay, revision: salesTurn + autoSaves, uis })
+  // 깊이 보기 [처방](spec stats-deep-rx, 비트 병원만): 눌러야 달마다 처방 합을 읽는다. 어느 쪽을 보는지는 탭을 옮겨도 남는다
+  const [deepSide, setDeepSide] = useState<DeepSide>('base')
+  const deepRx = useDeepRx({ on: view === 'deep' && deepSide === 'rx' && !uis && deep.state === 'ready', sales: deep.sales, lastDay })
   // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
   const bitFixed = useCallback(() => {
     setRevenueSyncs((n) => n + 1)
@@ -1222,6 +1228,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         }}
         docs={docs}
         groupPick={groupPick}
+        deepCount={uis ? DEEP_TAB.count : DEEP_TAB.count + DEEP_RX_COUNT}
         deep={
           <DeepTab
             state={!uis && deep.state === 'ready' && deep.sales.length === 0 ? wide.state : deep.state}
@@ -1238,6 +1245,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               wide.retry()
             }}
             onToast={say}
+            side={deepSide}
+            onSide={setDeepSide}
+            rx={uis ? undefined : <RxPane rx={deepRx} groups={groups.state === 'ready' && !groups.suggested ? groups.groups : null} hospitalName={hospitalName} onToast={say} />}
           />
         }
         report={

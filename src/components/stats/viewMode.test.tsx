@@ -28,7 +28,7 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { MixRow, PatientMix, RxSplit, StatsChecks } from '@/types/stats'
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
 import { createStatsWorker } from '@/workers/statsClient'
-import { BOARD_TABS, DEEP_TAB, itemsOf } from './board/registry'
+import { BOARD_TABS, DEEP_RX_COUNT, DEEP_TAB, itemsOf } from './board/registry'
 import { startReport } from './board/report/templates'
 import { StatsScreen } from './StatsScreen'
 import { statsRange } from './view'
@@ -196,7 +196,7 @@ describe('AC-10025.2 · AC-8008.1 보는 중 = 같은 탭 틀, 읽기만', () =>
     const chrome = countedChrome()
     draw(VIEWING)
     await ready()
-    expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `${DEEP_TAB.name} ${DEEP_TAB.count}`, `보고 ${startReport({}).items.length}`])
+    expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `${DEEP_TAB.name} ${DEEP_TAB.count + DEEP_RX_COUNT}`, `보고 ${startReport({}).items.length}`])
     expect(screen.getByRole('combobox', { name: '보는 기간' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: '불러오기' })).toBeNull()
     expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()

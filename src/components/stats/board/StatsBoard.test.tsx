@@ -37,7 +37,7 @@ const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).fi
 
 type Docs = { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
 type GroupPick = { picks: GroupPicks; onPick: OnGroupPick }
-type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData; groupPick?: GroupPick; deep?: ReactNode }
+type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData; groupPick?: GroupPick; deep?: ReactNode; deepCount?: number }
 function draw(over: Over = {}) {
   const onView = vi.fn()
   const onNotice = vi.fn()
@@ -57,6 +57,7 @@ function draw(over: Over = {}) {
     docs: over.docs,
     groupPick: over.groupPick,
     deep: over.deep,
+    deepCount: over.deepCount,
   })
   const view = render(<StatsBoard {...props(over.view ?? 'summary')} />)
   const rerender = (next: BoardViewId) => view.rerender(<StatsBoard {...props(next)} />)
@@ -111,6 +112,11 @@ describe('AC-10002.1 탭 줄', () => {
     ])
     fireEvent.click(within(bar).getByRole('tab', { name: '깊이 보기 9' }))
     expect(onView).toHaveBeenCalledWith('deep')
+  })
+
+  it('AC-21101.1: 화면이 처방 칸까지 있다고 하면 그 수가 탭에 보인다', () => {
+    draw({ deep: <div>깊이 보기 안</div>, deepCount: 15 })
+    expect(screen.getByRole('tab', { name: '깊이 보기 15' })).toBeTruthy()
   })
 
   it('AC-20901.3: 깊이 보기 탭은 받은 칸만 그리고, 오른쪽 글은 고른 기간과 상관없다는 말이며 원장님 체크 줄 · 카드가 없다', () => {

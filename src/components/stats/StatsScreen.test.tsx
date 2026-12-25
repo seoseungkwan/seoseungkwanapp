@@ -37,7 +37,7 @@ import { setExportSource } from './board/export/download'
 import { cardDomId } from './board/GroupBlock'
 import { boardPeriod, DEFAULT_PICK, monthPeriodKey } from './board/periods'
 import { OPS_PREV_STAYS, OPS_SLICE, OPS_STAYS } from './board/fixtures/ops'
-import { BOARD_TABS, DEEP_TAB, itemById, itemsOf, SUMMARY_CELLS } from './board/registry'
+import { BOARD_TABS, DEEP_RX_COUNT, DEEP_TAB, itemById, itemsOf, SUMMARY_CELLS } from './board/registry'
 import { startReport } from './board/report/templates'
 import { StatsScreen } from './StatsScreen'
 import { statsRange } from './view'
@@ -295,7 +295,7 @@ describe('AC-10025.1 통계 화면 = 새 탭 틀', () => {
     })
     expect(periodSelect().value).toBe('q30d')
     const report = startReport({}).items.length
-    expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `${DEEP_TAB.name} ${DEEP_TAB.count}`, `보고 ${report}`])
+    expect(tabNames()).toEqual([...BOARD_TABS.map((tab) => `${tab.name} ${itemsOf(tab.id).length}`), `${DEEP_TAB.name} ${DEEP_TAB.count + DEEP_RX_COUNT}`, `보고 ${report}`])
     expect(selectedTab().textContent).toContain(BOARD_TABS[0]!.name)
     // 지금 탭 틀(옛 '통계 나눠 보기' 탭 줄 · 기간 카드)은 없다
     expect(screen.queryByRole('tablist', { name: '통계 나눠 보기' })).toBeNull()
