@@ -133,6 +133,20 @@ describe('조용한 쪽', () => {
     expect(noted()).toEqual([])
   })
 
+  it('AC-20504.3: 판 적기의 답이 안 와도 불러오기 · 올리기 · 끝 알리기를 기다리게 하지 않는다. 창은 적기가 끝난 뒤에 닫게 둔다', async () => {
+    let answer: (reply: unknown) => void = () => undefined
+    server.note = () => new Promise((resolve) => (answer = resolve))
+    const helper = installFakeHelper(table())
+    const over = vi.fn()
+    const running = runQuietPull().then(over)
+    await vi.waitFor(() => expect(sentOf(helper, 'uis.quiet.done')).toEqual([{ ok: true }]))
+    await vi.waitFor(() => expect(helper.last().phase).toBe('closed'))
+    expect(noted()).toHaveLength(1)
+    expect(over).not.toHaveBeenCalled()
+    answer({ data: null, error: null })
+    await running
+  })
+
   it('AC-20504.3: 판 적기가 거절되거나 끊겨도 불러오기와 올리기는 그대로 한다', async () => {
     for (const fail of [async () => ({ data: null, error: { code: '42501' } }), () => Promise.reject(new Error('끊김'))]) {
       server.note = fail

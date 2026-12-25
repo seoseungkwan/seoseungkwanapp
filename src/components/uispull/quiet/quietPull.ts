@@ -45,13 +45,14 @@ export async function runQuietPull(): Promise<void> {
     },
     onLost: () => heard(null),
   })
+  let noting: Promise<void> | undefined
   try {
     if (!(await readyOf(door)) || client === null) return
     const mine: UisKeyClient = client
-    const { stockCodes } = await mine.settings()
+    // 판 적기는 곁일이라 답을 기다리지 않고 불러온다. 불러오기가 도중에 끊겨도 남도록 먼저 시작한다
     const version = door.version()
-    // 판 적기는 곁일이다(던지지 않고 정한 시간까지만). 불러오기가 도중에 끊겨도 남도록 먼저 적는다
-    const [codes] = await Promise.all([readPullCodes({ client: mine, stockCodes }), version === null ? undefined : noteQuietUis(mine, version)])
+    if (version !== null) noting = noteQuietUis(mine, version)
+    const codes = await readPullCodes({ client: mine, stockCodes: (await mine.settings()).stockCodes })
     const today = todayInKorea()
     const span = quietSpan(today)
     const ended = new Promise<UisPullEnd | null>((resolve) => {
@@ -83,5 +84,7 @@ export async function runQuietPull(): Promise<void> {
   } finally {
     pull.close()
     door.close()
+    // 이 함수가 끝나면 창이 닫힌다. 아직 가는 중인 판 적기가 끊기지 않게 기다린다(던지지 않고 정한 시간까지만)
+    await noting
   }
 }

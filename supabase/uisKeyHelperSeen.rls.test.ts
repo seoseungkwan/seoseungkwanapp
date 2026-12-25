@@ -142,6 +142,8 @@ describe('REQ-20504 로그인하지 않은 의사랑 PC의 판 적기', () => {
           has_function_privilege('${role}', 'public.uis_key_hospital(text)', 'execute') as inner_fn,
           has_table_privilege('${role}', 'public.uis_helper_seen', 'select, insert, update, delete, truncate, references, trigger') as any_table`))[0]!,
       )
+    // 모두(public)에게 남은 권한은 위 두 역할만 봐서는 드러나지 않는다
+    expect((await read(`select case when a.grantee = 0 then 'public' else pg_get_userbyid(a.grantee) end as who from pg_proc p, aclexplode(p.proacl) a where p.proname = 'uis_key_helper_seen' and a.grantee <> p.proowner order by 1`)).map((row) => row.who)).toEqual(['anon', 'authenticated'])
     expect(await can('anon')).toEqual([true, false, false])
     expect(await can('authenticated')).toEqual([true, false, false])
     expect(await read(`select has_function_privilege('anon', 'public.note_uis_helper_seen(text,uuid)', 'execute') as note, has_function_privilege('anon', 'public.admin_clinic_helpers()', 'execute') as list`)).toEqual([{ note: false, list: false }])
