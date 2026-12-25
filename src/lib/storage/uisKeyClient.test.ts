@@ -61,6 +61,15 @@ describe('uisKeyClient', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it('AC-20504.4: 도우미 판 적기는 열쇠와 판 번호만 실어 보낸다. 로그인한 쪽 함수는 보내지 않고 거절한다', async () => {
+    const client = uisKeyClient(KEY)
+    reply(null)
+    expect((await client.rpc('uis_key_helper_seen', { p_version: '1.2.0', p_hospital_id: 'x' })).error).toBeNull()
+    expect(rpc.mock.calls).toEqual([['uis_key_helper_seen', { p_key: KEY, p_version: '1.2.0' }]])
+    for (const name of ['note_uis_helper_seen', 'key_helper_seen']) expect((await client.rpc(name, { p_version: '1.2.0' })).error).toBeTruthy()
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
   it('AC-18108.6: 정기 주사 설정을 저장한 적이 없으면(null) 빈 목록이 아니라 null로 알린다', async () => {
     reply({ ...SETTINGS, injection_codes: null })
     expect(await uisKeyClient(KEY).settings()).toMatchObject({ injectionCodes: null })

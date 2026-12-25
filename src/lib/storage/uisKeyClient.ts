@@ -5,7 +5,7 @@ import { readOnly, REFUSED, SETTING_TABLES } from './keyClient'
 // 의사랑 올리기 열쇠로만 말하는 저장소 클라이언트 (specs/uis-helper design.md 8-1절, ADR-100). 조용한 쪽(/uis-pull)만 쓴다.
 // 로그인한 웹앱의 저장 코드(saveUisPlan · saveSnapshots)를 그대로 돌리려고 부르는 이름만 열쇠 길로 바꾼다:
 //   stats_days · uis_periods · stats_snapshots upsert, stats_coverage insert, save_revenue_range(처방 줄 없음) → uis_key_save(묶음, 줄들)
-//   설정 표 다섯 · 병원 짝 값 · 재고 처방 코드 · 정기 주사 코드 → uis_key_settings 한 번 읽기에서 답함
+//   설정 표 다섯 · 병원 짝 값 · 재고 처방 코드 · 정기 주사 코드 → uis_key_settings 한 번 읽기에서 답함 · rpc('uis_key_helper_seen')은 그대로(판 번호만)
 // 그 밖의 함수 · 표는 서버로 보내지 않고 거절한다. 이 브라우저의 로그인 세션은 읽지도 쓰지도 않는다
 
 type Row = Record<string, unknown>
@@ -51,6 +51,7 @@ export function uisKeyClient(key: string): UisKeyClient {
       return readOnly(() => (Object.hasOwn(SETTING_TABLES, table) ? rowsOf(SETTING_TABLES[table]!) : Promise.resolve(null)))
     },
     rpc(name: string, args?: Row) {
+      if (name === 'uis_key_helper_seen') return base.rpc(name, { p_key: key, p_version: args?.p_version })
       return name === 'save_revenue_range' && args?.p_day_codes === null ? save('revenue', args.p_days) : Promise.resolve(REFUSED)
     },
     async settings() {

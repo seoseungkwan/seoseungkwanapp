@@ -34,3 +34,27 @@
 - Files: docs/ADR.md, docs/ARCHITECTURE.md
 - Tests: supabase/uisHelperSeen.rls.test.ts
 - TDD: exempt
+
+## TASK-5: 로그인하지 않은 PC — DB 함수 하나
+- Step: Phase 3
+- REQ: REQ-20504
+- AC: AC-20504.1, AC-20504.2
+- Files: supabase/migrations/20261225150000_uis_key_helper_seen.sql, supabase/uisKeyHelperSeen.rls.test.ts
+- Tests: supabase/uisKeyHelperSeen.rls.test.ts
+- TDD: required
+
+## TASK-6: 로그인하지 않은 PC — 조용한 불러오기가 판 적기
+- Step: Phase 3
+- REQ: REQ-20504
+- AC: AC-20504.3, AC-20504.4
+- Files: src/lib/storage/helperSeen.ts, src/lib/storage/helperSeen.test.ts, src/lib/storage/uisKeyClient.ts, src/lib/storage/uisKeyClient.test.ts, src/components/uispull/quiet/quietPull.ts, src/components/uispull/quiet/quietPull.test.ts, src/lib/demo/walk.test.data.ts
+- Tests: src/lib/storage/helperSeen.test.ts, src/lib/storage/uisKeyClient.test.ts, src/components/uispull/quiet/quietPull.test.ts
+- TDD: required
+
+## TASK-7: 결정 기록 (REQ-20504)
+- Step: Phase 4
+- REQ: REQ-20504
+- AC: AC-20504.1
+- Files: docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
+- Tests: supabase/uisKeyHelperSeen.rls.test.ts
+- TDD: exempt

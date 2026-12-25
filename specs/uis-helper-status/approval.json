@@ -1,11 +1,12 @@
 {
   "status": "approved",
   "feature": "uis-helper-status",
-  "approved_at": "2026-12-25T03:30:10Z",
+  "approved_at": "2026-12-25T06:06:47Z",
   "approved_via": "auto",
   "session_id": "d8c599c5-f70a-49d3-a279-5c381ed7a718",
-  "spec_sha256": "0d1089d1914f1df39dadafc8a4eb9feaa745a0163e7c1b85379edf16818d5658",
+  "spec_sha256": "ac9ab8c640edaf673c7ff7490f72ad5eaa50453fbb2e18479e691f4b6398e9f0",
   "scope": [
+    "CLAUDE.md",
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
     "src/components/admin/AdminApplications.test.tsx",
@@ -18,6 +19,8 @@
     "src/components/erp/uis/phone/UisPhoneHost.tsx",
     "src/components/ui/classes.test.ts",
     "src/components/uispull/UisPullProvider.test.tsx",
+    "src/components/uispull/quiet/quietPull.test.ts",
+    "src/components/uispull/quiet/quietPull.ts",
     "src/components/uispull/useUisDoor.test.tsx",
     "src/components/uispull/useUisDoor.ts",
     "src/lib/auth/adminSync.test.ts",
@@ -27,8 +30,12 @@
     "src/lib/demo/walk.test.data.ts",
     "src/lib/storage/helperSeen.test.ts",
     "src/lib/storage/helperSeen.ts",
+    "src/lib/storage/uisKeyClient.test.ts",
+    "src/lib/storage/uisKeyClient.ts",
     "src/test/shots/admin.shots.test.tsx",
     "supabase/migrations/20261225110000_uis_helper_seen.sql",
-    "supabase/uisHelperSeen.rls.test.ts"
+    "supabase/migrations/20261225150000_uis_key_helper_seen.sql",
+    "supabase/uisHelperSeen.rls.test.ts",
+    "supabase/uisKeyHelperSeen.rls.test.ts"
   ]
 }
