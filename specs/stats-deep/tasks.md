@@ -22,7 +22,7 @@
 ## TASK-3: 통계 탭에 잇기
 - Step: Phase 3
 - REQ: REQ-20901
-- AC: AC-20901.1, AC-20901.2, AC-20901.3
+- AC: AC-20901.1, AC-20901.2, AC-20901.3, AC-20908.2
 - Files: src/types/statsBoard.ts, src/components/stats/board/registry.ts, src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/mockbScreen.test.tsx, src/components/stats/viewMode.test.tsx, src/components/stats/deepWiring.test.tsx, src/lib/demo/**, e2e/stats-board.spec.ts, docs/PRD.md, docs/ARCHITECTURE.md
-- Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/deepWiring.test.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/mockbScreen.test.tsx, src/components/stats/viewMode.test.tsx
+- Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/deepWiring.test.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/mockbScreen.test.tsx, src/components/stats/viewMode.test.tsx, src/lib/demo/packs/stats/stats.test.ts
 - TDD: required

@@ -46,10 +46,10 @@ export function revenueDays(w: DemoWorld, range: DateRange): RevenueDaysResult {
   const dates = eachDay(range)
   const codes = new Map<string, { code: string; name: string; count: number; amount: number }>()
   const dayCodes = dates.flatMap((date) =>
-    codesOn(w, date).map(({ code, name, visits, amount }): [string, string, number, number] => {
+    codesOn(w, date).map(({ code, name, visits, amount }): [string, string, number, number, number] => {
       const known = codes.get(code) ?? { code, name, count: 0, amount: 0 }
       codes.set(code, { ...known, count: known.count + visits, amount: known.amount + amount })
-      return [date, code, visits, amount]
+      return [date, code, visits, amount, visits] // 끝 칸 = 총투여량(도우미 0.28.0부터): 체험 처방은 모두 한 번씩이다
     }),
   )
   return { days: dates.map((date) => dayRow(w, date)), codes: [...codes.values()].sort((a, b) => (a.code < b.code ? -1 : 1)), dayCodes }
