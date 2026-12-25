@@ -86,6 +86,7 @@ const VIEWING: Viewing = { hospitalId: '00000000-0000-4000-8000-0000000000d2', n
 const R30 = statsRange(TODAY, '30d')
 const HELLO = { helperVersion: LATEST_HELPER, protocol: 1, extensionVersion: '0.1.0', extensionProtocol: 1 }
 const PLAIN: RxGroup = { id: 'g0', name: '가짜 묶음', codes: ['A100'], sortOrder: 0 }
+const BIT_VIEW = { state: 'ready' as const, profile: { ...defaultProfile(), emr: 'bit' as const }, saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }
 const UIS_VIEW = { state: 'ready' as const, profile: { ...defaultProfile(), emr: 'uisarang' as const }, saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }
 const YEARS = madeYears()
 const DEEP_SPAN = { from: '2024-12-01', to: LAST }
@@ -119,7 +120,11 @@ class FakePort implements PortLike {
   days: readonly RevenueDayRow[] = YEARS
   private messageFns: ((m: unknown) => void)[] = []
   onMessage = { addListener: (fn: (m: unknown) => void) => void this.messageFns.push(fn) }
-  onDisconnect = { addListener: () => undefined }
+  private closeFns: (() => void)[] = []
+  onDisconnect = { addListener: (fn: () => void) => void this.closeFns.push(fn) }
+  drop() {
+    for (const fn of this.closeFns) fn()
+  }
   postMessage(m: unknown) {
     this.sent.push(m as Record<string, unknown>)
     const { id, cmd, args } = m as { id?: unknown; cmd?: unknown; args?: { from: string; to: string } }
@@ -236,6 +241,7 @@ beforeEach(() => {
     listChanges: vi.fn(async () => []),
     listLeaves: vi.fn(async () => []),
   } as unknown as ReturnType<typeof createStaffStore>)
+  clinicOverride.view = BIT_VIEW
   fakeWorker()
 })
 
@@ -294,6 +300,37 @@ describe('AC-20908 비트와 맞춰 보기 잇기', () => {
     expect(port.sent.filter(({ cmd }) => cmd === 'revenue.days').map(({ args }) => args)).toEqual([{ from: '2026-12-01', to: LAST, qty: true }])
     expect(revenueStore.saveRange).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(deepReads()).toBe(before + 1))
+  }, 30_000)
+
+  it('AC-20908.4 맞춰 보다가 연결이 끊겨도 어디까지 봤는지와 오류가 남는다', async () => {
+    const port = fakeChrome()
+    draw()
+    sayHello(port)
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    fireEvent.change(panel().getByRole('combobox', { name: '맞춰 볼 기간' }), { target: { value: '13' } })
+    // 두 번째 덩어리를 물을 때 끊긴다
+    const post = port.postMessage.bind(port)
+    let asked = 0
+    port.postMessage = (m) => {
+      if ((m as { cmd?: unknown }).cmd === 'revenue.days' && ++asked === 2) queueMicrotask(() => port.drop())
+      else post(m)
+    }
+    fireEvent.click(panel().getByRole('button', { name: '비트와 맞춰 보기' }))
+    await waitFor(() => expect(panel().getByRole('status').textContent).toContain('2026년 11월 24일부터 12월 24일까지 31일만 맞춰 봤어요'))
+    expect(panel().getByRole('alert')).toBeTruthy()
+    expect(revenueStore.saveRange).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('AC-20908.1 병원 정보를 읽기 전에는 맞춰 볼 수 없다', async () => {
+    const port = fakeChrome()
+    clinicOverride.view = { ...BIT_VIEW, state: 'failed' }
+    draw()
+    sayHello(port)
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    expect((panel().getByRole('button', { name: '비트와 맞춰 보기' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(panel().getByText('병원 정보를 아직 읽지 못해 맞춰 볼 수 없어요.')).toBeTruthy()
   }, 30_000)
 
   it('AC-20908.5 비트가 없는 곳 · 관리자가 보는 중 · 데스크는 단추 대신 안내 글이고, 의사랑은 그 줄도 없다', async () => {

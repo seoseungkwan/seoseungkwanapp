@@ -21,20 +21,21 @@ export type DeepDay = {
   /** 진료한 날: 접수나 금액이 하나라도 있는 날 */
   work: boolean
 }
-/** 매출 줄이 없는 날을 메울 통계 날 숫자(접수 · 신환) */
+/** 통계 날 숫자(접수 · 신환): 매출 줄이 없는 날을 메우고, 의사랑은 매출 줄에 신환이 없어 이것을 짝으로 쓴다 */
 export type VisitDay = { day: string; visits: number; fresh: number }
 
 export type Measure = 'visits' | 'fresh' | 'revenue' | 'fee'
 
 const byDay = (a: DeepDay, b: DeepDay) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)
 
-function fromSales(row: RevenueDayRow, extra: VisitDay | undefined): DeepDay {
-  const visits = row.visits ?? extra?.visits ?? null
+/** pair = 접수 · 신환을 짝으로 가져올 통계 날 숫자(의사랑만). 한 칸씩 섞지 않는다 */
+function fromSales(row: RevenueDayRow, pair: VisitDay | undefined): DeepDay {
+  const { visits, fresh } = pair ?? { visits: row.visits, fresh: row.newPatients }
   const split = splitDay(row)
   return {
     day: row.date,
     visits,
-    fresh: row.visits === null ? (extra?.fresh ?? row.newPatients) : row.newPatients,
+    fresh,
     revenue: dayRevenue(row),
     split: split && { insurer: split.insurer, selfPay: split.selfPay, noncovered: split.noncovered, other: split.other, total: split.total },
     card: row.card,
@@ -58,12 +59,12 @@ const fromVisits = ({ day, visits, fresh }: VisitDay): DeepDay => ({
   work: visits > 0,
 })
 
-/** 날짜 차례. 매출 줄이 먼저이고, 매출 줄이 없는 날만 통계 날 숫자로 메운다(AC-20902.2) */
-export function toDeepDays(sales: readonly RevenueDayRow[], visits: readonly VisitDay[]): DeepDay[] {
-  const extra = new Map(visits.map((row) => [row.day, row]))
+/** 날짜 차례. 매출 줄이 먼저이고, 매출 줄이 없는 날만 통계 날 숫자로 메운다. uis = 의사랑: 접수 · 신환은 통계 날 숫자가 먼저(AC-20902.2) */
+export function toDeepDays(sales: readonly RevenueDayRow[], visits: readonly VisitDay[], uis = false): DeepDay[] {
+  const pairs = new Map(uis ? visits.map((row) => [row.day, row]) : [])
   const days = new Map<string, DeepDay>()
   for (const row of visits) days.set(row.day, fromVisits(row))
-  for (const row of sales) days.set(row.date, fromSales(row, extra.get(row.date)))
+  for (const row of sales) days.set(row.date, fromSales(row, pairs.get(row.date)))
   return [...days.values()].sort(byDay)
 }
 

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { monthPart, matchRange, toDeepDays } from '@/lib/revenue/deep/days'
 import { madeYears } from '@/lib/revenue/deep/fixture'
+import { uisRevenueRow } from '@/lib/parsers/uisarang/money'
 import { sumDeep } from '@/lib/revenue/deep/sum'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
@@ -20,7 +21,7 @@ const copied: string[] = []
 function draw(over: Partial<DeepTabProps> = {}) {
   const onToast = vi.fn()
   const onRetry = vi.fn()
-  const props: DeepTabProps = { state: 'ready', sales: YEARS, wide: [], lastDay: LAST, uis: false, hospitalName: '가짜정형외과', check: null, busy: false, onRetry, onToast, ...over }
+  const props: DeepTabProps = { state: 'ready', sales: YEARS, wide: [], lastDay: LAST, uis: false, hospitalName: '가짜정형외과', check: makeCheck(), can: 'no', busy: false, onRetry, onToast, ...over }
   const view = render(<DeepTab {...props} />)
   return { onToast, onRetry, rerender: (next: Partial<DeepTabProps>) => view.rerender(<DeepTab {...props} {...next} />) }
 }
@@ -62,7 +63,7 @@ describe('한눈에 성적표 (REQ-20903)', () => {
   it('AC-20903.1 · AC-20903.3 새 달부터 13줄이고 덜 끝난 달에 꼬리표가 있다', () => {
     draw()
     expect(rows()).toHaveLength(14)
-    expect(within(rows()[1]!).getByRole('rowheader').textContent).toBe('2026년 12월24일까지')
+    expect(within(rows()[1]!).getByRole('rowheader').textContent).toBe('2026년 12월24일까지급여 · 비급여 모르는 날 1일')
     expect(within(rows()[2]!).getByRole('rowheader').textContent).toBe('2026년 11월')
     const visits = rows().slice(1).map((row) => within(row).getAllByRole('cell')[1]!.textContent!)
     expect(visits.filter((text) => text.includes('최고'))).toHaveLength(1)
@@ -78,6 +79,16 @@ describe('한눈에 성적표 (REQ-20903)', () => {
     draw()
     fireEvent.click(within(card('한눈에 성적표')).getByRole('button', { name: '돈 종류' }))
     expect(within(rows()[0]!).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['달', '매출', '공단부담', '본인부담', '비급여', '기타', '카드', '계좌이체', '현금', '미수금 받은 돈'])
+  })
+
+  it('AC-20903.3 숫자를 모르는 날이 든 달은 꼬리표 하나가 붙고, 마우스를 대면 모두 나온다', () => {
+    draw({
+      sales: YEARS.filter((row) => row.date !== '2026-11-03').map((row) => (row.date === '2026-11-04' ? { ...row, newPatients: null, returnVisits: null } : row.date === '2026-10-06' ? { ...row, insurer: null, copay: null, noncovered: null, otherTotal: null, splitUnconfirmed: true } : row)),
+    })
+    const head = (i: number) => within(rows()[i]!).getByRole('rowheader')
+    expect(head(2).textContent).toBe('2026년 11월빠진 날 1일')
+    expect(within(head(2)).getByText('빠진 날 1일').getAttribute('title')).toBe('빠진 날 1일 · 신환 모르는 날 1일')
+    expect(head(3).textContent).toMatch(/^2026년 10월급여 · 비급여 모르는 날 \d일$/)
   })
 
   it('AC-20903.4 [표 복사]는 보이는 칸 그대로 원 단위로 복사하고 알린다', async () => {
@@ -151,6 +162,25 @@ describe('달라진 때 · 까닭 · 말할 거리', () => {
     expect(screen.getByText(/저장 안 된 날이 1일 있어요/)).toBeTruthy()
   })
 
+  it('AC-20902.3 저장이 달 가운데 시작됐으면 성적표와 맨 위가 같은 수를 말한다', () => {
+    draw({ sales: YEARS.filter((row) => row.date >= '2026-11-10') })
+    expect(screen.getByText(/저장 안 된 날이 9일 있어요/)).toBeTruthy()
+    expect(within(card('한눈에 성적표')).getByText('빠진 날 9일')).toBeTruthy()
+  })
+
+  it('AC-20902.2 의사랑은 통계 날 숫자의 신환을 쓰고, 계좌이체 · 미수금 칸이 없다', () => {
+    const sales = YEARS.filter((row) => row.visits! > 0).map((row) => uisRevenueRow(row.date, { total: 1_000, covered: 700, insurer: 500, copay: 200, noncovered: 300, paid: 500, cash: 100, card: 400 }, row.visits))
+    const wide = YEARS.filter((row) => row.visits! > 0).map((row) => ({ schemaVersion: 2, quality: 'valid', day: row.date, partial: false, totals: { patients: row.visits!, newPatients: row.newPatients!, returning: row.returnVisits!, unknown: 0 } }) as unknown as DayPayload)
+    draw({ uis: true, sales, wide })
+    const table = within(card('한눈에 성적표'))
+    const november = within(table.getAllByRole('row')[2]!).getAllByRole('cell').map((td) => td.textContent)
+    const real = sumDeep(DAYS, monthPart('2026-11', LAST), true)
+    expect(november[4]).toContain(`${real.fresh}명`)
+    expect(november[6]).toContain(`${real.back!.toLocaleString('ko-KR')}건`)
+    fireEvent.click(table.getByRole('button', { name: '돈 종류' }))
+    expect(within(table.getAllByRole('row')[0]!).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['달', '매출', '공단부담', '본인부담', '비급여', '기타', '카드', '현금'])
+  })
+
   it('AC-20909.2 [글 복사]는 병원 이름 · 끝 날과 문장을 줄로 복사한다', async () => {
     const { onToast } = draw()
     const box = card('원장님께 말할 거리')
@@ -184,7 +214,7 @@ describe('비트와 맞춰 보기 줄 (REQ-20908)', () => {
 
   it('AC-20908.1 달이나 최근 13달 · 25달을 골라 누르고, 다른 일이 도는 중이면 막힌다', () => {
     const check = makeCheck()
-    const { rerender } = draw({ check })
+    const { rerender } = draw({ can: 'yes', check })
     const button = () => screen.getByRole('button', { name: '비트와 맞춰 보기' })
     fireEvent.click(button())
     expect(check.check).toHaveBeenLastCalledWith({ from: '2026-12-01', to: LAST })
@@ -198,39 +228,63 @@ describe('비트와 맞춰 보기 줄 (REQ-20908)', () => {
     fireEvent.change(pick, { target: { value: '2026-10' } })
     fireEvent.click(button())
     expect(check.check).toHaveBeenLastCalledWith({ from: '2026-10-01', to: '2026-10-31' })
-    rerender({ check, busy: true })
+    rerender({ can: 'yes', check, busy: true })
     expect((button() as HTMLButtonElement).disabled).toBe(true)
   })
 
-  const done = (over: Partial<Extract<CheckView, { kind: 'done' }>>): CheckView => ({ kind: 'done', range: { from: '2026-12-01', to: LAST }, checkedFrom: '2026-12-01', at: '15:40', days: 24, diffs: [], unread: [], stop: null, ...over })
+  const done = (over: Partial<Extract<CheckView, { kind: 'done' }>>): CheckView => ({ kind: 'done', range: { from: '2026-12-01', to: LAST }, checkedFrom: '2026-12-01', at: '15:40', days: 24, diffs: [], left: 0, unread: [], unsure: [], stop: null, ...over })
 
-  it('AC-20908.2 모두 같으면 똑같다고 말한다', () => {
-    draw({ check: makeCheck(done({})) })
-    expect(screen.getByRole('status').textContent).toContain('24일 모두 비트와 똑같아요')
-    expect(screen.getByRole('status').textContent).toContain('15:40')
+  it('AC-20908.2 모두 같으면 똑같다고 말하고, 맞춰 본 기간과 시각을 적는다', () => {
+    const { rerender } = draw({ can: 'yes', check: makeCheck(done({})) })
+    expect(screen.getByRole('status').textContent).toBe('24일 모두 비트와 똑같아요 2026년 12월 1일부터 12월 24일까지 · 15:40에 맞춰 봄')
+    rerender({ can: 'yes', check: makeCheck(done({ range: { from: '2025-12-01', to: LAST }, checkedFrom: '2025-12-01', days: 389 })) })
+    expect(screen.getByRole('status').textContent).toContain('2025년 12월 1일부터 2026년 12월 24일까지 · 15:40에 맞춰 봄')
   })
 
   it('AC-20908.3 고친 날과 앞뒤 값을 보인다', () => {
-    draw({ check: makeCheck(done({ diffs: [{ day: '2026-12-02', missing: false, changes: [{ name: '매출', from: 1_000, to: 2_500 }, { name: '내원', from: null, to: 3 }] }, { day: '2026-12-03', missing: true, changes: [] }] })) })
+    draw({ can: 'yes', check: makeCheck(done({ diffs: [{ day: '2026-12-02', missing: false, changes: [{ name: '매출', from: 1_000, to: 2_500 }, { name: '내원', from: null, to: 3 }] }, { day: '2026-12-03', missing: true, changes: [] }] })) })
     expect(screen.getByRole('status').textContent).toContain('24일 가운데 2일이 달라서 비트 값으로 고쳤어요')
     expect(screen.getByText('매출 1,000원 → 2,500원 · 내원 모름 → 3건')).toBeTruthy()
     expect(screen.getByText('저장된 적이 없어 새로 넣었어요')).toBeTruthy()
   })
 
   it('AC-20908.4 · AC-20908.6 멈추면 오류 카드나 까닭을 보이고 똑같다고 말하지 않는다', () => {
-    const { rerender } = draw({ check: makeCheck(done({ checkedFrom: '2026-12-10', days: 15, stop: { code: 'E-BRIDGE-DISCONNECTED' } })) })
+    const { rerender } = draw({ can: 'yes', check: makeCheck(done({ checkedFrom: '2026-12-10', days: 15, stop: { code: 'E-BRIDGE-DISCONNECTED' } })) })
     expect(screen.getByRole('alert').textContent).toContain('E-BRIDGE-DISCONNECTED')
     expect(screen.getByRole('status').textContent).toContain('12월 10일부터 12월 24일까지 15일만 맞춰 봤어요')
     expect(document.body.textContent).not.toContain('모두 비트와 똑같아요')
-    rerender({ check: makeCheck(done({ checkedFrom: null, days: 0, stop: { stranger: 20 } })) })
+    rerender({ can: 'yes', check: makeCheck(done({ checkedFrom: null, days: 0, stop: { stranger: 20 } })) })
     expect(screen.getByText('저장된 숫자와 20일이 달라서 고치지 않았어요. 이 PC의 비트가 이 의원 것인지 먼저 봐 주세요.')).toBeTruthy()
-    rerender({ check: makeCheck(done({ days: 23, unread: ['2026-12-05'] })) })
+    rerender({ can: 'yes', check: makeCheck(done({ days: 23, unread: ['2026-12-05'] })) })
     expect(document.body.textContent).not.toContain('모두 비트와 똑같아요')
     expect(screen.getByRole('status').textContent).toContain('비트가 답하지 않은 날이 1일 있어요')
   })
 
+  it('AC-20908.4 비트가 숫자를 정하지 못한 날 · 고친 것을 확인하지 못한 날을 따로 말한다', () => {
+    const { rerender } = draw({ can: 'yes', check: makeCheck(done({ days: 22, unsure: ['2026-12-02', '2026-12-03'] })) })
+    const text = () => screen.getByRole('status').textContent
+    expect(text()).toContain('22일은 비트와 똑같아요. 비트에서 숫자를 확인하지 못한 날이 2일 있어 그날은 견주지 않았어요.')
+    rerender({ can: 'yes', check: makeCheck(done({ days: 0, unsure: ['2026-12-02'] })) })
+    expect(text()).toContain('맞춰 본 날이 아직 없어요. 비트에서 숫자를 확인하지 못한 날이 1일 있어')
+    expect(text()).not.toContain('똑같아요')
+    rerender({ can: 'yes', check: makeCheck(done({ left: 3, stop: { code: 'E-REVENUE-SAVE-FAILED' } })) })
+    expect(text()).toContain('3일은 비트와 다른데 고친 것을 확인하지 못했어요. 다시 눌러 주세요.')
+    expect(text()).not.toContain('똑같아요')
+  })
+
+  it('AC-20908.4 연결이 끊겨 단추가 사라져도 결과는 남고, 병원 정보를 읽기 전이면 누를 수 없다', () => {
+    const check = makeCheck(done({ checkedFrom: '2026-12-10', days: 15, stop: { code: 'E-BRIDGE-DISCONNECTED' } }))
+    const { rerender } = draw({ check, can: 'no' })
+    expect(screen.queryByRole('button', { name: '비트와 맞춰 보기' })).toBeNull()
+    expect(screen.getByText('비트 PC에서 열면 비트와 맞춰 볼 수 있어요')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('E-BRIDGE-DISCONNECTED')
+    rerender({ check: makeCheck(), can: 'wait' })
+    expect((screen.getByRole('button', { name: '비트와 맞춰 보기' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('병원 정보를 아직 읽지 못해 맞춰 볼 수 없어요.')).toBeTruthy()
+  })
+
   it('AC-20908.1 도는 중에는 몇 번째인지 보인다', () => {
-    draw({ check: makeCheck({ kind: 'running', done: 2, total: 14 }), busy: true })
+    draw({ can: 'yes', check: makeCheck({ kind: 'running', done: 2, total: 14 }), busy: true })
     expect(screen.getByRole('button', { name: '비트와 맞춰 보는 중 3/14' }).getAttribute('aria-busy')).toBe('true')
   })
 })

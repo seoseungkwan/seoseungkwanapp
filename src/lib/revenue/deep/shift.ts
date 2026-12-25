@@ -67,7 +67,7 @@ export function shiftOf(days: readonly DeepDay[], end: string, measure: Measure,
   }
   const before = real(usable.slice(0, best.at))
   const after = real(usable.slice(best.at))
-  const pct = before === 0 ? 0 : ((after - before) / before) * 100
+  const pct = before <= 0 ? 0 : ((after - before) / before) * 100
   if (Math.abs(pct) < MIN_PCT) return { weeks, found: null, why: 'none' }
   return { weeks, found: { week: usable[best.at]!.start, before, after, pct }, why: null }
 }
@@ -90,6 +90,6 @@ export function rollOf(days: readonly DeepDay[], end: string, measure: Measure, 
   if (real.length < 2) return { points, change: null }
   const first = real[0]!
   const final = real[real.length - 1]!
-  const pct = first.value === 0 ? null : ((final.value - first.value) / first.value) * 100
+  const pct = first.value <= 0 ? null : ((final.value - first.value) / first.value) * 100
   return { points, change: { fromMonth: first.month, toMonth: final.month, from: first.value, to: final.value, pct } }
 }

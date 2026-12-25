@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { uisRevenueRow } from '@/lib/parsers/uisarang/money'
 import { perVisit, sumPeriod } from '../summary'
 import { calendarOf, rankOf } from './calendar'
-import { checkRanges, diffDays } from './check'
+import { checkRanges, diffDays, runsOf } from './check'
 import { deepEnd, deepSpan, matchRange, monthPart, toDeepDays, yearOf } from './days'
 import { closedRow, madeRow, madeYears } from './fixture'
 import { crowdOf, thirdsOf } from './groups'
-import { BASE_COLUMNS, extremeOf, MONEY_COLUMNS, monthRows, monthsTsv } from './months'
+import { BASE_COLUMNS, extremeOf, lacksOf, MONEY_COLUMNS, monthRows, monthsTsv } from './months'
 import { rollOf, shiftOf } from './shift'
-import { changeOf, feeOf, perDay, sumDeep } from './sum'
+import { changeOf, feeOf, known, perDay, sumDeep } from './sum'
 import { talkOf } from './talk'
 import { whyOf } from './why'
 
@@ -76,6 +77,55 @@ describe('하루 숫자 (REQ-20902)', () => {
     expect(changeOf(sumDeep(without('2026-12-05', '2026-12-14'), range, false), before, 'revenue')).not.toBeNull()
   })
 
+  it('AC-20902.2 의사랑은 매출 줄에 신환이 없어 통계 날 숫자의 접수 · 신환을 짝으로 쓰고, 비트는 섞지 않는다', () => {
+    const row = uisRevenueRow('2026-12-01', { total: 1_000, covered: 700, insurer: 500, copay: 200, noncovered: 300, paid: 500, cash: 100, card: 400 }, 61)
+    const stat = [{ day: '2026-12-01', visits: 60, fresh: 4 }]
+    expect(toDeepDays([row], stat, true)[0]).toMatchObject({ visits: 60, fresh: 4, revenue: 1_000 })
+    expect(toDeepDays([row], [], true)[0]).toMatchObject({ visits: 61, fresh: null, revenue: 1_000 })
+    const dark = { ...madeRow('2026-12-01', 0, 0, { insurer: 1_000, copay: 0, noncovered: 0, other: 0 }), visits: null, newPatients: null, returnVisits: null }
+    expect(toDeepDays([dark], stat)[0]).toMatchObject({ visits: null, fresh: null, work: true })
+  })
+
+  it('AC-20902.5 신환만 모르는 날이 섞이면 신환 평균은 아는 날로만 나누고, 재진 · 비율은 비우고, 내원은 견준다', () => {
+    const one = (day: string, visits: number, fresh: number | null) => ({ ...madeRow(day, visits, fresh ?? 0, { insurer: 1_000, copay: 0, noncovered: 0, other: 0 }), newPatients: fresh, returnVisits: fresh === null ? null : visits - fresh })
+    const range = { from: '2026-12-01', to: '2026-12-02' }
+    const sum = sumDeep(toDeepDays([one('2026-12-01', 80, null), one('2026-12-02', 70, 6)], []), range, true)
+    expect([sum.visits, sum.fresh, sum.back, sum.noVisits, sum.noFresh]).toEqual([150, 6, null, 0, 1])
+    expect([perDay(sum, 'visits'), perDay(sum, 'fresh')]).toEqual([75, 6])
+    expect([known(sum, 'visits'), known(sum, 'revenue'), known(sum, 'fee'), known(sum, 'fresh'), known(sum, 'back')]).toEqual([true, true, true, false, false])
+    const before = sumDeep(toDeepDays([one('2025-12-01', 50, 5), one('2025-12-02', 50, 5)], []), { from: '2025-12-01', to: '2025-12-02' }, true)
+    expect([changeOf(sum, before, 'visits'), changeOf(sum, before, 'fresh')]).toEqual([50, null])
+    const [row] = monthRows(toDeepDays([one('2026-12-01', 80, null), one('2026-12-02', 70, 6)], []), '2026-12-02', true)
+    const value = (name: string) => BASE_COLUMNS.find((c) => c.name === name)!.of(row!)
+    expect(['신환 비율', '재진', '신환 1명당 내원'].map(value)).toEqual([null, null, null])
+    expect(whyOf(sum, before)).toHaveProperty('why')
+  })
+
+  it('AC-20902.5 앞 매출이 0이나 음수(환불)면 몇 %인지 말하지 않는다', () => {
+    const day = (ymd: string, won: number) => sumDeep(toDeepDays([madeRow(ymd, 10, 1, { insurer: won, copay: 0, noncovered: 0, other: 0 })], []), { from: ymd, to: ymd }, true)
+    expect(changeOf(day('2026-12-01', 5_000), day('2025-12-01', -1_000), 'revenue')).toBeNull()
+    expect(changeOf(day('2026-12-01', 5_000), day('2025-12-01', 0), 'revenue')).toBeNull()
+    expect(changeOf(day('2026-12-01', -500), day('2025-12-01', 1_000), 'revenue')).toBe(-150)
+  })
+
+  it('AC-20902.3 의사랑의 빈 자리는 달을 넘어 이어 세고, 저장된 첫 날보다 앞이 사흘 넘게 들면 견주지 않는다', () => {
+    const month = (m: string, list = days) => sumDeep(list, { from: `${m}-01`, to: m === '2026-11' ? `${m}-30` : `${m}-31` }, false)
+    const gap = days.filter((d) => d.day < '2026-10-26' || d.day > '2026-11-06') // 열이틀이 두 달에 나뉨
+    expect([month('2026-10', gap).thin, month('2026-11', gap).thin, month('2026-08', gap).thin]).toEqual([true, true, false])
+    const from = (day: string) => days.filter((d) => d.day >= day)
+    expect(month('2026-10', from('2026-10-04')).thin).toBe(false)
+    expect(month('2026-10', from('2026-10-05')).thin).toBe(true)
+    expect(changeOf(month('2026-11'), month('2026-10', from('2026-10-10')), 'visits')).toBeNull()
+  })
+
+  it('AC-20902.4 윤년 2월은 29일까지, 이듬해 2월은 28일까지 견준다', () => {
+    expect(monthPart('2028-02', '2028-02-29')).toEqual({ from: '2028-02-01', to: '2028-02-29' })
+    expect(matchRange('2028-02', '2027-02', '2028-02-29')).toEqual({ from: '2027-02-01', to: '2027-02-28' })
+    expect(matchRange('2029-02', '2028-02', '2029-02-28')).toEqual({ from: '2028-02-01', to: '2028-02-29' })
+    expect(matchRange('2028-03', '2028-02', '2028-03-29')).toEqual({ from: '2028-02-01', to: '2028-02-29' })
+    expect(yearOf('2028-02-29')).toEqual({ from: '2027-03-01', to: '2028-02-29' })
+  })
+
   it('AC-20902.4 덜 끝난 달은 1일부터 같은 날까지, 끝난 달은 달끼리 견준다', () => {
     expect(monthPart('2026-12', '2026-12-24')).toEqual({ from: '2026-12-01', to: '2026-12-24' })
     expect(matchRange('2026-12', '2025-12', '2026-12-24')).toEqual({ from: '2025-12-01', to: '2025-12-24' })
@@ -127,16 +177,44 @@ describe('성적표 (REQ-20903)', () => {
     expect([extremeOf(holed, visits).high, extremeOf(holed, visits).low]).not.toContain('2026-03')
   })
 
+  it('AC-20903.3 나눔을 모르는 날이 든 달은 그 칸 최고 · 최저에서 빠지고 꼬리표로 알린다', () => {
+    const blind = sales.map((row) => (row.date === '2026-03-10' ? { ...row, insurer: null, copay: null, noncovered: null, otherTotal: null, splitUnconfirmed: true } : { ...row, noncovered: row.date.startsWith('2026-03') ? 0 : row.noncovered }))
+    const table = monthRows(toDeepDays(blind, []), end, true)
+    const march = table.find((r) => r.month === '2026-03')!
+    const column = (name: string) => MONEY_COLUMNS.find((c) => c.name === name)!
+    expect(extremeOf(table, column('비급여')).low).not.toBe('2026-03')
+    expect(march.sum.noSplit).toBeGreaterThan(0)
+    expect(lacksOf(march.sum, true)).toContain(`급여 · 비급여 모르는 날 ${march.sum.noSplit}일`)
+    // 매출 · 카드는 아는 달이라 견준다
+    expect(known(march.sum, 'revenue')).toBe(march.sum.noRevenue === 0)
+    expect(known(march.sum, 'split')).toBe(false)
+  })
+
+  it('AC-20903.3 꼬리표는 빠진 날 → 내원 → 신환 → 매출 → 급여 · 비급여 차례다', () => {
+    const dark = [
+      { ...madeRow('2026-12-02', 0, 0, { insurer: 5, copay: 0, noncovered: 0, other: 0 }), visits: null, newPatients: null, returnVisits: null },
+      { ...madeRow('2026-12-03', 9, 0, { insurer: 5, copay: 0, noncovered: 0, other: 0 }), newPatients: null, returnVisits: null },
+      { ...madeRow('2026-12-04', 9, 1, { insurer: 5, copay: 0, noncovered: 0, other: 0 }), insurer: null, copay: null, noncovered: null, otherTotal: null, splitUnconfirmed: true },
+    ]
+    const list = toDeepDays(dark, [{ day: '2026-12-05', visits: 7, fresh: 1 }])
+    const row = monthRows(list, '2026-12-05', true)[0]!
+    const tags = ['빠진 날 1일', '내원 모르는 날 1일', '신환 모르는 날 2일', '매출 모르는 날 1일', '급여 · 비급여 모르는 날 1일']
+    expect(lacksOf(row.sum, true)).toEqual(tags)
+    expect(lacksOf(row.sum, false)).toEqual(tags.slice(0, 3))
+    expect(monthsTsv([row], BASE_COLUMNS).split('\n')[1]!.split('\t')[0]).toBe(`2026-12 (5일까지 · ${tags.join(' · ')})`)
+  })
+
   it('AC-20903.4 표 복사 글은 탭으로 나뉘고 금액은 원 단위 정수, 모르는 칸은 빈칸이다', () => {
     const lines = monthsTsv(rows, BASE_COLUMNS).split('\n').map((l) => l.split('\t'))
     expect(lines).toHaveLength(14)
     expect(lines.every((l) => l.length === 14)).toBe(true)
     expect(lines[0]!.slice(0, 3)).toEqual(['달', '진료한 날', '내원'])
-    expect(lines[1]![0]).toBe('2026-12 (24일까지)')
+    expect(lines[1]![0]).toBe('2026-12 (24일까지 · 급여 · 비급여 모르는 날 1일)')
+    expect(lines[2]![0]).toBe('2026-11')
     expect(lines[2]![9]).toBe(String(rows[1]!.sum.revenue))
     expect(lines[2]![6]).toMatch(/^\d+\.\d%$/)
     const none = monthsTsv(monthRows(toDeepDays([], [{ day: '2026-12-01', visits: 10, fresh: 1 }]), '2026-12-01', true), MONEY_COLUMNS).split('\n')
-    expect(none[1]).toBe(`2026-12 (1일까지)${'\t'.repeat(9)}`)
+    expect(none[1]).toBe(`2026-12 (1일까지 · 매출 모르는 날 1일)${'\t'.repeat(9)}`)
   })
 })
 
@@ -155,6 +233,13 @@ describe('달력 · 순위 (REQ-20904)', () => {
     expect(new Set(work.map((c) => c.level))).toEqual(new Set([1, 2, 3, 4, 5]))
     // 값이 크면 단계가 낮지 않고, 같은 값이면 같은 단계
     for (const a of work) for (const b of work) if (a.value! >= b.value!) expect(a.level).toBeGreaterThanOrEqual(b.level)
+  })
+
+  it('AC-20904.1 의사랑은 줄이 없는 날이 쉰 날이고, 저장된 첫 날보다 앞은 줄이 없는 날이다', () => {
+    const list = days.filter((d) => d.day >= '2026-10-12' && d.day !== '2026-11-05')
+    const cells = calendarOf(list, end, 'visits', false).weeks.flatMap((w) => w.cells)
+    const kind = (day: string) => cells.find((c) => c.day === day)!.kind
+    expect([kind('2026-10-10'), kind('2026-10-12'), kind('2026-11-05')]).toEqual(['none', 'work', 'off'])
   })
 
   it('AC-20904.3 큰 다섯 날 · 작은 다섯 날, 같은 값이면 새 날이 먼저다', () => {
@@ -270,13 +355,40 @@ describe('비트와 맞춰 보기 (REQ-20908)', () => {
     const range = { from: '2026-12-01', to: '2026-12-03' }
     const bit = [madeRow('2026-12-01', 80, 5, { insurer: 100, copay: 20, noncovered: 3, other: 0 }), madeRow('2026-12-02', 81, 6, { insurer: 100, copay: 20, noncovered: 3, other: 0 }), closedRow('2026-12-03')]
     const bare = bit.map((row) => ({ ...row, roughTotal: undefined }))
-    expect(diffDays(bit, bare, range)).toEqual({ days: 3, diffs: [], unread: [] })
+    expect(diffDays(bit, bare, range)).toEqual({ days: 3, saved: 3, diffs: [], unread: [], unsure: [] })
     const saved = [bit[0]!, { ...bit[1]!, visits: 80, returnVisits: 74 }]
     expect(diffDays(saved, bit, range)).toEqual({
-      days: 3, unread: [],
+      days: 3, saved: 2, unread: [], unsure: [],
       diffs: [{ day: '2026-12-02', missing: false, changes: [{ name: '내원', from: 80, to: 81 }, { name: '재진', from: 74, to: 75 }] }, { day: '2026-12-03', missing: true, changes: [] }],
     })
     expect(diffDays(bit, bit.slice(0, 2), range).unread).toEqual(['2026-12-03'])
+  })
+
+  it('AC-20908.4 비트가 숫자를 정하지 못한 날은 같다고도 다르다고도 하지 않고 따로 센다', () => {
+    const range = { from: '2026-12-01', to: '2026-12-05' }
+    const row = (date: string) => madeRow(date, 80, 5, { insurer: 100, copay: 20, noncovered: 3, other: 0 })
+    const noVisits = { ...row('2026-12-01'), visits: null, newPatients: null, returnVisits: null }
+    const noFresh = { ...row('2026-12-02'), newPatients: null, returnVisits: null }
+    const noWon = { ...row('2026-12-03'), total: null, insurer: null, copay: null, noncovered: null, otherTotal: null, cash: null, card: null, transfer: null, receivableIn: null, unconfirmed: true, roughTotal: null }
+    const noSplit = { ...row('2026-12-04'), insurer: null, copay: null, noncovered: null, otherTotal: null, splitUnconfirmed: true }
+    // 저장된 것에도 똑같이 비어 있거나(1일), 저장된 숫자가 비트에서 비었거나(2~4일), 저장된 줄이 아예 없어도(5일) 견준 날이 아니다
+    const saved = [noVisits, row('2026-12-02'), row('2026-12-03'), row('2026-12-04')]
+    const bit = [noVisits, noFresh, noWon, noSplit, { ...noVisits, date: '2026-12-05' }]
+    expect(diffDays(saved, bit, range)).toEqual({ days: 0, saved: 0, diffs: [], unread: [], unsure: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'] })
+    // 나눔만 똑같이 비어 있으면 견줄 수 있는 것은 모두 같다
+    expect(diffDays([noSplit], [noSplit], { from: '2026-12-04', to: '2026-12-04' })).toEqual({ days: 1, saved: 1, diffs: [], unread: [], unsure: [] })
+    // 참고 금액이 확인된 금액으로 바뀐 것은 고칠 날이다
+    const rough = { ...noWon, roughTotal: 120 }
+    expect(diffDays([rough], [row('2026-12-03')], { from: '2026-12-03', to: '2026-12-03' }).diffs).toHaveLength(1)
+  })
+
+  it('AC-20908.3 고칠 자리는 첫 다른 날 ~ 마지막 다른 날이고, 비트가 모르는 날에서 끊는다', () => {
+    const diffs = ['2026-12-01', '2026-12-05', '2026-12-07', '2026-12-08'].map((day) => ({ day, missing: true, changes: [] }))
+    expect(runsOf({ diffs, unread: [], unsure: [] })).toEqual([{ from: '2026-12-01', to: '2026-12-08' }])
+    expect(runsOf({ diffs, unread: ['2026-12-03'], unsure: ['2026-12-06', '2026-12-20'] })).toEqual([
+      { from: '2026-12-01', to: '2026-12-01' }, { from: '2026-12-05', to: '2026-12-05' }, { from: '2026-12-07', to: '2026-12-08' },
+    ])
+    expect(runsOf({ diffs: [], unread: ['2026-12-03'], unsure: [] })).toEqual([])
   })
 })
 

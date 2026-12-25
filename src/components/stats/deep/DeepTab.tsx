@@ -3,12 +3,13 @@
 import { useMemo, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
+import { monthOf, monthRange } from '@/lib/analytics/dates'
 import { deepEnd, toDeepDays, type Measure } from '@/lib/revenue/deep/days'
 import { monthRows } from '@/lib/revenue/deep/months'
 import { sumDeep } from '@/lib/revenue/deep/sum'
 import type { DayPayload } from '@/types/payload'
 import type { RevenueDayRow } from '@/types/revenue'
-import { CheckBar } from './CheckBar'
+import { CheckBar, type CanCheck } from './CheckBar'
 import { CrowdCard, RankCard, ThirdsCard } from './GroupCards'
 import { RollCard, ShiftCard } from './Lines'
 import { MonthTable } from './MonthTable'
@@ -25,13 +26,14 @@ import { YearCalendar } from './YearCalendar'
 export type DeepTabProps = {
   state: DeepDaysState
   sales: readonly RevenueDayRow[]
-  /** 통계 날 숫자(접수 · 신환). 매출 줄이 없는 날만 메운다 */
+  /** 통계 날 숫자(접수 · 신환). 비트는 매출 줄이 없는 날만 메우고, 의사랑은 신환이 여기에만 있다 */
   wide: readonly DayPayload[]
   lastDay: string
   uis: boolean
   hospitalName: string
-  /** 비트를 불러올 수 있는 PC만 있다 */
-  check: BitCheck | null
+  check: BitCheck
+  /** 지금 이 PC에서 비트와 맞춰 볼 수 있는가 */
+  can: CanCheck
   /** 다른 불러오기가 도는 중 */
   busy: boolean
   onRetry: () => void
@@ -41,16 +43,16 @@ export type DeepTabProps = {
 const MONEY: ReadonlySet<Measure> = new Set<Measure>(['revenue', 'fee'])
 const PAIR = 'grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2'
 
-export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, busy, onRetry, onToast }: DeepTabProps) {
+export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast }: DeepTabProps) {
   const [picked, setPicked] = useState<Measure>('visits')
   const days = useMemo(() => {
     const visits = wide.filter(({ partial }) => !partial).map(({ day, totals }) => ({ day, visits: totals.patients, fresh: totals.newPatients }))
-    return toDeepDays(sales, visits).filter(({ day }) => day <= lastDay)
-  }, [sales, wide, lastDay])
+    return toDeepDays(sales, visits, uis).filter(({ day }) => day <= lastDay)
+  }, [sales, wide, uis, lastDay])
   const end = deepEnd(days, lastDay)
   const gaps = !uis
   const rows = useMemo(() => (end === null ? [] : monthRows(days, end, gaps)), [days, end, gaps])
-  const holes = useMemo(() => (end === null ? 0 : sumDeep(days, { from: days[0]!.day, to: end }, gaps).holes), [days, end, gaps])
+  const holes = useMemo(() => (end === null ? 0 : sumDeep(days, { from: monthRange(monthOf(days[0]!.day)).from, to: end }, gaps).holes), [days, end, gaps])
 
   if (state === 'reading')
     return (
@@ -80,13 +82,13 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
           <b className="font-semibold text-st-ink">{`${fullDay(end)}까지`}</b> 저장된 하루 숫자로 셌어요.
           {holes > 0 && <span className="text-st-warn-ink">{` 저장 안 된 날이 ${holes}일 있어요. 그날이 든 기간은 견주지 않아요.`}</span>}
         </p>
-        {check !== null ? <CheckBar end={end} check={check} busy={busy} /> : uis ? null : <p className={`mt-1 ${NOTE}`}>비트 PC에서 열면 비트와 맞춰 볼 수 있어요</p>}
+        {!uis && <CheckBar end={end} check={check} can={can} busy={busy} />}
       </div>
       <div className={PAIR}>
         <TalkCard days={days} end={end} gaps={gaps} hospitalName={hospitalName} onToast={onToast} />
         <WhyCard days={days} end={end} gaps={gaps} months={rows.map(({ month }) => month)} />
       </div>
-      <MonthTable rows={rows} money={money} onToast={onToast} />
+      <MonthTable rows={rows} money={money} uis={uis} onToast={onToast} />
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <span aria-hidden="true" className="text-st-15 font-semibold text-st-ink">
           볼 숫자

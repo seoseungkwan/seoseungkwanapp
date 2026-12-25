@@ -19,7 +19,7 @@ function blockOf(sum: DeepSum, side: string): string | null {
   if (sum.holes > 0) return `${side}에 저장 안 된 날이 ${sum.holes}일 있어 나누지 않았어요.`
   if (sum.thin) return `${side}에 오래 비어 있는 날들이 있어 나누지 않았어요.`
   if (sum.workDays === 0 || !sum.visits) return `${side}에 진료한 날이 없어 나눌 수 없어요.`
-  return known(sum, 'fee') && sum.revenue !== null && sum.back !== null ? null : `${side}에 매출이나 내원을 모르는 날이 있어 나누지 않았어요.`
+  return known(sum, 'fee') && known(sum, 'back') ? null : `${side}에 매출이나 내원 · 신환을 모르는 날이 있어 나누지 않았어요.`
 }
 
 const factorsOf = (sum: DeepSum) => [sum.workDays, sum.fresh! / sum.workDays, sum.back! / sum.workDays, sum.revenue! / sum.visits!]

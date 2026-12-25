@@ -22,9 +22,10 @@ export function cutsOf(values: readonly number[], parts: number): number[] {
 }
 export const stepOf = (value: number, cuts: readonly number[]) => cuts.filter((cut) => value >= cut).length
 
-/** 끝 날이 든 주까지 53주(월~일). 의사랑(gaps 거짓)은 줄이 없는 날을 쉰 날로 본다 */
+/** 끝 날이 든 주까지 53주(월~일). 의사랑(gaps 거짓)은 저장된 첫 날부터 줄이 없는 날을 쉰 날로 본다 */
 export function calendarOf(days: readonly DeepDay[], end: string, measure: Measure, gaps = true): YearCalendar {
   const byDay = new Map(days.map((day) => [day.day, day]))
+  const since = days[0]?.day ?? end
   const first = addDays(weekStartOf(end), -7 * (CALENDAR_WEEKS - 1))
   const list = days.filter(({ day, work }) => work && day >= first && day <= end)
   const steps = cutsOf(
@@ -34,7 +35,7 @@ export function calendarOf(days: readonly DeepDay[], end: string, measure: Measu
   const cellOf = (day: string): CalendarCell => {
     const data = byDay.get(day) ?? null
     if (day > end) return { day, kind: 'future', level: 0, value: null, data: null }
-    if (data === null) return { day, kind: gaps ? 'none' : 'off', level: 0, value: null, data }
+    if (data === null) return { day, kind: gaps || day < since ? 'none' : 'off', level: 0, value: null, data }
     if (!data.work) return { day, kind: 'off', level: 0, value: null, data }
     const value = valueOf(data, measure)
     return { day, kind: 'work', level: value === null ? 0 : ((stepOf(value, steps) + 1) as CalendarLevel), value, data }

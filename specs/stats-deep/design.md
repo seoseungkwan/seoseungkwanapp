@@ -2,7 +2,7 @@
 
 ## 0. 큰 결정
 - 카드 89장 목록(`board/registry.ts`)에 넣지 않는다. 그 수와 이름을 의원 비교 · MediAi · 컨설팅 · 보고가 센다. 새 탭은 자기 자료를 읽고 자기 칸을 그린다
-- 자료는 `sales_days`(날마다 접수 · 신환 · 매출이 같은 순간 · 같은 식으로 저장됨) 25달 하나다. 매출 줄이 없는 날만 이미 읽어 둔 12달 통계 날 숫자(`useWideDays`)로 접수 · 신환을 채운다
+- 자료는 `sales_days`(날마다 접수 · 신환 · 매출이 같은 순간 · 같은 식으로 저장됨) 25달 하나다. 매출 줄이 없는 날만 이미 읽어 둔 12달 통계 날 숫자(`useWideDays`)로 접수 · 신환을 채운다. 의사랑은 매출 줄에 신환이 없어 통계 날 숫자도 25달을 읽어 접수 · 신환을 짝으로 쓴다
 - 새 표 · 새 함수 · 도우미 명령 없음. 저장은 지금 [이 기간 불러오기]가 쓰는 `saveRange` 그대로
 
 ## 1. 셈 `src/lib/revenue/deep/` (순수 함수, React · 네트워크 · supabase 없음)
@@ -18,7 +18,7 @@
 
 ## 2. 화면 `src/components/stats/deep/`
 - `useDeepDays.ts`: `createRevenueStore(supabaseBrowser()).loadDays(span)`. 켜졌을 때(`on`)만, 열쇠 `끝난 날|revision`이 바뀔 때만 읽는다. 다시 읽는 동안 앞 숫자를 보인다
-- `useBitCheck.ts`: 덩어리마다 `call(range)` → `diffDays` → 다르면 `saveRange` → 끝나면 `onSaved`. 상태 `{ running, done, total } | result | failed`
+- `useBitCheck.ts`: 먼저 덩어리마다 `call(range)` → `diffDays`로 모두 견주고(다른 의원 비트면 여기서 멈춤), 그다음 덩어리마다 첫 다른 날 ~ 마지막 다른 날만(비트가 모르는 날에서 끊어) `saveRange` → 다시 읽어 확인 → 끝나면 `onSaved`. 상태 `{ running, done, total } | result | failed`
 - `DeepTab.tsx`: 맞춰 보기 줄 → 볼 숫자 → 칸 아홉. `parts.tsx`(카드 · 칸 그림), `MonthTable.tsx`, `YearCalendar.tsx`, `Lines.tsx`(주마다 선 · 12달 합 선), `WhyCard.tsx`, `GroupsCards.tsx`, `TalkCard.tsx`, `CheckBar.tsx`
 - 모양은 지금 통계 카드(`rounded-st bg-surface shadow-st-card`)와 색 토큰(`st-h0~h4` · `accent` · `positive` · `negative`)만. PC만 만들고 넓은 표는 표 칸만 옆으로 밀린다
 - 오르내림은 색 하나로만 말하지 않는다(▲ ▼ 글자 함께)

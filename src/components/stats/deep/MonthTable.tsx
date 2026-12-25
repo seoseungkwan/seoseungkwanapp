@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { formatCount, truncatedOne } from '@/components/charts/format'
 import { formatWon } from '@/components/revenue/money'
 import { ds } from '@/components/ui/classes'
-import { BASE_COLUMNS, extremeOf, MONEY_COLUMNS, monthsTsv, type ColumnUnit, type MonthRow } from '@/lib/revenue/deep/months'
+import { BASE_COLUMNS, extremeOf, isMoney, lacksOf, MONEY_COLUMNS, monthsTsv, type ColumnUnit, type MonthRow } from '@/lib/revenue/deep/months'
 import { copyText } from '../uismerge/useUisMerge'
 import { DeepCard, monthText, NONE, NOTE, Seg, shortWon, signedRate, TABLE_WRAP, TH_NUM } from './parts'
 
@@ -30,16 +30,10 @@ function textOf(value: number | null, unit: ColumnUnit): string {
 }
 const toneOf = (value: number | null, unit: ColumnUnit) => (unit !== 'change' || value === null || truncatedOne(value) === '0.0' ? '' : value > 0 ? 'text-positive' : 'text-negative')
 
-/** 숫자가 빠진 달이면 까닭 한 마디 */
-function lackOf({ sum }: MonthRow, money: boolean): string | null {
-  if (sum.holes > 0) return `빠진 날 ${sum.holes}일`
-  return money && sum.revenue !== null && sum.noRevenue > 0 ? `매출 모르는 날 ${sum.noRevenue}일` : null
-}
-
-export function MonthTable({ rows, money, onToast }: { rows: readonly MonthRow[]; money: boolean; onToast: (text: string) => void }) {
+export function MonthTable({ rows, money, uis, onToast }: { rows: readonly MonthRow[]; money: boolean; uis: boolean; onToast: (text: string) => void }) {
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('base')
   // 매출을 하나도 모르면 매출 칸은 빈 칸뿐이라 보이지 않는다
-  const columns = !money ? BASE_COLUMNS.filter(({ needs }) => needs === 'visits') : view === 'base' ? BASE_COLUMNS : MONEY_COLUMNS
+  const columns = !money ? BASE_COLUMNS.filter((column) => !isMoney(column)) : view === 'base' ? BASE_COLUMNS : MONEY_COLUMNS.filter(({ bitOnly }) => !uis || !bitOnly)
   const marks = columns.map((column) => extremeOf(rows, column))
   const copy = async () => {
     try {
@@ -78,13 +72,17 @@ export function MonthTable({ rows, money, onToast }: { rows: readonly MonthRow[]
           </thead>
           <tbody>
             {rows.map((row) => {
-              const lack = lackOf(row, money)
+              const lacks = lacksOf(row.sum, money)
               return (
                 <tr key={row.month} className={ds.table.row}>
                   <th scope="row" className={`${ds.table.td} sticky left-0 z-1 bg-surface text-left font-semibold`}>
                     {monthText(row.month)}
                     {row.partial && <span className={PARTIAL}>{`${Number(row.lastDay.slice(8))}일까지`}</span>}
-                    {lack !== null && <span className={LACK}>{lack}</span>}
+                    {lacks.length > 0 && (
+                      <span title={lacks.join(' · ')} className={LACK}>
+                        {lacks[0]}
+                      </span>
+                    )}
                   </th>
                   {columns.map((column, i) => {
                     const value = column.of(row)
