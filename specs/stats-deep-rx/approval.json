@@ -1,0 +1,32 @@
+{
+  "status": "approved",
+  "feature": "stats-deep-rx",
+  "approved_at": "2026-12-25T09:20:40Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "7258016f5b91d7f61f95cee9231257cfb1a70709559d3f70354e98d146b4283a",
+  "scope": [
+    "docs/ARCHITECTURE.md",
+    "docs/PRD.md",
+    "e2e/stats-board.spec.ts",
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/board/StatsBoard.test.tsx",
+    "src/components/stats/board/StatsBoard.tsx",
+    "src/components/stats/board/registry.ts",
+    "src/components/stats/deep/**",
+    "src/components/stats/deep/DeepTab.test.tsx",
+    "src/components/stats/deep/hooks.test.tsx",
+    "src/components/stats/deep/rx/RxPane.test.tsx",
+    "src/components/stats/deepWiring.test.tsx",
+    "src/components/stats/mockbScreen.test.tsx",
+    "src/components/stats/viewMode.test.tsx",
+    "src/lib/demo/**",
+    "src/lib/demo/packs/stats/stats.test.ts",
+    "src/lib/revenue/deep/**",
+    "src/lib/revenue/deep/rx/rx.test.ts",
+    "src/lib/revenue/deep/rx/rxRecount.test.ts",
+    "src/lib/storage/revenue.test.ts",
+    "src/lib/storage/revenue.ts"
+  ]
+}
