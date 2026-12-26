@@ -149,6 +149,8 @@ export type ErrorCode =
   | 'E-CONSULT-FILE-SIZE' | 'E-CONSULT-FILE' | 'E-CONSULT-DOWNLOAD' | 'E-CONSULT-AI'
   // 우리 의원 경험(specs/dx-course AC-21803.4): 도우미 답에 상병 줄 없음 · 센 숫자 저장
   | 'E-COURSE-NO-DX' | 'E-COURSE-NO-GROUPS' | 'E-COURSE-TOO-BIG' | 'E-COURSE-SAVE-FAILED'
+  // 신환 1년(specs/fresh-year AC-21903.4): 도우미 답에 환자마다 금액 줄 없음
+  | 'E-LIFE-NO-PAYS'
   // 수입지출 탭(specs/cashbook design.md 4절): 읽기 · 저장(지우기도)
   | 'E-CASH-READ' | 'E-CASH-SAVE'
 

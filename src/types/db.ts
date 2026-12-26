@@ -95,9 +95,9 @@ export type SavedStayCode = Pick<StatsStayCodeRow, 'kind' | 'code'>
 // 주사치료 현황 저장본(spec inj-save REQ-8201). 기준은 supabase/migrations/20261203100000_stats_inj_weeks.sql
 export type StatsInjWeekRow = { hospital_id: string; month: string; grp: string; loaded_to: string; page: unknown; updated_at: string }
 
-// 우리 의원 경험 저장본(spec dx-course REQ-21803, 병원마다 한 줄). 기준은 supabase/migrations/20261226230000_stats_courses.sql.
-// body는 읽은 뒤 courseBodyOf(lib/analytics/course/check.ts)로 검사한다
-export type StatsCourseRow = { hospital_id: string; body: unknown; updated_at: string }
+// 비트 PC에서 한 번 센 합계 저장본(병원마다 한 줄, lib/storage/counted.ts). 기준은 supabase/migrations/20261226230000_stats_courses.sql(우리 의원 경험) ·
+// 20261227030000_stats_fresh_years.sql(신환 1년). body는 읽은 뒤 표마다의 검사(courseBodyOf · yearBodyOf)를 지난다
+export type StatsCountedRow = { hospital_id: string; body: unknown; updated_at: string }
 
 // 통계 통째 저장본(spec stats-snapshot REQ-4201). 기준은 supabase/migrations/20261204000000_stats_snapshots.sql.
 // 열쇠 = (hospital_id, period_key, part). body는 읽은 뒤 validateSnapshotRow로 검사한다

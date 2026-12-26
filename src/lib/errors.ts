@@ -240,6 +240,11 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '센 숫자를 저장하지 못했어요',
     fix: '인터넷 연결을 확인하고 다시 세어 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
   },
+  // 신환 1년(통계 › 깊이 보기 › 신환 1년, spec fresh-year AC-21903.4). 나머지는 병마다 경과와 같은 번호를 쓴다
+  'E-LIFE-NO-PAYS': {
+    what: '비트에서 환자마다 매출을 읽지 못했어요',
+    fix: '이 PC의 도우미가 예전 버전이에요. 도우미가 새 버전으로 바뀐 뒤 다시 세어 주세요.',
+  },
   // 통계 탭에서 고른 처방 저장·읽기(lib/storage/rxPicks.ts, spec rx-picker AC-811.5)
   'E-STATS-PICK-READ-FAILED': {
     what: '고른 처방을 읽지 못했어요',

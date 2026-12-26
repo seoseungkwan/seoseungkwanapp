@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { courseTable, tableCopy } from '@/lib/analytics/course/view'
-import { CourseStoreError, readCourse, saveCourse } from '@/lib/storage/courses'
+import { CountedStoreError } from '@/lib/storage/counted'
+import { readCourse, saveCourse } from '@/lib/storage/courses'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import type { CourseBody, CourseDx, CourseSaved, CourseTotals } from '@/types/course'
 import type { StatsRxGroup } from '@/types/rxGroups'
@@ -239,7 +240,7 @@ describe('읽기와 세기', () => {
     rerender({ on: true })
     expect(readCourse).toHaveBeenCalledTimes(1)
     cleanup()
-    vi.mocked(readCourse).mockReset().mockRejectedValueOnce(new CourseStoreError('E-STATS-READ-FAILED')).mockResolvedValue(null)
+    vi.mocked(readCourse).mockReset().mockRejectedValueOnce(new CountedStoreError('E-STATS-READ-FAILED')).mockResolvedValue(null)
     const failed = hook()
     await waitFor(() => expect(failed.result.current.state).toBe('failed'))
     act(() => failed.result.current.retry())
@@ -283,7 +284,7 @@ describe('읽기와 세기', () => {
     load.mockResolvedValueOnce({ ...COUNTED, quality: 'incomplete' })
     await fail('E-BIT-DATA-UNSURE')
     expect(saveCourse).not.toHaveBeenCalled()
-    vi.mocked(saveCourse).mockRejectedValueOnce(new CourseStoreError('E-COURSE-SAVE-FAILED'))
+    vi.mocked(saveCourse).mockRejectedValueOnce(new CountedStoreError('E-COURSE-SAVE-FAILED'))
     await fail('E-COURSE-SAVE-FAILED')
     await act(async () => await result.current.count())
     expect(result.current.problem).toBeNull()
@@ -415,7 +416,7 @@ describe('환자분께 보여 드리는 화면', () => {
     await show()
     expect(await screen.findByText('아직 센 적이 없어요. 통계 › 깊이 보기 › 병마다 경과에서 먼저 세어 주세요')).toBeTruthy()
     cleanup()
-    vi.mocked(readCourse).mockRejectedValueOnce(new CourseStoreError('E-STATS-READ-FAILED'))
+    vi.mocked(readCourse).mockRejectedValueOnce(new CountedStoreError('E-STATS-READ-FAILED'))
     await show()
     expect((await screen.findByRole('alert')).textContent).toContain('E-STATS-READ-FAILED')
     fireEvent.click(screen.getByRole('button', { name: '다시 읽기' }))
