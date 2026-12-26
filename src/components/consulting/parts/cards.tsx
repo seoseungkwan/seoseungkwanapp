@@ -108,7 +108,7 @@ export function Kpi({ label, value, why, basis, help, change, sub }: KpiProps) {
         fit
         className={longMetric(value ?? '') ? 'not-print:max-md:col-span-2' : ''}
         label={
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1.75 gap-y-1">
+          <span className="flex min-w-0 items-center gap-1.75 not-print:max-lg:flex-wrap not-print:max-lg:gap-y-1">
             <span>{label}</span>
             {help ? <HelpButton name={label} open={open} onToggle={() => setOpen((now) => !now)} controls={helpId} /> : null}
             {basis && value !== null ? <BasisTag basis={basis} /> : null}

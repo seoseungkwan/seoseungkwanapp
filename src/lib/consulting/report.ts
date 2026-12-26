@@ -328,6 +328,13 @@ function trendOf(input: ClinicInput, month: string): NonNullable<ReportBody['tre
   })
 }
 
+/** 줄 하나를 뺀다. 그 줄만 가리키던 근거도 같이 빼 다른 의원 이름 · 어림 금액이 근거 표에 남지 않게 한다. 남은 근거의 번호는 그대로다(AI 다듬기가 처음 지은 보고서와 번호로 견준다) */
+export function withoutItem(report: ReportBody, sectionId: string, itemId: string): ReportBody {
+  const sections = report.sections.map((s) => (s.id === sectionId ? { ...s, items: s.items.filter((i) => i.id !== itemId) } : s)).filter((s) => s.items.length > 0)
+  const used = new Set(sections.flatMap((s) => s.items.flatMap((i) => i.refs)))
+  return { ...report, sections, evidence: report.evidence.filter((e) => used.has(e.id)) }
+}
+
 export function buildReport(args: ReportArgs): ReportBody {
   const { input, others, month, audience } = args
   const internal = audience === 'internal'

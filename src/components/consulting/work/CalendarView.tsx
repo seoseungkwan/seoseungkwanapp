@@ -69,7 +69,7 @@ export function CalendarView({ clinicId, ...act }: { clinicId: string | null } &
             </>
           }
         >
-          <div role="group" aria-label={`${yearMonth(`${month}-01`)} 달력`} className="relative overflow-x-auto">
+          <div role="group" aria-label={`${yearMonth(`${month}-01`)} 달력`} className="not-print:max-md:relative not-print:max-md:overflow-x-auto">
             <div className="not-print:max-md:min-w-160">
               <div aria-hidden="true" className="grid grid-cols-7 pb-1 text-caption font-medium text-st-muted">
                 {WEEKDAYS.map((w) => (

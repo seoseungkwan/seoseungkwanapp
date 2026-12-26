@@ -1232,6 +1232,22 @@ describe('specs/mediai-chat: 대화', () => {
     expect(flow().scrollTop).toBe(900)
   })
 
+  it('AC-21704.6: 바깥이 밀리는 폰 · 태블릿에서도 새 답과 질문 칸, 누른 메뉴얼 원문이 보이는 데까지 간다', async () => {
+    await show(true)
+    const frame = flow().parentElement!.parentElement!.parentElement!
+    // 폰 배치를 지어낸다: 보이는 칸은 0 ~ 600, 질문 칸은 1200에서, 원문은 1250에서 끝나고 시작한다(민 만큼 올라간다)
+    const at = (top: number, bottom: number) => ({ top: top - frame.scrollTop, bottom: bottom - frame.scrollTop }) as DOMRect
+    frame.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+    frame.querySelector('form')!.getBoundingClientRect = () => at(1100, 1200)
+    frame.querySelector('aside')!.getBoundingClientRect = () => at(1250, 2000)
+    mine.mockResolvedValue(done(ANSWER))
+    expect(frame.scrollTop).toBe(0)
+    await put(Q)
+    expect(frame.scrollTop).toBe(600)
+    fireEvent.click(within(last()).getByRole('button', { name: /수납과 환불/ }))
+    expect(frame.scrollTop).toBe(1250)
+  })
+
   it('AC-13902.1 · AC-13902.3 · AC-13906.2: 짧은 이어 묻기는 앞 질문에 이어 코드가 답하고 알아들은 말 줄을 보인다(보내지 않음)', async () => {
     await show(true)
     await put(Q_NEW)

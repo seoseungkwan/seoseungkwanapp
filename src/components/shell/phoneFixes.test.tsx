@@ -37,7 +37,8 @@ describe('AC-19305.2 위에 붙는 띠', () => {
     expect(source('stats/tabs/StatsTabBar.tsx')).not.toContain('max-md:top-25.25')
     expect(source('admin/compare/stats/StatsTable.tsx')).toContain('sticky top-42.5 max-md:top-13.25 ')
     expect(source('stats/sections/parts.tsx')).toContain('scroll-mt-44.75 max-md:scroll-mt-16.5 ')
-    for (const file of ['stats/board/GroupBlock.tsx', 'stats/board/GroupEditCard.tsx']) expect(source(file), file).toContain('scroll-mt-48.75 max-md:scroll-mt-19.5 ')
+    // 통계 작은 탭 줄은 1024px 미만에서 두 줄(88px)이라 그만큼 더 내려 멈춘다(phone-text AC-21704.12)
+    for (const file of ['stats/board/GroupBlock.tsx', 'stats/board/GroupEditCard.tsx']) expect(source(file), file).toContain('scroll-mt-48.75 not-print:max-lg:scroll-mt-55 not-print:max-md:scroll-mt-26 ')
   })
 })
 

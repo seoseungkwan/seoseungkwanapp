@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toDeepDays } from '@/lib/revenue/deep/days'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import type { Viz } from '@/types/statsBoard'
 import { RollCard, ShiftCard } from '../../deep/Lines'
+import { HeatBlock } from './Blocks'
 import { BarsChart, LinesChart, SparkChart, StackChart, textWidth, WaterfallChart } from './Charts'
 
 // 폰 · 태블릿 그래프는 카드 폭에 맞춰 다시 짠다(phone-text AC-21704.10). 그림(viewBox)이 카드보다 넓으면 글자가 그림째 줄어 폰에서 못 읽는다.
@@ -167,6 +168,107 @@ describe('폰 · 태블릿 그래프 폭(phone-text REQ-21704)', () => {
       expect(widthOf(wide.container)).toBe(600)
       wide.unmount()
     }
+  })
+
+  it.each(SHAPES)('AC-21704.10: 폰에서 단추를 눌러 인쇄하면 종이를 짜기 전에 %s 그림이 굳은 폭으로 돌아온다', (_, chart) => {
+    screenIs(412)
+    const at: number[] = []
+    const { container } = render(
+      <>
+        <button type="button" onClick={() => {
+          // window.print()가 하는 차례: 종이를 짜기 바로 전에 알리고, 창이 닫히면 다시 알린다
+          window.dispatchEvent(new Event('beforeprint'))
+          at.push(widthOf(container))
+          window.dispatchEvent(new Event('afterprint'))
+          at.push(widthOf(container))
+        }}>
+          인쇄
+        </button>
+        {chart('M')}
+      </>,
+    )
+    cardIs(308)
+    fireEvent.click(container.querySelector('button')!)
+    expect(at).toEqual([456, 308])
+  })
+
+  it('AC-21704.10: 화면 폭이 바뀐 신호도 그 자리에서 바로 따른다', () => {
+    let tell = () => {}
+    let phone = true
+    vi.stubGlobal('matchMedia', () => ({ get matches() { return phone }, addEventListener: (_: string, run: () => void) => { tell = run }, removeEventListener: () => {} }))
+    const at: number[] = []
+    const { container } = render(<><button type="button" onClick={() => { phone = false; tell(); at.push(widthOf(container)) }}>넓게</button><BarsChart viz={bars} size="M" /></>)
+    cardIs(308)
+    fireEvent.click(container.querySelector('button')!)
+    expect(at).toEqual([456])
+  })
+
+  it('AC-21704.10: 막대 위 숫자는 옆의 더 높은 막대에 덮이지 않는다', () => {
+    screenIs(360)
+    // 큰 값 이름이 옆 숫자를 밀어내고 나면, 작은 값의 넓은 숫자가 가운데 막대 위로 걸치는 자료
+    const values = Array.from({ length: 14 }, (_, i) => [9812, 7654, 3210][i % 3]!)
+    const labels = values.map((_, i) => `${i + 1}일`)
+    const { container } = render(<BarsChart viz={{ ...bars, labels, values }} size="M" />)
+    cardIs(278)
+    const tall = [...container.querySelectorAll('rect[data-grow]')].map((bar) => {
+      const [x, y, w] = ['x', 'y', 'width'].map((name) => Number(bar.getAttribute(name)))
+      return { left: x!, right: x! + w!, top: y! }
+    })
+    const said = [...container.querySelectorAll('text')].filter((text) => !labels.includes(text.textContent ?? ''))
+    expect(said.length).toBeGreaterThan(2)
+    for (const text of said) {
+      const [[left, right]] = spansOf(text.parentElement!, (one) => one === text) as [readonly [number, number]]
+      const under = Number(text.getAttribute('y'))
+      for (const bar of tall) if (bar.left < right && bar.right > left) expect(bar.top, text.textContent ?? '').toBeGreaterThanOrEqual(under)
+    }
+  })
+
+  it('AC-21704.10: 아주 좁은 칸의 증감 원인은 이름 · 값을 막대 위에 두어 막대 길이가 값을 따른다', () => {
+    screenIs(360)
+    const { container } = render(<WaterfallChart viz={fall} size="M" />)
+    cardIs(200)
+    const wide = [...container.querySelectorAll('rect')].map((bar) => Number(bar.getAttribute('width')))
+    expect(wide[0]!).toBeGreaterThan(60)
+    expect(wide[1]! / wide[0]!).toBeCloseTo(1_910_000 / 7_680_000, 1)
+    // 이름 · 값과 막대가 같은 줄에 놓이지 않는다
+    const [bar] = container.querySelectorAll('rect')
+    const name = [...container.querySelectorAll('text')].find((text) => text.textContent === '내원 건수')!
+    expect(Number(name.getAttribute('y'))).toBeLessThanOrEqual(Number(bar!.getAttribute('y')))
+  })
+
+  it('AC-21704.10: 폰 말풍선은 그림 안에 놓이고 줄이 바뀐다. PC는 한 줄 그대로다', () => {
+    const four: Extract<Viz, { kind: 'lines' }> = { ...lines, series: ['가', '나', '다', '라'].map((name) => ({ name: `${name} 원장님`, values: DAYS.map((_, i) => 100 + i) })) }
+    screenIs(412)
+    const phone = render(<LinesChart viz={four} size="M" />)
+    cardIs(308)
+    for (const at of [0, 14, 29]) {
+      fireEvent.mouseEnter(phone.container.querySelectorAll('rect[fill="transparent"]')[at]!)
+      const box = phone.container.querySelector('foreignObject')!
+      expect(Number(box.getAttribute('x'))).toBeGreaterThanOrEqual(0)
+      expect(Number(box.getAttribute('x')) + Number(box.getAttribute('width'))).toBeLessThanOrEqual(308)
+      expect(box.querySelector('[data-tip]')!.className.split(' ')).not.toContain('whitespace-nowrap')
+    }
+    phone.unmount()
+    screenIs(1280)
+    const wide = render(<LinesChart viz={four} size="M" />)
+    fireEvent.mouseEnter(wide.container.querySelectorAll('rect[fill="transparent"]')[14]!)
+    expect(wide.container.querySelector('[data-tip]')!.className.split(' ')).toContain('whitespace-nowrap')
+  })
+
+  it('AC-21704.11: 원장님별 시간표는 칸 수와 글 폭만큼 최소 폭을 두고 그 표만 밀린다', () => {
+    const heat = (cols: number): Extract<Viz, { kind: 'heat' }> => ({ kind: 'heat', rows: ['9시'], cols: Array.from({ length: cols }, (_, i) => `${i + 1}원장님`), cells: [Array.from({ length: cols }, () => 12.3)], unit: '명' })
+    const least = (cols: number) => {
+      const { container, unmount } = render(<HeatBlock viz={heat(cols)} />)
+      const table = container.querySelector('table')!
+      expect(table.className).toContain('not-print:max-md:min-w-(--heat)')
+      expect(table.parentElement!.className).toContain('not-print:max-md:overflow-x-auto')
+      const px = parseInt(table.style.getPropertyValue('--heat'))
+      unmount()
+      return px
+    }
+    // 이름 '1원장님'이 들어갈 폭 × 칸 수
+    expect(least(8)).toBeGreaterThan(8 * textWidth('1원장님', 12))
+    expect(least(8) - least(4)).toBeGreaterThan(4 * textWidth('1원장님', 12))
   })
 
   it('AC-21704.10: 작은 선(글자 없음)은 폭을 재지 않는다', () => {

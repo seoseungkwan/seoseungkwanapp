@@ -152,6 +152,18 @@ describe('청구 · MediAi · 표', () => {
   it('AC-21704.6: MediAi 물어보기는 1024px 미만에서 위아래로 놓인다', () => {
     has('mediai/AskView.tsx', 'min-w-300', ['not-print:max-lg:min-w-0', 'not-print:max-lg:grid-cols-1'])
   })
+  it('AC-21704.5: 메모 확인의 단추 줄 · 손 간 정도 글은 폰에서 줄이 바뀐다', () => {
+    expect(read('claim/rows/MemoDetail.tsx')).toMatch(/className="flex not-print:max-md:flex-wrap[^"]*gap-1\.5">\s*\{onWhy/)
+    has('claim/memo/MemoPanel.tsx', 'self-center', [])
+    expect(read('claim/memo/MemoPanel.tsx')).toContain('${ds.chip.accent} self-center not-print:max-md:shrink not-print:max-md:whitespace-normal')
+  })
+  it('AC-21704.11: 예정 인원 달력 · 수입지출 표는 폰에서 칸을 읽을 폭으로 두고 그 표만 밀린다', () => {
+    const cal = read('patients/PlanCalendar.tsx')
+    expect(cal).toContain('not-print:max-md:relative not-print:max-md:overflow-x-auto')
+    has('patients/PlanCalendar.tsx', 'table-fixed', ['not-print:max-md:min-w-160'])
+    expect(read('cashbook/book/BookTable.tsx').match(/not-print:max-md:min-w-\d+/g)).toHaveLength(2)
+    expect(read('cashbook/fixed/FixedView.tsx')).toContain('not-print:max-md:min-w-24')
+  })
   it('AC-21704.7: 표를 감싼 칸은 숨은 글의 자리 기준이다', () => {
     expect(tokens(ds.table.wrap)).toContain('relative')
     render(<TableScroll label="급여 표">표</TableScroll>)

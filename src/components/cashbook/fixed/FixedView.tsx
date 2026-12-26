@@ -87,7 +87,7 @@ export function FixedView({ data, month, today, book, say }: FixedViewProps) {
                 const { fixed, step, next } = row
                 return (
                   <tr key={fixed.id} className="*:border-b *:border-line hover:bg-hover last:*:border-b-0">
-                    <td className={`${TD} text-ink`}>{fixed.name}</td>
+                    <td className={`${TD} not-print:max-md:min-w-24 text-ink`}>{fixed.name}</td>
                     <td className={`${TD} text-right whitespace-nowrap tabular-nums text-ink`}>{won(step.amount)}</td>
                     <td className={`${TD} whitespace-nowrap text-ink`}>{payDayText(fixed.payDay)}</td>
                     <td className={`${TD} text-muted`}>

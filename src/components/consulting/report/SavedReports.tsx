@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { ds } from '@/components/ui/classes'
-import { dayText, koreaDay } from '@/lib/consulting/timeline'
+import { dayText, koreaDay, koreaTime } from '@/lib/consulting/timeline'
 import type { SavedReport } from '@/types/consulting'
 import { Empty, Panel } from '../parts/cards'
 import { Dialog } from '../parts/Dialog'
@@ -12,7 +12,12 @@ import { useConsulting } from '../provider'
 // 저장한 보고서(AC-13219.3): 그때 숫자 그대로. 몸은 열 때 읽는다
 
 type Head = Omit<SavedReport, 'body'>
-const dayOf = (at: string) => dayText(koreaDay(at))
+/** 이름 · 저장한 날이 같은 것이 또 있으면 시각까지(전에 부장용 · 원장님용 둘로 저장한 것을 가린다, phone-text AC-21703.4) */
+function savedAt(one: Head, list: readonly Head[]): string {
+  const day = koreaDay(one.createdAt)
+  const twin = list.some((r) => r.id !== one.id && r.title === one.title && koreaDay(r.createdAt) === day)
+  return twin ? `${dayText(day)} ${koreaTime(one.createdAt)}` : dayText(day)
+}
 
 export function SavedReports({ clinicId, opened, onOpen }: { clinicId: string; opened: string | null; onOpen: (id: string | null) => void }) {
   const { notes, notesFailed } = useConsulting()
@@ -29,7 +34,7 @@ export function SavedReports({ clinicId, opened, onOpen }: { clinicId: string; o
               <p className="text-body font-medium text-st-ink">{r.title}</p>
               <p className="text-caption text-st-muted">
                 {r.ai ? 'AI로 다듬음 · ' : ''}
-                {dayOf(r.createdAt)} 저장
+                {savedAt(r, list)} 저장
               </p>
               <div className="mt-1 -ml-2 flex">
                 <button type="button" aria-label={`${r.title} 열기`} aria-pressed={opened === r.id} onClick={() => onOpen(r.id)} className={ds.button.ghostSmall}>

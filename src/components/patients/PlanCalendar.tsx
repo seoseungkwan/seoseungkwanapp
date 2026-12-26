@@ -42,28 +42,31 @@ export function PlanCalendar({ pick, today, months, onDay, onTurn }: Props) {
         <span className="flex-1" />
         <Legend />
       </div>
-      <table aria-label={title} className="w-full table-fixed border-collapse">
-        <thead>
-          <tr>
-            {WEEK_HEAD.map((weekday) => (
-              <th key={weekday} scope="col" className="h-7 px-2 text-left text-caption font-medium text-muted">
-                {weekday}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {calendarWeeks(cal).map((week) => (
-            <tr key={week[0]}>
-              {week.map((day) => (
-                <td key={day} className="border border-line p-0 align-top">
-                  <DayCell day={day} pick={pick} today={today} months={months} onDay={onDay} />
-                </td>
+      {/* 폰에서는 하루 칸에 '안 오심'까지 다 들어가지 않는다: 줄이지 않고 달력만 옆으로 민다(phone-text AC-21704.11) */}
+      <div className="not-print:max-md:relative not-print:max-md:overflow-x-auto">
+        <table aria-label={title} className="w-full not-print:max-md:min-w-160 table-fixed border-collapse">
+          <thead>
+            <tr>
+              {WEEK_HEAD.map((weekday) => (
+                <th key={weekday} scope="col" className="h-7 px-2 text-left text-caption font-medium text-muted">
+                  {weekday}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {calendarWeeks(cal).map((week) => (
+              <tr key={week[0]}>
+                {week.map((day) => (
+                  <td key={day} className="border border-line p-0 align-top">
+                    <DayCell day={day} pick={pick} today={today} months={months} onDay={onDay} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   )
 }

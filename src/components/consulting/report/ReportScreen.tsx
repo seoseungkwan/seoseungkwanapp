@@ -7,7 +7,7 @@ import { printReport } from '@/components/stats/board/report/print'
 import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { compareRangeOf } from '@/lib/consulting/period'
-import { buildReport } from '@/lib/consulting/report'
+import { buildReport, withoutItem } from '@/lib/consulting/report'
 import type { ClinicInput, ReportAudience, ReportBody, SavedReport } from '@/types/consulting'
 import { Panel } from '../parts/cards'
 import { useSave } from '../parts/fields'
@@ -63,12 +63,11 @@ function Reports({ input, month }: { input: ClinicInput; month: string }) {
     clear()
   }
   const edit: EditItem = (sectionId, itemId, patch) =>
-    change({
-      ...draft,
-      sections: draft.sections
-        .map((s) => (s.id !== sectionId ? s : { ...s, items: patch === null ? s.items.filter((i) => i.id !== itemId) : s.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) }))
-        .filter((s) => s.items.length > 0),
-    })
+    change(
+      patch === null
+        ? withoutItem(draft, sectionId, itemId)
+        : { ...draft, sections: draft.sections.map((s) => (s.id === sectionId ? { ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) } : s)) },
+    )
   const ai = usePolish({
     key, made, edited,
     onApply: (at, next) => {

@@ -47,7 +47,7 @@ export function SamPairs({ sam }: { sam: Sam }) {
           {(sam.own?.pairs ?? []).map((pair) => (
             <tr key={pairKey(pair)} className={ds.table.row}>
               <td className={ds.table.td}>{pair.code}</td>
-              <td className={`${longCell} w-full`}>{pair.dx.join(' · ')}</td>
+              <td className={`${longCell} w-full not-print:max-md:min-w-32`}>{pair.dx.join(' · ')}</td>
               <td className={ds.table.tdSub}>{MODE[pair.mode]}</td>
               <td className={ds.table.td}>
                 <button
@@ -70,7 +70,7 @@ export function SamPairs({ sam }: { sam: Sam }) {
           {(sam.own?.cuts ?? []).map((cut) => (
             <tr key={`${cut.code}|${cut.reason}|${cut.dx3}`} className={ds.table.row}>
               <td className={ds.table.td}>{cut.code}</td>
-              <td className={`${longCell} w-full`}>{cut.reason || '까닭 안 적힘'}</td>
+              <td className={`${longCell} w-full not-print:max-md:min-w-32`}>{cut.reason || '까닭 안 적힘'}</td>
               <td className={ds.table.tdSub}>{cut.dx3 || '모름'}</td>
               <td className={ds.table.tdNum}>{cut.n}</td>
               <td className={ds.table.tdNum}>{cut.amt.toLocaleString('ko-KR')}</td>
