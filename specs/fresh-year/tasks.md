@@ -30,7 +30,7 @@
 ## TASK-4: 화면
 - Step: Phase 3
 - REQ: REQ-21901, REQ-21903, REQ-21904, REQ-21905, REQ-21906, REQ-21907, REQ-21908, REQ-21909
-- AC: AC-21901.1, AC-21901.2, AC-21901.3, AC-21901.4, AC-21903.1, AC-21903.2, AC-21903.4, AC-21903.5, AC-21903.8, AC-21904.1, AC-21904.2, AC-21904.3, AC-21905.1, AC-21905.2, AC-21906.1, AC-21907.1, AC-21908.1, AC-21908.2, AC-21909.1
+- AC: AC-21901.1, AC-21901.2, AC-21901.3, AC-21901.4, AC-21901.5, AC-21903.1, AC-21903.2, AC-21903.4, AC-21903.5, AC-21903.8, AC-21904.1, AC-21904.2, AC-21904.3, AC-21905.1, AC-21905.2, AC-21906.1, AC-21907.1, AC-21908.1, AC-21908.2, AC-21909.1
 - Files: src/components/stats/deep/**, src/components/stats/board/registry.ts, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/**/*.test.tsx, src/components/demo/**, src/lib/demo/**, src/app/*.test.tsx, src/app/*.test.ts, src/components/ui/paperRoots.ts, docs/PRD.md, docs/ARCHITECTURE.md, docs/ADR.md
 - Tests: src/components/stats/deep/year/year.test.tsx, src/components/stats/deep/course/course.test.tsx, src/components/stats/deepWiring.test.tsx, src/lib/demo/packs/stats/stats.test.ts
 - TDD: required

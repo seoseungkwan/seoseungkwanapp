@@ -444,14 +444,15 @@ function withoutCodes(table: DoctorBreakdown | null): DoctorBreakdown | null {
 // 신환 1년(fresh-year AC-21902.8): 이어 세는 중인 책과 다음에 와야 할 조각. 환자 줄은 이 Worker 메모리에만 있고 마지막 조각에서 합계만 남기고 버린다
 type YearGoing = { from: string; to: string; next: number; book: YearBook }
 
-/** 조각 하나를 더한다. 차례 · 기간이 다르면 던지고, 금액 줄이 없는 답이면 null이다(둘 다 이어 세지 않는다) */
-function yearStep(going: YearGoing | null, { from, to, part }: YearAsk, { bit: { data } }: ReturnType<typeof loadJob>, groups: readonly RxGroupDef[]): { going: YearGoing | null; year: YearTotals | 'more' | null } {
+/** 조각 하나를 더한다. 차례 · 기간이 다르면 던지고, 금액 줄이 없는 답이면 null이다. 둘 다, 그리고 화면이 저장하지 않을 자료(valid 아님)면 이어 세지 않는다 */
+function yearStep(going: YearGoing | null, { from, to, part }: YearAsk, { bit: { data }, view: { quality } }: ReturnType<typeof loadJob>, groups: readonly RxGroupDef[]): { going: YearGoing | null; year: YearTotals | 'more' | null } {
   const parts = yearParts({ from, to })
   const now = part === 0 ? { from, to, next: 0, book: createYearBook({ from, to }, groups) } : going
   const range = parts[part]
   if (now === null || now.next !== part || now.from !== from || now.to !== to || range?.from !== data.from || range.to !== data.to) throw new Error('조각 차례가 다름')
   const pays = data.extra?.pays
   if (pays === undefined) return { going: null, year: null }
+  if (quality !== 'valid' && part < parts.length - 1) return { going: null, year: 'more' }
   now.book.add({ patientDays: data.patientDays, rows: data.rows, pays })
   return part === parts.length - 1 ? { going: null, year: now.book.finish() } : { going: { ...now, next: part + 1 }, year: 'more' }
 }
@@ -543,6 +544,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
         textOf(id).resolve(assembler.end(id, count, bytes, sha256))
       } else if (type === 'abort' && typeof code === 'string') {
         assembler.abort(id, code)
+        yearGoing = null // 끊긴 조각이면 이어 세던 환자 줄을 바로 버린다(fresh-year AC-21903.4)
         textOf(id).reject(new StatsDataError(code))
       }
     },

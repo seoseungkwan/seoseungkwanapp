@@ -4049,8 +4049,22 @@ describe('AC-21902.8 · AC-21903.3 · AC-21903.4 load의 year: 나눠 읽어 이
     expect(year.first).toEqual([{ id: 'heat', n: 24, sum: 1_680_000, days: 48, once: 0 }])
     expect(year.shares.find(({ month }) => month === '2026-07')).toEqual({ month: '2026-07', people: [0, 0, 24], sums: [0, 0, 24_000] })
     expect(year.top).toMatchObject({ people: 24, sum: 24_000 })
-    const text = JSON.stringify(under.sent.map((reply) => reply.type === 'loaded' && reply.view.year))
+    // 네 번의 답 어디에도(다른 칸까지) 차트번호가 없다
+    const text = JSON.stringify(under.sent)
     for (const who of MANY) expect(text).not.toContain(who)
+  })
+
+  it('AC-21903.4: 차트번호 없는 접수가 든 조각이나 끊긴 통로에서는 이어 세던 것을 그 자리에서 버린다', async () => {
+    const under = hostUnderTest()
+    const unsure = partJson(1, { summary: { visits: 25, patients: 24, newPatients: 0, noChart: 1, duplicate: 0, noFirst: 0 } })
+    expect(await loadPart(under, 0)).toBe('more')
+    await loadPart(under, 1, {}, unsure)
+    const last = under.sent.at(-1)
+    expect(last?.type === 'loaded' && last.view.quality).toBe('incomplete')
+    expect(await loadPart(under, 2)).toBe('E-ANALYZE-FAILED')
+    expect(await loadPart(under, 0)).toBe('more')
+    under.host.fromBridge({ type: 'abort', id: 'cut', code: 'E-BRIDGE-DISCONNECTED' })
+    expect(await loadPart(under, 1)).toBe('E-ANALYZE-FAILED')
   })
 
   it('AC-21903.4: 차례가 어긋나거나 기간이 다르면 실패하고, 이어 세던 것을 버린다. 처음부터 다시 세면 된다', async () => {

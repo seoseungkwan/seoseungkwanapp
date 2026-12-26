@@ -93,14 +93,28 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
         </button>
       </div>
     )
-  if (end === null) return <p className="py-8 text-body text-st-ink-2">아직 저장된 숫자가 없어요</p>
+
+  // 하루 숫자가 아직 없어도 비트에서 따로 세는 두 보기는 연다(fresh-year AC-21901.1)
+  const others: Partial<Record<DeepSide, ReactNode>> = end === null ? { course, year } : { rx, daily, treated, again, who, course, year }
+  const sides = SIDES.filter(({ id }) => id === 'base' || others[id] !== undefined)
+  const now = others[side] === undefined ? 'base' : side
+  const picker = sides.length > 1 && (
+    <div>
+      <Seg label="깊이 볼 것" items={sides} value={now} onPick={(next) => onSide?.(next)} />
+    </div>
+  )
+  if (end === null)
+    return (
+      <div className="flex flex-col gap-5">
+        {picker}
+        {others[now] ?? <p className="py-8 text-body text-st-ink-2">아직 저장된 숫자가 없어요</p>}
+      </div>
+    )
 
   const money = days.some(({ revenue }) => revenue !== null)
   const measures = MEASURES.filter(({ id }) => money || !MONEY.has(id))
   const measure = measures.some(({ id }) => id === picked) ? picked : 'visits'
   const view = { days, end, gaps, measure }
-  const others: Partial<Record<DeepSide, ReactNode>> = { rx, daily, treated, again, who, course, year }
-  const sides = SIDES.filter(({ id }) => id === 'base' || others[id] !== undefined)
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-st bg-surface px-6 py-5 shadow-st-card">
@@ -110,12 +124,8 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
         </p>
         {!uis && <CheckBar end={end} check={check} can={can} busy={busy} />}
       </div>
-      {sides.length > 1 && (
-        <div>
-          <Seg label="깊이 볼 것" items={sides} value={side} onPick={(next) => onSide?.(next)} />
-        </div>
-      )}
-      {others[side] ?? (
+      {picker}
+      {others[now] ?? (
         <>
           <div className={PAIR}>
             <TalkCard days={days} end={end} gaps={gaps} hospitalName={hospitalName} onToast={onToast} />

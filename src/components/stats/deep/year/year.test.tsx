@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider } from '@/components/shell/viewing'
 import { madeYear, madeYearTotals } from '@/lib/analytics/freshYear/fixture'
 import { firstRows, firstTsv, monthsTsv, shareRows, sharesTsv } from '@/lib/analytics/freshYear/view'
 import { CountedStoreError } from '@/lib/storage/counted'
@@ -102,6 +103,26 @@ describe('[신환 1년] 세는 줄', () => {
   })
 })
 
+describe('[신환 1년] 보는 의원', () => {
+  it('AC-21901.5: 보던 의원의 것이 아니면 숫자를 보이지 않는다. 맞으면 그대로 보인다', () => {
+    const drawAs = (hospitalId: string) => {
+      const props: YearPaneProps = { fresh: fresh(), can: 'no', busy: false, hospitalName: '보는가짜의원', onCount: vi.fn(), onToast: vi.fn() }
+      render(
+        <ViewingProvider viewing={{ hospitalId, name: '보는가짜의원' }}>
+          <YearPane {...props} />
+        </ViewingProvider>,
+      )
+    }
+    drawAs('h-2')
+    expect(screen.getByText('보는 의원이 바뀌었어요. 화면을 새로 고쳐 주세요')).toBeTruthy()
+    expect(screen.queryAllByRole('region')).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('숫자예요')
+    cleanup()
+    drawAs('h-1')
+    expect(screen.getAllByRole('region')).toHaveLength(7)
+  })
+})
+
 describe('[신환 1년] 칸', () => {
   it('AC-21904.1: 신환 한 분의 1년', () => {
     draw()
@@ -131,7 +152,7 @@ describe('[신환 1년] 칸', () => {
     expect(rowsOf(FIRST)).toEqual([
       ['주사', '60명', '150,001원', '6.0일', '33.3%'],
       ['도수치료', '24명', '900,000원', '20.0일', '4.1%'],
-      ['묶음에 든 처방 없음', '40명', '30,000원', '1.5일', '75.0%'],
+      ['묶음에 든 처방 없음', '40명', '30,000원', '1.7일', '40.0%'],
     ])
     expect(card(FIRST).textContent).toContain('한 분이 여러 치료를 받으셨으면 여러 줄에 들어가요. 그 치료를 해서 매출이 늘었다는 뜻은 아니에요. 신환이 20명 안 되는 치료는 안 보여요')
     fireEvent.click(within(card(FIRST)).getByRole('button', { name: '표 복사' }))

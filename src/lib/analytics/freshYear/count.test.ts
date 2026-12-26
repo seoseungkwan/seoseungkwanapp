@@ -245,6 +245,17 @@ describe('다시 센 것과 견주기', () => {
   })
 })
 
+describe('접수 없는 수납', () => {
+  it('AC-21902.3, AC-21902.6: 접수 줄이 없는 날의 수납은 매출에만 들고 온 날에는 안 든다', () => {
+    const book = createYearBook(SPAN, GROUPS)
+    const came = pieceOf([{ who: 'a', day: '2025-01-10', fresh: true, pay: 100 }])
+    book.add({ ...came, pays: [...came.pays, ['a', '20250115', 40], ['a', '20260105', 7], ['x', '20260106', 5]] })
+    const totals = book.finish()
+    expect(month(totals, '2025-01')).toEqual({ month: '2025-01', n: 1, sums: [100, 140, 140, 140, 147], days: [1, 1, 1, 1, 1], once: 1 })
+    expect(totals.shares[1]).toEqual({ month: '2026-01', people: [0, 0, 2], sums: [0, 0, 12] })
+  })
+})
+
 describe('저장 몸 검사', () => {
   const totals = whole(madeUp(5))
   const body = { v: 1, ...totals, names: { pt: '물리치료', inj: '주사' } }
@@ -277,6 +288,15 @@ describe('저장 몸 검사', () => {
       (one) => (one.top.tops[0]!.people += 1),
       (one) => (one.top.tops[0]!.sum = one.top.sum + 1),
       (one) => (one.top.sum = -1),
+      // 하루만 오신 분이 있으면 온 날의 합도 그만큼 적다 · 30일 안에는 서른 날까지다
+      (one) => (one.months[0]!.days[4] = one.months[0]!.once! + (one.months[0]!.n - one.months[0]!.once!) * 365 + 1),
+      (one) => (one.months[23]!.days[0]! += 1),
+      (one) => (one.months[0]!.days = [one.months[0]!.n, one.months[0]!.n * 30 + 1, one.months[0]!.n * 31, one.months[0]!.n * 32, one.months[0]!.n * 33]),
+      // '묶음에 든 처방 없음'과 어느 묶음은 겹칠 수 없다 → 더해서 모두보다 많을 수 없다
+      (one) => (one.first.at(-1)!.n = one.bands.reduce((sum, n) => sum + n, 0)),
+      (one) => (one.first[0]!.once = one.months.reduce((sum, { once }) => sum + (once ?? 0), 0) + 1),
+      // 매출이 0원보다 큰 분들의 합은 모두의 합보다 작을 수 없다
+      (one) => (one.top = { people: 0, sum: 0, tops: [] }),
       (one) => (one.names = { pt: '물리치료' } as never),
       (one) => (one.names = { ...one.names, x: '010-1234-5678' } as never),
     ]

@@ -38,6 +38,26 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('AC-21901.1 저장된 하루 숫자가 없는 비트 병원', () => {
+  const panes = { rx: <p>처방 안</p>, daily: <p>하루 안</p>, treated: <p>받은 분 안</p>, again: <p>재방문 안</p>, who: <p>환자 안</p>, course: <p>경과 안</p>, year: <p>신환 안</p> }
+  it('AC-21901.1 비트에서 따로 세는 두 보기는 열린다. 하루 숫자로 세는 보기는 단추가 없다', () => {
+    const onSide = vi.fn()
+    const { rerender } = draw({ sales: [], ...panes, onSide })
+    expect(within(screen.getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '병마다 경과', '신환 1년'])
+    expect(screen.getByText('아직 저장된 숫자가 없어요')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '신환 1년' }))
+    expect(onSide).toHaveBeenCalledExactlyOnceWith('year')
+    rerender({ sales: [], ...panes, onSide, side: 'year' })
+    expect(screen.getByText('신환 안')).toBeTruthy()
+    expect(screen.queryByText('아직 저장된 숫자가 없어요')).toBeNull()
+    // 하루 숫자로 세는 보기를 보던 중에 숫자가 없어졌으면 첫 보기로 보인다
+    rerender({ sales: [], ...panes, onSide, side: 'rx' })
+    expect(screen.queryByText('처방 안')).toBeNull()
+    expect(screen.getByRole('button', { name: '내원 · 매출' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('아직 저장된 숫자가 없어요')).toBeTruthy()
+  })
+})
+
 describe('AC-20901.4 읽는 중 · 실패 · 없음', () => {
   it('AC-20901.4 저마다 정해 둔 글을 보인다', () => {
     const { rerender, onRetry } = draw({ state: 'reading', sales: [] })

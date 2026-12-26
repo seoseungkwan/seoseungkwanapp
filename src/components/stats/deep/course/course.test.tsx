@@ -230,6 +230,18 @@ const hook = (over: Partial<Ask> = {}) => {
   return { load, ...renderHook((props: Partial<Ask>) => useCourse({ on: true, today: '2026-12-27', groups: GROUPS, load, ...over, ...props }), { initialProps: {} }) }
 }
 
+describe('보는 의원', () => {
+  it('AC-21901.5: 보던 의원의 것이 아니면 숫자를 보이지 않는다', () => {
+    render(
+      <ViewingProvider viewing={{ hospitalId: 'h-2', name: '보는가짜의원' }}>
+        <CoursePane course={course()} can="no" busy={false} onCount={vi.fn()} onToast={vi.fn()} />
+      </ViewingProvider>,
+    )
+    expect(screen.getByText('보는 의원이 바뀌었어요. 화면을 새로 고쳐 주세요')).toBeTruthy()
+    expect(screen.queryAllByRole('region')).toHaveLength(0)
+  })
+})
+
 describe('읽기와 세기', () => {
   it('AC-21801.2: 누르기 전에는 읽지 않고, 한 번 읽으면 옮겼다 와도 다시 읽지 않는다. 읽기 실패는 다시 읽을 수 있다', async () => {
     const { result, rerender } = hook({ on: false })

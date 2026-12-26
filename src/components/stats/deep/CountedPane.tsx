@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { useViewing } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { CanCheck } from './CheckBar'
@@ -33,8 +34,9 @@ type Props<S> = CountBarProps & {
   children: (saved: S) => ReactNode
 }
 
-export function CountedPane<S extends { savedAt: string }>({ counted, can, busy, onCount, about, how, takes, until, children }: Props<S>) {
+export function CountedPane<S extends { savedAt: string; hospitalId: string }>({ counted, can, busy, onCount, about, how, takes, until, children }: Props<S>) {
   const { state, saved, counting, step, problem, newer, retry } = counted
+  const viewing = useViewing()
   if (state === 'reading')
     return (
       <p role="status" className={SAY}>
@@ -50,6 +52,8 @@ export function CountedPane<S extends { savedAt: string }>({ counted, can, busy,
         </button>
       </div>
     )
+  // 다른 의원을 보던 사이 보기가 끝나면 서버는 내 의원 줄을 준다. 보던 의원 이름 아래 다른 의원 숫자를 그리지 않는다(AC-21901.5)
+  if (saved !== null && viewing !== null && saved.hospitalId !== viewing.hospitalId) return <p className={SAY}>보는 의원이 바뀌었어요. 화면을 새로 고쳐 주세요</p>
   const stuck = busy || counting || can !== 'yes'
   const label = counting ? `세는 중이에요${step === null ? '' : ` (${step.now}/${step.of})`}` : saved === null ? '비트에서 세기' : '다시 세기'
   return (

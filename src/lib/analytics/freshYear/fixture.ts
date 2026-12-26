@@ -21,7 +21,7 @@ export function madeYearTotals(): YearTotals {
     first: [
       { id: 'inj', n: 60, sum: 60 * 150_001, days: 60 * 6 + 5, once: 20 },
       { id: 'pt', n: 24, sum: 24 * 900_000, days: 24 * 20, once: 1 },
-      { id: null, n: 40, sum: 40 * 30_000, days: 60, once: 30 },
+      { id: null, n: 40, sum: 40 * 30_000, days: 70, once: 16 },
     ],
     shares: Array.from({ length: 12 }, (_, i) => ({ month: addMonths('2025-12', i), people: [8, 20, 70] as [number, number, number], sums: (i === 11 ? [0, 0, 0] : [1_000_000, 3_000_000, 6_000_000]) as [number, number, number] })),
     top: { people: 500, sum: 110_000_000, tops: [{ percent: 1, people: 5, sum: 11_000_000 }, { percent: 5, people: 25, sum: 33_000_000 }, { percent: 10, people: 50, sum: 55_000_000 }, { percent: 20, people: 100, sum: 77_000_000 }, { percent: 50, people: 250, sum: 104_500_000 }] },

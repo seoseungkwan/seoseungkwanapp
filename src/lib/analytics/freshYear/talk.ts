@@ -21,19 +21,19 @@ function yearTalk(body: YearBody, won: Won): string[] {
   const { n, from, to, steps, once } = facts
   const [day, ninety, year] = [steps[0]!, steps[NINETY]!, steps.at(-1)!]
   return [
-    ...(year.won > 0 ? [`${spanText([to, from])}에 처음 오신 신환 ${count(n)}명은 1년 동안 한 분당 매출이 ${won(year.won)}이에요. 처음 온 날 매출은 ${won(day.won)}이에요.`] : []),
-    ...(isShare(ninety.share) ? [`그 1년 매출의 ${one(ninety.share)}%가 처음 온 날부터 90일 안에 나왔어요.`] : []),
+    ...(year.won > 0 ? [`${spanText([to, from])}에 처음 오신 신환 ${count(n)}명은 1년 동안 한 분당 매출이 ${won(year.won)}이에요.${day.won > 0 ? ` 처음 온 날 매출은 ${won(day.won)}이에요.` : ''}`] : []),
+    ...(ninety.won > 0 && isShare(ninety.share) ? [`그 1년 매출의 ${one(ninety.share)}%가 처음 온 날부터 90일 안에 나왔어요.`] : []),
     `처음 온 날 뒤로 1년 동안 다시 안 오신 신환은 ${count(once.people)}명(${one(once.share)}%)이에요.`,
   ]
 }
 
-/** 90일이 다 지난 최근 석 달과 한 해 앞 같은 석 달 */
+/** 90일이 다 지난 최근 석 달과 한 해 앞 같은 석 달. 신환이 없는 달이 끼어 있으면 견주지 않는다 */
 function quarterTalk({ months }: YearBody, won: Won): string[] {
   const end = months.findLastIndex(({ sums }) => sums[NINETY] !== null) + 1
   const of = (to: number) => {
     const list = months.slice(to - QUARTER, to)
     const n = list.reduce((sum, month) => sum + month.n, 0)
-    return n < MIN_FIRST ? null : perOne(list.reduce((sum, month) => sum + month.sums[NINETY]!, 0), n)
+    return n < MIN_FIRST || list.some((month) => month.n === 0) ? null : perOne(list.reduce((sum, month) => sum + month.sums[NINETY]!, 0), n)
   }
   const [now, ago] = [of(end), of(end - HALF)]
   if (now === null || ago === null || now <= 0 || ago <= 0) return []

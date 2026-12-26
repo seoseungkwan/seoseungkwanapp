@@ -51,8 +51,8 @@ describe('칸마다 줄', () => {
     const rows = firstRows(BODY)
     expect(rows.map(({ name, n, won: per }) => [name, n, per])).toEqual([['주사', 60, 150_001], ['도수치료', 24, 900_000], ['묶음에 든 처방 없음', 40, 30_000]])
     expect(rows[0]!.days).toBeCloseTo(365 / 60, 9)
-    expect(rows[2]!.once).toBe(75)
-    expect(firstTsv(rows).split('\n')).toEqual(['처음 온 날 받은 치료\t신환\t한 분당 1년 매출\t한 분당 온 날\t하루만 오신 %', '주사\t60\t150001\t6.0\t33.3', '도수치료\t24\t900000\t20.0\t4.1', '묶음에 든 처방 없음\t40\t30000\t1.5\t75.0'])
+    expect(rows[2]!.once).toBe(40)
+    expect(firstTsv(rows).split('\n')).toEqual(['처음 온 날 받은 치료\t신환\t한 분당 1년 매출\t한 분당 온 날\t하루만 오신 %', '주사\t60\t150001\t6.0\t33.3', '도수치료\t24\t900000\t20.0\t4.1', '묶음에 든 처방 없음\t40\t30000\t1.7\t40.0'])
   })
   it('AC-21906.1, AC-21906.2: 새 달이 위이고 맨 위에 열두 달 합. 매출이 없는 달의 %는 없다. 복사는 분 수까지', () => {
     const rows = shareRows(BODY)
@@ -121,6 +121,12 @@ describe('원장님께 보고할 내용', () => {
       '최근 열두 달 매출의 10.0%는 그 달 신환, 30.0%는 1년 안에 처음 오신 분, 60.0%는 그보다 먼저 오신 분에게서 나왔어요.',
       '최근 열두 달 매출이 많은 위 10%(50명)에게서 그 매출의 50.0%가 나왔어요.',
     ])
+    // 견줄 석 달 가운데 신환이 없는 달이 있으면 견주지 않는다. 석 달을 더해 20명이 넘어도 그렇다
+    const hole = (at: number) => made({ months: BODY.months.map((one, i) => (i === at ? { ...one, n: 0, sums: one.sums.map((sum) => (sum === null ? null : 0)), days: one.days.map((n) => (n === null ? null : 0)) } : one)) })
+    for (const at of [18, 19, 20, 6, 8]) expect([at, talkYear(hole(at), won).some((line) => line.includes('한 해 앞'))]).toEqual([at, false])
+    // 매출이 90일 뒤에야 나왔으면 0원 · 0.0%라고 말하지 않는다
+    const late = made({ months: BODY.months.map((one) => ({ ...one, sums: one.sums.map((sum, k) => (k < 3 && sum !== null ? 0 : sum)) })) })
+    expect(talkYear(late, won).slice(0, 2)).toEqual(['2024년 12월 ~ 2025년 11월에 처음 오신 신환 120명은 1년 동안 한 분당 매출이 200,007원이에요.', '처음 온 날 뒤로 1년 동안 다시 안 오신 신환은 36명(30.0%)이에요.'])
     const empty = { ...noFresh, shares: BODY.shares.map((one) => ({ ...one, sums: [0, 0, 0] as [number, number, number] })), top: { people: 0, sum: 0, tops: [] } }
     expect(talkYear(empty, won)).toEqual([])
     // 이름이 있는 치료가 하나뿐이면 가장 크다고 하지 않는다
