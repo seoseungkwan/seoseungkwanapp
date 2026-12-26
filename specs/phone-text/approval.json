@@ -1,0 +1,18 @@
+{
+  "status": "approved",
+  "feature": "phone-text",
+  "approved_at": "2026-12-26T08:44:25Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "3bdc70f887b21858f83607e9f5842f843114148b46ebd761826067c93c1ef95b",
+  "scope": [
+    "docs/**",
+    "docs/UI_GUIDE.md",
+    "specs/consulting/**",
+    "src/components/consulting/**",
+    "src/components/consulting/phone.test.tsx",
+    "src/components/consulting/report/**",
+    "src/components/consulting/report/ReportScreen.test.tsx",
+    "src/components/preview/FormattedMetricCard.tsx"
+  ]
+}
