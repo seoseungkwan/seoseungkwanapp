@@ -6,7 +6,7 @@ import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { LATEST_HELPER } from '@/lib/bridge/versions'
-import { madeYear } from '@/lib/analytics/freshYear/fixture'
+import { madeYearTotals } from '@/lib/analytics/freshYear/fixture'
 import { madeCame, madeDayRows } from '@/lib/revenue/deep/again/fixture'
 import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
@@ -124,7 +124,7 @@ const SPLIT_VIEW: RxSplitView = {
 }
 const EMPTY_TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
 const COURSE_DX = { code: 'M75', n: 30, visits: [10, 20], weeks: [10, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gap: 7, rx: [{ id: groupDefs([PLAIN])[0]!.id, people: 12, days: 2 }] }
-const YEAR_TOTALS = (({ v: _v, names: _names, ...totals }) => ({ ...totals, first: [{ ...totals.first[0]!, id: groupDefs([PLAIN])[0]!.id }] }))(madeYear())
+const YEAR_TOTALS = { ...madeYearTotals(), first: [{ ...madeYearTotals().first[0]!, id: groupDefs([PLAIN])[0]!.id }] }
 const INJ_EMPTY: InjWeekView = { kind: 'ready', range: { from: R30.load.from, to: LAST }, available: [], pages: [] }
 
 // 도우미 답의 날 줄: 참고 금액 칸은 확인 필요한 날에만 있다

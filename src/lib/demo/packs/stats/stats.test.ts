@@ -380,8 +380,7 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
       const { patientDays, rows, extra } = loadJob(statsRows(demo.world, part), { ...part, today: TODAY, closeToday: false }).bit.data
       book.add({ patientDays, rows, pays: extra!.pays! })
     }
-    const { v: _v, names: _names, ...totals } = saved!.body
-    expect(totals).toEqual(book.finish())
+    expect(saved!.body).toEqual({ v: 1, ...book.finish(), names: saved!.body.names })
     expect(await saveFreshYear(saved!.body)).toMatchObject({ body: saved!.body })
   })
 

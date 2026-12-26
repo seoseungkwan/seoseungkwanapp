@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { madeYear } from '@/lib/analytics/freshYear/fixture'
+import { madeYear, madeYearTotals } from '@/lib/analytics/freshYear/fixture'
 import { firstRows, firstTsv, monthsTsv, shareRows, sharesTsv } from '@/lib/analytics/freshYear/view'
 import { CountedStoreError } from '@/lib/storage/counted'
 import { readFreshYear, saveFreshYear } from '@/lib/storage/freshYears'
@@ -185,7 +185,7 @@ const GROUPS: readonly StatsRxGroup[] = [
   { id: 'c', name: '물리치료', codes: ['MM010'], sortOrder: 2 },
 ]
 const KEY = groupKey(['KK061'])
-const TOTALS: YearTotals = (({ v: _v, names: _names, ...totals }) => ({ ...totals, first: [{ ...totals.first[0]!, id: KEY }, totals.first[2]!] }))(BODY)
+const TOTALS: YearTotals = { ...madeYearTotals(), first: [{ ...BODY.first[0]!, id: KEY }, BODY.first[2]!] }
 const SPAN = { from: '2024-12', to: '2026-11' }
 type Ask = Parameters<typeof useFreshYear>[0]
 const answer = (year: StatsLoaded['year'], quality: StatsLoaded['quality'] = 'valid') => ({ quality, year }) as StatsLoaded
