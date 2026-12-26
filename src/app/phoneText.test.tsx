@@ -162,7 +162,31 @@ describe('청구 · MediAi · 표', () => {
     expect(cal).toContain('not-print:max-md:relative not-print:max-md:overflow-x-auto')
     has('patients/PlanCalendar.tsx', 'table-fixed', ['not-print:max-md:min-w-160'])
     expect(read('cashbook/book/BookTable.tsx').match(/not-print:max-md:min-w-\d+/g)).toHaveLength(2)
+    // 360px에서 '나간 돈' 끝자리까지 보이게: 6,000이 6,00으로 잘리면 다른 금액으로 읽힌다
+    expect(read('cashbook/book/BookTable.tsx').match(/px-3 not-print:max-md:px-1\.5/g)).toHaveLength(2)
     expect(read('cashbook/fixed/FixedView.tsx')).toContain('not-print:max-md:min-w-24')
+  })
+  it('AC-21704.12: 통계 묶음은 두 줄이 된 작은 탭 줄만큼 더 내려 멈춘다(1024px 미만 220px, 폰 104px)', () => {
+    for (const file of ['stats/board/GroupBlock.tsx', 'stats/board/GroupEditCard.tsx']) expect(read(file), file).toContain('scroll-mt-48.75 not-print:max-lg:scroll-mt-55 not-print:max-md:scroll-mt-26 ')
+  })
+  it('AC-21704.13: 업무일지 종이의 벌린 글자 사이는 폰에서만 줄고, 인쇄는 그대로다', () => {
+    const css = read('worklog/sheet.module.css')
+    const phone = /@media \(max-width: 767px\) \{([\s\S]*?)\n\}/.exec(css)![1]!
+    expect(phone).toMatch(/\.sheet \.gap \{\s*font-size: 4px;/)
+    expect(phone).toMatch(/\.sheet \.tight \{\s*font-size: var\(--c10\);/)
+    expect(css.slice(css.lastIndexOf('@media print'))).toMatch(/\.sheet \.gap,\s*\.sheet \.tight \{\s*font-size: inherit;/)
+    // 벌린 글자는 모두 Gap으로 쓴다(글은 전과 같다)
+    expect(read('worklog/WorklogSheet.tsx')).not.toContain('&nbsp;')
+  })
+  it('AC-21704.14: 설정의 긴 글 · 두 칸 묶음은 폰에서 줄을 바꾸고 한 칸으로 쌓인다', () => {
+    expect(read('settings/RuleSettings.tsx')).toMatch(/const cellPhone = '[^']*max-md:whitespace-normal/)
+    expect(read('gcalSettings/connect/Connect.tsx')).toContain('grid min-w-0 grid-cols-1 gap-2.5')
+    expect(read('common/ErrorCard.tsx')).toContain('not-print:max-md:wrap-anywhere')
+    for (const file of ['gcalSettings/colors/StaffKinds.tsx', 'gsheet/settings/sections.tsx', 'erp/uis/UisFill.tsx']) {
+      const pairs = read(file).match(/grid grid-cols-2 [^"]*/g) ?? []
+      expect(pairs.length, file).toBeGreaterThan(0)
+      for (const classes of pairs) expect(classes, file).toContain('not-print:max-md:grid-cols-1')
+    }
   })
   it('AC-21704.7: 표를 감싼 칸은 숨은 글의 자리 기준이다', () => {
     expect(tokens(ds.table.wrap)).toContain('relative')

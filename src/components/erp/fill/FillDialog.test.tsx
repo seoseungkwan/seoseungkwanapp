@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DemoContext } from '@/components/demo/useDemo'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { buildBitList } from '@/lib/erp/bitList'
 import { bitAll, sampleDay, zeroDay } from '@/lib/erp/erp.test.data'
@@ -421,11 +422,12 @@ describe('창 다루기', () => {
     expect(t.calls).not.toHaveBeenCalled()
   })
 
+  // 글자가 눌리지 않게 접는 규칙만 예외다(phone-text AC-21704.9)
   it('AC-11414.1: PC 화면 하나뿐이다(폭에 따라 바뀌는 모양이 없다)', async () => {
     const t = await opened()
     for (const gate of ALL_GATES) {
       t.to(gate)
-      expect(box().parentElement?.innerHTML, gate).not.toMatch(/\b(?:max-)?(?:sm|md|lg|xl|2xl):/)
+      expect(withoutFolds(box().parentElement?.innerHTML ?? ''), gate).not.toMatch(/\b(?:max-)?(?:sm|md|lg|xl|2xl):/)
     }
   })
 })

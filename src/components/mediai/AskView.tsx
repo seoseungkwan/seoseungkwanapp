@@ -45,6 +45,8 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
   const input = useRef<HTMLInputElement>(null)
   const tops = useRows(topTitles)
   const { box, setBox, isPrivate, talks, selected, select, ask, reset, readPapers } = useAsk({ isAdmin, hospitalName }, onPower)
+  /** 원문 칸에서 [다시 불러오기]를 누른 차례. 그 원문이 와도 보던 자리에서 안 움직인다 */
+  const stay = useRef<number | null>(null)
   const latest = talks.at(-1) ?? null
   const shown = talks.find((talk) => talk.key === selected) ?? null
 
@@ -53,11 +55,12 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
   const step = latest?.step
   const text = latest?.text
   const paper = latest?.paper
+  const key = latest?.key ?? null
   useEffect(() => {
     if (flow.current) flow.current.scrollTop = flow.current.scrollHeight
     // 1024px 미만은 세 칸이 위아래로 놓여 바깥이 밀린다: 새 답 바로 아래의 질문 칸 끝까지 내린다(phone-text AC-21704.6). PC는 바깥이 안 밀려 그대로다
-    if (count > 0 && frame.current && form.current) frame.current.scrollTop += form.current.getBoundingClientRect().bottom - frame.current.getBoundingClientRect().bottom
-  }, [count, step, text, paper])
+    if (count > 0 && key !== stay.current && frame.current && form.current) frame.current.scrollTop += form.current.getBoundingClientRect().bottom - frame.current.getBoundingClientRect().bottom
+  }, [count, key, step, text, paper])
 
   /** [찾은 곳]을 누르면 아래에 놓인 메뉴얼 원문이 맨 위에 오게 바깥을 민다. 칠한 문장이 그 아래에 가려 있으면 보이는 데까지 더 */
   function showPaper(key: number) {
@@ -68,6 +71,11 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
     box.scrollTop += pane.getBoundingClientRect().top - box.getBoundingClientRect().top
     const hidden = (pane.querySelector('mark')?.getBoundingClientRect().bottom ?? 0) - box.getBoundingClientRect().bottom
     if (hidden > 0) box.scrollTop += hidden + 32
+  }
+
+  function readAgain(key: number) {
+    stay.current = key
+    void readPapers(key)
   }
 
   function submit(event: FormEvent) {
@@ -167,7 +175,7 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
           </form>
         </div>
 
-        <PaperPane state={shown?.paper ?? 'before'} onAgain={() => shown && readPapers(shown.key)} />
+        <PaperPane state={shown?.paper ?? 'before'} onAgain={() => shown && readAgain(shown.key)} />
       </div>
     </div>
   )

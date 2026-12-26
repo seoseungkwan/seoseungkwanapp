@@ -30,7 +30,7 @@ export function UisFill({ fill }: { fill: UisFillHook }) {
       <UisPhoneCard />
       <FillPanel fill={fill} link={link} onHelper={() => setHelper(true)} />
       <GoCard fill={fill} off={off} />
-      <div className="grid grid-cols-2 items-start gap-4">
+      <div className="grid grid-cols-2 items-start gap-4 not-print:max-md:grid-cols-1">
         <AutoCard auto={fill.auto} off={off} onSave={fill.saveAuto} />
         <HelperCard link={link} onOpen={() => setHelper(true)} />
       </div>

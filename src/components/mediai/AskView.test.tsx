@@ -1248,6 +1248,23 @@ describe('specs/mediai-chat: 대화', () => {
     expect(frame.scrollTop).toBe(1250)
   })
 
+  it('AC-21704.6: 원문 칸에서 [다시 불러오기]를 누르면 보던 자리에 그대로 있고, 새로 물으면 다시 답으로 간다', async () => {
+    await show(true)
+    const frame = flow().parentElement!.parentElement!.parentElement!
+    frame.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+    frame.querySelector('form')!.getBoundingClientRect = () => ({ top: 1100 - frame.scrollTop, bottom: 1200 - frame.scrollTop }) as DOMRect
+    mine.mockResolvedValue(done(ANSWER))
+    sections.mockRejectedValueOnce(new MediaiError('E-MEDIAI-READ'))
+    await put(Q)
+    frame.scrollTop = 1250
+    fireEvent.click(within(paper()).getByRole('button', { name: '다시 불러오기' }))
+    await flush()
+    expect(papers()).toEqual(['수납과 환불'])
+    expect(frame.scrollTop).toBe(1250)
+    await put(Q_NEW)
+    expect(frame.scrollTop).toBe(600)
+  })
+
   it('AC-13902.1 · AC-13902.3 · AC-13906.2: 짧은 이어 묻기는 앞 질문에 이어 코드가 답하고 알아들은 말 줄을 보인다(보내지 않음)', async () => {
     await show(true)
     await put(Q_NEW)

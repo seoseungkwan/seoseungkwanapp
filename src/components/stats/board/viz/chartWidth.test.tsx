@@ -206,7 +206,7 @@ describe('폰 · 태블릿 그래프 폭(phone-text REQ-21704)', () => {
   it('AC-21704.10: 막대 위 숫자는 옆의 더 높은 막대에 덮이지 않는다', () => {
     screenIs(360)
     // 큰 값 이름이 옆 숫자를 밀어내고 나면, 작은 값의 넓은 숫자가 가운데 막대 위로 걸치는 자료
-    const values = Array.from({ length: 14 }, (_, i) => [9812, 7654, 3210][i % 3]!)
+    const values = Array.from({ length: 14 }, (_, i) => [9812, 7654, 3210, 1200][i % 4]!)
     const labels = values.map((_, i) => `${i + 1}일`)
     const { container } = render(<BarsChart viz={{ ...bars, labels, values }} size="M" />)
     cardIs(278)

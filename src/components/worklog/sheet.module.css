@@ -295,6 +295,15 @@
     --h20: 15px;
   }
 
+  /* 벌린 글자('담    당')와 네 글자 칸이 옆 칸을 덮지 않게 빈칸 · 글자만 줄인다(phone-text AC-21704.13) */
+  .sheet .gap {
+    font-size: 4px;
+  }
+
+  .sheet .tight {
+    font-size: var(--c10);
+  }
+
   .sheet td.wide .flag {
     right: 3px;
     font-size: 9px;
@@ -357,6 +366,11 @@
     --h20: 15pt;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .sheet .gap,
+  .sheet .tight {
+    font-size: inherit;
   }
 
   .sheet .memo textarea {

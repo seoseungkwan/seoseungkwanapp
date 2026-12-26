@@ -689,7 +689,7 @@ export function StaffKinds({ profile, settings, link, deps, band, today, onBack,
       </section>
 
       <Card title={TITLE.title} hint={TITLE.hint}>
-        <div className="grid grid-cols-2 items-start gap-4">
+        <div className="grid grid-cols-2 items-start gap-4 not-print:max-md:grid-cols-1">
           <div className="grid gap-1">
             <div aria-label={TITLE.tokensLabel} className="inline-flex flex-wrap items-center gap-1">
               {TITLE.tokens.map((t, i) => {

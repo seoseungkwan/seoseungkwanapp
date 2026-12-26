@@ -15,14 +15,14 @@
 - Step: Phase 2
 - REQ: REQ-21703
 - AC: AC-21703.1, AC-21703.2, AC-21703.3, AC-21703.4
-- Files: src/components/consulting/report/**, src/lib/consulting/report.ts, specs/consulting/**, docs/**
+- Files: src/components/consulting/report/**, src/lib/consulting/report.ts, src/lib/consulting/timeline.ts, specs/consulting/**, docs/**
 - Tests: src/components/consulting/report/ReportScreen.test.tsx, src/lib/consulting/report.test.ts
 - TDD: required
 
 ## TASK-3: 다른 탭 칸 접기 · 넘치는 글
 - Step: Phase 3
 - REQ: REQ-21704
-- AC: AC-21704.1, AC-21704.2, AC-21704.3, AC-21704.4, AC-21704.5, AC-21704.6, AC-21704.7, AC-21704.8, AC-21704.9, AC-21704.10, AC-21704.11, AC-21704.12
+- AC: AC-21704.1, AC-21704.2, AC-21704.3, AC-21704.4, AC-21704.5, AC-21704.6, AC-21704.7, AC-21704.8, AC-21704.9, AC-21704.10, AC-21704.11, AC-21704.12, AC-21704.13, AC-21704.14
 - Files: src/components/**, src/app/phoneText.test.tsx, src/app/globals.css, docs/UI_GUIDE.md
 - Tests: src/app/phoneText.test.tsx, src/components/stats/board/viz/chartWidth.test.tsx, src/components/mediai/AskView.test.tsx
 - TDD: required

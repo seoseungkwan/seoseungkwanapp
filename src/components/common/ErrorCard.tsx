@@ -30,7 +30,7 @@ export function ErrorCard({ code, detail, fill }: { code: ErrorCode; detail?: st
         <path d="M12 7.5v5.5" />
         <path d="M12 16.5h.01" />
       </svg>
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-0.5 not-print:max-md:wrap-anywhere">
         <p className="text-small font-semibold text-negative">{what}</p>
         <p className="text-small text-ink-2">{info.fix}</p>
         {/* 한 덩어리 글자로 둔다(오류 번호 줄을 그대로 찾고 읽게) */}

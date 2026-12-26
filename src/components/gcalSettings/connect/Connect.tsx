@@ -128,7 +128,7 @@ function Step({ no, state, title, titleId, children }: { no: number; state: 'don
       <span aria-hidden="true" className={`grid size-6.5 place-items-center rounded-full border text-small font-semibold ${dot}`}>
         {state === 'done' ? <Icon name="check" size={14} /> : no}
       </span>
-      <div className="grid min-w-0 gap-2.5">
+      <div className="grid min-w-0 grid-cols-1 gap-2.5">
         <h3 id={titleId} className="text-body font-semibold text-ink">
           {title}
         </h3>
