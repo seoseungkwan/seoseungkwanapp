@@ -4,22 +4,23 @@ import { formatCount, truncatedOne } from '@/components/charts/format'
 import { AGAINST_NAMES, canCompare, figuresOf, type Pair, type TreatedItem } from '@/lib/revenue/deep/treated/book'
 import { rateOf } from '@/lib/revenue/deep/sum'
 import type { FollowUp } from '@/types/analysis'
-import { DeepCard, NOTE } from '../parts'
+import { DeepCard, NONE, NOTE } from '../parts'
 import { shortMonth } from './text'
 
 // 한 달에 몇 번 받았나(spec stats-deep-people REQ-21406): 고른 치료를 받은 분을 받은 날 수로 나눈 넷. 막대 길이는 받은 분 가운데 비율이라 두 달을 바로 견줄 수 있다
 
 const TIMES = ['1번', '2번', '3~5번', '6번 이상'] as const
 
-function Bar({ month, people, share, now }: { month: string; people: number; share: number; now: boolean }) {
+/** 사람 수 한 줄: 달 · 막대(비율) · 몇 명 · 몇 %. share가 null이면 막대가 비고 –다([재방문]도 함께 쓴다) */
+export function PeopleBar({ month, people, share, now }: { month: string; people: number; share: number | null; now: boolean }) {
   return (
     <span className="flex items-center gap-3">
       <span className="w-18 shrink-0 text-small text-st-muted">{month}</span>
       <span aria-hidden="true" className="block h-2.5 min-w-0 grow rounded-tag bg-st-h0">
-        <span className={`block h-2.5 rounded-tag ${now ? 'bg-accent' : 'bg-chart-prev'}`} style={{ width: `${share.toFixed(1)}%` }} />
+        <span className={`block h-2.5 rounded-tag ${now ? 'bg-accent' : 'bg-chart-prev'}`} style={{ width: `${(share ?? 0).toFixed(1)}%` }} />
       </span>
       <span className={`w-16 shrink-0 text-right ${now ? 'font-semibold text-st-ink' : 'text-st-ink-2'}`}>{`${formatCount(people)}명`}</span>
-      <span className={`w-14 shrink-0 text-right ${now ? 'text-st-ink' : 'text-st-ink-2'}`}>{`${truncatedOne(share)}%`}</span>
+      <span className={`w-14 shrink-0 text-right ${now ? 'text-st-ink' : 'text-st-ink-2'}`}>{share === null ? NONE : `${truncatedOne(share)}%`}</span>
     </span>
   )
 }
@@ -27,7 +28,7 @@ function Bar({ month, people, share, now }: { month: string; people: number; sha
 export function TimesCard({ item, pair }: { item: TreatedItem; pair: Pair }) {
   const { month, other, otherMonth, against } = pair
   const [now, ago] = [figuresOf(month, item), figuresOf(other, item)]
-  const bar = (name: string, days: FollowUp, i: number, isNow: boolean) => <Bar month={name} people={days[i]!} share={rateOf(days[i]!, days.reduce((sum, n) => sum + n, 0)) ?? 0} now={isNow} />
+  const bar = (name: string, days: FollowUp, i: number, isNow: boolean) => <PeopleBar month={name} people={days[i]!} share={rateOf(days[i]!, days.reduce((sum, n) => sum + n, 0)) ?? 0} now={isNow} />
   return (
     <DeepCard title="한 달에 몇 번 받았나" desc={now.people === null ? item.name : `${item.name} · 받은 분 ${formatCount(now.people)}명`}>
       {now.days === null ? (

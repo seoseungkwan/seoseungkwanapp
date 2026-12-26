@@ -2,14 +2,14 @@
 
 import type { ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import { TABLE_WRAP, TH_NUM } from '../parts'
+import { LACK_TAG, TABLE_WRAP, TH_NUM } from '../parts'
 
-// 하루 치료량 표 네 장이 함께 쓰는 표(spec stats-deep-daily): 첫 칸은 치료 이름(옆으로 밀려도 남음), 나머지는 숫자.
+// 하루 치료량 · 치료받은 분 · 재방문 표가 함께 쓰는 표(spec stats-deep-daily): 첫 칸은 줄 이름(옆으로 밀려도 남음), 나머지는 숫자.
 // 최고 · 최저는 색과 읽어 주는 글을 함께 쓴다
 
 export type NumberCell = { text: ReactNode; mark?: 'high' | 'low' | null }
 export type NumberColumn = { key: string; name: string; notes?: readonly { text: string; warn?: boolean }[] }
-export type NumberRow = { key: string; name: string; /** 견줄 바탕인 내원 줄 */ base?: boolean; cells: readonly NumberCell[] }
+export type NumberRow = { key: string; name: string; /** 견줄 바탕인 내원 줄 */ base?: boolean; /** 이름 옆 꼬리표 */ tag?: string; cells: readonly NumberCell[] }
 
 const NOTE = 'mt-0.5 block text-caption font-normal whitespace-nowrap'
 const MARK = {
@@ -27,14 +27,15 @@ function Value({ text, mark }: NumberCell) {
   )
 }
 
-export function NumberTable({ columns, rows }: { columns: readonly NumberColumn[]; rows: readonly NumberRow[] }) {
+/** first = 첫 칸 머리 */
+export function NumberTable({ first = '치료', columns, rows }: { first?: string; columns: readonly NumberColumn[]; rows: readonly NumberRow[] }) {
   return (
     <div className={TABLE_WRAP}>
       <table className={ds.table.table}>
         <thead>
           <tr>
             <th scope="col" className={`${ds.table.th} sticky left-0 z-1`}>
-              치료
+              {first}
             </th>
             {columns.map(({ key, name, notes = [] }) => (
               <th key={key} scope="col" className={`${TH_NUM} py-1.5`}>
@@ -49,11 +50,12 @@ export function NumberTable({ columns, rows }: { columns: readonly NumberColumn[
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ key, name, base = false, cells }) => (
+          {rows.map(({ key, name, base = false, tag, cells }) => (
             <tr key={key} className={ds.table.row}>
               <th scope="row" className={`${ds.table.td} sticky left-0 z-1 bg-surface text-left ${base ? 'font-normal' : 'font-semibold'}`}>
                 <span title={name} className={`block max-w-60 truncate ${base ? 'text-st-ink-2' : ''}`}>
                   {name}
+                  {tag !== undefined && <span className={LACK_TAG}>{tag}</span>}
                 </span>
               </th>
               {cells.map((cell, i) => (

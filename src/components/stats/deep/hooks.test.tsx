@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { madeCame, madeDayRows } from '@/lib/revenue/deep/again/fixture'
 import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
@@ -11,6 +12,7 @@ import type { DayPayload } from '@/types/payload'
 import type { RevenueDayCodeRow, RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
 import { useBitCheck } from './useBitCheck'
 import { useDeepDays } from './useDeepDays'
+import { useDeepAgain } from './again/useDeepAgain'
 import { useDeepDaily } from './daily/useDeepDaily'
 import { useDeepRx } from './rx/useDeepRx'
 import { useDeepTreated } from './treated/useDeepTreated'
@@ -552,5 +554,62 @@ describe('useBitCheck (REQ-20908)', () => {
     await act(() => result.current.check({ from: '2026-12-01', to: LAST }))
     expect(store.saveRange).toHaveBeenCalledTimes(1)
     expect(result.current.view).toMatchObject({ kind: 'done', stop: null })
+  })
+})
+
+describe('useDeepAgain (REQ-21501)', () => {
+  const ALL = madeYears({ from: '2024-10-01' })
+  const CAME = madeDayRows(madeCame(ALL), LAST)
+  const SALES = madeSaved(ALL.filter(({ date }) => date >= '2024-12-01'))
+  const read = (props: { on: boolean; sales?: typeof SALES }) =>
+    renderHook(({ on, sales = SALES }: { on: boolean; sales?: typeof SALES }) => useDeepAgain({ on, sales, lastDay: LAST }), { initialProps: props })
+  const answer = () => {
+    store.loadDays.mockResolvedValue(madeSaved(ALL.filter(({ date }) => date < '2024-12-01')))
+    readDays.mockResolvedValue({ rows: CAME, dropped: 0, latest: null, fromFile: false })
+  }
+
+  it('AC-21501.2 [재방문]을 누르기 전에는 읽지 않고, 누르면 끝난 26달치를 한 번씩 읽고 다시 와도 또 읽지 않는다', async () => {
+    answer()
+    const { result, rerender } = read({ on: false })
+    expect(readDays).not.toHaveBeenCalled()
+    rerender({ on: true })
+    expect(result.current.state).toBe('reading')
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(readDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-10-01', to: LAST })
+    expect(store.loadDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-10-01', to: '2024-11-30' })
+    expect(result.current.book!.months).toHaveLength(26)
+    expect(result.current.book!.months.slice(1).every(({ states }) => states.every((state) => state === 'ok'))).toBe(true)
+    rerender({ on: false })
+    rerender({ on: true })
+    expect(readDays).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-21501.2 날 줄을 새로 읽었으면 앞 숫자를 보인 채 다시 읽는다', async () => {
+    answer()
+    const { result, rerender } = read({ on: true })
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    const before = result.current.book
+    readDays.mockResolvedValue({ rows: [], dropped: 0, latest: null, fromFile: false })
+    rerender({ on: true, sales: [...SALES] })
+    expect(result.current).toMatchObject({ state: 'ready', book: before })
+    await waitFor(() => expect(result.current.book).not.toBe(before))
+    expect(result.current.book!.months[1]!.states).toEqual(['none', 'none', 'none'])
+  })
+
+  it('AC-21501.3 둘 가운데 하나라도 못 읽으면 failed이고 [다시 읽기]로 다시 읽는다. 저장된 날이 없으면 읽지 않는다', async () => {
+    for (const fail of [readDays, store.loadDays]) {
+      answer()
+      fail.mockRejectedValueOnce(failWith('E-STATS-READ-FAILED'))
+      const { result, unmount } = read({ on: true })
+      await waitFor(() => expect(result.current.state).toBe('failed'))
+      expect(result.current.book).toBeNull()
+      act(() => result.current.retry())
+      await waitFor(() => expect(result.current.state).toBe('ready'))
+      unmount()
+    }
+    readDays.mockClear()
+    const { result } = read({ on: true, sales: [] })
+    expect(result.current).toMatchObject({ state: 'ready', book: null })
+    expect(readDays).not.toHaveBeenCalled()
   })
 })
