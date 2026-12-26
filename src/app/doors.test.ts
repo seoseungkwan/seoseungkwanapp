@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 import { describe, expect, it } from 'vitest'
 import nextConfig from '../../next.config'
 import { decideRoute } from '@/lib/auth/gate'
@@ -35,8 +36,8 @@ const source = (file: string) => readFileSync(path.join(ROOT, file), 'utf-8')
 describe('사이트 주소', () => {
   it('AC-22004.1: 로그인 안 한 사람이 여는 주소는 정해 둔 것뿐이고 나머지는 모두 로그인으로 간다', () => {
     expect(pages.length).toBeGreaterThan(60)
-    const passes = new RegExp(`^${config.matcher[0]}$`)
-    expect(pages.filter(({ address }) => !passes.test(address)).map(({ address }) => address)).toEqual([]) // 문지기를 거치지 않는 화면이 없다
+    // 문지기를 거치지 않는 화면이 없다(Next가 실제로 쓰는 판정)
+    expect(pages.filter(({ address }) => !unstable_doesMiddlewareMatch({ config, url: `https://x.test${address}` })).map(({ address }) => address)).toEqual([])
     const shown = pages.filter(({ address }) => {
       const demo = decideDemo({ path: address, signedIn: false, demo: false })
       const to = demo.kind === 'none' ? decideRoute({ path: address, signedIn: false, hospital: 'unknown', isAdmin: false }) : demo.kind === 'redirect' ? demo.to : null
@@ -45,17 +46,33 @@ describe('사이트 주소', () => {
     expect(shown.map(({ address }) => address).sort()).toEqual([...OPEN].sort())
   })
 
-  it('AC-22004.2: 서버 주소는 고시 모으기 말고는 모두 승인된 의원이나 관리자를 확인한 뒤에만 일한다', () => {
+  // 문 하나(GET · POST …)의 코드. 문이 handle에 넘기면 handle의 코드를 본다
+  const doorsOf = (text: string) => {
+    const parts = text.split(/^(?=export |async function |function )/m)
+    const handle = parts.find((part) => /^(?:export )?async function handle\b/.test(part))
+    return parts.filter((part) => /^export (?:async )?(?:function|const) (?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/.test(part)).map((part) => (/\breturn handle\(/.test(part) && handle !== undefined ? handle : part))
+  }
+  const COMMENT = String.raw`(?:\/\/.*\s+)*`
+  const GUARDS = [
+    /const (\w+) = await guardAdmin\(\)\s+if \(\1 !== null\) return \1\b/,
+    new RegExp(String.raw`const me = await readMe\(\)\s+${COMMENT}approved = me\.hospital !== null && me\.hospital\.status === 'approved'\s+\} catch \(err\) \{\s+if \(err instanceof NotSignedInError\) return status\(401\)\s+${COMMENT}return [^\n]+\n\s+\}\s+if \(!approved\) return status\(403\)`),
+  ]
+  // 확인하기 전에 하면 안 되는 일: DB · 바깥 부르기
+  const EARLY = /supabaseServer\(|\bfetch\w*\(|callClaude|generate|polish\(|\.rpc\(|\.from\(/
+
+  it('AC-22004.2: 서버 주소의 문마다 승인된 의원이나 관리자를 확인해 돌려보낸 뒤에만 일한다(고시 모으기는 비밀 글자)', () => {
     const servers = pages.filter(({ address }) => address.startsWith('/api/'))
     expect(servers.length).toBeGreaterThan(10)
     const loose = servers.filter(({ file, address }) => {
-      const text = source(file)
-      const doors = text.match(/export (?:async )?(?:function|const) (?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g)?.length ?? 0
-      if (address === '/api/ai/notices/collect') return doors !== 1 || !/if \(!authorized\(request\)\) return new Response\(null, \{ status: 401 \}\)/.test(text)
-      const admin = text.match(/await guardAdmin\(\)/g)?.length ?? 0
-      const approved = text.match(/await readMe\(\)\s+(?:\/\/.*\s+)?approved = me\.hospital !== null && me\.hospital\.status === 'approved'/g)?.length ?? 0
-      const refused = text.match(/if \(!approved\) return status\(403\)/g)?.length ?? 0
-      return doors === 0 || admin + Math.min(approved, refused) < doors
+      const doors = doorsOf(source(file))
+      if (address === '/api/ai/notices/collect') return doors.length !== 1 || !/^[^\n]+\n\s+if \(!authorized\(request\)\) return new Response\(null, \{ status: 401 \}\)/.test(doors[0]!)
+      return (
+        doors.length === 0 ||
+        doors.some((door) => {
+          const at = Math.min(...GUARDS.map((guard) => door.search(guard)).filter((i) => i >= 0))
+          return !Number.isFinite(at) || EARLY.test(door.slice(0, at))
+        })
+      )
     })
     expect(loose.map(({ address }) => address)).toEqual([])
     // 서버 코드는 app/api/ai와 로그인 돌아오는 곳뿐이다(CLAUDE.md)
