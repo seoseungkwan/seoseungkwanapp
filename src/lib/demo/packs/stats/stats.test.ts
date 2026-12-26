@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { saveBitDays } from '@/components/dashboard/live/saveBitDays'
-import { planLoad, partSave, type LoadPart, type LoadSpan } from '@/components/stats/loadPlan'
+import { leadRange, mendLead, partSave, planLoad, type LoadSpan } from '@/components/stats/loadPlan'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { composeSnapshot } from '@/components/stats/snapshot/compose'
 import { groupItems } from '@/components/stats/deep/treated/items'
@@ -33,7 +33,7 @@ import { readSnapshots } from '@/lib/storage/snapshots'
 import { readCoverage, readDays, readMonths, readMonthSections, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { addStayCode, readStayCodes, removeStayCode } from '@/lib/storage/stayCodes'
-import type { DayPayload } from '@/types/payload'
+import type { DateRange } from '@/types/dates'
 import type { RevenueDaysResult } from '@/types/revenue'
 import { loadJob } from '@/workers/stats/jobs'
 import { openTestDemo, TEST_TODAY, type TestDemo } from '../../helper/kit.test.data'
@@ -66,16 +66,18 @@ beforeAll(() => {
   w = makeWorld(TODAY)
 })
 /** 화면이 [이 기간 불러오기]를 눌렀을 때와 같은 차례: 묶음 읽기 → 비트 원본 줄 → 진짜 셈 → 저장 */
-async function reload(of: TestDemo, span: LoadSpan, readOf = (part: LoadPart) => part.read) {
+/** 화면(StatsScreen readParts)과 같은 차례. lead = false면 첫 30일을 바로잡지 않던 옛 방법 */
+async function reload(of: TestDemo, span: LoadSpan, lead = true) {
   const groups = groupDefs(await listStatsRxGroups())
   const picks = pickSetOf(await readRxPicks())
   const plan = planLoad(TODAY, statsRange(TODAY, '30d'), span)
-  for (const { save, ...asked } of plan.parts) {
-    const part = { save, read: readOf({ save, ...asked }) }
-    const text = JSON.stringify(await of.ask('stats.rows', part.read))
-    const { view } = loadJob(text, { ...part.read, today: TODAY, closeToday: false, groups, sunap: SUNAP, monthOnce: { picks } })
+  const read = async (range: DateRange) => loadJob(JSON.stringify(await of.ask('stats.rows', range)), { ...range, today: TODAY, closeToday: false, groups, sunap: SUNAP, monthOnce: { picks } }).view
+  for (const part of plan.parts) {
+    const view = await read(part.read)
     expect(view.quality).toBe('valid')
-    await saveStats(partSave(view, part))
+    const save = partSave(view, part)
+    const range = lead && part === plan.parts.at(-1) ? leadRange(save, part.save.from, TODAY) : null
+    await saveStats(range === null ? save : mendLead(save, part.save.from, (await read(range)).days))
   }
   return plan
 }
@@ -144,23 +146,14 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect((await store.codeTotals({ from: '2026-11-04', to: '2026-11-30' })).length).toBeGreaterThan(10)
   })
 
-  /**
-   * 같은 처방 재방문(again)의 '시작'은 앞 30일에 받은 적이 없는 날이다 → 읽은 첫 30일은 진짜 통계에서도 읽은 범위에 따라 달라진다(aggregate.ts AGAIN_GAP).
-   * 그 30일의 again만 빼고 견준다. 다른 칸은 모두, again도 31일째부터는 글자까지 같아야 한다
-   */
-  const settled = (rows: readonly DayPayload[], readFrom: string) => rows.map((row) => (row.day < addDays(readFrom, 30) ? { ...row, again: null } : row))
-
   it('AC-14005.1 통계를 다시 불러와 저장해도 날 · 달 숫자가 바뀌지 않는다', async () => {
     demo = open(w)
     const read = async () => ({ days: (await readDays({ from: '2026-09-01', to: TODAY })).rows, months: (await readMonths({ from: '2026-10', to: '2026-12' })).rows })
     const before = await read()
     expect(before.days.length).toBeGreaterThan(70)
     expect(before.months.map((month) => [month.month, month.partial])).toEqual([['2026-10', false], ['2026-11', false], ['2026-12', true]])
-    const { whole } = await reload(demo, 'view')
-    const after = await read()
-    expect(after.months).toEqual(before.months)
-    expect(settled(after.days, whole.from)).toEqual(settled(before.days, whole.from))
-    expect(after.days.filter(({ day }) => day < whole.from)).toEqual(before.days.filter(({ day }) => day < whole.from))
+    await reload(demo, 'view')
+    expect(await read()).toEqual(before)
   })
 
   it('AC-21202.2 체험판의 끝난 달은 모두 하루 매출 줄과 접수가 맞고 원장님 매출 합도 맞는다', async () => {
@@ -218,7 +211,7 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(await read()).toEqual(before)
     expect(await unled()).toEqual(blank)
     // 옛 방법: 저장할 날만 읽으면 첫 30일에 시작한 분이 많게 저장된다
-    await reload(demo, 'view', ({ save }) => save)
+    await reload(demo, 'view', false)
     const sum = (rows: typeof before) => rows.slice(0, 20).reduce((all, { again }) => all + again!.rx.reduce((n, { starts }) => n + starts, 0), 0)
     expect(sum(await read())).toBeGreaterThan(sum(before))
     expect(await unled()).toContain(monthOf(from))

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, addMonths, eachDay } from '@/lib/analytics/dates'
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
 import type { DayAgainPayload, DayPayload, MonthDropoff, MonthPayload, MonthSections } from '@/types/payload'
-import { StorageError, readCoverage, readDays, readMonths, readOtherDays, readMonthSections, saveStats, type SupabaseLike } from './stats'
+import { StorageError, readCoverage, readDays, readMarkedDays, readMonths, readMonthSections, saveStats, type SupabaseLike } from './stats'
 
 // 통계 숫자 저장·읽기(브라우저 → Supabase). 실제 Supabase에 붙지 않는다 — 가짜 클라이언트가 어느 표에 어떤 칸이
 // 몇 번 나갔는지 적어 두고, 읽기는 받은 조건대로 걸러 돌려준다. 권한·제약 자체는 supabase/stats-rls.test.ts가 증명한다
@@ -788,11 +788,13 @@ describe('AC-507.2 readDays', () => {
     expect(fromFile).toBe(false)
   })
 
-  it('AC-21502.5 비트가 아닌 것으로 저장한 날만 날짜 차례로 준다(숫자는 읽지 않는다)', async () => {
-    const stored = { stats_days: [storedDay('2026-09-03', { source: 'file' }), storedDay('2026-09-01', { source: 'uisarang' }), storedDay('2026-09-02'), storedDay('2026-08-31', { source: 'file' })] }
+  it('AC-21502.5 날 줄과 함께 비트가 아닌 것으로 저장한 날을 한 번 읽은 답에서 준다. 검사에 걸린 줄은 둘 다에 없다', async () => {
+    const stored = { stats_days: [storedDay('2026-09-03', { source: 'file' }), storedDay('2026-09-01', { source: 'uisarang' }), storedDay('2026-09-02'), storedDay('2026-08-31', { source: 'file' }), storedDay('2026-09-04', { source: 'file', payload: {} })] }
     const { client, calls } = fakeClient({ stored })
-    expect(await readOtherDays(RANGE, { client })).toEqual(['2026-09-01', '2026-09-03'])
-    expect(calls.map((call) => (call as ReadCall).columns)).toEqual(['day'])
+    const { rows, others } = await readMarkedDays(RANGE, { client })
+    expect(rows.map(({ day }) => day).sort()).toEqual(['2026-09-01', '2026-09-02', '2026-09-03'])
+    expect([...others].sort()).toEqual(['2026-09-01', '2026-09-03'])
+    expect(calls).toHaveLength(1)
   })
 
   it("AC-507.2 검사에 걸려 뺀 줄만 'file'이면 fromFile은 false다", async () => {

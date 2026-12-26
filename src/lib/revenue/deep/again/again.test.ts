@@ -174,8 +174,43 @@ describe('AC-21502.4 앞 30일을 안 읽고 저장된 달', () => {
     expect(rxIn(monthIn(book, '2026-11'), 'A1', 7).starts).toBe(0)
   })
 
-  it('AC-21502.4 앞 30일에 한 분도 안 온 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다', () => {
+  /** came을 저장한 줄. starts에 적은 날부터는 저마다 그날부터 읽은 것처럼 앞 방문을 모른다 */
+  const savedFrom = (came: readonly Came[], starts: readonly string[]) => {
+    const reads = starts.map((from) => ({ from, rows: new Map(madeDayRows(came.filter(({ day }) => day >= from), LAST).map((row) => [row.day, row])) }))
+    return madeDayRows(came, LAST).map((row) => ({ ...row, again: (reads.findLast(({ from }) => row.day >= from)?.rows.get(row.day) ?? row).again }))
+  }
+  const deepOf = (came: readonly Came[], from: string) =>
+    toDeepDays(eachDay({ from, to: LAST }).map((date) => { const n = came.filter(({ day }) => day === date).length; return n === 0 ? closedRow(date) : madeRow(date, n, 0, { insurer: 0, copay: 0, noncovered: 0, other: 0 }) }), [])
+  const unled = (book: AgainBook) => book.months.filter(({ led }) => !led).map(({ month }) => month)
+  const group = (day: string, n: number, codes: readonly string[]) => Array.from({ length: n }, (_, i) => visit(day, i, false, codes))
+
+  it('AC-21502.4 앞을 안 읽고 저장한 달이 잇달아 있으면 뒤 달의 첫날도 보고 다음 달까지 비운다', () => {
+    // 1월 14일부터 읽어 저장한 뒤 2월부터 또 그렇게 저장: 1월 31일에 받은 분이 3월 2일에 또 받아도 시작이 아니다
+    const came = ['2026-01-05', '2026-01-14', '2026-01-31', '2026-02-02', '2026-03-02'].flatMap((day) => group(day, 12, ['A1']))
+    const book = makeAgain(deepOf(came, '2025-11-01'), LAST, savedFrom(came, ['2026-01-14', '2026-02-01']))
+    expect(unled(book)).toEqual(['2026-03', '2026-02', '2026-01'])
+    expect(unled(makeAgain(deepOf(came, '2025-11-01'), LAST, savedFrom(came, [])))).toEqual([])
+  })
+
+  it('AC-21502.4 한 처방에 재진이 10명이 안 되는 날과 파일로 저장한 날로는 가리지 않는다', () => {
+    // 두 분이 다섯 가지씩 받아도 열 명이 아니다
+    const two = [...group('2026-08-20', 12, ['Z9']), ...group('2026-09-15', 2, ['A1', 'B1', 'C1', 'D1', 'E1'])]
+    expect(unled(makeAgain(deepOf(two, '2026-06-01'), LAST, savedFrom(two, [])))).toEqual([])
+    const came = [...group('2026-09-10', 12, ['A1']), ...group('2026-09-30', 12, ['A1']), ...group('2026-10-05', 12, ['A1'])]
+    const rows = savedFrom(came, ['2026-09-30']).map((row) => (row.day === '2026-10-05' ? madeDayRows(came, LAST).find(({ day }) => day === row.day)! : row))
+    expect(unled(makeAgain(deepOf(came, '2026-06-01'), LAST, rows))).toEqual(['2026-10', '2026-09'])
+    const file = makeAgain(deepOf(came, '2026-06-01'), LAST, rows, ['2026-09-30'])
+    expect(unled(file)).toEqual([])
+    expect(lackOf(monthIn(file, '2026-09')!, 30)).toBe('다시 불러올 달')
+  })
+
+  it('AC-21502.4 신환만 온 날은 모두 시작한 분인 것이 맞다', () => {
     const came = Array.from({ length: 12 }, (_, i) => visit('2026-09-01', i, true, ['AA1']))
+    expect(rxIn(monthIn(tiny(came, { from: '2026-09-01', last: '2026-11-30' }), '2026-09'), 'AA1', 30).starts).toBe(12)
+  })
+
+  it('AC-21502.4 앞 30일에 한 분도 안 온 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다', () => {
+    const came = group('2026-09-01', 12, ['AA1'])
     const [opened, unknown] = [tiny(came, { from: '2026-08-01', last: '2026-11-30' }), tiny(came, { from: '2026-09-01', last: '2026-11-30' })]
     expect(rxIn(monthIn(opened, '2026-09'), 'AA1', 30).starts).toBe(12)
     expect(rxIn(monthIn(unknown, '2026-09'), 'AA1', 30).starts).toBeNull()
@@ -355,6 +390,35 @@ describe('REQ-21507 또 받은 비율 성적표', () => {
     expect(againGrid(BOOK, ITEMS, 'starts', 30).rows.find(({ key }) => key === 'MT030')!.values[1]).toBe(rxView(ITEMS, againPair(BOOK, '2026-10', 'year', 30)).rows.find(({ key }) => key === 'MT030')!.now.starts)
     const each = againGrid(BOOK, ITEMS, 'each', 30).rows.find(({ key }) => key === 'MT030')!
     expect(each.values[1]).toBe(rxView(ITEMS, againPair(BOOK, '2026-10', 'year', 30)).rows.find(({ key }) => key === 'MT030')!.now.each)
+  })
+})
+
+describe('AC-21508.2 처방 열다섯 줄까지', () => {
+  it('AC-21508.2 열여섯 가지부터는 나머지로 세고 표 복사 글에는 모두 든다', () => {
+    const codes = Array.from({ length: 18 }, (_, i) => `RX${String(i + 10)}`)
+    const book = tiny(codes.flatMap((code, i) => Array.from({ length: i + 1 }, (_, id) => visit('2026-09-02', id, true, [code]))), { from: '2026-06-01', last: LAST })
+    const pair = againPair(book, '2026-09', 'month', 30)
+    const [view, grid] = [rxView(againItems(book, null), pair), againGrid(book, againItems(book, null), 'starts', 30)]
+    for (const { rows, more } of [view, grid]) expect([rows.length, more.length, rows[0]!.key, more.at(-1)!.key]).toEqual([15, 3, 'RX27', 'RX10'])
+    for (const text of [rxTsv(view, pair), gridTsv(grid)]) expect(text.trimEnd().split('\n')).toHaveLength(19)
+  })
+})
+
+describe('AC-21507.1 셀 수 없는 달에만 받은 처방', () => {
+  it('AC-21507.1 셀 수 있는 달이 모두 0명이어도 셀 수 없는 달에 받은 분이 있으면 줄을 남긴다', () => {
+    const came = [
+      ...Array.from({ length: 12 }, (_, i) => visit('2026-08-20', i, false, ['Z9'])),
+      ...Array.from({ length: 12 }, (_, i) => visit('2026-09-10', i, false, ['Z9'])),
+      ...Array.from({ length: 12 }, (_, i) => visit('2026-10-02', i, false, ['Z9', 'NEW1'])),
+    ]
+    const days = toDeepDays(eachDay({ from: '2026-06-01', to: LAST }).map((date) => (came.some(({ day }) => day === date) ? madeRow(date, 12, 0, { insurer: 0, copay: 0, noncovered: 0, other: 0 }) : closedRow(date))), [])
+    const later = madeDayRows(came.filter(({ day }) => day >= '2026-10-01'), LAST)
+    const book = makeAgain(days, LAST, madeDayRows(came, LAST).map((row) => later.find(({ day }) => day === row.day) ?? row))
+    expect(monthIn(book, '2026-10')!.led).toBe(false)
+    const row = againGrid(book, againItems(book, null), 'starts', 7).rows.find(({ key }) => key === 'NEW1')
+    expect(row!.values.slice(0, 4)).toEqual([0, null, 0, 0])
+    // 어느 달에도 받은 적 없는 처방은 줄이 없다
+    expect(againGrid(book, [{ key: 'NONE1', name: 'NONE1' }], 'starts', 7).rows).toEqual([])
   })
 })
 

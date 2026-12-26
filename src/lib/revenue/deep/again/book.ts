@@ -30,7 +30,7 @@ export type AgainMonth = {
   states: Three<AgainState>
   /** 처음 온 요일마다(월 ~ 일) */
   weekdays: readonly FreshSum[]
-  /** 대문자 처방 코드 → 합. 대문자 · 소문자가 섞여 이어서 못 세면 null */
+  /** 그 달에 받은 분이 있는 대문자 처방 코드 → 합. 대문자 · 소문자가 섞여 이어서 못 세면 null */
   rx: ReadonlyMap<string, RxSum | null>
   /** 앞 30일까지 보고 저장돼 처방을 시작한 분을 믿을 수 있는가. 아니면 rx를 쓰지 않는다(신환 재방문은 앞을 안 봐도 같다) */
   led: boolean
@@ -102,7 +102,7 @@ function mixedCodes(rows: readonly DayPayload[]): Map<string, Map<string, string
 }
 
 function rxOf(month: string, rows: readonly DayPayload[], mixed: ReturnType<typeof mixedCodes>): Map<string, RxSum | null> {
-  const sums = new Map<string, RxSum | null>()
+  const sums = new Map<string, RxSum | null>(rows.flatMap(({ rx }) => rx.map(({ code }) => [upper(code), { starts: 0, back: [0, 0, 0], more: [0, 0, 0] }])))
   for (const { again } of rows)
     for (const { code, starts, back, more } of again?.rx ?? []) {
       const was = sums.get(upper(code)) ?? { starts: 0, back: [0, 0, 0], more: [0, 0, 0] }
@@ -115,18 +115,24 @@ function rxOf(month: string, rows: readonly DayPayload[], mixed: ReturnType<type
 }
 
 /**
- * 앞 30일을 안 읽고 저장된 날들. 그렇게 읽은 첫날은 모든 처방의 받은 분이 모두 '시작한 분'으로 저장되고, 못 읽은 진료일이 앞 30일에 드는 동안은
- * 시작한 분이 많게 저장된다. 앞 30일에 온 분이 한 명도 없는 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다
+ * 앞 30일을 안 읽고 저장된 날들. 그렇게 읽은 첫날은 재진까지 모든 처방의 받은 분이 모두 '시작한 분'으로 저장되고, 못 읽은 진료일이 앞 30일에 드는 동안은
+ * 시작한 분이 많게 저장된다. 앞 30일에 온 분이 한 명도 없는 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다.
+ * 이미 가려낸 날들 안에서는 달의 첫 진료일만 본다: 불러오기는 늘 달 1일부터 저장하고, 다른 날은 앞 방문을 덜 읽어 저절로 모두 시작한 분이 되기도 한다
  */
-function blindSpans(rows: readonly DayPayload[], days: ReadonlyMap<string, DeepDay>): DateRange[] {
+function blindSpans(rows: readonly DayPayload[], days: ReadonlyMap<string, DeepDay>, others: ReadonlySet<string>): DateRange[] {
   const spans: DateRange[] = []
+  let [until, before] = ['', '']
   for (const { day, rx, again } of rows) {
-    const done = spans.at(-1)
-    if (again === undefined || (done !== undefined && day <= done.to) || rx.reduce((sum, { patients }) => sum + patients, 0) < LEAST) continue
+    const opens = monthOf(day) !== before
+    before = monthOf(day)
+    // 한 처방에 재진이 이만큼 들어야 그 가운데 앞 30일에 받은 분이 한 명도 없는 것이 이상하다. 처방마다 센 분을 더하면 같은 분이 겹친다
+    if (again === undefined || others.has(day) || (day <= until && !opens) || !rx.some(({ returning }) => returning >= LEAST)) continue
     const starts = new Map(again.rx.map((line) => [line.code, line.starts]))
     if (!rx.every(({ code, patients }) => starts.get(code) === patients)) continue
     const missed = eachDay({ from: addDays(day, -REACH), to: addDays(day, -1) }).findLast((one) => days.get(one)?.visits !== 0)
-    if (missed !== undefined) spans.push({ from: day, to: addDays(missed, REACH) })
+    if (missed === undefined) continue
+    spans.push({ from: day, to: addDays(missed, REACH) })
+    if (addDays(missed, REACH) > until) until = addDays(missed, REACH)
   }
   return spans
 }
@@ -148,7 +154,7 @@ export function makeAgain(days: readonly DeepDay[], lastDay: string, saved: read
     list.push(row)
     inMonths.set(monthOf(row.day), list)
   }
-  const [mixed, blind] = [mixedCodes(sorted), blindSpans(sorted, byDay)]
+  const [mixed, blind] = [mixedCodes(sorted), blindSpans(sorted, byDay, notBit)]
   const names = new Map<string, string>()
   for (const { rx } of sorted) for (const { code, name } of rx) if (name.trim() !== '' || !names.has(upper(code))) names.set(upper(code), name.trim())
   const months = Array.from({ length: MONTHS_READ }, (_, i) => addMonths(last, -i)).filter((month) => first !== null && month >= first)

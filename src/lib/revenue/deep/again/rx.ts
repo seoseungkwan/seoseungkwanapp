@@ -54,8 +54,8 @@ export function againGrid(book: AgainBook, items: readonly AgainItem[], measure:
     const lines = months.map((month) => rxIn(month, item.key, win))
     const starts = lines.reduce((sum, line) => sum + (line.starts ?? 0), 0)
     const values = lines.map((line) => line[measure])
-    // 볼 수 있는 달인데 이 처방만 모르면(대문자 · 소문자가 섞임) 0명이 아니므로 줄을 남긴다
-    const unknown = lines.some((line, i) => line.starts === null && rxLackOf(months[i]!, win) === null)
+    // 이 처방을 받은 분이 있는데 시작한 분을 모르는 달이 있으면 0명이 아니므로 줄을 남긴다
+    const unknown = lines.some((line, i) => line.starts === null && months[i]!.rx.has(item.key))
     return starts === 0 && !unknown ? [] : [{ starts, row: { ...item, values, peaks: extremes(values).high } }]
   })
   return { measure, win, months, ...cut(rows.sort((a, b) => b.starts - a.starts || (a.row.key < b.row.key ? -1 : 1)).map(({ row }) => row)) }

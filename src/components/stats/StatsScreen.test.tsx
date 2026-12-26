@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BoardTotals } from '@/lib/analytics/board'
-import { eachDay } from '@/lib/analytics/dates'
+import { addDays, eachDay } from '@/lib/analytics/dates'
 import { MIN_HELPER } from '@/lib/bridge/versions'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
@@ -181,7 +181,7 @@ function fakeChrome() {
 }
 // 답을 바로 주는 가짜 Worker(불러오기 · 처방별 · board 합계). 세 칸 묻기는 답하지 않는다(이 시험은 비트 칸 숫자를 보지 않는다).
 // board 답은 기본 빈 합계, o.board = null이면 '못 셈'(불러온 범위 밖, AC-10027.3)
-function fakeWorker(o: { board?: BoardTotals | null } = {}) {
+function fakeWorker(o: { board?: BoardTotals | null; view?: (asked: { from: string; to: string; keep?: boolean }) => StatsLoaded } = {}) {
   const sent: StatsWorkerRequest[] = []
   const worker = {
     onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
@@ -191,7 +191,7 @@ function fakeWorker(o: { board?: BoardTotals | null } = {}) {
     postMessage: vi.fn((message: StatsWorkerRequest) => {
       sent.push(message)
       const reply = (data: StatsWorkerMessage) => queueMicrotask(() => worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>))
-      if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: LOADED })
+      if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: o.view === undefined ? LOADED : o.view(message) })
       if (message.type === 'split') reply({ type: 'split-result', streamId: message.streamId, view: SPLIT_VIEW })
       if (message.type === 'board') reply({ type: 'board-result', streamId: message.streamId, totals: o.board === undefined ? EMPTY_TOTALS : o.board })
     }),
@@ -972,4 +972,44 @@ describe('placement — 의사랑 올리기 칸 · 통계 바탕 표시(소스 �
     expect(source).not.toContain('<UisUpload')
     expect(source.match(/data-st-canvas/g)).toHaveLength(1)
   })
+})
+
+describe("AC-21510.1 첫 30일의 '시작한 분' 바로잡기", () => {
+  const { from } = R30.load
+  const again = (ymd: string, starts: number): DayPayload => ({
+    ...day(ymd, 30),
+    rx: [{ code: 'MT030', name: '가짜 도수', type: '', patients: 12, newPatients: 0, returning: 12 }],
+    again: { ready: [true, true, true], rx: [{ code: 'MT030', starts, back: [1, 1, 1], more: [1, 1, 1] }] },
+  })
+  const startsSaved = () => vi.mocked(saveStats).mock.calls[0]![0].days.map(({ day: ymd, again: one }) => [ymd, one?.rx[0]?.starts ?? null])
+  const start = async () => {
+    const { sent } = fakeWorker({ view: (asked) => ({ ...LOADED, days: asked.from === from ? [again(from, 12), again('2026-11-05', 4)] : [again(from, 3)] }) })
+    const port = fakeChrome()
+    draw()
+    sayHello(port)
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(loadButton())
+    await waitFor(() => expect(port.last().cmd).toBe('stats.rows'))
+    finishStream(port)
+    await waitFor(() => expect(port.sent.filter(({ cmd }) => cmd === 'stats.rows')).toHaveLength(2))
+    return { port, sent }
+  }
+
+  it('AC-21510.1 불러온 뒤 저장하기 전에 첫 30일의 앞뒤만 한 번 더 읽어 그 칸만 바꿔 저장하고, 화면에 남는 자료는 바꾸지 않는다', async () => {
+    const { port, sent } = await start()
+    expect(port.last().args).toEqual({ from: addDays(from, -30), to: [addDays(from, 59), TODAY].sort()[0] })
+    expect(saveStats).not.toHaveBeenCalled()
+    finishStream(port)
+    await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
+    expect(startsSaved()).toEqual([[from, 3], ['2026-11-05', 4]])
+    const loads = sent.filter((message) => message.type === 'load')
+    expect(loads.map((message) => !('keep' in message) || message.keep !== false)).toEqual([true, false]) // 두 번째는 Worker에 남기지 않는다
+  }, 30_000)
+
+  it('AC-21510.3 한 번 더 읽기에 실패하면 그 칸만 빼고 저장한다', async () => {
+    const { port } = await start()
+    act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-BIT-READ-FAILED' }))
+    await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
+    expect(startsSaved()).toEqual([[from, null], ['2026-11-05', 4]])
+  }, 30_000)
 })

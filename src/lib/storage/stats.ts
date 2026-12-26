@@ -262,6 +262,7 @@ async function readPeriod<K extends 'month' | 'day', P extends Record<K, string>
   check: (value: unknown) => P | null,
   range: { from: string; to: string },
   deps?: Deps,
+  onRow?: (row: P, source: StatsSource) => void,
 ): Promise<{ rows: P[]; dropped: number; latest: Latest; fromFile: boolean }> {
   return attempt('E-STATS-READ-FAILED', async () => {
     const client = deps?.client ?? supabaseBrowser()
@@ -288,6 +289,7 @@ async function readPeriod<K extends 'month' | 'day', P extends Record<K, string>
         continue
       }
       rows.push(payload)
+      onRow?.(payload, row.source)
       // 시각을 읽는 것과 상관없이 정한다. latest만으로는 최근 비트 줄과 옛 파일 줄이 섞인 기간을 알 수 없다
       if (row.source === 'file') fromFile = true
       // 글자 순서는 소수점 자리 수·시간대에 따라 어긋날 수 있어 시각으로 견준다. 걸러진 줄은 화면에 없으니 보지 않는다.
@@ -309,15 +311,16 @@ export async function readDays(
   return readPeriod('stats_days', 'day', validateDayPayload, range, deps)
 }
 
-/** 비트가 아닌 것(파일 · 의사랑)으로 저장한 날(spec stats-deep-again AC-21502.5). 파일에는 처방 없는 접수가 없어 재방문이 적게 나온다 */
-export async function readOtherDays(range: { from: string; to: string }, deps?: Deps): Promise<string[]> {
-  return attempt('E-STATS-READ-FAILED', async () => {
-    const client = deps?.client ?? supabaseBrowser()
-    const stored = await readAllPages<{ day: string }>((first, last) =>
-      client.from('stats_days').select('day').neq('source', 'bit').gte('day', range.from).lte('day', range.to).order('day', { ascending: true }).range(first, last),
-    )
-    return stored.map(({ day }) => day)
+/**
+ * 날 줄과, 그 가운데 비트가 아닌 것(파일 · 의사랑)으로 저장한 날(spec stats-deep-again AC-21502.5). 파일에는 처방 없는 접수가 없어 재방문이 적게 나온다.
+ * 숫자와 출처를 같은 답에서 준다(따로 읽으면 그 사이에 저장된 줄과 어긋날 수 있다)
+ */
+export async function readMarkedDays(range: { from: string; to: string }, deps?: Deps): Promise<{ rows: DayPayload[]; others: string[] }> {
+  const others: string[] = []
+  const { rows } = await readPeriod('stats_days', 'day', validateDayPayload, range, deps, ({ day }, source) => {
+    if (source !== 'bit') others.push(day)
   })
+  return { rows, others }
 }
 
 export async function readMonths(

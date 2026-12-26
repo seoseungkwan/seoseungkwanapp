@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-deep-again",
-  "approved_at": "2026-12-26T02:18:53Z",
+  "approved_at": "2026-12-26T02:19:48Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "d5acc1b594050e73dac4d98cfcd9ed9e2143e4c9a468e223aa3e23848edb5983",
+  "spec_sha256": "438fa8e1622172d2a06e18a836a74af926824087f8954267be427424c2f864a0",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",
@@ -21,7 +21,6 @@
     "src/components/stats/deep/again/AgainPane.test.tsx",
     "src/components/stats/deep/hooks.test.tsx",
     "src/components/stats/deepWiring.test.tsx",
-    "src/components/stats/leadWiring.test.tsx",
     "src/components/stats/loadPlan.test.ts",
     "src/components/stats/loadPlan.ts",
     "src/components/stats/mockbScreen.test.tsx",

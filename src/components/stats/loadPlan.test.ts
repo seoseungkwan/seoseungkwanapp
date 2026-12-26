@@ -9,7 +9,9 @@ import {
   MAX_READ_DAYS,
   REVENUE_HINT,
   doneText,
+  leadRange,
   loadHint,
+  mendLead,
   monthsLabel,
   normalPlan,
   partSave,
@@ -35,8 +37,6 @@ const yearPick = (year: string) => pickRange(TODAY, { kind: 'year', year }, fals
 const days = (span: DateRange) => diffDays(span.from, span.to) + 1
 const saves = (parts: readonly LoadPart[]) => parts.map((part) => part.save)
 const reads = (parts: readonly LoadPart[]) => parts.map((part) => part.read)
-// 가장 옛 조각의 read 첫날(stats-deep-again AC-21510.1이 '가장 옛 조각은 앞쪽을 더하지 않는다'를 바꿈): 저장할 첫날 30일 앞이 든 달의 1일
-const ledFrom = (ymd: string) => `${addDays(ymd, -30).slice(0, 7)}-01`
 
 describe('AC-3301.1 불러올 기간 단추 이름', () => {
   it("AC-3301.1 LOAD_SPANS는 차례로 지금 보는 기간 · 최근 1년 · 최근 2년 · 전체 기간이고 '2020년부터 전부'라는 이름은 없다", () => {
@@ -89,28 +89,24 @@ describe('AC-3302.2 800일 이하는 한 번에', () => {
     expect(MAX_READ_DAYS).toBe(800)
   })
 
-  it('AC-3302.2·AC-21510.1 최근 2년(709일)은 조각 하나이고 save = whole, read는 30일 앞이 든 달 1일부터, keepAt 0', () => {
+  it('AC-3302.2 최근 2년(709일)은 조각 하나이고 save = read = whole, keepAt 0', () => {
     const plan = planLoad(TODAY, recent30, '2y')
     expect(days(plan.whole)).toBe(709)
-    expect(plan.parts).toEqual([{ save: { from: '2024-12-01', to: TODAY }, read: { from: '2024-11-01', to: TODAY } }])
+    expect(plan.parts).toEqual([{ save: plan.whole, read: plan.whole }])
     expect(plan.keepAt).toBe(0)
   })
 
-  it('AC-3302.2·AC-21510.1 지금 보는 기간(최근 30일)도 조각 하나다', () => {
+  it('AC-3302.2 지금 보는 기간(최근 30일)도 조각 하나다', () => {
     const plan = planLoad(TODAY, recent30, 'view')
-    expect(plan.parts).toEqual([{ save: recent30.load, read: { from: ledFrom(recent30.load.from), to: TODAY } }])
+    expect(plan.parts).toEqual([{ save: recent30.load, read: recent30.load }])
     expect(plan.keepAt).toBe(0)
   })
 
-  it('AC-3302.2·AC-21510.1 2025년 9월 일별(800일)은 지금처럼 한 번에 읽어 남기고 첫 달만 앞까지 따로 읽는다, 2025년 8월 일별(831일)은 둘', () => {
+  it('AC-3302.2 2025년 9월 일별(800일)은 하나, 2025년 8월 일별(831일)은 둘', () => {
     const september = planLoad(TODAY, monthPick('2025-09'), 'view')
     expect(september.whole).toEqual({ from: '2024-09-01', to: TODAY })
     expect(days(september.whole)).toBe(800)
-    expect(september.parts).toEqual([
-      { save: { from: '2024-10-01', to: TODAY }, read: september.whole },
-      { save: { from: '2024-09-01', to: '2024-09-30' }, read: { from: '2024-08-01', to: '2024-10-31' } },
-    ])
-    expect(september.keepAt).toBe(0)
+    expect(september.parts).toEqual([{ save: september.whole, read: september.whole }])
     const august = planLoad(TODAY, monthPick('2025-08'), 'view')
     expect(days(august.whole)).toBe(831)
     expect(august.parts).toHaveLength(2)
@@ -141,7 +137,7 @@ describe('AC-3302.4 read는 이웃 조각 쪽으로 31일씩 더한 것', () => 
       { from: '2024-10-31', to: '2026-11-09' },
       { from: '2022-10-31', to: '2024-12-31' },
       { from: '2020-10-31', to: '2022-12-31' },
-      { from: '2019-12-01', to: '2020-12-31' },
+      { from: '2020-01-01', to: '2020-12-31' },
     ])
   })
 
@@ -171,8 +167,7 @@ describe('AC-3302.4 read는 이웃 조각 쪽으로 31일씩 더한 것', () => 
           const oldest = parts.length - 1
           check(whole.to === today, 'whole 끝')
           check(parts[0].save.to === today && parts[0].read.to === today, '가장 새 조각 끝 = 오늘')
-          check(parts[oldest].save.from === whole.from, '가장 옛 조각 첫날 = whole 첫날')
-          check(parts[oldest].read.from === ledFrom(whole.from), `가장 옛 조각 read 첫날 ${parts[oldest].read.from}`)
+          check(parts[oldest].save.from === whole.from && parts[oldest].read.from === whole.from, '가장 옛 조각 첫날 = whole 첫날')
           parts.forEach(({ save, read }, i) => {
             check(days(read) <= MAX_READ_DAYS, `read ${i} ${read.from}~${read.to} ${days(read)}일`)
             check(days(save) <= 731, `save ${i} ${save.from}~${save.to} ${days(save)}일`)
@@ -215,19 +210,19 @@ describe('AC-3302.5 keepAt = 비교 범위를 다 담는 가장 새 조각, 없�
   })
 
   // 지금 보는 기간이면 이제 지난 기간 계획이다(stats-view-load AC-8901.2). 최근 2년은 whole이 같아(2023-11-01 ~ 오늘) 이 예의 뜻을 지킨다
-  it('AC-3302.5 2024년 11월(일별) + 최근 2년 → 1 (첫 read 2024-10-31 ~ 은 11월만 담고, 둘째 read 2023-10-01 ~ 2024-12-31이 비교할 10월·작년 11월까지 담음)', () => {
+  it('AC-3302.5 2024년 11월(일별) + 최근 2년 → 1 (첫 read 2024-10-31 ~ 은 11월만 담고, 둘째 read 2023-11-01 ~ 2024-12-31이 비교할 10월·작년 11월까지 담음)', () => {
     const plan = planLoad(TODAY, monthPick('2024-11'), '2y')
     expect(plan.whole).toEqual({ from: '2023-11-01', to: TODAY })
     expect(plan.parts.map(({ read }) => read)).toEqual([
       { from: '2024-10-31', to: TODAY },
-      { from: '2023-10-01', to: '2024-12-31' },
+      { from: '2023-11-01', to: '2024-12-31' },
     ])
     expect(plan.keepAt).toBe(1)
   })
 
-  it('AC-3302.5 2024년(월별) + 지금 보는 기간 → 1 (둘째 read 2022-12-01 ~ 2024-12-31)', () => {
+  it('AC-3302.5 2024년(월별) + 지금 보는 기간 → 1 (둘째 read 2023-01-01 ~ 2024-12-31)', () => {
     const plan = planLoad(TODAY, yearPick('2024'), 'view')
-    expect(plan.parts[1].read).toEqual({ from: '2022-12-01', to: '2024-12-31' })
+    expect(plan.parts[1].read).toEqual({ from: '2023-01-01', to: '2024-12-31' })
     expect(plan.keepAt).toBe(1)
   })
 
@@ -246,6 +241,50 @@ describe('AC-3302.5 keepAt = 비교 범위를 다 담는 가장 새 조각, 없�
     // 최근 12개월의 current는 이번 달 말일(2026-11-30)까지다
     expect(recent12m.current.to).toBe('2026-11-30')
     expect(planLoad(TODAY, recent12m, 'all').keepAt).toBe(0)
+  })
+})
+
+// ── 첫 30일의 '시작한 분' 바로잡기(stats-deep-again REQ-21510) ────
+
+describe('AC-21510.1 · AC-21510.3 첫 30일만 한 번 더 읽어 같은 처방 재방문을 바꾼다', () => {
+  const FROM = '2026-09-01'
+  const line = (starts: number) => ({ code: 'MT030', starts, back: [1, 1, 1], more: [1, 1, 1] })
+  /** patients = 그 처방을 받은 분, starts = 시작한 분(null이면 재방문 칸이 없는 옛 줄) */
+  const row = (day: string, patients: number, starts: number | null) =>
+    ({
+      day,
+      totals: { patients: 20 },
+      rx: patients === 0 ? [] : [{ code: 'MT030', patients }],
+      ...(starts === null ? {} : { again: { ready: [true, true, true], rx: starts === 0 ? [] : [line(starts)] } }),
+    }) as unknown as DayPayload
+  const saveOf = (days: DayPayload[]) => ({ months: [], days, covered: null, source: 'bit' as const })
+  const startsOf = ({ days }: { days: readonly DayPayload[] }) => days.map(({ again }) => (again === undefined ? null : again.rx.reduce((sum, { starts }) => sum + starts, 0)))
+
+  it('AC-21510.1 저장할 첫날 30일 앞부터 60일째까지, 오늘보다 뒤면 오늘까지다', () => {
+    const save = saveOf([row('2026-09-01', 12, 12)])
+    expect(leadRange(save, FROM, TODAY)).toEqual({ from: '2026-08-02', to: '2026-10-30' })
+    expect(leadRange(save, FROM, '2026-10-12')).toEqual({ from: '2026-08-02', to: '2026-10-12' })
+  })
+
+  it('AC-21510.1 첫 30일에 시작한 분이 없으면 더 읽지 않는다', () => {
+    expect(leadRange(saveOf([]), FROM, TODAY)).toBeNull()
+    expect(leadRange(saveOf([row('2026-09-01', 0, 0), row('2026-09-02', 5, null), row('2026-10-01', 12, 12)]), FROM, TODAY)).toBeNull()
+    expect(leadRange(saveOf([row('2026-09-30', 12, 1)]), FROM, TODAY)).not.toBeNull()
+  })
+
+  it('AC-21510.1 첫 30일의 재방문만 바꾸고 다른 칸과 31일째부터는 그대로다', () => {
+    const save = saveOf([row('2026-09-01', 12, 12), row('2026-09-30', 12, 8), row('2026-10-01', 12, 6)])
+    const mended = mendLead(save, FROM, [row('2026-08-31', 12, 12), row('2026-09-01', 12, 3), row('2026-09-30', 12, 2), row('2026-10-01', 12, 1)])
+    expect(startsOf(mended)).toEqual([3, 2, 6])
+    expect({ ...mended, days: mended.days.map((day) => ({ ...day, again: null })) }).toEqual({ ...save, days: save.days.map((day) => ({ ...day, again: null })) })
+    expect(startsOf(save)).toEqual([12, 8, 6])
+  })
+
+  it('AC-21510.3 못 읽었거나 그새 받은 분 수가 달라진 날은 틀린 숫자 대신 재방문 칸을 뺀다', () => {
+    const save = saveOf([row('2026-09-01', 12, 12), row('2026-09-02', 12, 9), row('2026-09-03', 12, null), row('2026-10-01', 12, 6)])
+    expect(startsOf(mendLead(save, FROM, null))).toEqual([null, null, null, 6])
+    expect(startsOf(mendLead(save, FROM, [row('2026-09-01', 13, 3), row('2026-09-02', 12, 2)]))).toEqual([null, 2, null, 6])
+    expect(mendLead(save, FROM, null).days.map((day) => 'again' in day)).toEqual([false, false, false, true])
   })
 })
 
@@ -303,7 +342,7 @@ describe('AC-3302.6 partSave는 save 안의 줄만 저장한다', () => {
     expect('sections' in partSave(loaded(part.read), part)).toBe(false)
   })
 
-  it('AC-3302.6·AC-21510.1 조각이 하나면 Worker 답 그대로이고, 앞 30일을 보려고 더 읽은 달은 저장하지 않는다', () => {
+  it('AC-3302.6 조각이 하나(save = read)면 Worker 답 그대로다', () => {
     const [only] = planLoad(TODAY, recent30, 'view').parts
     const view = loaded(only.read, {
       covered: { from: '2026-09-01', to: '2026-11-08' },
@@ -311,11 +350,7 @@ describe('AC-3302.6 partSave는 save 안의 줄만 저장한다', () => {
       days: ['2026-09-01', '2026-10-15', '2026-11-09'].map((ymd) => dayRow(ymd)),
       sections: ['2026-09', '2026-10', '2026-11'].map(sectionRow),
     })
-    const kept = { months: view.months, days: view.days, covered: view.covered, sections: view.sections, source: 'bit' }
-    expect(partSave(view, only)).toEqual(kept)
-    const wide = { ...view, covered: { from: '2026-08-01', to: '2026-11-08' }, months: [monthRow('2026-08'), ...view.months!], days: [dayRow('2026-08-31'), ...view.days!], sections: [sectionRow('2026-08'), ...view.sections!] }
-    expect(only.read.from).toBe('2026-08-01')
-    expect(partSave(wide, only)).toEqual(kept)
+    expect(partSave(view, only)).toEqual({ months: view.months, days: view.days, covered: view.covered, sections: view.sections, source: 'bit' })
   })
 })
 
@@ -802,10 +837,9 @@ describe('AC-8901.1 지난 기간 계획으로 바꾸는 때', () => {
   })
 
   it('AC-8901.1 조각이 하나이거나, 지금 보는 기간 끝이 든 달의 말일이 오늘보다 앞이 아니면 지금 계획이다', () => {
-    // 2025년 9월(일별): 오늘까지 800일이라 한 번에 읽어 남기고, 앞 30일을 못 본 첫 달만 따로 읽는다(stats-deep-again AC-21510.1)
+    // 2025년 9월(일별): 오늘까지 800일이라 조각 하나
     const september = planLoad(TODAY, monthPick('2025-09'), 'view')
-    expect(september.parts).toHaveLength(2)
-    expect(september.parts[0]!.read).toEqual(september.whole)
+    expect(september.parts).toHaveLength(1)
     expect(september.past).toBe(false)
     // 직접 날짜 2023-01-01 ~ 어제(월별): 조각은 여럿이지만 끝 달(11월)의 말일이 오늘보다 뒤다
     const longRange = customPick(TODAY, '2023-01-01', '2026-11-08')
@@ -817,23 +851,23 @@ describe('AC-8901.1 지난 기간 계획으로 바꾸는 때', () => {
 })
 
 describe('AC-8901.2 지난 기간 계획: 한 번에 읽히면 조각 하나', () => {
-  it('AC-8901.2 오늘 2026-12-02 · 직접 날짜 2023-07-01 ~ 07-31 → whole 2022-07-01 ~ 2023-07-31, read 2022-06-01 ~ 2023-10-31, keepAt 0', () => {
+  it('AC-8901.2 오늘 2026-12-02 · 직접 날짜 2023-07-01 ~ 07-31 → whole 2022-07-01 ~ 2023-07-31, read 2022-07-01 ~ 2023-10-31, keepAt 0', () => {
     const whole = { from: '2022-07-01', to: '2023-07-31' }
     expect(planLoad(DEC02, customPick(DEC02, '2023-07-01', '2023-07-31', 'day'), 'view')).toEqual({
       span: 'view',
       whole,
-      parts: [{ save: whole, read: { from: '2022-06-01', to: '2023-10-31' } }],
+      parts: [{ save: whole, read: { from: '2022-07-01', to: '2023-10-31' } }],
       keepAt: 0,
       past: true,
     })
   })
 
-  it('AC-8901.2 오늘 2026-11-09 · 2024년 11월(일별) → whole 2023-11-01 ~ 2024-11-30, read 2023-10-01 ~ 2025-02-28, keepAt 0', () => {
+  it('AC-8901.2 오늘 2026-11-09 · 2024년 11월(일별) → whole 2023-11-01 ~ 2024-11-30, read 2023-11-01 ~ 2025-02-28, keepAt 0', () => {
     const whole = { from: '2023-11-01', to: '2024-11-30' }
     expect(planLoad(TODAY, monthPick('2024-11'), 'view')).toEqual({
       span: 'view',
       whole,
-      parts: [{ save: whole, read: { from: '2023-10-01', to: '2025-02-28' } }],
+      parts: [{ save: whole, read: { from: '2023-11-01', to: '2025-02-28' } }],
       keepAt: 0,
       past: true,
     })
@@ -847,7 +881,7 @@ describe('AC-8901.3 지난 기간 계획: 800일을 넘으면 whole 끝 달부�
       whole: { from: '2022-01-01', to: '2023-12-31' },
       parts: [
         { save: { from: '2022-04-01', to: '2023-12-31' }, read: { from: '2022-03-01', to: '2024-03-31' } },
-        { save: { from: '2022-01-01', to: '2022-03-31' }, read: { from: '2021-12-01', to: '2022-06-30' } },
+        { save: { from: '2022-01-01', to: '2022-03-31' }, read: { from: '2022-01-01', to: '2022-06-30' } },
       ],
       keepAt: 0,
       past: true,
@@ -865,7 +899,7 @@ describe('AC-8901.3 지난 기간 계획: 800일을 넘으면 whole 끝 달부�
     ])
     expect(reads(plan.parts)).toEqual([
       { from: '2023-05-31', to: '2025-06-30' },
-      { from: '2023-01-01', to: '2023-09-30' },
+      { from: '2023-03-01', to: '2023-09-30' },
     ])
     expect(plan.keepAt).toBe(0)
     expect(plan.parts[plan.keepAt]!.read.from <= '2024-03-25' && plan.parts[plan.keepAt]!.read.to >= '2025-03-24').toBe(true)
@@ -913,12 +947,10 @@ describe('AC-8901.3 지난 기간 계획: 800일을 넘으면 whole 끝 달부�
           check(whole.to === lastDayOfMonth(range.current.to), `whole 끝 ${whole.to}`)
           check(compareYmd(whole.to, today) < 0, 'whole 끝이 오늘보다 앞이 아님')
           check(parts[0]!.save.to === whole.to, '가장 새 조각 save 끝 = whole 끝')
-          check(parts[oldest]!.save.from === whole.from, '가장 옛 조각 첫날 = whole 첫날')
+          check(parts[oldest]!.save.from === whole.from && parts[oldest]!.read.from === whole.from, '가장 옛 조각 첫날 = whole 첫날')
           check(keepAt >= 0 && keepAt < parts.length, `keepAt ${keepAt}`)
           if (parts.length === 1) check(days({ from: whole.from, to: readEnd(whole.to) }) <= MAX_READ_DAYS, '조각 하나인데 800일 넘음')
-          else check(days({ from: ledFrom(whole.from), to: readEnd(whole.to) }) > MAX_READ_DAYS, '앞까지 800일 이하인데 나눔')
-          // 지금처럼 한 번에 읽히는 기간은 남길 조각이 whole을 다 읽는다(보이는 칸이 줄지 않는다)
-          if (days({ from: whole.from, to: readEnd(whole.to) }) <= MAX_READ_DAYS) check(compareYmd(parts[0]!.read.from, whole.from) <= 0, '남길 조각이 whole을 다 안 읽음')
+          else check(days({ from: whole.from, to: readEnd(whole.to) }) > MAX_READ_DAYS, '800일 이하인데 나눔')
           parts.forEach(({ save, read }, i) => {
             check(days(read) <= MAX_READ_DAYS, `read ${i} ${read.from}~${read.to} ${days(read)}일`)
             check(compareYmd(read.to, today) <= 0, `read ${i} 끝 ${read.to}이 오늘보다 뒤`)
@@ -926,8 +958,7 @@ describe('AC-8901.3 지난 기간 계획: 800일을 넘으면 whole 끝 달부�
             check(read.to === readEnd(save.to), `read ${i} 끝 ${read.to} ≠ save 끝 달 + 석 달 말일`)
             check(save.to === lastDayOfMonth(save.to), `save ${i} 끝이 말일이 아님`)
             if (i < oldest) check(save.from === monthRange(monthOf(save.from)).from, `save ${i} 첫날이 1일이 아님`)
-            check(i === oldest ? read.from === ledFrom(save.from) : read.from === addDays(save.from, -31) || read.from === whole.from, `read ${i} 첫날 ${read.from}`)
-            check(diffDays(read.from, save.from) >= 30, `read ${i} 첫날이 save 첫날 − 30일보다 뒤`)
+            check(read.from === (i === oldest ? save.from : addDays(save.from, -31)), `read ${i} 첫날 ${read.from}`)
             check(compareYmd(addMonths(monthOf(save.from), 20), monthOf(save.to)) >= 0, `save ${i}가 21달보다 김`)
             if (i > 0) check(addDays(save.to, 1) === parts[i - 1]!.save.from, `save ${i}와 ${i - 1} 사이 빈틈·겹침`)
             // dropoff: save 끝 달 + 석 달의 끝 ≤ read 끝이면 save 안의 모든 달이 석 달 넘게 지켜본 달이다(오늘에 잘린 경우 빼고)
@@ -952,7 +983,7 @@ describe('AC-8901.3 지난 기간 계획: 800일을 넘으면 whole 끝 달부�
 describe('AC-8901.4 지금 계획 그대로인 예', () => {
   it('AC-8901.4 (가)인데 지난 기간 계획이 덜 담으면 지금 계획: 오늘 2026-12-02 · 2024년(월별) · 직접 날짜 2022-12-01 ~ 2024-10-31 · 직접 날짜 2023-11-20 ~ 2024-10-29', () => {
     const cases: [StatsRange, DateRange, 1 | 2][] = [
-      [yearPickOn(DEC02, '2024'), { from: '2022-12-01', to: '2025-01-31' }, 2],
+      [yearPickOn(DEC02, '2024'), { from: '2023-01-01', to: '2025-01-31' }, 2],
       [customPick(DEC02, '2022-12-01', '2024-10-31'), { from: '2022-12-01', to: '2025-01-31' }, 1],
       [customPick(DEC02, '2023-11-20', '2024-10-29'), { from: '2022-12-01', to: '2025-01-31' }, 2],
     ]
@@ -982,14 +1013,14 @@ describe('AC-8901.4 지금 계획 그대로인 예', () => {
     expect(plan.whole).toEqual({ from: '2023-01-01', to: TODAY })
     expect(plan.parts[0]!.save.from).toBe('2024-12-01')
     expect(plan.keepAt).toBe(1)
-    expect(plan.parts[1]!.read).toEqual({ from: '2022-12-01', to: '2024-12-31' })
+    expect(plan.parts[1]!.read).toEqual({ from: '2023-01-01', to: '2024-12-31' })
   })
 
   it('AC-8901.4 최근 30일·최근 12개월은 지금 계획(조각 하나, whole = range.load)', () => {
     for (const range of [recent30, recent12m]) {
       const plan = planLoad(TODAY, range, 'view')
       expect(plan.past).toBe(false)
-      expect(plan.parts).toEqual([{ save: range.load, read: { from: ledFrom(range.load.from), to: range.load.to } }])
+      expect(plan.parts).toEqual([{ save: range.load, read: range.load }])
     }
   })
 
@@ -1014,11 +1045,11 @@ describe('AC-8901.4 지금 계획 그대로인 예', () => {
     }
   })
 
-  it('AC-8901.4 800일 이하로 한 번에 읽히는 기간은 지금 계획(조각 하나 save = whole)', () => {
-    for (const range of [monthPick('2025-11'), monthPick('2026-10'), statsRange(TODAY, '90d')]) {
+  it('AC-8901.4 800일 이하로 한 번에 읽히는 기간은 지금 계획(조각 하나 save = read = whole)', () => {
+    for (const range of [monthPick('2025-09'), monthPick('2026-10'), statsRange(TODAY, '90d')]) {
       const plan = planLoad(TODAY, range, 'view')
       expect(plan.past).toBe(false)
-      expect(plan.parts).toEqual([{ save: plan.whole, read: { from: ledFrom(plan.whole.from), to: TODAY } }])
+      expect(plan.parts).toEqual([{ save: plan.whole, read: plan.whole }])
       expect(plan.whole).toEqual({ from: range.load.from, to: TODAY })
     }
   })

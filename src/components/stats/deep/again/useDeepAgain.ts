@@ -3,7 +3,7 @@
 import { againEarly, againRange, makeAgain, type AgainBook } from '@/lib/revenue/deep/again/book'
 import { toDeepDays } from '@/lib/revenue/deep/days'
 import { createRevenueStore } from '@/lib/storage/revenue'
-import { readDays, readOtherDays } from '@/lib/storage/stats'
+import { readMarkedDays } from '@/lib/storage/stats'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { SavedRevenueDay } from '@/types/revenue'
 import type { DeepDaysState } from '../useDeepDays'
@@ -19,7 +19,7 @@ const NOTHING: { book: AgainBook | null } = { book: null }
 async function readBook(sales: readonly SavedRevenueDay[], lastDay: string): Promise<{ book: AgainBook | null }> {
   const first = sales.reduce((min, { date }) => (date < min ? date : min), lastDay)
   const [early, range] = [againEarly(first, lastDay), againRange(lastDay)]
-  const [before, { rows }, others] = await Promise.all([early === null ? [] : createRevenueStore(supabaseBrowser()).loadDays(early), readDays(range), readOtherDays(range)])
+  const [before, { rows, others }] = await Promise.all([early === null ? [] : createRevenueStore(supabaseBrowser()).loadDays(early), readMarkedDays(range)])
   return { book: makeAgain(toDeepDays([...before, ...sales], []), lastDay, rows, others) }
 }
 

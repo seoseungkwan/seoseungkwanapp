@@ -69,7 +69,7 @@ import { useDeepWho } from './deep/who/useDeepWho'
 import { WhoPane } from './deep/who/WhoPane'
 import { useBitCheck } from './deep/useBitCheck'
 import { useDeepDays } from './deep/useDeepDays'
-import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
+import { doneText, leadRange, mendLead, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
 import { pickSetOf } from './pickSet'
@@ -91,7 +91,7 @@ import { UisMergeBox } from './uismerge/UisMergeBox'
 import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, uisSavedNumbers, useUisMerge, type UisMergeAsk, type UisMergedNumbers } from './uismerge/useUisMerge'
 import { UisSpanNote } from './UisSpanNote'
 import { useStatsCalendar } from './useStatsCalendar'
-import { useStatsData, type SavedLatest } from './useStatsData'
+import { useStatsData, type SavedLatest, type SaveInput } from './useStatsData'
 import { goalDayOf, useStatsGoals } from './useStatsGoals'
 import { useUisSpan } from './useUisSpan'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
@@ -949,7 +949,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           setIncomplete(note)
           return false
         }
-        const saved = await data.save(partSave(view, part))
+        const save = partSave(view, part)
+        const saved = await data.save(i === plan.parts.length - 1 ? await withLead(save, part.save.from, closeToday) : save)
         setSavedUnread(saved)
         if (!saved) return i === 0 ? false : stop(i, '(오류 번호 E-STATS-SAVE-FAILED)')
         if (turn !== null) void saveTabInjWeeks(turn).catch(() => undefined)
@@ -959,6 +960,14 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     } finally {
       setPartAt(null)
     }
+  }
+
+  // 가장 옛 조각은 저장하기 전에 첫 30일의 앞뒤만 한 번 더 읽어 '시작한 분'을 바로잡는다(stats-deep-again AC-21510.1). Worker 메모리는 그대로다(keep false)
+  async function withLead(save: SaveInput, from: string, closeToday: boolean): Promise<SaveInput> {
+    const range = leadRange(save, from, today)
+    if (range === null) return save
+    const view = await load({ range, today, closeToday: closeToday && range.to === today, keep: false }).catch(() => null)
+    return mendLead(save, from, view?.quality === 'valid' ? view.days : null)
   }
 
   // 통계 탭 비트 불러오기 때 저절로 저장(inj-save REQ-8203 · tab-save-all REQ-2701): 저장 묶음 → 나머지 묶음 차례로 가장 새 13달 장을 모아 저장한다

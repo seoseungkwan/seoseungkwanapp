@@ -32,5 +32,5 @@
 - REQ: REQ-21510
 - AC: AC-21510.1, AC-21510.2, AC-21510.3
 - Files: src/components/stats/loadPlan.ts, src/components/stats/loadPlan.test.ts, src/components/stats/StatsScreen.tsx, src/components/stats/**/*.test.tsx, src/components/stats/**/*.test.ts, src/lib/demo/**
-- Tests: src/components/stats/loadPlan.test.ts, src/components/stats/leadWiring.test.tsx, src/lib/demo/packs/stats/stats.test.ts
+- Tests: src/components/stats/loadPlan.test.ts, src/components/stats/StatsScreen.test.tsx, src/lib/demo/packs/stats/stats.test.ts
 - TDD: required

@@ -26,8 +26,7 @@ export const MAX_READ_DAYS = 800
 const PART_MONTHS = 24 // 한 조각(731일 이하). 양쪽에 31일씩 더 읽어도 793일 이하라 한도 안이다
 // 이웃 조각 쪽 여유. 30일 창(신환 재방문·같은 처방 재방문의 뒤 30일, '시작'의 앞 30일)을 늘 다 담고 이웃 달(31일 이하)도 늘 통째로 담는다
 const NEIGHBOR_DAYS = 31
-// 같은 처방 재방문의 '시작'이 보는 앞 30일. 이웃 조각이 없는 가장 옛 조각도 이만큼 앞을 더 읽는다(stats-deep-again REQ-21510)
-const LOOK_BACK_DAYS = 30
+const LEAD_DAYS = 30 // 같은 처방 재방문의 '시작'이 보는 앞 30일. 또 받음도 뒤 30일까지 본다
 const PAST_PART_MONTHS = 21 // 지난 기간 조각. read = 31 + 21달(641일 이하) + 석 달(92일 이하) ≤ 764일. 24달이면 854일로 한도를 넘는다
 const WATCH_MONTHS = 3 // dropoff가 지켜보는 석 달(partSave watched와 같다). 지난 기간 조각의 read 끝 = save 끝 달 + 석 달 말일
 const SPAN_MONTHS: Record<'1y' | '2y', number> = { '1y': 12, '2y': 24 }
@@ -37,7 +36,7 @@ const HALF_MINUTE_DAYS = 400 // 이 날 수 이하는 '30초쯤', 그 위는 '1�
 /** 한 번 읽기에 걸리는 시간 어림(비교할 쪽 안내 줄, stats-compare AC-12604.2) */
 export const waitText = (days: number) => (days <= QUICK_DAYS ? '금방 끝나요' : days <= HALF_MINUTE_DAYS ? '30초쯤 걸려요' : '1분쯤 걸려요')
 
-// save = 저장할 날들(달 1일 ~ 말일), read = 도우미에 묻는 범위(save에 이웃 조각 쪽으로 31일씩, 가장 옛 조각은 앞쪽으로 30일 앞이 든 달부터 더함)
+// save = 저장할 날들(달 1일 ~ 말일), read = 도우미에 묻는 범위(save에 이웃 조각 쪽으로 31일씩 더함)
 export type LoadPart = { save: DateRange; read: DateRange }
 // parts는 새것부터. keepAt = Worker 메모리에 남길 조각(비교 범위를 다 담는 가장 새 조각, 없으면 지금 보는 기간을 다 담는 가장 새 조각, 없으면 0).
 // past = 지난 기간 계획(stats-view-load AC-8901.1): whole 끝이 오늘이 아니라 지금 보는 기간 끝 달의 말일이다
@@ -68,40 +67,17 @@ function cutSaves(whole: DateRange, months: number): DateRange[] {
   return saves
 }
 
-/**
- * 가장 옛 조각의 read(stats-deep-again AC-21510.1): 저장할 첫날 30일 앞이 든 달의 1일부터. 앞을 안 읽으면 첫 30일에 받은 분이 모두
- * '시작한 분'으로 저장된다. 반쪽 달이 메모리에 남지 않게 달을 통째로 읽되, 그러면 한 번 읽기 한도를 넘으면 이웃 조각처럼 31일 앞부터 읽는다
- */
-function ledRead(from: string, to: string): DateRange {
-  const month = firstOf(monthOf(addDays(from, -LOOK_BACK_DAYS)))
-  return { from: diffDays(month, to) + 1 <= MAX_READ_DAYS ? month : addDays(from, -NEIGHBOR_DAYS), to }
-}
-const fits = ({ from, to }: DateRange) => diffDays(from, to) + 1 <= MAX_READ_DAYS
-
-/**
- * 한 번에 읽히는 기간의 조각(stats-deep-again AC-21510.1). readTo = 읽는 끝날, tail = 첫 달 조각의 읽는 끝날. 한 번에 안 읽히면 null.
- * 앞을 더하면 한도를 넘는 기간은 whole을 그대로 읽어 화면에 남기고(보이는 비교 칸이 줄지 않게), 앞 30일을 못 본 첫 달만 한 번 더 읽어 저장한다
- */
-function onceParts(whole: DateRange, readTo: string, tail: (saveTo: string) => string): LoadPart[] | null {
-  const read = ledRead(whole.from, readTo)
-  if (fits(read)) return [{ save: whole, read }]
-  if (!fits({ from: whole.from, to: readTo })) return null
-  const rest = firstOf(addMonths(monthOf(addDays(whole.from, LOOK_BACK_DAYS - 1)), 1))
-  const first = { from: whole.from, to: addDays(rest, -1) }
-  return [
-    { save: { from: rest, to: whole.to }, read: { from: whole.from, to: readTo } },
-    { save: first, read: ledRead(first.from, tail(first.to)) },
-  ]
-}
-
-// 앞까지 더한 읽기가 MAX_READ_DAYS를 넘을 때. 오늘이 든 달부터 거꾸로 24달씩, 새것부터
+// whole이 MAX_READ_DAYS를 넘을 때. 오늘이 든 달부터 거꾸로 24달씩, 새것부터
 function splitParts(whole: DateRange): LoadPart[] {
   const saves = cutSaves(whole, PART_MONTHS)
   const oldest = saves.length - 1
-  return saves.map((save, i) => {
-    const to = i === 0 ? save.to : addDays(save.to, NEIGHBOR_DAYS)
-    return { save, read: i === oldest ? ledRead(save.from, to) : { from: addDays(save.from, -NEIGHBOR_DAYS), to } }
-  })
+  return saves.map((save, i) => ({
+    save,
+    read: {
+      from: i === oldest ? save.from : addDays(save.from, -NEIGHBOR_DAYS),
+      to: i === 0 ? save.to : addDays(save.to, NEIGHBOR_DAYS),
+    },
+  }))
 }
 
 // 불러오기가 담아야 할 두 쪽(가장 앞 비교 첫날 ~ 지금 보는 기간 끝). 비교할 쪽을 고른 기간의 작년 같은 달(한 달 보기 year,
@@ -126,18 +102,19 @@ function keepIndex(today: string, range: StatsRange, parts: readonly LoadPart[])
 export function normalPlan(today: string, range: StatsRange, span: LoadSpan): LoadPlan {
   const first = spanFirst(today, span)
   const whole = { from: first === null ? range.load.from : earlier(range.load.from, first), to: today }
-  const parts = onceParts(whole, whole.to, (to) => addDays(to, NEIGHBOR_DAYS)) ?? splitParts(whole)
+  const parts = diffDays(whole.from, whole.to) + 1 <= MAX_READ_DAYS ? [{ save: whole, read: whole }] : splitParts(whole)
   return { span, whole, parts, keepAt: keepIndex(today, range, parts), past: false }
 }
 
 // 지난 기간 계획(AC-8901.2·AC-8901.3): whole = range.load 첫날 ~ 지금 보는 기간 끝 달의 말일. 조각의 read 끝 = save 끝 달 + 석 달 말일(오늘보다 뒤면 오늘)이라
-// partSave가 save 안의 모든 달 dropoff를 남긴다. 한 번에 800일 이하면 조각 하나, 넘으면 whole 끝 달부터 21달씩(read 첫날은 save 첫날 − 31일, 가장 옛 조각은 ledRead)
+// partSave가 save 안의 모든 달 dropoff를 남긴다. 한 번에 800일 이하면 조각 하나, 넘으면 whole 끝 달부터 21달씩(read 첫날은 가장 옛 조각이 아니면 save 첫날 − 31일)
 function pastPlan(today: string, range: StatsRange): LoadPlan {
   const whole = { from: range.load.from, to: lastOf(monthOf(viewEnd(range))) }
   const readEnd = (saveTo: string) => earlier(lastOf(addMonths(monthOf(saveTo), WATCH_MONTHS)), today)
-  const cutParts = () =>
-    cutSaves(whole, PAST_PART_MONTHS).map((save) => ({ save, read: save.from === whole.from ? ledRead(save.from, readEnd(save.to)) : { from: addDays(save.from, -NEIGHBOR_DAYS), to: readEnd(save.to) } }))
-  const parts = onceParts(whole, readEnd(whole.to), readEnd) ?? cutParts()
+  const single = diffDays(whole.from, readEnd(whole.to)) + 1 <= MAX_READ_DAYS
+  const saves = single ? [whole] : cutSaves(whole, PAST_PART_MONTHS)
+  const oldest = saves.length - 1
+  const parts = saves.map((save, i) => ({ save, read: { from: i === oldest ? save.from : addDays(save.from, -NEIGHBOR_DAYS), to: readEnd(save.to) } }))
   return { span: 'view', whole, parts, keepAt: keepIndex(today, range, parts), past: true }
 }
 
@@ -177,7 +154,8 @@ export function planLoad(today: string, given: StatsRange, span: LoadSpan, cover
   return keepsCurrent(today, range, past) ? past : normal
 }
 
-// Worker 답에서 이 조각이 저장할 것만. 이웃 조각 쪽으로 더 읽은 달은 버린다(그 달은 이웃 조각이 저장한다). 앞 30일을 보려고 더 읽은 앞 달도 버린다. sections 열쇠가 없으면(옛 도우미) 넘기지 않는다.
+// Worker 답에서 이 조각이 저장할 것만. 이웃 조각 쪽으로 더 읽은 달은 버린다(그 달은 이웃 조각이 저장한다).
+// 조각이 하나(save = read)면 거르는 것이 없어 Worker 값 그대로다. sections 열쇠가 없으면(옛 도우미) 넘기지 않는다.
 // read가 save 끝 뒤까지 읽은 조각(조각이 둘 이상일 때 가장 새 조각이 아닌 것)은 달·날 줄의 after30을 null로 보낸다(AC-3302.7):
 // '30일 넘어 다시 옴'은 read 끝날까지 센 수라 오늘보다 앞에서 끝나는 read로는 다 셀 수 없다. 같은 까닭으로 날 줄 처방 줄의 once(1회 신환)도 뺀다
 // (first90 AC-4409.3, 달 줄 처방 줄에는 once가 없다). 통계 합계(admin-view AC-8018.4를 AC-8021.10이 바꿈): 날 줄 sunap은 그날 접수만으로 세는
@@ -206,6 +184,30 @@ export function partSave(view: StatsLoaded, { save, read }: LoadPart): SaveInput
     ...sections,
   }
 }
+
+/**
+ * 저장할 첫 30일의 '시작한 분'(같은 처방 재방문)은 앞 30일을 읽어야 안다. 그 앞뒤만 한 번 더 읽을 범위(stats-deep-again AC-21510.1).
+ * 불러오는 기간을 앞으로 넓히지 않는 것은 화면에 남는 자료와 조각이 함께 바뀌기 때문이다. from = 저장할 첫날. 첫 30일에 시작한 분이 없으면 null
+ */
+export function leadRange({ days }: SaveInput, from: string, today: string): DateRange | null {
+  const last = addDays(from, LEAD_DAYS - 1)
+  if (!days.some(({ day, again }) => compareYmd(day, last) <= 0 && again !== undefined && again.rx.length > 0)) return null
+  return { from: addDays(from, -LEAD_DAYS), to: earlier(addDays(last, LEAD_DAYS), today) }
+}
+
+/** 첫 30일의 같은 처방 재방문만 led(leadRange를 읽어 센 날 줄, 못 읽었으면 null)의 것으로 바꾼다. 모르는 날은 틀린 숫자 대신 뺀다(AC-21510.3) */
+export function mendLead(save: SaveInput, from: string, led: readonly DayPayload[] | null): SaveInput {
+  const last = addDays(from, LEAD_DAYS - 1)
+  const rows = new Map((led ?? []).map((row) => [row.day, row]))
+  const mended = (row: DayPayload): DayPayload => {
+    if (compareYmd(row.day, last) > 0 || row.again === undefined) return row
+    const seen = rows.get(row.day)
+    return seen?.again !== undefined && rxCounts(seen) === rxCounts(row) ? { ...row, again: seen.again } : without(row, 'again')
+  }
+  return { ...save, days: save.days.map(mended) }
+}
+/** 두 번 읽는 사이에 비트가 바뀌었는지 볼 값: 처방마다 받은 분 */
+const rxCounts = ({ rx }: DayPayload) => rx.map(({ code, patients }) => `${code}=${patients}`).join('|')
 
 // 새로 만든 줄(after30·dayRow가 만든 복사본)에서 선택 칸 하나를 뺀다(열쇠 없음 = '못 셈')
 function without<T extends object>(row: T, key: keyof T): T {
