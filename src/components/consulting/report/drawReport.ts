@@ -38,7 +38,8 @@ export async function openPaper(swatches: HTMLElement): Promise<Paper> {
   const canvas = document.createElement('canvas')
   canvas.width = PAPER.width * SCALE
   canvas.height = PAPER.height * SCALE
-  const pen = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
+  // alpha를 끄면 윈도우 크롬이 글자 가장자리를 붉고 푸르게 그린다(화면용 다듬기). 종이에는 회색 가장자리로 그리게 켜 둔다. 바탕은 paint가 다 칠한다
+  const pen = canvas.getContext('2d', { willReadFrequently: true })
   if (pen === null) throw new Error('그림판을 열지 못했어요')
   pen.scale(SCALE, SCALE)
   let font = ''
