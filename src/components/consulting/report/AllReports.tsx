@@ -152,15 +152,36 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
       onClose={onClose}
       busy={running}
       footer={
-        running ? (
-          <button type="button" onClick={() => (stop.current = true)} className={ds.button.secondary}>
-            멈추기
-          </button>
-        ) : (
-          <button type="button" disabled={lock !== null || picked.length === 0} onClick={() => void make()} className={ds.button.primary}>
-            PDF로 받기
-          </button>
-        )
+        // 의원이 많으면 목록이 길어진다. 까닭 · 진행 · 결과는 목록과 함께 밀리지 않게 단추 줄에 둔다
+        <>
+          <div className="min-w-0 flex-1 wrap-anywhere">
+            {lock !== null ? (
+              <div role="status" className="flex flex-wrap items-center gap-3 text-small text-ink-2">
+                <p>{lock}</p>
+                {book === 'failed' ? (
+                  <button type="button" onClick={retry} className={ds.button.secondarySmall}>
+                    다시 불러오기
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {step !== null ? (
+              <p role="status" className="text-small font-medium text-ink">
+                {`${step.at} / ${step.all} · ${step.name} 보고서를 만드는 중이에요`}
+              </p>
+            ) : null}
+            {done !== null ? <Result done={done} /> : null}
+          </div>
+          {running ? (
+            <button type="button" onClick={() => (stop.current = true)} className={ds.button.secondary}>
+              멈추기
+            </button>
+          ) : (
+            <button type="button" disabled={lock !== null || picked.length === 0} onClick={() => void make()} className={ds.button.primary}>
+              PDF로 받기
+            </button>
+          )}
+        </>
       }
     >
       <div ref={swatches} data-paper="" hidden>
@@ -204,22 +225,6 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
           ))}
         </ul>
       </fieldset>
-      {lock !== null ? (
-        <div role="status" className="flex flex-wrap items-center gap-3 text-small text-ink-2">
-          <p>{lock}</p>
-          {book === 'failed' ? (
-            <button type="button" onClick={retry} className={ds.button.secondarySmall}>
-              다시 불러오기
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {step !== null ? (
-        <p role="status" className="text-small font-medium text-ink">
-          {`${step.at} / ${step.all} · ${step.name} 보고서를 만드는 중이에요`}
-        </p>
-      ) : null}
-      {done !== null ? <Result done={done} /> : null}
     </Dialog>
   )
 }

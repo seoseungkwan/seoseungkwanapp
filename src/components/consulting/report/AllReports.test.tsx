@@ -50,6 +50,8 @@ const box = (name: string | RegExp) => screen.getByRole<HTMLInputElement>('check
 const go = () => screen.getByRole<HTMLButtonElement>('button', { name: 'PDF로 받기' })
 const ready = async () => waitFor(() => expect(go().disabled).toBe(false))
 const only = (...names: string[]) => CLINICS.filter((c) => !names.includes(c.name)).forEach((c) => fireEvent.click(box(new RegExp(c.name))))
+/** 의원 목록과 함께 밀려 숨지 않는 자리(단추 줄)인가 */
+const inFooter = (el: HTMLElement) => el.closest('.overflow-y-auto') === null && el.closest('.border-t')?.querySelector('button') !== null
 const saved = () => vi.mocked(saveFile).mock.calls.map(([bytes, name, type]) => ({ bytes, name, type }))
 
 beforeEach(() => {
@@ -119,7 +121,7 @@ describe('받을 의원 고르기', () => {
     const dialog = await open()
     await waitFor(() => expect(dialog.textContent).toContain('적어 둔 과제를 읽지 못했어요. 과제가 빠진 보고서가 나오지 않게 잠가 두었어요.'))
     expect(go().disabled).toBe(true)
-    expect(within(dialog).getByRole('button', { name: '다시 불러오기' })).toBeTruthy()
+    expect(inFooter(within(dialog).getByRole('button', { name: '다시 불러오기' }))).toBe(true)
   })
 })
 
@@ -144,6 +146,7 @@ describe('파일 만들기', () => {
     expect(covers.map((words) => CLINICS.filter((c) => words.includes(c.name)).map((c) => c.name))).toEqual(CLINICS.map((c) => [c.name]))
     covers.forEach((words, i) => expect(words.join(' ')).toContain(`${CLINICS[i]!.name} 2026년 11월 경영 보고서`))
     expect((await screen.findByText(/파일을 받았어요/)).textContent).toBe('2026년 11월 경영 보고서 5곳.zip 파일을 받았어요.')
+    expect(inFooter(screen.getByText(/파일을 받았어요/))).toBe(true)
   })
   it('AC-21602.1, AC-21604.1: 하나만 고르면 PDF 하나이고, 고치던 글은 그 의원 · 그 달 파일에만 들어간다', async () => {
     draw()
@@ -174,11 +177,12 @@ describe('파일 만들기', () => {
     only('다라의원', '마바의원')
     fireEvent.click(go())
     expect((await within(dialog).findByText(/만드는 중/)).textContent).toBe('1 / 2 · 다라의원 보고서를 만드는 중이에요')
+    expect(inFooter(within(dialog).getByText(/만드는 중/))).toBe(true)
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: '닫기' }).disabled).toBe(true)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.getByRole('dialog')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: '멈추기' }))
-    expect(await within(dialog).findByText('멈췄어요. 파일은 받지 않았어요.')).toBeTruthy()
+    expect(inFooter(await within(dialog).findByText('멈췄어요. 파일은 받지 않았어요.'))).toBe(true)
     expect(saveFile).not.toHaveBeenCalled()
   })
   it('AC-21602.3: 작년 같은 달이 앞서면 긴 기간을 먼저 읽고, 못 읽은 의원은 견주지 못했다고 이름을 적는다', async () => {
@@ -215,6 +219,7 @@ describe('파일 만들기', () => {
     fireEvent.click(box(/마바의원/))
     fireEvent.click(go())
     expect((await within(dialog).findByRole('alert')).textContent).toContain('E-CONSULT-DOWNLOAD')
+    expect(inFooter(within(dialog).getByRole('alert'))).toBe(true)
     expect(saveFile).toHaveBeenCalledTimes(1)
     paint.mockImplementation(() => ({ width: 1, height: 1, data: Uint8Array.of(1) }))
     vi.mocked(saveFile).mockImplementationOnce(() => {
