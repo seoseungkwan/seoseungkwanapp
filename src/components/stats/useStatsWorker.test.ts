@@ -413,7 +413,7 @@ describe('AC-1205.4·AC-1205.7 묶음 넘기기', () => {
 describe('AC-3304.2 load의 keep', () => {
   const NOW = { type: 'load', from: RANGE.from, to: RANGE.to, today: TODAY, closeToday: false, groups: [] }
 
-  async function loadMessage(over: { keep?: boolean }) {
+  async function loadMessage(over: { keep?: boolean; course?: { from: string; to: string } }) {
     const { fake, view, port } = drawReady()
     act(() => {
       void view.result.current.load({ range: RANGE, today: TODAY, closeToday: false, ...over })
@@ -431,6 +431,12 @@ describe('AC-3304.2 load의 keep', () => {
   it('AC-3304.2: keep: false를 주면 Worker load 메시지에 keep: false가 있다', async () => {
     const { message, streamId } = await loadMessage({ keep: false })
     expect(message).toEqual({ ...NOW, streamId, keep: false })
+  })
+
+  it('AC-21803.1: course를 주면 Worker load 메시지에만 실리고 도우미 요청은 그대로다', async () => {
+    const course = { from: '2025-10-01', to: '2026-09-30' }
+    const { message, streamId } = await loadMessage({ keep: false, course })
+    expect(message).toEqual({ ...NOW, streamId, keep: false, course })
   })
 
   it.each([

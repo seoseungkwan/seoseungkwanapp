@@ -123,7 +123,8 @@ function ask<T>(
 // sunap(수납일지 Block·물리치료 묶음)을 주면 copyGroupDef로 열쇠·코드(빼는 처방·조건)만 새로 만들어 싣는다: Worker가 날 저장 줄마다 그날 Block 전환을 센다
 // (admin-view REQ-8018). 없거나 null이면 열쇠를 두지 않는다(지금 메시지 모양 그대로).
 // monthOnce('그 달 1회 신환' 셈 요청, rx-month-once AC-4301.4)를 주면 { picks: null } 또는 { picks: { key, codes } }를 새로 만들어 싣는다(화면이 준 다른 열쇠는 안 감).
-// 주지 않으면 열쇠를 두지 않는다(지금 메시지 모양 그대로 — 대시보드 비트 읽기는 주지 않는다)
+// 주지 않으면 열쇠를 두지 않는다(지금 메시지 모양 그대로 — 대시보드 비트 읽기는 주지 않는다).
+// course(우리 의원 경험에서 시작한 날을 셀 기간, dx-course AC-21803.1)를 주면 from · to만 싣는다
 export function requestLoad(
   worker: WorkerLike,
   req: {
@@ -137,10 +138,11 @@ export function requestLoad(
     sunap?: StatsSunapGroups | null
     monthOnce?: MonthOnceAsk
     report?: false
+    course?: DateRange
   },
   opts: { timeoutMs?: number } = {},
 ): Promise<StatsLoaded> {
-  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce, report } = req
+  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce, report, course } = req
   const request: StatsLoadRequest = {
     type: 'load',
     streamId,
@@ -153,6 +155,7 @@ export function requestLoad(
     ...(sunap ? { sunap: { block: copyGroupDef(sunap.block), pt: copyGroupDef(sunap.pt) } } : {}),
     ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
     ...(report === false ? { report } : {}),
+    ...(course ? { course: { from: course.from, to: course.to } } : {}),
   }
   return ask(worker, request, (message) => (message.type === 'loaded' ? message.view : undefined), opts.timeoutMs)
 }

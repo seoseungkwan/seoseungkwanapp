@@ -3923,3 +3923,68 @@ describe('AC-11109.5 느린 PC: 시간 한도를 넘긴 뒤 같은 파일을 다
     expect(await requestBoard(w.like, { ...UIS_RANGE, today: BOOK_TODAY })).not.toBeNull()
   })
 })
+
+// ── 우리 의원 경험(spec dx-course REQ-21803): 상병 줄이 든 답(v7)을 한 번 읽어 합계만 돌려준다. 코드 · 날짜 · 사람은 지어낸 값이다 ──
+describe('AC-21803.1 · AC-21803.3 · AC-21803.4 load의 course: 상병마다 새로 오신 분의 12주', () => {
+  const MANY = Array.from({ length: 21 }, (_, i) => chart(100 + i))
+  // 스물한 분이 9월 1일에 M750으로 처음 오고, 앞 열 분은 9월 8일에 다시 와 MM042를 받는다
+  const CAME = MANY.flatMap((who, i) => [[who, '20260901'], ...(i < 10 ? [[who, '20260908']] : [])] as [string, string][])
+  const course = { from: FROM, to: '2026-09-30' }
+  const groups = [{ id: 'heat', codes: ['MM042'] }]
+  const v7Json = (over: Record<string, unknown> = {}) =>
+    helperJson({
+      v: 7,
+      rows: CAME.filter(([, day]) => day === '20260908').map(([who, day]) => [who, day, 'MM042', '20260901']),
+      patientDays: CAME.map(([who, day]) => [who, day, 1, '20260901', 0, day === '20260901' ? 1 : 0]),
+      summary: { visits: 31, patients: 21, newPatients: 21, noChart: 0, duplicate: 0, noFirst: 0 },
+      days: [['20260901', 21, 21, 21], ['20260908', 10, 10, 0]],
+      visits: CAME.map(([who, day]) => [who, day, '0915', '건강보험', 'D9001']),
+      people: MANY.map((who) => [who, '19800505', null]),
+      doctors: [['D9001', '김가상']],
+      doctorDays: [],
+      pays: [],
+      doses: [],
+      sexes: MANY.map((who) => [who, 'M']),
+      dx: CAME.map(([who, day]) => [who, day, 'M750', 1]),
+      nonPays: [],
+      ...over,
+    })
+  const line = (code: string) => ({ code, n: 21, visits: [11, 10], weeks: [11, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gap: 7, rx: [{ id: 'heat', people: 10, days: 1 }] })
+  async function loadText(host: ReturnType<typeof hostUnderTest>['host'], id: string, text: string, over: Partial<StatsLoadRequest>) {
+    bridgeMessages(id, text).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest(id, over))
+  }
+
+  it('AC-21803.1, AC-21803.6: course를 실으면 그 기간에 시작한 분들의 합계가 답에 있다. 차트번호 · 날짜마다의 줄은 없다', async () => {
+    const { host, sent } = hostUnderTest()
+    await loadText(host, 's1', v7Json(), { keep: false, course, groups })
+    const [reply] = sent
+    if (reply?.type !== 'loaded') throw new Error('loaded가 아니다')
+    expect(reply.view.course).toEqual({ span: course, dx: [line('M75'), line('M750')] })
+    const text = JSON.stringify(reply.view.course)
+    for (const who of MANY) expect(text).not.toContain(who)
+  })
+
+  it('AC-21803.3: 세는 읽기(keep: false)는 Worker가 들고 있던 숫자를 바꾸지 않고, course가 없으면 답에 열쇠가 없다', async () => {
+    const { host, sent } = hostUnderTest()
+    await loadText(host, 's1', v3Json(), {})
+    const first = sent[0]
+    expect(first?.type === 'loaded' && 'course' in first.view).toBe(false)
+    const ask = () => {
+      sent.length = 0
+      host.split({ type: 'split', streamId: 'q', from: FROM, to: TODAY })
+      host.sections(sectionsRequest('b', WHOLE))
+      return structuredClone(sent)
+    }
+    const before = ask()
+    await loadText(host, 's2', v7Json(), { keep: false, course, groups })
+    expect(ask()).toEqual(before)
+  })
+
+  it('AC-21803.4: 상병 줄이 없는 옛 도우미 답이면 course는 null이다', async () => {
+    const { host, sent } = hostUnderTest()
+    await loadText(host, 's1', v5Json(), { keep: false, course, groups })
+    const [reply] = sent
+    expect(reply?.type === 'loaded' && reply.view.course).toBeNull()
+  })
+})

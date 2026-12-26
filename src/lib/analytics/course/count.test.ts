@@ -62,6 +62,11 @@ describe('새로 오신 분', () => {
       { code: 'M750', n: 20, visits: [10, 10] }, // M751만 적힌 날은 M750으로 온 날이 아니다
     ])
   })
+  it('AC-21802.2, AC-21802.6: 앞뒤 공백만 다른 차트번호는 같은 분이다', () => {
+    const dx = people(20, (c) => [[c, '20260302', 'M750', 1], [` ${c} `, '20260309', 'M750', 1]])
+    const rows = Array.from({ length: 20 }, (_, i): Row => [`c${i}  `, '20260302', 'MM010'])
+    expect(of('M750', dx, rows)).toMatchObject({ n: 20, visits: [0, 20], rx: [{ id: 'pt', people: 20, days: 1 }] })
+  })
   it('AC-21802.7: 20명이 안 되는 상병은 없다', () => {
     expect(MIN_PEOPLE).toBe(20)
     expect(count(people(19, (c) => [[c, '20260105', 'M750', 1]])).dx).toEqual([])

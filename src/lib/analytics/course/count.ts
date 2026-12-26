@@ -70,7 +70,8 @@ export function countCourse({ dx, rows, span, groups }: CourseInput): CourseTota
   const at = dayNumbers(span.from)
   const lastStart = diffDays(span.from, span.to)
   const people = new Map<string, Map<string, Days>>()
-  for (const [chart, day, code, main] of dx) {
+  for (const [who, day, code, main] of dx) {
+    const chart = who.trim() // 앞뒤 공백만 다른 차트번호는 같은 분이다
     let mine = people.get(chart)
     if (mine === undefined) people.set(chart, (mine = new Map()))
     for (const length of KEY_LENGTHS) {
@@ -85,7 +86,8 @@ export function countCourse({ dx, rows, span, groups }: CourseInput): CourseTota
 
   // 환자 · 날마다 받은 처방 → 맞는 묶음 차례(그날을 처음 볼 때 한 번만 견준다)
   const codes = new Map<string, Map<number, string[]>>()
-  for (const [chart, day, code] of rows) {
+  for (const [who, day, code] of rows) {
+    const chart = who.trim()
     let mine = codes.get(chart)
     if (mine === undefined) codes.set(chart, (mine = new Map()))
     const n = at(day)

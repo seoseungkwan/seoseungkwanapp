@@ -11,6 +11,7 @@ import {
   type RxSplitTotals,
 } from '@/lib/analytics/rxVisitSplit'
 import { nameFinder, oneSpelling } from '@/lib/analytics/board/patients'
+import { countCourse } from '@/lib/analytics/course/count'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
@@ -527,7 +528,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       }
     },
 
-    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce, report }) {
+    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce, report, course }) {
       latest = streamId
       bitLoads += 1
       uis = hand = emptyUisStore()
@@ -542,6 +543,11 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
         if (keep !== false) {
           memory = loaded.memory
           bit = loaded.bit
+        }
+        // 우리 의원 경험(dx-course AC-21803.1): 이 답의 상병 줄 · 진료 줄로 센 합계만 싣는다. 상병 줄이 없는 옛 도우미면 null
+        if (course !== undefined) {
+          const { rows, extra } = loaded.bit.data
+          loaded.view.course = extra?.dx === undefined ? null : countCourse({ dx: extra.dx, rows, span: course, groups: groups ?? [] })
         }
         reply = { type: 'loaded', streamId, view: loaded.view }
       } catch (e) {

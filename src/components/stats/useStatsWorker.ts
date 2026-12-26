@@ -71,6 +71,7 @@ export function useStatsWorker() {
       keep,
       sunap,
       picks,
+      course,
       limitMs = STREAM_LIMIT_MS,
     }: {
       range: DateRange
@@ -82,6 +83,7 @@ export function useStatsWorker() {
       // 고른 처방 묶음(rx-month-once AC-4303.2): 주면 Worker가 날 저장 줄마다 그 달 1회 신환 환자를 센다(monthOnce: { picks }). 안 주면 monthOnce가 없다.
       // 묶음처럼 비트 요청과 함께 읽고 비트 요청은 그것을 기다리지 않는다. 도우미 요청에는 가지 않는다
       picks?: Promise<PickSet | null>
+      course?: DateRange // 우리 의원 경험(dx-course AC-21803.1): 시작한 날을 셀 기간. 주면 답에 course가 온다. 도우미 요청에는 가지 않는다
       limitMs?: number // 답 없이 기다리는 한도. 안 주면 20분
     }) => {
       const { from, to } = range
@@ -94,7 +96,7 @@ export function useStatsWorker() {
       const clock = setTimeout(close, limitMs)
       const { id } = await stream('stats.rows', { from, to }).finally(() => clearTimeout(clock))
       const monthOnce = pickSet === undefined ? undefined : { picks: await pickSet }
-      return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap, monthOnce })
+      return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap, monthOnce, course })
     },
     [close, stream, worker],
   )
