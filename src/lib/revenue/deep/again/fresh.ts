@@ -3,7 +3,7 @@ import type { AgainWindow } from '@/types/payload'
 import { tableText } from '../daily/book'
 import { one } from '../sum'
 import { AGAINST_NAMES, type Against } from '../treated/book'
-import { addLines, againPair, againShown, extremes, freshIn, gapOf, monthIn, monthLabel, shareOf, stateOf, weekdayLines, type AgainBook, type AgainMonth, type FreshLine } from './book'
+import { addLines, againPair, againShown, extremes, freshIn, gapOf, monthLabel, shareOf, stateOf, weekdayLines, type AgainBook, type AgainMonth, type FreshLine } from './book'
 
 // 신환이 다시 왔나(spec stats-deep-again REQ-21503) · 며칠 만에 다시 왔나(REQ-21504) · 처음 온 요일마다(REQ-21505)
 
@@ -115,6 +115,3 @@ export const weekdayTsv = ({ head, rows }: WeekdayView, win: AgainWindow): strin
     ['처음 온 요일', '신환', `${win}일 안에 다시 온 신환`, '다시 온 %', '앞 1년 %', '차이'],
     ...[head, ...rows].map(({ name, fresh, back, rate, agoRate, gap }) => [name, text(fresh), text(back), text(rate, one), text(agoRate, one), text(gap, signed)]),
   ])
-
-/** 그 달 신환 줄(글 · 막대가 함께 쓴다) */
-export const freshOf = (book: AgainBook, month: string, win: AgainWindow) => freshIn(monthIn(book, month), win)
