@@ -4,11 +4,13 @@ import { useMemo, useState } from 'react'
 import type { DeepDay, Measure } from '@/lib/revenue/deep/days'
 import { rollOf, shiftOf } from '@/lib/revenue/deep/shift'
 import { dayText } from '@/lib/revenue/deep/talk'
+import { useFitWidth } from '../board/viz/chartWidth'
 import { DeepCard, levelName, levelText, MEASURES, measureText, monthText, NONE, NOTE, signedRate } from './parts'
 
 // 언제부터 달라졌나 · 계절을 뺀 흐름(spec stats-deep REQ-20905): 선 하나씩. 마우스를 대면 그 점의 숫자가 그림 오른쪽 위 글로 나온다
 
-const W = 600
+/** PC 그림 폭. 폰 · 태블릿에서 칸이 더 좁으면 칸 폭으로 짠다(글자가 줄지 않게, phone-text AC-21704.10) */
+const FULL = 600
 const H = 190
 const TOP = 24
 const BOTTOM = 22
@@ -20,6 +22,7 @@ type Mark = { at: number; name: string; before: number; after: number }
 
 function LineChart({ label, points, zero, mark, text }: { label: string; points: readonly Point[]; zero: boolean; mark?: Mark; text: (value: number) => string }) {
   const [over, setOver] = useState<number | null>(null)
+  const { width: W, ref } = useFitWidth(FULL)
   const real = points.flatMap(({ value }, i) => (value === null ? [] : [{ i, value }]))
   const max = Math.max(...real.map(({ value }) => value))
   const least = Math.min(...real.map(({ value }) => value))
@@ -36,7 +39,7 @@ function LineChart({ label, points, zero, mark, text }: { label: string; points:
   const edge = mark === undefined ? 0 : x(mark.at) - step / 2
   const right = edge > W / 2
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="block h-auto w-full" onMouseLeave={() => setOver(null)}>
+    <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="block h-auto w-full" onMouseLeave={() => setOver(null)}>
       <line x1={SIDE} x2={W - SIDE} y1={H - BOTTOM} y2={H - BOTTOM} className="text-st-line-2" stroke="currentColor" />
       {mark !== undefined && (
         <g strokeDasharray="4 4" strokeWidth="1.5">

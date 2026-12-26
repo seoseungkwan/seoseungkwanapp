@@ -711,7 +711,7 @@ function EmptyState({
   const { emr, codeWord } = useRxSource()
   const fields = FIELDS.map((field) => FIELD_LABELS[field]).join(' · ')
   // 시안 .steps: 960px까지, 위아래 선과 단계 사이 선만(네 변 상자 아님). 첫 단계는 왼쪽 여백 없이
-  const step = 'flex flex-col items-start border-l border-line px-6 pt-4 pb-5 first:border-l-0 first:pl-0'
+  const step = 'flex flex-col items-start border-l border-line px-6 pt-4 pb-5 first:border-l-0 first:pl-0 not-print:max-md:border-l-0 not-print:max-md:px-0'
   const number = 'inline-flex size-6 items-center justify-center rounded-control bg-accent-soft text-caption font-semibold text-accent-strong'
   const title = 'mt-2 text-subtitle font-semibold text-ink'
   const desc = 'mt-0.5 text-small text-ink-2'
@@ -722,7 +722,7 @@ function EmptyState({
         <p className="text-body text-ink-2">양식 받기 → 채우기 → 엑셀 올리기, 이 차례로 하면 목록이 한 번에 만들어져요.</p>
       </div>
       <div className="mt-5 min-w-0 overflow-x-auto">
-        <ol aria-label="물품 넣는 차례" className="grid min-w-180 max-w-240 list-none grid-cols-3 border-y border-line">
+        <ol aria-label="물품 넣는 차례" className="grid min-w-180 not-print:max-md:min-w-0 max-w-240 list-none grid-cols-3 not-print:max-md:grid-cols-1 border-y border-line">
           <li className={step}>
             <span className={number}>1</span>
             <p className={title}>양식 받기</p>

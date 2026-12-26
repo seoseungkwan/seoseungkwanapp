@@ -32,7 +32,7 @@ const PICK_OFF = 'border-line-strong bg-surface font-medium text-ink-2 transitio
 // 달 줄: 넓으면 달 이름 · 막대 · 끝 글 한 줄, 휴대폰은 달 이름 + 끝 글 / 막대
 const ROW = 'grid grid-cols-[150px_minmax(0,1fr)_150px] items-center gap-x-4 py-2 max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-2 max-md:gap-y-1'
 const MONTH = 'text-small text-st-ink-2 max-md:col-start-1 max-md:row-start-1'
-const TAG = 'ml-1.5 rounded-full bg-st-line px-1.5 py-px text-caption font-semibold text-st-ink-2'
+const TAG = 'ml-1.5 rounded-full bg-st-line px-1.5 py-px text-caption whitespace-nowrap font-semibold text-st-ink-2'
 const BAR = 'flex h-6 overflow-clip rounded-st-sm max-md:col-[1/3] max-md:row-start-2'
 const PART = 'st-move-period flex min-w-0 items-center justify-center text-caption font-semibold whitespace-nowrap'
 const END = 'text-right text-small text-st-ink-2 tabular-nums max-md:col-start-2 max-md:row-start-1'

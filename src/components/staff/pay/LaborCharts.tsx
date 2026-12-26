@@ -51,7 +51,7 @@ export function LaborBars({ months, current }: { months: readonly LaborMonth[]; 
   const y = (value: number) => BARS.base - (value / top) * (BARS.base - BARS.top)
   return (
     <TableScroll label="인건비 막대 그림 (옆으로 밀어 보기)">
-      <svg viewBox={`0 0 ${W} ${BARS.height}`} role="img" aria-label={`${first}월부터 ${last}월까지 인건비 막대`} className="block h-auto w-full min-w-160">
+      <svg viewBox={`0 0 ${W} ${BARS.height}`} role="img" aria-label={`${first}월부터 ${last}월까지 인건비 막대`} className="block h-auto w-full min-w-160 not-print:max-md:min-w-220">
         {ticks.map((tick) => (
           <g key={tick}>
             <line x1={LEFT} x2={RIGHT} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-line-strong' : 'stroke-line'} strokeWidth={1} />
@@ -127,7 +127,7 @@ export function RatioLine({ months, current }: { months: readonly LaborMonth[]; 
   if (run.length > 1) segments.push(run.join(''))
   return (
     <TableScroll label="매출 대비 인건비 % 그림 (옆으로 밀어 보기)">
-      <svg viewBox={`0 0 ${W} ${LINE.height}`} role="img" aria-label={`${first}월부터 ${last}월까지 매출 대비 인건비 비율 선`} className="block h-auto w-full min-w-160">
+      <svg viewBox={`0 0 ${W} ${LINE.height}`} role="img" aria-label={`${first}월부터 ${last}월까지 매출 대비 인건비 비율 선`} className="block h-auto w-full min-w-160 not-print:max-md:min-w-220">
         {values.length > 0 &&
           ticks.map((tick) => (
             <g key={tick}>

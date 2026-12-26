@@ -126,49 +126,52 @@ export function HeatBlock({ viz, scale }: { viz: Heat; scale?: VizScale | null }
   const docs = viz.docRows === true
   let k = 0
   return (
-    <table className="w-full table-fixed border-separate border-spacing-0.75 text-caption">
-      <thead>
-        <tr>
-          <th scope="col" className={docs ? 'w-23' : 'w-16 not-print:max-md:w-8'} />
-          {viz.cols.map((col, ci) => (
-            <th key={ci} scope="col" className={`px-0.5 text-center font-medium text-st-muted ${docs ? 'whitespace-normal break-keep' : 'whitespace-nowrap'}`}>
-              {col}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {viz.rows.map((row, ri) => (
-          <tr key={ri}>
-            <th scope="row" title={docs ? row : undefined} className={`px-0.5 text-left font-medium text-st-ink-2 ${docs ? 'truncate' : 'whitespace-nowrap'}`}>
-              {row}
-            </th>
-            {viz.cols.map((col, ci) => {
-              const v = viz.cells[ri]?.[ci]
-              if (!fin(v)) {
+    // 360px 폰에서는 숫자가 칸보다 넓다: 줄이지 않고 표만 옆으로 민다
+    <div className="not-print:max-md:relative not-print:max-md:overflow-x-auto">
+      <table className="w-full not-print:max-[380px]:min-w-92 table-fixed border-separate border-spacing-0.75 text-caption">
+        <thead>
+          <tr>
+            <th scope="col" className={docs ? 'w-23' : 'w-16 not-print:max-md:w-8'} />
+            {viz.cols.map((col, ci) => (
+              <th key={ci} scope="col" className={`px-0.5 text-center font-medium text-st-muted ${docs ? 'whitespace-normal break-keep' : 'whitespace-nowrap'}`}>
+                {col}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {viz.rows.map((row, ri) => (
+            <tr key={ri}>
+              <th scope="row" title={docs ? row : undefined} className={`px-0.5 text-left font-medium text-st-ink-2 ${docs ? 'truncate' : 'whitespace-nowrap'}`}>
+                {row}
+              </th>
+              {viz.cols.map((col, ci) => {
+                const v = viz.cells[ri]?.[ci]
+                if (!fin(v)) {
+                  return (
+                    <td key={ci} title={`${row} · ${col} · 없음`} className="h-6.5 text-center text-st-muted">
+                      {NONE}
+                    </td>
+                  )
+                }
+                const level = Math.min(5, Math.max(0, Math.floor((v / max) * 5.999)))
+                const text = docs ? `${fmtNumber(v, 1)}${viz.unit === '%' ? '%' : ''}` : viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)
                 return (
-                  <td key={ci} title={`${row} · ${col} · 없음`} className="h-6.5 text-center text-st-muted">
-                    {NONE}
+                  <td
+                    key={ci}
+                    title={docs ? `${row} · ${col} · ${text}` : `${row} · ${col} · ${text}${viz.unit}`}
+                    className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`}
+                    style={order(k++ % 60)}
+                  >
+                    {text}
                   </td>
                 )
-              }
-              const level = Math.min(5, Math.max(0, Math.floor((v / max) * 5.999)))
-              const text = docs ? `${fmtNumber(v, 1)}${viz.unit === '%' ? '%' : ''}` : viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)
-              return (
-                <td
-                  key={ci}
-                  title={docs ? `${row} · ${col} · ${text}` : `${row} · ${col} · ${text}${viz.unit}`}
-                  className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`}
-                  style={order(k++ % 60)}
-                >
-                  {text}
-                </td>
-              )
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

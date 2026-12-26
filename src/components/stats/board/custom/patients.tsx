@@ -254,7 +254,7 @@ export function RsvPart({ data, fallback }: CustomProps) {
       <ul className="flex flex-col">
         {data.rows.map((row) => (
           <li key={row.label} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3.5 border-b border-line py-1.5 text-small last:border-b-0">
-            <span className="min-w-0 text-ink-2">
+            <span className="min-w-0 text-ink-2 not-print:max-lg:col-span-3">
               {row.label} <span className="text-muted">{`· ${row.sub}`}</span>
             </span>
             <span className="text-right whitespace-nowrap text-muted tabular-nums">{row.mid}</span>

@@ -89,8 +89,8 @@ export function ShareCard({ book, names }: Props) {
       <ol className="mb-4 flex list-none flex-col gap-2.5">
         {five.map(({ key, won, beforeWon }) => (
           <li key={key}>
-            <span className="flex items-baseline justify-between gap-3 text-body">
-              <span title={names.nameOf(key)} className="min-w-0 truncate font-semibold text-st-ink">
+            <span className="flex items-baseline justify-between gap-3 text-body not-print:max-md:flex-col not-print:max-md:gap-0">
+              <span title={names.nameOf(key)} className="min-w-0 truncate font-semibold text-st-ink not-print:max-md:max-w-full">
                 {names.nameOf(key)}
               </span>
               <span title={formatWon(won)} className="shrink-0 tabular-nums text-st-ink">

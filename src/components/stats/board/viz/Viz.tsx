@@ -86,7 +86,7 @@ export function Viz(props: VizProps) {
     case 'pair':
       return <PairBars viz={viz} />
     case 'waterfall':
-      return <WaterfallChart viz={viz} size={size} scale={scale} />
+      return <WaterfallChart viz={viz} size={size} scale={scale} narrow={narrow} />
     case 'donut':
       return <DonutChart viz={viz} />
     case 'hbars':

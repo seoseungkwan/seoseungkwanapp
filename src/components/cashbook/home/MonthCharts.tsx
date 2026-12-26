@@ -112,10 +112,11 @@ export function MoneyBars({ months, selected, onMonth }: ChartProps & { onMonth(
             ) : null}
           </div>
           <div aria-hidden="true" className="mt-1.5 ml-16 flex text-center text-caption text-muted">
-            {months.map((m) => (
+            {months.map((m, i) => (
               <p key={m.month} data-month className="min-w-0 flex-1">
                 <span className={m.month === selected ? 'text-ink' : ''}>{monthShort(m.month)}</span>{' '}
-                <b className={`mt-1 block font-semibold ${m.month === selected ? 'text-ink' : 'text-ink-2'}`}>{m.left === null ? UNKNOWN : shortWon(m.left)}</b>
+                {/* 폰은 칸이 좁아 옆 숫자와 붙는다 → 한 칸씩 걸러 한 줄 아래에 */}
+                <b className={`mt-1 ${i % 2 === 1 ? 'not-print:max-md:mt-5' : ''} block font-semibold ${m.month === selected ? 'text-ink' : 'text-ink-2'}`}>{m.left === null ? UNKNOWN : shortWon(m.left)}</b>
               </p>
             ))}
           </div>

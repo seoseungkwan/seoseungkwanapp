@@ -549,6 +549,7 @@
 - 휴대폰에서 빠지는 것(예): 히어로 [AI 분석 보기]·약속 목록(한 줄 문구로 바뀜), AI 셋째 근거·약속 설명, 사전점검 예시 패널(01은 목록 첫 줄이 됨), 개인정보 흐름 설명·약속, 시작 단계 설명, 미리보기의 한 줄 밖 탭·Sparkline. 대시보드 휴대폰 모양(접는 연결 순서·아래 단추·숫자 칸 2×2)은 메모 `docs/mockups/dashboard-home/notes.md`를 따른다
 - 확인 창 단추는 나란히 반씩 44px다
 - 랜딩 390px 전체 높이는 5화면(4,220px) 이하다
+- **앱 탭의 나란한 칸**(`phone-text`): 셋 이상 나란한 칸 · 한쪽이 140px 넘게 굳은 칸에는 접는 규칙을 같은 글에 함께 적는다 — 폰 `not-print:max-md:`, 태블릿까지 `not-print:max-lg:`(A4 종이도 768px보다 좁아 `not-print:`를 꼭 붙인다). 여러 칸을 차지하던 `col-span-n`도 함께 접고, 옆으로 미는 칸에는 `relative`(숨은 글이 새지 않게). 접지 않을 까닭이 있으면 `src/app/phoneText.test.tsx`의 `KEEP`에 적는다 — 없으면 시험이 막는다. 'PC 모양만'이라고 적힌 화면도 이 접는 규칙은 된다
 
 ## 아이콘·로고
 - **아이콘**: `src/components/common/Icon.tsx` 한 곳, 22개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop·copy·userCheck·logout·info·reload·alert). `logout`은 계정 메뉴 [로그아웃]이 쓴다(ui-90 시안 그림). `info`·`reload`는 업무일지 비트 안내 줄·[지금 불러오기]가 쓴다(worklog 비트 표시 시안 그림). `alert`는 업무일지 잘림 안내가 쓴다(worklog-memo-font 시안 그림)
@@ -672,7 +673,7 @@
 - **큰 숫자**: `text-metric` 600 `st-ink` + 작은 단위 `text-body` `st-ink-2`. 숫자 칸은 `.cnt`(`data-to` · `data-digits` · `data-unit`). 한 줄 글은 `text-st-15 leading-6` 600
 - **변화 한 모양**(`Delta`, 다른 증감 모양을 새로 만들지 않는다): '▲ 50명 +23.4%' · '▼ 50명 −23.4%' · 비율 카드 '▲ 2.1%p' · 같으면 화살표 없이 '– 0'(비율 카드는 '– 0%p') · 앞 값이 0이면 비율 없이 '▲ 12건'. 목록 · 표의 비율 변화 칸은 `pctChange`('+11.1%' · '−9.0%', 버려서 0이면 '– 0'). 좋아짐 `positive` · 나빠짐 `negative` · 같음 `st-ink-2`, 줄면 좋은 카드는 반대. 화살표는 꾸밈이고 숫자 뒤 화면 읽기 글 '늘어남' · '줄어듦'. 카드 안에서는 `text-small` 600
 - **숫자 글**(`format.ts` 한 곳): 버림(반올림 안 함) · 세 자리 쉼표 · 빼기 U+2212 · 끝나지 않는 수는 '–'. 만 원은 '1억 2,345만원'. 모델 값은 이미 그 단위다 — '%' 23.5 = 23.5%, '만원' 12345 = 1억 2,345만원
-- **그림**: 폭은 viewBox(작은 285 · 중간 456 · 큰 960, 칸 폭에 맞춰 줄어듦), 높이는 작은 48px(작은 카드 그림 자리 `h-12`) · 막대 · 쌓은 막대 · 폭포 중간 188px · 큰 200px · 선 중간 160px · 큰 200px · 도넛 150px(중간 카드는 220px 안). svg는 꾸밈(`aria-hidden`)이고 색은 토큰 글자색 + `currentColor`
+- **그림**: 폭은 viewBox(작은 285 · 중간 456 · 큰 960, 칸 폭에 맞춰 줄어듦 — 폰 · 태블릿에서는 줄이지 않고 카드 폭을 재 그 폭으로 다시 짠다, `viz/chartWidth.ts`), 높이는 작은 48px(작은 카드 그림 자리 `h-12`) · 막대 · 쌓은 막대 · 폭포 중간 188px · 큰 200px · 선 중간 160px · 큰 200px · 도넛 150px(중간 카드는 220px 안). svg는 꾸밈(`aria-hidden`)이고 색은 토큰 글자색 + `currentColor`
   - 여러 줄 색 차례: `accent` · `st-f90` · `st-ret` · `st-ref` · `cat-4` · `st-h3` · `cat-5` · `st-ref-2`, 범례는 10px 네모 + 이름. 막대 하나 색(`bars.color`)은 토큰 이름(`accent` · `positive` · `f90` · `ret` · `ref` · `h4` · `cat-1` …, 모르면 `accent`)
   - 집계 중: 막대 마지막 칸은 같은 그림 안 빗금(6px 45°, `st-h1` 바탕 + `st-h3` 줄) + 점선 테두리 + 투명도 0.7, 작은 선은 마지막 칸 점선
   - 폭포: 처음 · 끝 칸은 합계(`st-h4`), 가운데 칸은 바뀐 값(+ `positive` · − `negative`) 위에 '+420' · '−80'

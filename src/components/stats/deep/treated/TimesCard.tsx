@@ -39,7 +39,7 @@ export function TimesCard({ item, pair }: { item: TreatedItem; pair: Pair }) {
         <>
           <ul className="flex list-none flex-col gap-4">
             {TIMES.map((name, i) => (
-              <li key={name} className="flex items-center gap-4 text-body tabular-nums">
+              <li key={name} className="flex items-center gap-4 text-body tabular-nums not-print:max-md:flex-col not-print:max-md:items-stretch not-print:max-md:gap-1">
                 <span className="w-16 shrink-0 font-semibold text-st-ink">{name}</span>
                 <span className="flex min-w-0 grow flex-col gap-1">
                   {bar(shortMonth(month.month), now.days!, i, true)}

@@ -5,10 +5,11 @@ import { truncatedOne } from '@/components/charts/format'
 import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
 import { MINUS, NONE, autoDigits, fmtMan, fmtNumber, fmtValue } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
-import { labelWidth, NARROW_LABEL, roomyLabels, scaled, type VizScale } from './scale'
+import { useChartWidth, WIDTH, type ChartWidth } from './chartWidth'
+import { evenLabels, labelWidth, NARROW_LABEL, roomyLabels, roomyValues, scaled, type VizScale } from './scale'
 
 // SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 매출 증감 원인(가운데 줄 가로 막대, TASK-25) · 도넛.
-// 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
+// 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox — 폰 · 태블릿에서는 카드 폭에 맞춰 다시 짬, chartWidth.ts), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
 // 끝나지 않는 수 · null은 그리지 않는다(AC-10004.7). 집계 중 마지막 막대는 같은 그림 안 빗금 무늬 + 흐리게(AC-10003.4).
 // 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20, 받은 파일에서만)
 // 앱 화면 선 긋기(ui-glow AC-17109.1): 여러 줄 선의 실선 .gl에만 data-draw(globals.css ui-draw, 움직임 줄이기면 없음). 덜 끝난 구간 점선(data-partial)과
@@ -29,7 +30,6 @@ type Waterfall = Extract<Viz, { kind: 'waterfall' }>
 type Donut = Extract<Viz, { kind: 'donut' }>
 type ChartProps<V> = { viz: V; size: ItemSize; scale?: VizScale | null; narrow?: boolean }
 
-const WIDTH: Readonly<Record<ItemSize, number>> = { S: 285, M: 456, L: 960 }
 const BAR_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 188, L: 200 }
 const LINE_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 160, L: 200 }
 
@@ -96,17 +96,22 @@ export function shortValue(v: number, unit: NumUnit): string {
 /** 아래 이름표를 몇 칸마다 쓸지(글자가 겹치지 않게) */
 const labelStep = (n: number, span: number) => Math.max(1, Math.ceil(n / Math.max(1, Math.floor(span / 36))))
 
+/** 그림 안 이름표 · 숫자 글자 크기 */
+const LABEL_FONT = 11
+/** 겹치는 이름표를 뺄 때 볼 글자 크기: 좁은 카드(의원 비교)는 크게 쓴 글자, 카드 폭에 맞춘 그림(폰 · 태블릿)은 보통 글자. 없으면 칸 수로만 고른다 */
+const roomFont = (narrow: boolean, fitted: boolean) => (narrow ? NARROW_LABEL : fitted ? LABEL_FONT : null)
+
 /**
- * 아래 이름표를 쓸 차례 번호. 보통은 step칸마다 + 맨 끝, 좁은 카드(narrow, 의원 비교만)는 크게 쓰고 겹치는 것을 뺀다.
+ * 아래 이름표를 쓸 차례 번호. 보통은 step칸마다 + 맨 끝, 글자 크기(font)를 주면 겹치는 것을 뺀다(카드 폭에 맞춘 그림은 같은 간격으로).
  * edged = 맨 앞은 왼쪽 · 맨 끝은 오른쪽 맞춤(선 그림)
  */
-function labelsShown(labels: readonly string[], n: number, step: number, narrow: boolean, center: (i: number) => number, edged = false): (i: number) => boolean {
+function labelsShown(labels: readonly string[], n: number, step: number, font: number | null, center: (i: number) => number, edged = false): (i: number) => boolean {
   const has = (i: number) => (labels[i] ?? '') !== ''
-  if (!narrow) return (i) => has(i) && (i % step === 0 || i === n - 1)
-  const keep = roomyLabels(
+  if (font === null) return (i) => has(i) && (i % step === 0 || i === n - 1)
+  const keep = (font === LABEL_FONT ? evenLabels : roomyLabels)(
     Array.from({ length: n }, (_, i) => {
       if (!has(i)) return null
-      const w = labelWidth(labels[i]!)
+      const w = labelWidth(labels[i]!) * (font / NARROW_LABEL)
       const left = center(i) - (edged && n > 1 && i === 0 ? 0 : edged && n > 1 && i === n - 1 ? w : w / 2)
       return [left, left + w] as const
     }),
@@ -116,9 +121,10 @@ function labelsShown(labels: readonly string[], n: number, step: number, narrow:
 /** 좁은 카드의 이름표 칸. 부르는 쪽이 그림 글자를 한꺼번에 키워도(클래스) 이 크기가 이긴다 */
 const narrowLabel = (narrow: boolean) => (narrow ? { 'data-part': 'xlabel', style: { fontSize: NARROW_LABEL } } : {})
 
-function Svg({ w, h, none, children }: { w: number; h: number; none?: boolean; children: ReactNode }) {
+function Svg({ w, h, none, box, children }: { w: number; h: number; none?: boolean; box?: ChartWidth['ref']; children: ReactNode }) {
   return (
     <svg
+      ref={box}
       viewBox={`0 0 ${w} ${h}`}
       width="100%"
       height={h}
@@ -284,8 +290,8 @@ function PairColumns({
   narrow = false,
 }: Omit<ChartProps<Bars>, 'viz'> & { cols: readonly PairColumn[]; lead: readonly { name: string; bg: string }[]; names: readonly string[]; text: (v: number) => string; partialLast: boolean }) {
   const hatch = useHatchId()
+  const { width: W, fitted, ref } = useChartWidth(size, narrow)
   const n = cols.length
-  const W = WIDTH[size]
   const H = BAR_H[size]
   const small = size === 'S'
   const pl = small ? 0 : 6
@@ -299,7 +305,7 @@ function PairColumns({
   const gap = Math.min(PAIR_GAP, cw * 0.1)
   const bw = Math.max(3, Math.min(cw * 0.34, 34))
   const middle = (i: number) => pl + cw * (i + 0.5)
-  const shows = labelsShown(cols.map((col) => col.label), n, labelStep(n, W - pl * 2), narrow, middle)
+  const shows = labelsShown(cols.map((col) => col.label), n, labelStep(n, W - pl * 2), roomFont(narrow, fitted), middle)
   // 글이 칸 가운데에서 떨어지는 거리. 제 막대 위 글은 가운데를 넘지 않는다(옆의 더 높은 막대를 덮지 않게). 두 줄 쓰기는 가운데이고, 한쪽만 있으면 그 막대 위(칸 안에서)
   const away = (shown: string, alone: boolean) => {
     const half = textWidth(shown, PAIR_FONT) / 2
@@ -309,7 +315,7 @@ function PairColumns({
   return (
     <div>
       {small ? null : <Legend names={names} lead={lead} />}
-      <Svg w={W} h={H}>
+      <Svg w={W} h={H} box={ref}>
         {partialLast ? <Hatch id={hatch} /> : null}
         {small ? null : <line x1={pl} x2={W - pl} y1={base + 0.5} y2={base + 0.5} stroke="currentColor" className="text-st-line-2" />}
         {cols.map((col, i) => {
@@ -436,10 +442,10 @@ function PairStackChart({ viz, prev, ...rest }: ChartProps<Stack> & { prev: NonN
 
 export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>) {
   const hatch = useHatchId()
+  const { width: W, fitted, ref } = useChartWidth(size, narrow)
   if (viz.prev !== undefined) return <PairBarsChart viz={viz} prev={viz.prev} size={size} scale={scale} narrow={narrow} />
   const n = Math.max(viz.values.length, viz.labels.length)
   if (n === 0) return null
-  const W = WIDTH[size]
   const H = BAR_H[size]
   const small = size === 'S'
   const top = !small && n <= 14
@@ -451,10 +457,12 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
   const max = scaled(scale?.max, Math.max(0, ...values.filter(fin))) * 1.06 || 1
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.62, 46))
-  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), narrow, (i) => pl + cw * (i + 0.5))
+  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), roomFont(narrow, fitted), (i) => pl + cw * (i + 0.5))
+  // 카드 폭에 맞춘 그림은 막대 위 숫자도 겹치지 않는 것만 쓴다(큰 값 먼저)
+  const said = fitted ? roomyValues(values.map((v, i) => (fin(v) ? { v, at: pl + cw * (i + 0.5), wide: textWidth(shortValue(v, viz.unit), LABEL_FONT) } : null))) : null
   const color = barColor(viz.color)
   return (
-    <Svg w={W} h={H}>
+    <Svg w={W} h={H} box={ref}>
       {viz.partialLast ? <Hatch id={hatch} /> : null}
       {small ? null : <line x1={pl} x2={W - pr} y1={H - pb + 0.5} y2={H - pb + 0.5} stroke="currentColor" className="text-st-line-2" />}
       {values.map((v, i) => {
@@ -490,7 +498,7 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
             >
               <title>{`${label} · ${fmtValue(v, viz.unit)}`}</title>
             </rect>
-            {top ? (
+            {top && (said === null || said.has(i)) ? (
               <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y - 6)} textAnchor="middle" fontSize="11" fill="currentColor">
                 {shortValue(v, viz.unit)}
               </text>
@@ -518,11 +526,11 @@ const TIP_JUSTIFY: Readonly<Record<TipSide, string>> = { start: 'justify-start',
 
 export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Lines>) {
   const grad = useGradId()
+  const { width: W, fitted, ref } = useChartWidth(size, narrow)
   const [hover, setHover] = useState<number | null>(null)
   const n = Math.max(viz.labels.length, ...viz.series.map((s) => s.values.length), 0)
   const all = viz.series.flatMap((s) => s.values.filter(fin))
   if (n === 0 || all.length === 0) return null
-  const W = WIDTH[size]
   const H = LINE_H[size]
   const small = size === 'S'
   const one = viz.series.length === 1
@@ -540,7 +548,7 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
   const tickText = (v: number) => (mx - mn < 3 && viz.unit !== '%' && viz.unit !== '만원' ? fmtNumber(v, 1) : shortValue(v, viz.unit))
   const X = (i: number) => pl + (W - pl - pr) * (n === 1 ? 0.5 : i / (n - 1))
   const Y = (v: number) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))
-  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), narrow, X, true)
+  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), roomFont(narrow, fitted), X, true)
   // x마다 보이지 않는 세로 칸: 이웃 점 사이 가운데에서 나눠 그림 폭 · 높이를 빈틈 없이 덮는다(0.1 단위로 맞춰 이웃 칸과 붙는다)
   const edge = (k: number) => Number(px(k <= 0 ? 0 : k >= n ? W : (X(k - 1) + X(k)) / 2))
   const valueAt = (values: readonly (number | null)[], i: number) => {
@@ -568,7 +576,7 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
   return (
     <div onMouseLeave={() => setHover(null)}>
       {viz.series.length > 1 ? <Legend names={viz.series.map((s) => s.name)} /> : null}
-      <Svg w={W} h={H}>
+      <Svg w={W} h={H} box={ref}>
         {one ? <PlotGradients id={grad} line={oneXs.length > 0 ? { x1: oneXs[0]!, x2: oneXs.at(-1)! } : undefined} /> : null}
         {small
           ? null
@@ -673,10 +681,10 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
 // ── 쌓은 막대 ───────────────────────────────────────────
 
 export function StackChart({ viz, size, scale, narrow = false }: ChartProps<Stack>) {
+  const { width: W, fitted, ref } = useChartWidth(size, narrow)
   const n = viz.labels.length
   if (n === 0 || viz.series.length === 0) return null
   if (viz.prev !== undefined) return <PairStackChart viz={viz} prev={viz.prev} size={size} scale={scale} narrow={narrow} />
-  const W = WIDTH[size]
   const H = BAR_H[size]
   const small = size === 'S'
   const pl = small ? 0 : 6
@@ -691,12 +699,12 @@ export function StackChart({ viz, size, scale, narrow = false }: ChartProps<Stac
   const max = scaled(scale?.max, Math.max(0, ...totals)) * 1.06 || 1
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.66, 40))
-  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), narrow, (i) => pl + cw * (i + 0.5))
+  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), roomFont(narrow, fitted), (i) => pl + cw * (i + 0.5))
   let k = 0
   return (
     <div>
       <Legend names={viz.series.map((s) => s.name)} />
-      <Svg w={W} h={H}>
+      <Svg w={W} h={H} box={ref}>
         {small ? null : <line x1={pl} x2={W - pr} y1={H - pb + 0.5} y2={H - pb + 0.5} stroke="currentColor" className="text-st-line-2" />}
         {viz.labels.map((label, i) => {
           const x = pl + cw * i + (cw - bw) / 2
@@ -744,12 +752,12 @@ export function causeText(won: number): string {
 
 const toneOf = (v: number) => (v > 0 ? 'text-positive' : v < 0 ? 'text-negative' : 'text-st-muted')
 
-export function WaterfallChart({ viz, size, scale }: ChartProps<Waterfall>) {
+export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<Waterfall>) {
+  const { width: W, ref } = useChartWidth(size, narrow)
   const n = viz.steps.length
   if (n < 3) return null
   const moves = viz.steps.slice(1, -1).map((step) => ({ label: step.label, value: fin(step.value) ? step.value : 0, total: false }))
   const rows = [...moves, { label: '합계', value: moves.reduce((sum, row) => sum + row.value, 0), total: true }]
-  const W = WIDTH[size]
   const small = size === 'S'
   const lw = small ? 0 : 84
   const vw = small ? 0 : 104
@@ -763,7 +771,7 @@ export function WaterfallChart({ viz, size, scale }: ChartProps<Waterfall>) {
   const half = (W - vw - lw) / 2 - 4
   const top = Math.max(1, scaled(scale?.max, Math.max(...rows.map((row) => Math.abs(row.value)))))
   return (
-    <Svg w={W} h={H}>
+    <Svg w={W} h={H} box={ref}>
       <line x1={px(mid)} x2={px(mid)} y1={pt - 2} y2={body} stroke="currentColor" className="text-st-line-2" />
       {rows.map((row, i) => {
         const y = pt + rh * i + (row.total ? gap : 0)

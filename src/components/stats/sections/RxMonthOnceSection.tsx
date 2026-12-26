@@ -66,7 +66,7 @@ const ROW = 'grid grid-cols-[150px_96px_minmax(0,1fr)] items-center gap-x-5 bord
 const HEAD_ROW = `${ROW} py-1 text-caption font-semibold text-st-muted`
 const BODY_ROW = `${ROW} py-2`
 export const MONTH = 'text-small text-st-ink-2'
-export const TAG = 'ml-1.5 rounded-full bg-st-line px-1.5 py-px text-caption font-semibold text-st-ink-2'
+export const TAG = 'ml-1.5 rounded-full bg-st-line px-1.5 py-px text-caption whitespace-nowrap font-semibold text-st-ink-2'
 const COUNT = 'text-right text-small text-st-ink-2 tabular-nums'
 const CELL = 'flex min-w-0 items-center gap-3'
 // 막대 트랙(시안 .track 14px): 지금 막대 트랙과 같은 canvas 바탕

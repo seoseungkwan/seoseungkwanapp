@@ -20,7 +20,7 @@ export function CostTable({ sum, gap, prev }: { sum: MonthSum; gap: MonthDiff; p
             <th scope="col" className={TH}>
               항목
             </th>
-            <th className={`${TH} w-1/5`}>
+            <th className={`${TH} w-1/5 not-print:max-md:hidden`}>
               <span className="sr-only">크기</span>
             </th>
             <th scope="col" className={`${TH} ${NUM}`}>
@@ -40,7 +40,7 @@ export function CostTable({ sum, gap, prev }: { sum: MonthSum; gap: MonthDiff; p
               <th scope="row" className={`${TD} ${item === MATERIAL_ITEM ? 'font-semibold!' : ''}`}>
                 {item}
               </th>
-              <td className={TD}>
+              <td className={`${TD} not-print:max-md:hidden`}>
                 <span aria-hidden="true" className="block h-2 min-w-24 bg-canvas">
                   {amount === null ? null : <span className="block h-2 bg-chart-3" style={{ width: `${max === 0 ? 0 : (amount / max) * 100}%` }} />}
                 </span>
@@ -58,7 +58,7 @@ export function CostTable({ sum, gap, prev }: { sum: MonthSum; gap: MonthDiff; p
             <th scope="row" className={TD}>
               합계
             </th>
-            <td className={TD} />
+            <td className={`${TD} not-print:max-md:hidden`} />
             <td className={`${TD} ${NUM}`}>{out === null ? UNKNOWN : won(out)}</td>
             <td className={`${TD} ${NUM}`}>{share(out, whole)}</td>
             <td className={TD} />

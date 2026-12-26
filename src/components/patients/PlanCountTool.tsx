@@ -72,7 +72,7 @@ const SCROLL = 'relative -mx-1 -mb-1 min-w-0 overflow-x-auto p-1'
 /** 큰 숫자 하나: 보는 쪽 수 · 차이 · 비교할 쪽 수. 모르는 쪽은 –이고 차이는 둘 다 알 때만 있다. base가 없으면 견주지 않는다(아직 안 끝난 오늘) */
 function Figure({ name, swatch, a, b, base, alert = false }: { name: string; swatch?: 'visit' | 'inject'; a: number | null; b: number | null; base?: string; alert?: boolean }) {
   return (
-    <div className="min-w-0 border-l border-line px-6 first:border-l-0 first:pl-0">
+    <div className="min-w-0 border-l border-line px-6 not-print:max-lg:px-3 first:border-l-0 first:pl-0 not-print:max-md:odd:border-l-0 not-print:max-md:odd:pl-0">
       <dt className="flex items-center gap-1.5 text-small font-medium text-ink-2">
         {swatch !== undefined && <Swatch of={swatch} />}
         {name}
@@ -82,7 +82,7 @@ function Figure({ name, swatch, a, b, base, alert = false }: { name: string; swa
         {a !== null && <span className="ml-0.5 text-body font-medium text-ink-2">명</span>}
       </dd>
       {base !== undefined && (
-        <dd className="mt-0.5 whitespace-nowrap text-small text-muted">
+        <dd className="mt-0.5 whitespace-nowrap not-print:max-lg:whitespace-normal text-small text-muted">
           {a !== null && b !== null && (
             <b className="mr-1.5 font-semibold text-ink">
               {deltaText(a, b)}
@@ -233,7 +233,7 @@ export function PlanCountTool({
       )}
 
       <div className={`mt-4 ${SCROLL}`}>
-        <dl className={`grid ${!begun ? 'min-w-150 grid-cols-3' : todayOnly ? 'min-w-220 grid-cols-5' : 'min-w-240 grid-cols-6'}`}>
+        <dl className={`grid not-print:max-md:gap-y-4 ${!begun ? 'min-w-150 grid-cols-3 not-print:max-md:grid-cols-2' : todayOnly ? 'min-w-220 grid-cols-5 not-print:max-md:grid-cols-2' : 'min-w-240 grid-cols-6 not-print:max-md:grid-cols-2'} not-print:max-lg:min-w-0`}>
           <Figure name="오실 분" a={sumA && sumA.visit + sumA.inject} b={sumB && sumB.visit + sumB.inject} base={base} />
           <Figure name="진료" swatch="visit" a={sumA && sumA.visit} b={sumB && sumB.visit} base={base} />
           <Figure name="주사" swatch="inject" a={sumA && sumA.inject} b={sumB && sumB.inject} base={base} />
@@ -281,7 +281,7 @@ export function PlanCountTool({
       )}
       {pane === 'next' && <NextDays months={months} today={today} span={avgSpan} onSpan={setAvgSpan} reading={reading} error={errorOf(avgOf)} retry={counts.retry} />}
       <div hidden={pane !== 'calendar'} className={`mt-4 ${SCROLL}`}>
-        <div className="grid min-w-220 grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-8">
+        <div className="grid min-w-220 not-print:max-lg:min-w-0 grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] not-print:max-lg:grid-cols-1 items-start gap-8">
           <PlanCalendar pick={pick} today={today} months={months} onDay={(day) => setPick(openDay(pick, day, today))} onTurn={(month) => setPick(turnCal(pick, month))} />
           <PlanPairs pick={pick} today={today} months={months} onList={onList} />
         </div>

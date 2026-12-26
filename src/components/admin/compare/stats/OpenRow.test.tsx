@@ -319,8 +319,9 @@ describe('AC-12514.6 보이는 자리에 그대로', () => {
     const heat: Viz = { kind: 'heat', rows: ['월'], cols: ['9시', '10시', '11시', '12시', '13시', '14시'], cells: [[1, 2, 3, 4, 5, 6]], unit: '건' }
     draw('c2', [{ hospital: GANA, cell: text('월요일 14시', '하루 6건'), model: modelOf(heat) }])
     const table = within(card(GANA)).getByRole('table')
-    expect(table.parentElement!.style.minWidth).toBe('268px')
-    expect(tokens(table.parentElement!.parentElement!)).toContain('overflow-x-auto')
+    const box = table.closest<HTMLElement>('[style*="min-width"]')!
+    expect(box.style.minWidth).toBe('268px')
+    expect(tokens(box.parentElement!)).toContain('overflow-x-auto')
   })
 
   it('AC-12513.6: 두 파일에 색 값 · 폰 모양 · 새 움직임이 없고 저장소 · 서버를 부르지 않는다', () => {

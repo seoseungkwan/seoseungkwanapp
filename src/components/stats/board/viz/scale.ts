@@ -102,3 +102,29 @@ export function roomyLabels(boxes: readonly (readonly [number, number] | null)[]
   })
   return last < 0 ? keep : keep.add(last)
 }
+
+/** 카드 폭에 맞춘 그림(폰 · 태블릿)의 이름표: 겹치지 않는 가장 촘촘한 같은 간격으로 쓴다. 맨 끝은 늘 쓰고, 그것과 겹치는 바로 앞 것은 뺀다 */
+export function evenLabels(boxes: readonly (readonly [number, number] | null)[]): Set<number> {
+  const real = boxes.flatMap((box, i) => (box === null ? [] : [{ i, box }]))
+  if (real.length === 0) return new Set()
+  const clear = (a: (typeof real)[number], b: (typeof real)[number]) => a.box[1] + LABEL_GAP <= b.box[0]
+  const last = real[real.length - 1]!
+  for (let step = 1; ; step += 1) {
+    const row = real.filter((_, k) => k % step === 0)
+    if (!row.every((one, k) => k === 0 || clear(row[k - 1]!, one))) continue
+    return new Set([...row.filter((one) => one !== last && clear(one, last)), last].map((one) => one.i))
+  }
+}
+
+const VALUE_GAP = 4
+/** 막대 위 숫자마다 값 · 가운데 자리 · 글 너비(없으면 null) → 쓸 것의 차례 번호. 큰 값부터 자리를 잡고, 이미 쓴 글과 겹치는 것은 뺀다 */
+export function roomyValues(marks: readonly ({ v: number; at: number; wide: number } | null)[]): Set<number> {
+  const keep: { i: number; from: number; to: number }[] = []
+  marks
+    .flatMap((mark, i) => (mark === null ? [] : [{ i, v: mark.v, from: mark.at - mark.wide / 2, to: mark.at + mark.wide / 2 }]))
+    .sort((a, b) => b.v - a.v || a.i - b.i)
+    .forEach((one) => {
+      if (keep.every((other) => one.to + VALUE_GAP <= other.from || other.to + VALUE_GAP <= one.from)) keep.push(one)
+    })
+  return new Set(keep.map((one) => one.i))
+}

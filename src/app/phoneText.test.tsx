@@ -79,6 +79,20 @@ describe('다른 탭: 칸 접기', () => {
     const counts = Object.fromEntries(Object.keys(KEEP).map((file) => [file, wrong.filter(({ name }) => name === file).length]))
     expect(counts).toEqual(Object.fromEntries(Object.entries(KEEP).map(([file, [count]]) => [file, count])))
   })
+  it('AC-21704.1: 숫자 카드 줄 · 두 칸 틀은 폰에서 옆으로 밀지 않고 폭 안에 접는다(중요한 숫자 · 단추가 화면 밖에 숨지 않게)', () => {
+    for (const [name, picks] of [
+      ['cashbook/parts/Kpis.tsx', 'min-w-220'],
+      ['cashbook/home/HomeView.tsx', 'min-w-220'],
+      ['cashbook/home/StartView.tsx', 'min-w-220'],
+      ['patients/PlanCountTool.tsx', 'min-w-220'],
+      ['inventory/AlertBar.tsx', 'min-w-200'],
+      ['inventory/ItemsTool.tsx', 'min-w-180'],
+    ] as const) {
+      const rows = read(name).split('\n').filter((line) => line.includes(picks) && !line.includes('ds.table.table'))
+      expect(rows.length, name).toBeGreaterThan(0)
+      for (const line of rows) expect(line, name).toMatch(/not-print:max-(?:md|lg):min-w-0/)
+    }
+  })
   it('AC-21704.8: 새로 더한 접는 규칙은 화면에만 걸린다 — 보고 미리 보기는 종이에서 두 칸 그대로', () => {
     const row = literals.find(({ name, text }) => name === 'stats/board/report/Preview.tsx' && tokens(text).includes('grid-cols-2'))!
     expect(tokens(row.text)).toContain('not-print:max-lg:grid-cols-1')

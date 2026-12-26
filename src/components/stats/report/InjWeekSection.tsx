@@ -134,7 +134,7 @@ function readKpiMode(): KpiMode {
 
 // 고르기 줄(시안 .tools): 넘치면 다음 줄
 const TOOLS = 'mt-3 flex flex-wrap items-center gap-x-4 gap-y-2'
-const TOOL = 'inline-flex items-center gap-2 text-small text-st-ink-2'
+const TOOL = 'inline-flex items-center gap-2 text-small whitespace-nowrap text-st-ink-2 not-print:max-md:flex-wrap'
 // 달 ◀ YYYY년 M월 ▶(시안 .month)
 const MONTH = 'inline-flex items-center overflow-clip rounded-control border border-line-strong bg-surface'
 const MONTH_BUTTON = `h-8 w-8 cursor-pointer text-st-ink-2 hover:bg-canvas aria-disabled:cursor-default aria-disabled:text-st-muted aria-disabled:hover:bg-surface ${ds.focusRing}`

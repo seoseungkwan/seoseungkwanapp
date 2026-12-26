@@ -11,7 +11,7 @@ import { MoneyBars, RatioLine } from './MonthCharts'
 import { TopCare } from './TopCare'
 
 // 한눈에(specs/cashbook AC-13508.2 · AC-13508.3 · AC-13508.5, design.md §6 · §7, 시안 docs/mockups/cashbook ?s=home · dec).
-// 셈은 lib/cashbook이 하고 여기서는 글과 자리만 정한다. 좁은 창에서는 쌓지 않고 두 칸 줄만 옆으로 밀린다(폰 전용 모양 없음)
+// 셈은 lib/cashbook이 하고 여기서는 글과 자리만 정한다. 폰 · 태블릿에서는 두 칸을 위아래로 놓는다(phone-text)
 
 type HomeViewProps = { data: CashData; month: string; today: string; codes: CareCodes; onMonth(month: string): void; onView(view: CashView): void }
 
@@ -29,7 +29,7 @@ export function HomeView({ data, month, today, codes, onMonth, onView }: HomeVie
       <GapBand sum={sum} today={today} />
       <Kpis label={`${monthShort(month)} 숫자`} items={kpisOf(sum, gap, prev)} />
       <div className={SCROLL}>
-        <div className="grid min-w-220 grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-x-12">
+        <div className="grid min-w-220 not-print:max-lg:min-w-0 grid-cols-[minmax(0,7fr)_minmax(0,5fr)] not-print:max-lg:grid-cols-1 gap-x-12 not-print:max-lg:gap-y-8">
           <CostTable sum={sum} gap={gap} prev={prev} />
           <div className="min-w-0">
             <MoneyBars months={months} selected={month} onMonth={onMonth} />
@@ -38,7 +38,7 @@ export function HomeView({ data, month, today, codes, onMonth, onView }: HomeVie
         </div>
       </div>
       <div className={SCROLL}>
-        <div className="grid min-w-220 grid-cols-2 gap-x-12 border-t border-line pt-6">
+        <div className="grid min-w-220 not-print:max-lg:min-w-0 grid-cols-2 not-print:max-lg:grid-cols-1 gap-x-12 not-print:max-lg:gap-y-8 border-t border-line pt-6">
           <RatioLine months={months} selected={month} />
           <TopCare data={data} month={month} codes={codes} onCare={() => onView('care')} />
         </div>

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import type { SaveResult } from '@/types/cashbook'
 import { AskDelete } from './AskDelete'
 import { Kpis } from './Kpis'
@@ -333,10 +334,10 @@ describe('Kpis — 위 칸 넷 또는 셋 (시안 .kpis)', () => {
 })
 
 describe('모양 규칙', () => {
-  it('부품 파일에는 폰 전용 모양(max-md: · max-lg:) · 임의 색 · overflow-hidden이 없다', () => {
+  it('부품 파일에는 폰 전용 모양(max-md: · max-lg:, 접는 규칙은 빼고) · 임의 색 · overflow-hidden이 없다', () => {
     const dir = join(process.cwd(), 'src/components/cashbook/parts')
     const files = readdirSync(dir).filter((name) => name.endsWith('.tsx') && !name.endsWith('.test.tsx'))
     expect(files.sort()).toEqual(['AskDelete.tsx', 'Kpis.tsx', 'Segment.tsx', 'Tip.tsx', 'WonInput.tsx'])
-    for (const name of files) expect(readFileSync(join(dir, name), 'utf8'), name).not.toMatch(/max-(md|lg):|-\[#|rgba?\(|overflow-hidden/)
+    for (const name of files) expect(withoutFolds(readFileSync(join(dir, name), 'utf8')), name).not.toMatch(/max-(md|lg):|-\[#|rgba?\(|overflow-hidden/)
   })
 })

@@ -72,7 +72,7 @@ export function DoctorLineEditor({ kind, lines, catalog, ready, error, onAdd, on
       <div className={BOX}>
         <div className={ROW}>
           <span className={ROW_LABEL}>줄 만들기</span>
-          <label className="inline-flex items-center gap-2">
+          <label className="inline-flex items-center gap-2 whitespace-nowrap">
             코드 찾기
             <input type="text" value={find} placeholder="코드나 이름" className={`w-55 ${FIELD}`} onChange={(e) => setFind(e.target.value)} />
           </label>

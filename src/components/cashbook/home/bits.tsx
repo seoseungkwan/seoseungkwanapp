@@ -40,8 +40,8 @@ export const SIDE = 'text-small text-muted'
 
 // 표: 머리 칸은 시안 B 칠한 머리(field 바탕 · ink-2, ds.table.th와 같은 색, ui-mockb AC-17208.1)라 칸마다 좌우 12px을 둔다
 export const TABLE = 'w-full border-collapse text-small tabular-nums text-ink'
-export const TH = 'h-10 border-b border-line bg-field px-3 text-left font-medium whitespace-nowrap text-ink-2'
-export const TD = 'h-11 border-b border-line px-3 text-left font-normal'
+export const TH = 'h-10 border-b border-line bg-field px-3 not-print:max-md:px-2 text-left font-medium whitespace-nowrap text-ink-2'
+export const TD = 'h-11 border-b border-line px-3 not-print:max-md:px-2 text-left font-normal'
 export const TR = 'hover:bg-hover last:*:border-b-0'
 export const NUM = 'text-right! whitespace-nowrap'
 

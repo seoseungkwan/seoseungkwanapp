@@ -29,7 +29,7 @@ export function StepsCard({ pair }: { pair: AgainPair }) {
         <>
           <ul className="flex list-none flex-col gap-4">
             {steps.map(({ name, people, share }, i) => (
-              <li key={name} className="flex items-center gap-4 text-body tabular-nums">
+              <li key={name} className="flex items-center gap-4 text-body tabular-nums not-print:max-md:flex-col not-print:max-md:items-stretch not-print:max-md:gap-1">
                 <span className="w-32 shrink-0 font-semibold text-st-ink">{name}</span>
                 <span className="flex min-w-0 grow flex-col gap-1">
                   <PeopleBar month={shortMonth(month.month)} people={people} share={share} now />

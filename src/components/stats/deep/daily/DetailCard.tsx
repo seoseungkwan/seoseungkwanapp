@@ -37,9 +37,9 @@ export function DetailCard({ view, row, period }: { view: DailyView; row: DailyR
           ) : (
             <ol className="mt-1 list-none">
               {top.map(({ day, count, visits }) => (
-                <li key={day} className="flex items-baseline justify-between gap-3 border-b border-st-line py-2 text-body tabular-nums last:border-b-0">
-                  <span className="text-st-ink-2">{dayName(day)}</span>
-                  <span className="text-right">
+                <li key={day} className="flex items-baseline justify-between gap-3 border-b border-st-line py-2 text-body tabular-nums not-print:max-md:flex-wrap not-print:max-md:gap-y-0 last:border-b-0">
+                  <span className="whitespace-nowrap text-st-ink-2">{dayName(day)}</span>
+                  <span className="text-right not-print:max-md:grow">
                     <b className="font-semibold text-st-ink">{`${formatCount(count)}건`}</b>
                     {visits !== null && <span className="ml-2 text-small whitespace-nowrap text-st-muted">{`내원 ${formatCount(visits)}건`}</span>}
                   </span>
