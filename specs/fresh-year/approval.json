@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "fresh-year",
-  "approved_at": "2026-12-26T17:18:13Z",
+  "approved_at": "2026-12-26T17:23:23Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "6c5702c82a0ae97598d1735bc0d37549ad50725db06b128ffe0cad58f0705891",
+  "spec_sha256": "e637f30affb584849e404c164e757e902920bfd43b8fd42a8c2291d4c1a17d94",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
