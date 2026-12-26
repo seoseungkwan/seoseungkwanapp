@@ -162,7 +162,12 @@ describe('청구 · MediAi · 표', () => {
     expect(cal).toContain('not-print:max-md:relative not-print:max-md:overflow-x-auto')
     has('patients/PlanCalendar.tsx', 'table-fixed', ['not-print:max-md:min-w-160'])
     expect(read('cashbook/book/BookTable.tsx').match(/not-print:max-md:min-w-\d+/g)).toHaveLength(2)
+    // 360px에서 '나간 돈' 끝자리까지 보이게: 6,000이 6,00으로 잘리면 다른 금액으로 읽힌다
+    expect(read('cashbook/book/BookTable.tsx').match(/px-3 not-print:max-md:px-1\.5/g)).toHaveLength(2)
     expect(read('cashbook/fixed/FixedView.tsx')).toContain('not-print:max-md:min-w-24')
+  })
+  it('AC-21704.12: 통계 묶음은 두 줄이 된 작은 탭 줄만큼 더 내려 멈춘다(1024px 미만 220px, 폰 104px)', () => {
+    for (const file of ['stats/board/GroupBlock.tsx', 'stats/board/GroupEditCard.tsx']) expect(read(file), file).toContain('scroll-mt-48.75 not-print:max-lg:scroll-mt-55 not-print:max-md:scroll-mt-26 ')
   })
   it('AC-21704.13: 업무일지 종이의 벌린 글자 사이는 폰에서만 줄고, 인쇄는 그대로다', () => {
     const css = read('worklog/sheet.module.css')

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-text",
-  "approved_at": "2026-12-26T12:11:08Z",
+  "approved_at": "2026-12-26T12:28:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "f1baa03cb03f81a9ceed2917211f362d629ab508b0e1b97a991e2780b600b970",
+  "spec_sha256": "03f42ef1b39ce4a703d7c4a8ecdb29d75a8808cbf142752b479ccfdcb5d70724",
   "scope": [
     "docs/**",
     "docs/UI_GUIDE.md",
@@ -20,6 +20,7 @@
     "src/components/preview/FormattedMetricCard.tsx",
     "src/components/stats/board/viz/chartWidth.test.tsx",
     "src/lib/consulting/report.test.ts",
-    "src/lib/consulting/report.ts"
+    "src/lib/consulting/report.ts",
+    "src/lib/consulting/timeline.ts"
   ]
 }
