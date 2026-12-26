@@ -21,11 +21,11 @@ import { WhyCard } from './WhyCard'
 import { YearCalendar } from './YearCalendar'
 
 // 통계 탭 [깊이 보기](spec stats-deep REQ-20901 ~ REQ-20909): 저장된 날마다 숫자 25달치로 세는 칸 아홉. 위에서 고른 기간과 상관없다.
-// 비트 병원은 [처방] · [하루 치료량] · [치료받은 분] · [재방문] · [환자] · [병마다 경과]를 누르면 처방 칸 여섯(rx, spec stats-deep-rx) · 하루 치료량 칸 여섯(daily, spec stats-deep-daily) · 치료받은 분 칸 여섯(treated, spec stats-deep-people) · 재방문 칸 여섯(again, spec stats-deep-again) · 환자 칸 여섯(who, spec stats-deep-who) · 병마다 경과 칸 셋(course, spec dx-course)이 대신 보인다. 어느 쪽인지는 화면이 든다(눌러야 읽는다).
+// 비트 병원은 [처방] · [하루 치료량] · [치료받은 분] · [재방문] · [환자] · [병마다 경과] · [신환 1년]을 누르면 처방 칸 여섯(rx, spec stats-deep-rx) · 하루 치료량 칸 여섯(daily, spec stats-deep-daily) · 치료받은 분 칸 여섯(treated, spec stats-deep-people) · 재방문 칸 여섯(again, spec stats-deep-again) · 환자 칸 여섯(who, spec stats-deep-who) · 병마다 경과 칸 셋(course, spec dx-course) · 신환 1년 칸 일곱(year, spec fresh-year)이 대신 보인다. 어느 쪽인지는 화면이 든다(눌러야 읽는다).
 // 셈은 모두 lib/revenue/deep(순수)이고 여기는 그리기만 한다. 환자 줄은 없다(날마다 합계만)
 
-/** 깊이 볼 것: 내원 · 매출 아홉 칸 / 처방 · 하루 치료량 · 치료받은 분 · 재방문 · 환자 여섯 칸씩 / 병마다 경과 세 칸 */
-export type DeepSide = 'base' | 'rx' | 'daily' | 'treated' | 'again' | 'who' | 'course'
+/** 깊이 볼 것: 내원 · 매출 아홉 칸 / 처방 · 하루 치료량 · 치료받은 분 · 재방문 · 환자 여섯 칸씩 / 병마다 경과 세 칸 / 신환 1년 일곱 칸 */
+export type DeepSide = 'base' | 'rx' | 'daily' | 'treated' | 'again' | 'who' | 'course' | 'year'
 const SIDES: readonly { id: DeepSide; name: string }[] = [
   { id: 'base', name: '내원 · 매출' },
   { id: 'rx', name: '처방' },
@@ -34,6 +34,7 @@ const SIDES: readonly { id: DeepSide; name: string }[] = [
   { id: 'again', name: '재방문' },
   { id: 'who', name: '환자' },
   { id: 'course', name: '병마다 경과' },
+  { id: 'year', name: '신환 1년' },
 ]
 
 export type DeepTabProps = {
@@ -51,13 +52,14 @@ export type DeepTabProps = {
   busy: boolean
   onRetry: () => void
   onToast: (text: string) => void
-  /** 처방 · 하루 치료량 · 치료받은 분 · 재방문 · 환자 · 병마다 경과 칸들. 없으면(의사랑) 단추도 없다 */
+  /** 처방 · 하루 치료량 · 치료받은 분 · 재방문 · 환자 · 병마다 경과 · 신환 1년 칸들. 없으면(의사랑) 단추도 없다 */
   rx?: ReactNode
   daily?: ReactNode
   treated?: ReactNode
   again?: ReactNode
   who?: ReactNode
   course?: ReactNode
+  year?: ReactNode
   side?: DeepSide
   onSide?: (side: DeepSide) => void
 }
@@ -65,7 +67,7 @@ export type DeepTabProps = {
 const MONEY: ReadonlySet<Measure> = new Set<Measure>(['revenue', 'fee'])
 const PAIR = 'grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2'
 
-export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast, rx, daily, treated, again, who, course, side = 'base', onSide }: DeepTabProps) {
+export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check, can, busy, onRetry, onToast, rx, daily, treated, again, who, course, year, side = 'base', onSide }: DeepTabProps) {
   const [picked, setPicked] = useState<Measure>('visits')
   const days = useMemo(() => {
     const visits = wide.filter(({ partial }) => !partial).map(({ day, totals }) => ({ day, visits: totals.patients, fresh: totals.newPatients }))
@@ -97,7 +99,7 @@ export function DeepTab({ state, sales, wide, lastDay, uis, hospitalName, check,
   const measures = MEASURES.filter(({ id }) => money || !MONEY.has(id))
   const measure = measures.some(({ id }) => id === picked) ? picked : 'visits'
   const view = { days, end, gaps, measure }
-  const others: Partial<Record<DeepSide, ReactNode>> = { rx, daily, treated, again, who, course }
+  const others: Partial<Record<DeepSide, ReactNode>> = { rx, daily, treated, again, who, course, year }
   const sides = SIDES.filter(({ id }) => id === 'base' || others[id] !== undefined)
   return (
     <div className="flex flex-col gap-5">

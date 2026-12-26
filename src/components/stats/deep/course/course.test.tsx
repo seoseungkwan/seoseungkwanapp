@@ -53,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const course = (over: Partial<Course> = {}): Course => ({ state: 'ready', saved: SAVED, code: '', pick: vi.fn(), counting: false, problem: null, newer: null, retry: vi.fn(), count: vi.fn(async () => undefined), ...over })
+const course = (over: Partial<Course> = {}): Course => ({ state: 'ready', saved: SAVED, code: '', pick: vi.fn(), counting: false, step: null, problem: null, newer: null, retry: vi.fn(), count: vi.fn(async () => undefined), ...over })
 function draw(over: Partial<CoursePaneProps> = {}, state: Partial<Course> = {}) {
   const props: CoursePaneProps = { course: course(state), can: 'yes', busy: false, onCount: vi.fn(), onToast: vi.fn(), ...over }
   render(<CoursePane {...props} />)

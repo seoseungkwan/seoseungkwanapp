@@ -11,11 +11,11 @@ import { shortMonth } from './text'
 
 const TIMES = ['1번', '2번', '3~5번', '6번 이상'] as const
 
-/** 사람 수 한 줄: 달 · 막대(비율) · 몇 명 · 몇 %. share가 null이면 막대가 비고 –다([재방문]도 함께 쓴다) */
-export function PeopleBar({ month, people, share, now }: { month: string; people: number; share: number | null; now: boolean }) {
+/** 사람 수 한 줄: 달 · 막대(비율) · 몇 명 · 몇 %. share가 null이면 막대가 비고 –다([재방문] · [신환 1년]도 함께 쓴다). wide = 달보다 긴 이름 */
+export function PeopleBar({ month, people, share, now, wide = false }: { month: string; people: number; share: number | null; now: boolean; wide?: boolean }) {
   return (
     <span className="flex items-center gap-3 not-print:max-md:gap-1.5">
-      <span className="w-18 shrink-0 not-print:max-md:w-14 text-small text-st-muted">{month}</span>
+      <span className={`${wide ? 'w-28 not-print:max-md:w-24' : 'w-18 not-print:max-md:w-14'} shrink-0 text-small text-st-muted`}>{month}</span>
       <span aria-hidden="true" className="block h-2.5 min-w-0 grow rounded-tag bg-st-h0">
         <span className={`block h-2.5 rounded-tag ${now ? 'bg-accent' : 'bg-chart-prev'}`} style={{ width: `${(share ?? 0).toFixed(1)}%` }} />
       </span>

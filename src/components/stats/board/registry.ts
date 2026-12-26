@@ -30,8 +30,8 @@ export const BOARD_TABS: readonly { id: BoardTabId; name: string }[] = [
 ]
 /** 카드 89개 목록 밖에서 따로 도는 탭(spec stats-deep): 저장된 25달치 날 숫자로 세는 칸 아홉. 고른 기간 · 원장님 체크와 상관없다 */
 export const DEEP_TAB = { id: 'deep', name: '깊이 보기', count: 9 } as const
-/** 비트 병원의 칸 수: 내원 · 매출 아홉 + [처방] 여섯(spec stats-deep-rx) + [하루 치료량] 여섯(spec stats-deep-daily) + [치료받은 분] 여섯(spec stats-deep-people) + [재방문] 여섯(spec stats-deep-again) + [환자] 여섯(spec stats-deep-who) + [병마다 경과] 셋(spec dx-course) */
-export const DEEP_BIT_COUNT = DEEP_TAB.count + 6 + 6 + 6 + 6 + 6 + 3
+/** 비트 병원의 칸 수: 내원 · 매출 아홉 + [처방] 여섯(spec stats-deep-rx) + [하루 치료량] 여섯(spec stats-deep-daily) + [치료받은 분] 여섯(spec stats-deep-people) + [재방문] 여섯(spec stats-deep-again) + [환자] 여섯(spec stats-deep-who) + [병마다 경과] 셋(spec dx-course) + [신환 1년] 일곱(spec fresh-year) */
+export const DEEP_BIT_COUNT = DEEP_TAB.count + 6 + 6 + 6 + 6 + 6 + 3 + 7
 export const REPORT_TAB = { id: 'report', name: '보고' } as const
 
 /** 자료 출처 네 가지의 notes.md 이름(표 차례) */

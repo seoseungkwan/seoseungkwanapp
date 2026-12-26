@@ -3,19 +3,28 @@ import type { DemoDb, DemoWorld, Row, TableRule } from '../../types'
 import { DemoError } from '../../store'
 import { injBody, injMonths, isOld, once, savedDays, savedMonths, statsSlot, type MonthBody } from './days'
 import { lazyJson } from './lazy'
-import { COURSE_SLOT, courseBody, savedMarks, savedWorks, type SavedMark } from './saved'
+import { COURSE_SLOT, courseBody, savedMarks, savedWorks, YEAR_SLOT, yearBody, type SavedMark } from './saved'
 import { INJ_GROUP, INJ_GROUPS } from './settings'
 import { createWarm, type Lane, type Warm } from './warm'
 
-// 통계 숫자 표: 날 · 달 줄, 덮은 기간, 저장본, 주차별 치료 현황, 우리 의원 경험, 대시보드 날 줄. 표를 열 때는 줄 목록만 만들고 몸은 화면이 읽을 때 센다(lazy.ts)
+// 통계 숫자 표: 날 · 달 줄, 덮은 기간, 저장본, 주차별 치료 현황, 우리 의원 경험, 신환 1년, 대시보드 날 줄. 표를 열 때는 줄 목록만 만들고 몸은 화면이 읽을 때 센다(lazy.ts)
 
 const warm = once((w): Warm => createWarm(w.today))
 const OLD_LANE: Lane = 1
-const COURSE_LANE: Lane = 2
+const COUNTED_LANE: Lane = 2
 
 const atKorea = (day: string, time: string) => new Date(`${day}T${time}:00+09:00`).toISOString()
 /** 아침 저절로 올리기가 끝난 시각 · 오늘 줄을 마지막으로 저장한 시각. 아직 그 시각이 안 됐으면 지금 */
 const stamp = (w: DemoWorld, time: string) => [atKorea(w.today, time), new Date().toISOString()].sort()[0]!
+
+/** 병원마다 한 줄인 합계. 여러 달을 세느라 몇 초 걸려 뒤에서 다 셀 때까지 답을 늦춘다. 뒤 Worker가 없으면 그 자리에서 센다 */
+function countedRow(w: DemoWorld, slot: string, count: (w: DemoWorld) => object | null): Row {
+  const body = () => {
+    const given = warm(w).get(slot, COUNTED_LANE)
+    return given === undefined ? count(w) : given
+  }
+  return { body: lazyJson(body, () => warm(w).when(slot, COUNTED_LANE)), updated_at: stamp(w, '08:40') }
+}
 
 /** 통계 화면은 저장본이 도착했다는 신호를 듣고 날 줄을 다시 읽는다 → 세는 동안 비워 둔다. 다른 화면은 듣지 않으니 다 셀 때까지 답을 늦춘다(whenOld) */
 const listens = () => /\/stats\/?$/.test(globalThis.location?.pathname ?? '')
@@ -94,13 +103,11 @@ export const statsTables = (w: DemoWorld) => ({
       })),
     )
   },
-  /** 우리 의원 경험: 열두 달치를 세느라 몇 초 걸려 뒤에서 다 셀 때까지 답을 늦춘다. 뒤 Worker가 없으면 그 자리에서 센다 */
   get stats_courses(): Row[] {
-    const body = () => {
-      const given = warm(w).get(COURSE_SLOT, COURSE_LANE)
-      return given === undefined ? courseBody(w) : given
-    }
-    return [{ body: lazyJson(body, () => warm(w).when(COURSE_SLOT, COURSE_LANE)), updated_at: stamp(w, '08:40') }]
+    return [countedRow(w, COURSE_SLOT, courseBody)]
+  },
+  get stats_fresh_years(): Row[] {
+    return [countedRow(w, YEAR_SLOT, yearBody)]
   },
   /** 대시보드가 체험 비트를 읽고 스스로 채운다 */
   get dash_days(): Row[] {
@@ -120,6 +127,7 @@ export const statsRules: Record<string, TableRule> = {
   },
   stats_inj_weeks: { key: ['hospital_id', 'month', 'grp'] },
   stats_courses: { key: ['hospital_id'] },
+  stats_fresh_years: { key: ['hospital_id'] },
   dash_days: { key: ['hospital_id', 'day'], before: keepDone },
 }
 

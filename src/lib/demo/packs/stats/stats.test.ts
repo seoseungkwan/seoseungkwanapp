@@ -9,6 +9,8 @@ import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { statsRange } from '@/components/stats/view'
 import { countCourse } from '@/lib/analytics/course/count'
 import { courseSpan } from '@/lib/analytics/course/span'
+import { createYearBook } from '@/lib/analytics/freshYear/count'
+import { yearParts, yearSpan } from '@/lib/analytics/freshYear/span'
 import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { parseAiReport } from '@/lib/ai/output'
 import { daySalesOf } from '@/lib/revenue/daySales'
@@ -22,6 +24,7 @@ import { makeWho, whoRange } from '@/lib/revenue/deep/who/book'
 import { readMyUploadPlan, readStatsMarks } from '@/lib/storage/autoUpload'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, saveAdCost, saveDoctorGoal, saveGroupGoal } from '@/lib/storage/boardTables'
 import { readCourse, saveCourse } from '@/lib/storage/courses'
+import { readFreshYear, saveFreshYear } from '@/lib/storage/freshYears'
 import { saveDashDays } from '@/lib/storage/dashDays'
 import { listDaySales } from '@/lib/storage/daySales'
 import { readDeskUploadPlan } from '@/lib/storage/deskUpload'
@@ -362,6 +365,24 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     const { rows, extra } = loadJob(statsRows(demo.world, read), { ...read, today: TODAY, closeToday: false }).bit.data
     expect(saved!.body.dx).toEqual(countCourse({ dx: extra!.dx!, rows, span, groups: DEFS }).dx)
     expect(await saveCourse(saved!.body)).toMatchObject({ body: saved!.body })
+  })
+
+  it('AC-21901.4, AC-14005.1: 신환 1년 한 줄이 있고, 체험 비트에서 다시 세어도 같다', async () => {
+    demo = open(w)
+    const saved = await readFreshYear()
+    const span = yearSpan(addDays(TODAY, -1))
+    expect(saved!.body).toMatchObject(span)
+    expect(saved!.body.months.every(({ n }) => n > 0)).toBe(true)
+    expect(saved!.body.first.length).toBeGreaterThan(1)
+    expect(saved!.body.top.tops.length).toBeGreaterThan(3)
+    const book = createYearBook(span, DEFS)
+    for (const part of yearParts(span)) {
+      const { patientDays, rows, extra } = loadJob(statsRows(demo.world, part), { ...part, today: TODAY, closeToday: false }).bit.data
+      book.add({ patientDays, rows, pays: extra!.pays! })
+    }
+    const { v: _v, names: _names, ...totals } = saved!.body
+    expect(totals).toEqual(book.finish())
+    expect(await saveFreshYear(saved!.body)).toMatchObject({ body: saved!.body })
   })
 
   it('AC-14006.3 뒤에서 센 저장본은 도착하는 대로 채워지고 화면에 다시 읽으라고 알린다. 세는 것이 멈추면 그 자리에서 센다', async () => {

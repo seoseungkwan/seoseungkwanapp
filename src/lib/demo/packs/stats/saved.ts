@@ -3,10 +3,13 @@ import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/span
 import { countCourse } from '@/lib/analytics/course/count'
 import { courseSpan } from '@/lib/analytics/course/span'
 import { addDays, addMonths, eachDay, monthOf } from '@/lib/analytics/dates'
+import { createYearBook } from '@/lib/analytics/freshYear/count'
+import { yearParts, yearSpan } from '@/lib/analytics/freshYear/span'
 import type { BoardAppt } from '@/lib/analytics/board/input'
 import { dayRead, monthRead } from '@/lib/snapshot/keys'
 import type { CourseBody } from '@/types/course'
 import type { DateRange } from '@/types/dates'
+import type { YearBody } from '@/types/freshYear'
 import type { SnapshotPart, SnapshotRow, SnapshotSpan } from '@/types/snapshot'
 import { boardJob } from '@/workers/stats/board'
 import { loadJob, sectionsJob, splitJob } from '@/workers/stats/jobs'
@@ -64,6 +67,12 @@ function countKey(w: DemoWorld, { key, range, span }: SnapshotJob, kind: 'day' |
   return bodies(key, [...keyRows({ ...head, sections, split: splitJob(memory, at), checks: view.checks, lines: LINES }), boardRow({ ...head, totals })])
 }
 
+/** 센 것에 나온 묶음의 이름만 */
+function namesOf(ids: readonly string[]): Record<string, string> {
+  const used = new Set(ids)
+  return Object.fromEntries(INJ_GROUPS.flatMap(({ key, name }) => (used.has(key) ? [[key, name]] : [])))
+}
+
 /** 우리 의원 경험(stats_courses 한 줄, spec dx-course)이 있는 자리 */
 export const COURSE_SLOT = 'all/course'
 /** [비트에서 세기]와 같은 셈: 체험 비트의 상병 줄 · 처방 줄로 새로 오신 분의 12주를 센 합계 */
@@ -72,8 +81,22 @@ export const courseBody = once((w): CourseBody | null => {
   const { rows, extra } = loadJob(statsRows(w, read), { ...read, today: w.today, closeToday: false }).bit.data
   if (extra?.dx === undefined) return null
   const totals = countCourse({ dx: extra.dx, rows, span, groups: DEFS })
-  const used = new Set(totals.dx.flatMap(({ rx }) => rx.map(({ id }) => id)))
-  return { v: 1, ...totals, names: Object.fromEntries(INJ_GROUPS.flatMap(({ key, name }) => (used.has(key) ? [[key, name]] : []))) }
+  return { v: 1, ...totals, names: namesOf(totals.dx.flatMap(({ rx }) => rx.map(({ id }) => id))) }
+})
+
+/** 신환 1년(stats_fresh_years 한 줄, spec fresh-year)이 있는 자리 */
+export const YEAR_SLOT = 'all/fresh-year'
+/** [비트에서 세기]와 같은 셈: 체험 비트를 여섯 달씩 네 번 읽어 이어 센 합계 */
+export const yearBody = once((w): YearBody | null => {
+  const span = yearSpan(addDays(w.today, -1))
+  const book = createYearBook(span, DEFS)
+  for (const part of yearParts(span)) {
+    const { patientDays, rows, extra } = loadJob(statsRows(w, part), { ...part, today: w.today, closeToday: false }).bit.data
+    if (extra?.pays === undefined) return null
+    book.add({ patientDays, rows, pays: extra.pays })
+  }
+  const totals = book.finish()
+  return { v: 1, ...totals, names: namesOf(totals.first.flatMap(({ id }) => id ?? [])) }
 })
 
 /** 뒤 Worker가 도는 일 하나. lane이 다르면 다른 Worker가 나란히 돈다 */
@@ -139,6 +162,7 @@ export function savedWorks(w: DemoWorld): SavedWork[] {
     ...past.filter((_, i) => i % 2 === 0).map((job) => keyed(1, job, 'month')),
     wide(),
     { lane: 2, name: 'course', slots: [COURSE_SLOT], run: () => [[COURSE_SLOT, courseBody(w)]] },
+    { lane: 2, name: 'fresh-year', slots: [YEAR_SLOT], run: () => [[YEAR_SLOT, yearBody(w)]] },
     ...past.filter((_, i) => i % 2 === 1).map((job) => keyed(2, job, 'month')),
     ...whole.map((job) => keyed(2, job, 'month')),
   ]

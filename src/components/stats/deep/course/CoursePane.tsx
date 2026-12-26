@@ -2,15 +2,13 @@
 
 import { useState } from 'react'
 import { useDxNames } from '@/components/claim/useDxNames'
-import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { courseTable, dropRows, rateText, tableCopy } from '@/lib/analytics/course/view'
-import { todayInKorea } from '@/lib/analytics/dates'
 import { dxNameOf, type DxNames } from '@/lib/precheck/sam/dxNames'
 import type { CourseBody, CourseDx } from '@/types/course'
-import type { CanCheck } from '../CheckBar'
 import { CopyTable } from '../CopyTable'
-import { DeepCard, fullDay, LOW_TAG, monthText, NONE, NOTE, RowsTable } from '../parts'
+import { CountedPane, type CountBarProps } from '../CountedPane'
+import { DeepCard, LOW_TAG, NONE, NOTE, RowsTable } from '../parts'
 import { peopleText } from '../again/text'
 import { CourseFacts } from './CourseFacts'
 import { DxPicker } from './DxPicker'
@@ -23,46 +21,7 @@ import type { Course } from './useCourse'
 const SAY = 'py-8 text-body text-st-ink-2'
 const SHOWN = 15
 
-export type CoursePaneProps = {
-  course: Course
-  /** 지금 이 PC에서 비트를 읽을 수 있는가 */
-  can: CanCheck
-  /** 다른 불러오기가 도는 중 */
-  busy: boolean
-  onCount: () => void
-  onToast: (text: string) => void
-}
-
-function CountBar({ course: { saved, counting, problem, newer }, can, busy, onCount }: Omit<CoursePaneProps, 'onToast'>) {
-  const stuck = busy || counting || can !== 'yes'
-  return (
-    <div className="rounded-st bg-surface px-6 py-5 shadow-st-card">
-      {saved === null ? (
-        <p className="text-body text-st-ink-2">아직 센 적이 없어요. 비트 PC에서 [비트에서 세기]를 누르면 보여요</p>
-      ) : (
-        <p className="text-body text-st-ink-2">
-          <b className="font-semibold text-st-ink">{`${spanMonths(saved.body.span)}에 새로 오신 분을 12주 동안 센 숫자예요`}</b> {`${fullDay(todayInKorea(new Date(saved.savedAt)))}에 셌어요`}
-        </p>
-      )}
-      {can === 'no' ? (
-        <p className={`mt-1 ${NOTE}`}>비트 PC에서 열면 셀 수 있어요</p>
-      ) : (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={stuck && !counting} aria-busy={counting || undefined} onClick={stuck ? undefined : onCount} className={ds.button.primarySmall}>
-            {counting ? '세는 중이에요' : saved === null ? '비트에서 세기' : '다시 세기'}
-          </button>
-          <span className={NOTE}>{can === 'wait' ? '병원 정보를 아직 읽지 못해 셀 수 없어요' : '1~2분 걸려요. 진료가 한가할 때 눌러 주세요'}</span>
-          {newer !== null && <span className="text-small font-semibold text-st-ink">{`${monthText(newer)}에 오신 분까지 셀 수 있어요`}</span>}
-        </div>
-      )}
-      {problem !== null && (
-        <div className="mt-3">
-          <ErrorCard code={problem} />
-        </div>
-      )}
-    </div>
-  )
-}
+export type CoursePaneProps = CountBarProps & { course: Course; onToast: (text: string) => void }
 
 function DropCard({ one }: { one: CourseDx }) {
   return (
@@ -136,27 +95,10 @@ function Cards({ body, code, onPick, onToast }: { body: CourseBody; code: string
   )
 }
 
-export function CoursePane({ onToast, ...bar }: CoursePaneProps) {
-  const { state, saved, code, pick, retry } = bar.course
-  if (state === 'reading')
-    return (
-      <p role="status" className={SAY}>
-        읽는 중이에요
-      </p>
-    )
-  if (state === 'failed')
-    return (
-      <div className="flex flex-col items-start gap-3">
-        <ErrorCard code="E-STATS-READ-FAILED" />
-        <button type="button" onClick={retry} className={ds.button.secondary}>
-          다시 읽기
-        </button>
-      </div>
-    )
+export function CoursePane({ course, onToast, ...bar }: CoursePaneProps) {
   return (
-    <>
-      <CountBar {...bar} />
-      {saved !== null && <Cards body={saved.body} code={code} onPick={pick} onToast={onToast} />}
-    </>
+    <CountedPane counted={course} about={({ body }) => `${spanMonths(body.span)}에 새로 오신 분을 12주 동안 센 숫자예요`} takes="1~2분 걸려요." until="에 오신 분까지" {...bar}>
+      {({ body }) => <Cards body={body} code={course.code} onPick={course.pick} onToast={onToast} />}
+    </CountedPane>
   )
 }

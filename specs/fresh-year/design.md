@@ -15,9 +15,9 @@
 - 몸: `{ v: 1, from, to, names, months: [{ month, n, sums[5], days[5], once }], bands[6], first: [{ id, n, sum, days, once }], shares: [{ month, people[3], sums[3] }], top: { people, sum, tops: [{ percent, people, sum }] } }`. `sums · days · once`의 아직 안 지난 칸은 null
 
 ## 2. 잇기
-- `types/stats.ts`: `StatsLoadRequest.year?: { from, to, part, of }` · `StatsLoaded.year?: YearTotals | 'more' | null`('more' = 다음 조각을 기다림, null = 금액 줄 없는 답)
+- `types/stats.ts`: `StatsLoadRequest.year?: { from, to, part }` · `StatsLoaded.year?: YearTotals | 'more' | null`('more' = 다음 조각을 기다림, null = 금액 줄 없는 답)
 - `workers/stats/jobs.ts` host.load: 첫 조각이면 새 책, 차례가 맞지 않거나 막히면 책을 버리고 실패. 책은 조각 요청에만 쓰고, year 없는 load가 오면 버린다. `keep: false`라 화면이 들고 있던 메모리는 그대로다
-- `components/stats/deep/counting.ts`: 묶음 굳히기 · 이름 · 오류 번호(병마다 경과에서 옮김). `components/stats/deep/CountBar.tsx`: 세는 줄
+- `components/stats/deep/useCounted.ts`: 저장된 한 줄 읽기 · 묶음 굳히기 · 세기 · 저장 · 오류 번호(병마다 경과에서 옮김). `components/stats/deep/CountedPane.tsx`: 읽는 중 · 실패 · 세는 줄
 - `lib/storage/counted.ts`: 병원마다 한 줄인 합계 표 읽고 쓰기. `courses.ts` · `freshYears.ts`가 쓴다
 - `components/stats/deep/year/`: `useFreshYear.ts` · `YearPane.tsx` · `YearCards.tsx`
 

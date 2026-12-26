@@ -63,6 +63,8 @@ import { useDeepAgain } from './deep/again/useDeepAgain'
 import { DailyPane } from './deep/daily/DailyPane'
 import { useDeepDaily } from './deep/daily/useDeepDaily'
 import { DeepTab, type DeepSide } from './deep/DeepTab'
+import { useFreshYear } from './deep/year/useFreshYear'
+import { YearPane } from './deep/year/YearPane'
 import { RxPane } from './deep/rx/RxPane'
 import { useDeepRx } from './deep/rx/useDeepRx'
 import { TreatedPane } from './deep/treated/TreatedPane'
@@ -584,6 +586,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     today,
     groups: groups.state === 'ready' ? groups.groups : null,
     load: ({ range, course: span, groups: defs }) => load({ range, today, closeToday: false, keep: false, groups: Promise.resolve(defs), course: span }),
+  })
+  // 깊이 보기 [신환 1년](spec fresh-year): 위와 같되 스물네 달을 여섯 달씩 네 번 읽는다(이어 세는 것은 통계 Worker 안에서만)
+  const freshYear = useFreshYear({
+    on: sideOn && deepSide === 'year',
+    today,
+    groups: groups.state === 'ready' ? groups.groups : null,
+    load: ({ range, year, groups: defs }) => load({ range, today, closeToday: false, keep: false, groups: Promise.resolve(defs), year }),
   })
   // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
   const bitFixed = useCallback(() => {
@@ -1289,6 +1298,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             again={uis ? undefined : <AgainPane again={deepAgain} groups={savedGroups} hospitalName={hospitalName} onToast={say} />}
             who={uis ? undefined : <WhoPane who={deepWho} hospitalName={hospitalName} onToast={say} />}
             course={uis ? undefined : <CoursePane course={course} can={canCheck} busy={job !== null} onCount={() => void runJob('bit', course.count, { keep: true })} onToast={say} />}
+            year={uis ? undefined : <YearPane fresh={freshYear} can={canCheck} busy={job !== null} hospitalName={hospitalName} onCount={() => void runJob('bit', freshYear.count, { keep: true })} onToast={say} />}
           />
         }
         report={

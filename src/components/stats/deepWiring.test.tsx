@@ -6,6 +6,7 @@ import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { LATEST_HELPER } from '@/lib/bridge/versions'
+import { madeYear } from '@/lib/analytics/freshYear/fixture'
 import { madeCame, madeDayRows } from '@/lib/revenue/deep/again/fixture'
 import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
@@ -14,6 +15,7 @@ import { madeGiven, madePayloads } from '@/lib/revenue/deep/treated/fixture'
 import { madeMonths } from '@/lib/revenue/deep/who/fixture'
 import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { readCourse, saveCourse } from '@/lib/storage/courses'
+import { readFreshYear, saveFreshYear } from '@/lib/storage/freshYears'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
@@ -67,6 +69,7 @@ vi.mock('@/lib/storage/doctorLines', async (importOriginal) => ({
 }))
 vi.mock('@/lib/storage/injWeeks', () => ({ saveInjWeeks: vi.fn(), readInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
 vi.mock('@/lib/storage/courses', () => ({ readCourse: vi.fn(), saveCourse: vi.fn() }))
+vi.mock('@/lib/storage/freshYears', () => ({ readFreshYear: vi.fn(), saveFreshYear: vi.fn() }))
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
 vi.mock('@/lib/storage/snapshots', () => ({ readSnapshots: vi.fn(), saveSnapshots: vi.fn(), readSnapshotMarks: vi.fn(), SnapshotStoreError: class extends Error {} }))
 vi.mock('@/lib/storage/reportTemplates', () => ({ readReportTemplates: vi.fn(), saveReportTemplate: vi.fn() }))
@@ -121,6 +124,7 @@ const SPLIT_VIEW: RxSplitView = {
 }
 const EMPTY_TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
 const COURSE_DX = { code: 'M75', n: 30, visits: [10, 20], weeks: [10, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gap: 7, rx: [{ id: groupDefs([PLAIN])[0]!.id, people: 12, days: 2 }] }
+const YEAR_TOTALS = (({ v: _v, names: _names, ...totals }) => ({ ...totals, first: [{ ...totals.first[0]!, id: groupDefs([PLAIN])[0]!.id }] }))(madeYear())
 const INJ_EMPTY: InjWeekView = { kind: 'ready', range: { from: R30.load.from, to: LAST }, available: [], pages: [] }
 
 // 도우미 답의 날 줄: 참고 금액 칸은 확인 필요한 날에만 있다
@@ -172,7 +176,7 @@ function fakeWorker() {
     postMessage: vi.fn((message: StatsWorkerRequest) => {
       sent.push(message)
       const reply = (data: StatsWorkerMessage) => queueMicrotask(() => worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>))
-      if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: message.course === undefined ? LOADED : { ...LOADED, course: { span: message.course, dx: [COURSE_DX] } } })
+      if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: { ...LOADED, ...(message.course === undefined ? {} : { course: { span: message.course, dx: [COURSE_DX] } }), ...(message.year === undefined ? {} : { year: message.year.part === 3 ? YEAR_TOTALS : 'more' }) } })
       if (message.type === 'split') reply({ type: 'split-result', streamId: message.streamId, view: SPLIT_VIEW })
       if (message.type === 'board') reply({ type: 'board-result', streamId: message.streamId, totals: EMPTY_TOTALS })
       if (message.type === 'inj-week') reply({ type: 'inj-week-result', streamId: message.streamId, view: INJ_EMPTY })
@@ -240,6 +244,8 @@ beforeEach(() => {
   vi.mocked(readInjWeeks).mockResolvedValue([])
   vi.mocked(readInjGroupChoice).mockResolvedValue(null)
   vi.mocked(readCourse).mockResolvedValue(null)
+  vi.mocked(readFreshYear).mockResolvedValue(null)
+  vi.mocked(saveFreshYear).mockImplementation(async (body) => ({ body, savedAt: '2026-12-25T03:00:00Z', hospitalId: 'h-1' }))
   vi.mocked(saveCourse).mockImplementation(async (body) => ({ body, savedAt: '2026-12-25T03:00:00Z', hospitalId: 'h-1' }))
   vi.mocked(readSnapshots).mockResolvedValue([])
   vi.mocked(readReportTemplates).mockResolvedValue([])
@@ -301,11 +307,11 @@ describe('AC-20901 탭 잇기', () => {
 })
 
 describe('AC-21101 [처방] 잇기', () => {
-  it('AC-21101.1 · AC-21101.2 · AC-21501.1 · AC-21801.1 탭 줄은 깊이 보기 42이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21101.1 · AC-21101.2 · AC-21501.1 · AC-21801.1 · AC-21901.1 탭 줄은 깊이 보기 49이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
     draw()
-    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 42' })).toBeTruthy()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 49' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     await settle()
@@ -335,7 +341,7 @@ describe('AC-21101 [처방] 잇기', () => {
     expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 9' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    for (const name of ['처방', '하루 치료량', '치료받은 분', '재방문', '환자', '병마다 경과']) expect(panel().queryByRole('button', { name })).toBeNull()
+    for (const name of ['처방', '하루 치료량', '치료받은 분', '재방문', '환자', '병마다 경과', '신환 1년']) expect(panel().queryByRole('button', { name })).toBeNull()
   }, 30_000)
 })
 
@@ -349,7 +355,7 @@ describe('AC-21301 [하루 치료량] 잇기', () => {
     draw()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '재방문', '환자', '병마다 경과'])
+    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '재방문', '환자', '병마다 경과', '신환 1년'])
     await settle()
     expect(revenueStore.dayCounts).not.toHaveBeenCalled()
     fireEvent.click(panel().getByRole('button', { name: '하루 치료량' }))
@@ -570,6 +576,47 @@ describe('AC-20908 비트와 맞춰 보기 잇기', () => {
     clinicOverride.view = UIS_VIEW
     expect(await shown({}, true)).toEqual({ button: false, note: false })
   }, 60_000)
+})
+
+describe('AC-21901 [신환 1년] 잇기', () => {
+  it('AC-21901.2 · AC-21903.1 · AC-21903.3 비트 PC: 눌러야 저장된 것을 읽고, [비트에서 세기]는 같은 연결로 여섯 달씩 네 번 읽어 저장하며 화면이 들고 있던 것은 그대로다', async () => {
+    const { sent } = fakeWorker()
+    const port = fakeChrome()
+    draw()
+    await sayHello(port)
+    await settle()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    expect(readFreshYear).not.toHaveBeenCalled()
+    fireEvent.click(panel().getByRole('button', { name: '신환 1년' }))
+    const start = await panel().findByRole('button', { name: '비트에서 세기' })
+    const before = vi.mocked(saveStats).mock.calls.length
+    fireEvent.click(start)
+    const asked: { id: unknown; args: unknown }[] = []
+    for (const at of [1, 2, 3, 4]) {
+      await waitFor(() => expect(panel().getByRole('button', { name: `세는 중이에요 (${at}/4)` }).getAttribute('aria-busy')).toBe('true'))
+      await waitFor(() => expect([port.last().cmd, port.last().id === asked.at(-1)?.id]).toEqual(['stats.rows', false]))
+      const { id, args } = port.last()
+      asked.push({ id, args })
+      await act(async () => port.reply({ v: 1, id, type: 'end', count: 0, bytes: 0, sha256: '0'.repeat(64) }))
+    }
+    expect(asked.map(({ args }) => args)).toEqual([
+      { from: '2024-12-01', to: '2025-05-31' },
+      { from: '2025-06-01', to: '2025-11-30' },
+      { from: '2025-12-01', to: '2026-05-31' },
+      { from: '2026-06-01', to: '2026-11-30' },
+    ])
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(7))
+    const loads = sent.filter((message) => message.type === 'load')
+    expect(loads.map(({ keep, year }) => [keep, year])).toEqual([0, 1, 2, 3].map((part) => [false, { from: '2024-12', to: '2026-11', part }]))
+    expect(loads[0]!.groups).toEqual(groupDefs([PLAIN]))
+    expect(saveFreshYear).toHaveBeenCalledExactlyOnceWith({ v: 1, ...YEAR_TOTALS, names: { [groupDefs([PLAIN])[0]!.id]: '가짜 묶음' } })
+    expect(vi.mocked(saveStats).mock.calls.length).toBe(before)
+    fireEvent.click(panel().getByRole('button', { name: '내원 · 매출' }))
+    fireEvent.click(panel().getByRole('button', { name: '신환 1년' }))
+    expect(panel().getAllByRole('region')).toHaveLength(7)
+    expect(readFreshYear).toHaveBeenCalledTimes(1)
+  }, 30_000)
 })
 
 describe('AC-21801 [병마다 경과] 잇기', () => {
