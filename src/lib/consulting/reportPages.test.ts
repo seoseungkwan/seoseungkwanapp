@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReportBody, ReportItem } from '@/types/consulting'
-import { PAPER, reportPages, type Mark } from './reportPages'
+import { PAPER, reportPages, TooTall, type Mark } from './reportPages'
 
 // 보고서 쪽 짜기(spec consult-report-all REQ-21603). 숫자와 이름은 지어낸 것이다
 
@@ -55,6 +55,11 @@ describe('보고서 쪽 짜기', () => {
         if (!(mark.kind === 'text' && mark.tone === 'muted' && / \/ /.test(mark.text))) expect(mark.y).toBeLessThanOrEqual(inside)
       }
     expect(pages.flatMap((p) => texts(p)).filter((t) => /^긴+$/.test(t.text)).reduce((n, t) => n + t.text.length, 0)).toBe(300)
+  })
+  it('AC-21602.4, AC-21603.2: 한 묶음이 종이 한 쪽보다 길면 잘린 종이를 만들지 않고 TooTall로 알린다', () => {
+    const huge = '가나다라마바사 '.repeat(700)
+    expect(() => reportPages(body({ sections: [{ id: 'a', kind: 'problems', title: '문제', items: [item('x', { text: huge })] }] }), measure, man)).toThrow(TooTall)
+    expect(() => reportPages(body({ evidence: [{ id: 'E1', label: '하나', value: '1명', basis: 'actual' }, { id: 'E2', label: huge, value: '1명', basis: 'actual' }] }), measure, man)).toThrow(TooTall)
   })
   it('AC-21603.2: 근거 표가 다음 쪽으로 넘어가면 표 머리가 다시 나오고 줄이 잘리지 않는다', () => {
     const evidence = Array.from({ length: 90 }, (_, i) => ({ id: `E${i + 1}`, label: `근거줄${i + 1}`, value: `${i + 1}명`, basis: 'actual' as const, note: `곁글${i + 1}` }))

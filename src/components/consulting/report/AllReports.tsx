@@ -6,13 +6,13 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { shortValue } from '@/components/stats/board/viz/Charts'
 import { ds } from '@/components/ui/classes'
 import { monthRange } from '@/lib/analytics/dates'
-import { compareRangeOf, sumOf } from '@/lib/consulting/period'
+import { compareRangeOf, cutRange, sumOf } from '@/lib/consulting/period'
 import { buildReport } from '@/lib/consulting/report'
 import { fileNames, pdfFile, zipName, type PageImage } from '@/lib/consulting/reportFile'
-import { reportPages } from '@/lib/consulting/reportPages'
+import { reportPages, TooTall } from '@/lib/consulting/reportPages'
 import type { Clinic, ReportBody } from '@/types/consulting'
 import { Dialog } from '../parts/Dialog'
-import { useConsulting, useNotesState } from '../provider'
+import { useConsulting, useNotesState, type Consulting } from '../provider'
 import { openPaper, saveFile, SWATCHES, type Paper } from './drawReport'
 
 // 의원 보고서 한꺼번에 받기(spec consult-report-all): 고른 의원마다 화면과 같은 보고서를 A4 PDF로 만들어 압축 파일 하나로 받는다.
@@ -22,6 +22,7 @@ const man = (n: number) => shortValue(n, '만원')
 /** 화면이 멈춰 보이지 않게 숨 쉴 틈을 준다 */
 const breathe = (ms = 0) => new Promise<void>((done) => setTimeout(done, ms))
 const WAIT_MS = 50
+const MAKING = '보고서를 만드는'
 
 export function AllReports({ month }: { /** YYYY-MM */ month: string }) {
   const [open, setOpen] = useState(false)
@@ -35,9 +36,22 @@ export function AllReports({ month }: { /** YYYY-MM */ month: string }) {
   )
 }
 
-type Step = { at: number; all: number; name: string }
-/** 끝난 결과. file null = 받지 못함(멈췄거나 실패) */
+type Step = { at: number; all: number; name: string; doing: string }
+/** 끝난 결과. file null = 받지 못함(멈췄거나 실패) · failed = 못 만든 의원과 까닭 */
 type Done = { file: string | null; stopped: boolean; failed: string[]; unpaired: string[] }
+
+/** 의원 → 목록에 적는 이름. 이름이 같은 의원은 ' (2)'로 가른다(파일 이름에도 같은 번호가 붙는다) */
+function labelsOf(clinics: readonly Clinic[]): Map<string, { label: string; tail: string }> {
+  const seen = new Map<string, number>()
+  return new Map(
+    clinics.map(({ id, name }) => {
+      const nth = (seen.get(name) ?? 0) + 1
+      seen.set(name, nth)
+      const tail = nth === 1 ? '' : ` (${nth})`
+      return [id, { label: `${name}${tail}`, tail }]
+    }),
+  )
+}
 
 function AllReportsDialog({ month, onClose }: { month: string; onClose: () => void }) {
   const consulting = useConsulting()
@@ -52,6 +66,7 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
     latest.current = consulting
   })
   const stop = useRef(false)
+  const labels = labelsOf(clinics)
   useEffect(() => {
     stop.current = false
     return () => {
@@ -75,22 +90,28 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
   function stateOf({ id }: Clinic): { why: string | null; notes: string[] } {
     const input = consulting.inputs[id]
     if (input === undefined) return { why: reading.numbers ? '숫자를 불러오는 중이에요' : '숫자를 읽지 못했어요', notes: [] }
-    const sum = sumOf(input.series, monthRange(month), input.facts, input.today)
+    // 보고서처럼 어제까지만 본다
+    const sum = sumOf(input.series, cutRange(monthRange(month), input.today), input.facts, input.today)
     if (sum.revenue === null) return { why: `${monthName} 매출 숫자가 없어요`, notes: [] }
     return {
       why: null,
       notes: [
         ...(sum.missing > 0 ? [`숫자가 안 들어온 날 ${sum.missing}일`] : []),
         ...(consulting.monthsFailed.includes(id) ? ['달마다 저장한 통계를 못 읽어 원장님별 · 치료별 내용이 빠져요'] : []),
-        ...(edited(id) !== undefined ? ['고치거나 다듬은 글로 만들어요'] : []),
+        ...(edited(id) !== undefined ? ['고치거나 다듬은 글로 만들어요']
+          : consulting.notes.reports.some((one) => one.clinicId === id && one.month === month) ? ['저장해 둔 글이 아니라 지금 숫자로 새로 만들어요']
+          : []),
       ],
     }
   }
 
+  /** 작년 같은 달까지 이미 읽어 두었는가 */
+  const hasYear = (id: string) => {
+    const { series, today } = latest.current.inputs[id]!
+    return compareRangeOf(monthRange(month), { kind: 'yoy' }, today).from >= series.from
+  }
   /** 작년 같은 달까지 읽는다. 못 읽으면 false */
   async function readYear(id: string): Promise<boolean> {
-    const input = latest.current.inputs[id]!
-    if (compareRangeOf(monthRange(month), { kind: 'yoy' }, input.today).from >= input.series.from) return true
     let read: boolean | null = null
     void latest.current.needLong(id).then((ok) => (read = ok))
     // 멈추기를 누르면 읽기가 끝나기를 기다리지 않는다. 읽은 숫자는 다음 그림에서 inputs에 들어온다
@@ -98,8 +119,7 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
     return read === true
   }
 
-  async function makeOne(id: string, paper: Paper): Promise<{ title: string; file: Uint8Array } | null> {
-    const now = latest.current
+  async function makeOne(now: Consulting, id: string, paper: Paper): Promise<{ title: string; file: Uint8Array } | null> {
     const body = edited(id) ?? buildReport({ input: now.inputs[id]!, others: Object.values(now.inputs), tasks: now.notes.tasks, month, audience: 'internal', clinics: now.clinics })
     const images: PageImage[] = []
     for (const marks of reportPages(body, paper.measure, man)) {
@@ -107,7 +127,7 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
       if (stop.current) return null
       images.push(paper.paint(marks))
     }
-    return { title: body.title, file: pdfFile({ title: body.title, pages: images }) }
+    return { title: `${body.title}${labels.get(id)!.tail}`, file: pdfFile({ title: body.title, pages: images }) }
   }
 
   async function make() {
@@ -116,19 +136,24 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
     const result: Done = { file: null, stopped: false, failed: [], unpaired: [] }
     const files: { title: string; file: Uint8Array }[] = []
     try {
-      setStep({ at: 1, all: picked.length, name: picked[0]!.name })
+      const say = (at: number, id: string, doing: string) => setStep({ at: at + 1, all: picked.length, name: labels.get(id)!.label, doing })
+      say(0, picked[0]!.id, MAKING)
       const paper = await openPaper(swatches.current!)
-      for (const [i, { id, name }] of picked.entries()) {
-        setStep({ at: i + 1, all: picked.length, name })
-        const paired = await readYear(id)
+      // 작년 숫자를 모두 먼저 읽는다. 하나씩 읽고 바로 만들면 앞 차례 의원은 짧게 읽은 의원들과 견주게 된다
+      for (const [i, { id }] of picked.entries()) {
+        if (stop.current || hasYear(id)) continue
+        say(i, id, '작년 숫자를 읽는')
+        if (!(await readYear(id))) result.unpaired.push(labels.get(id)!.label)
+      }
+      const now = latest.current
+      for (const [i, { id }] of picked.entries()) {
         if (stop.current) break
+        say(i, id, MAKING)
         try {
-          const one = await makeOne(id, paper)
-          if (one === null) break
-          files.push(one)
-          if (!paired) result.unpaired.push(name)
-        } catch {
-          result.failed.push(name)
+          const one = await makeOne(now, id, paper)
+          if (one !== null) files.push(one)
+        } catch (error) {
+          result.failed.push(`${labels.get(id)!.label}(${error instanceof TooTall ? '한 줄에 적은 글이 종이 한 쪽보다 길어요' : '그림으로 바꾸다가 막혔어요'})`)
         }
       }
       if (stop.current) result.stopped = true
@@ -167,20 +192,20 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
             ) : null}
             {step !== null ? (
               <p role="status" className="text-small font-medium text-ink">
-                {`${step.at} / ${step.all} · ${step.name} 보고서를 만드는 중이에요`}
+                {`${step.at} / ${step.all} · ${step.name} ${step.doing} 중이에요`}
               </p>
             ) : null}
             {done !== null ? <Result done={done} /> : null}
           </div>
+          {/* 받기와 다른 자리에 둔다: 같은 자리에서 바뀌면 두 번 누를 때 바로 멈춘다 */}
           {running ? (
-            <button type="button" onClick={() => (stop.current = true)} className={ds.button.secondary}>
+            <button key="stop" type="button" onClick={() => (stop.current = true)} className={ds.button.secondary}>
               멈추기
             </button>
-          ) : (
-            <button type="button" disabled={lock !== null || picked.length === 0} onClick={() => void make()} className={ds.button.primary}>
-              PDF로 받기
-            </button>
-          )}
+          ) : null}
+          <button key="make" type="button" disabled={running || lock !== null || picked.length === 0} onClick={() => void make()} className={ds.button.primary}>
+            PDF로 받기
+          </button>
         </>
       }
     >
@@ -218,7 +243,7 @@ function AllReportsDialog({ month, onClose }: { month: string; onClose: () => vo
                   onChange={() => setOff((now) => new Set(now.has(clinic.id) ? [...now].filter((id) => id !== clinic.id) : [...now, clinic.id]))}
                   className={`size-4 accent-accent ${ds.focusRing}`}
                 />
-                {clinic.name}
+                {labels.get(clinic.id)!.label}
               </label>
               {why !== null || notes.length > 0 ? <span className="text-small text-muted">{why ?? notes.join(' · ')}</span> : null}
             </li>

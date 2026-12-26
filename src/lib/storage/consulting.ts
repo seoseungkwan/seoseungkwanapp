@@ -215,7 +215,12 @@ function seriesOf(id: string, row: Row, span: DateRange): ClinicSeries | null {
     ...span,
     days,
     appts: cellsIn(lists.appts, 8).flatMap(apptOf),
-    covers: cellsIn(lists.covers, 2).flatMap(([from, to]) => (isDay(from) && isDay(to) && from <= to ? [{ from, to }] : [])),
+    // 읽은 날 안으로 자른다: 안 읽은 날을 '불러왔는데 줄이 없는 날 = 쉰 날'로 세지 않게
+    covers: cellsIn(lists.covers, 2).flatMap(([a, b]) => {
+      if (!isDay(a) || !isDay(b)) return []
+      const [from, to] = [a > span.from ? a : span.from, b < span.to ? b : span.to]
+      return from <= to ? [{ from, to }] : []
+    }),
     lastDay: days.findLast(({ visits, revenue }) => (visits ?? 0) !== 0 || (revenue ?? 0) !== 0)?.day ?? null,
   }
 }

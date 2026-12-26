@@ -43,7 +43,7 @@ export function ReportScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) *
 }
 
 function Reports({ input, month }: { input: ClinicInput; month: string }) {
-  const { clinics, inputs, notes, store, save } = useConsulting()
+  const { clinics, inputs, notes, reading, store, save } = useConsulting()
   const book = useNotesState()
   const { busy, error, save: run, clear } = useSave()
   const [edited, setEdited] = useKept<Record<string, ReportBody>>(`report|${input.clinic.id}`, () => ({}))
@@ -53,6 +53,8 @@ function Reports({ input, month }: { input: ClinicInput; month: string }) {
   // 작년 같은 달까지 견주려면 처음 읽은 430일보다 길어야 할 때가 있다
   const yoy = compareRangeOf(monthRange(month), { kind: 'yoy' }, input.today)
   const long = useLong(yoy.from < input.series.from ? input.clinic.id : null)
+  // 고친 글은 보고서째로 남는다. 다 읽기 전에 고치면 과제 · 원장님별 · 작년 견주기가 빠진 채로 굳는다(consult-report-all AC-21601.3)
+  const waiting = book !== 'ready' || reading.months || (long === 'loading' && yoy.from < input.series.from)
   const made = useMemo(() => buildReport({ input, others: Object.values(inputs), tasks: notes.tasks, month, audience: AUDIENCE, clinics }), [input, inputs, notes.tasks, month, clinics])
   const key = month
   const draft = edited[key] ?? made
@@ -97,10 +99,10 @@ function Reports({ input, month }: { input: ClinicInput; month: string }) {
         <div className="flex flex-wrap items-center gap-2">
           {opened === null ? (
             <>
-              <button type="button" aria-pressed={editing} onClick={() => setEditing((now) => !now)} className={ds.button.secondary}>
+              <button type="button" aria-pressed={editing} disabled={waiting} onClick={() => setEditing((now) => !now)} className={ds.button.secondary}>
                 {editing ? '다 고쳤어요' : '글 고치기'}
               </button>
-              <button type="button" aria-busy={ai.running !== null || undefined} onClick={() => void ai.start({ hospitalId: input.clinic.id, month, audience: AUDIENCE })} className={ds.button.secondary}>
+              <button type="button" aria-busy={ai.running !== null || undefined} disabled={waiting} onClick={() => void ai.start({ hospitalId: input.clinic.id, month, audience: AUDIENCE })} className={ds.button.secondary}>
                 {ai.running === null ? 'AI로 다듬기' : '다듬는 중이에요'}
               </button>
               {edited[key] ? (
@@ -124,7 +126,12 @@ function Reports({ input, month }: { input: ClinicInput; month: string }) {
         {opened === null ? <AiStatus running={ai.running} note={ai.note} /> : null}
         {book !== 'ready' && opened === null ? (
           <p role="status" className="text-small text-st-ink-2">
-            {book === 'loading' ? '적어 둔 과제를 불러오는 중이에요. 다 읽으면 보고서에 들어가고 저장할 수 있어요.' : '적어 둔 과제를 읽지 못해 보고서에 빠져 있어요. 다시 불러온 뒤에 저장할 수 있어요.'}
+            {book === 'loading' ? '적어 둔 과제를 불러오는 중이에요. 다 읽으면 보고서에 들어가고 고치거나 저장할 수 있어요.' : '적어 둔 과제를 읽지 못해 보고서에 빠져 있어요. 다시 불러온 뒤에 고치거나 저장할 수 있어요.'}
+          </p>
+        ) : null}
+        {waiting && book === 'ready' && opened === null ? (
+          <p role="status" className="text-small text-st-ink-2">
+            {reading.months ? '달마다 저장한 통계를 불러오는 중이에요. 다 읽으면 고칠 수 있어요.' : '작년 숫자를 불러오는 중이에요. 다 읽으면 고칠 수 있어요.'}
           </p>
         ) : null}
         {saved === key && opened === null ? (

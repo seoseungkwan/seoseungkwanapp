@@ -15,6 +15,6 @@
 - Step: Phase 2
 - REQ: REQ-21601, REQ-21602, REQ-21603, REQ-21604
 - AC: AC-21601.1, AC-21601.2, AC-21601.3, AC-21602.1, AC-21602.2, AC-21602.3, AC-21602.4, AC-21603.1, AC-21604.1, AC-21604.2
-- Files: src/components/consulting/report/**, src/components/consulting/provider.tsx, docs/PRD.md, docs/ARCHITECTURE.md
-- Tests: src/components/consulting/report/AllReports.test.tsx
+- Files: src/components/consulting/report/**, src/components/consulting/provider.tsx, src/lib/storage/consulting.ts, docs/PRD.md, docs/ARCHITECTURE.md
+- Tests: src/components/consulting/report/AllReports.test.tsx, src/components/consulting/report/ReportScreen.test.tsx, src/lib/storage/consulting.test.ts
 - TDD: required

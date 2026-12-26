@@ -120,7 +120,8 @@ describe('AC-13204.1 readSeries(): 날 숫자', () => {
       }),
     )
     expect(read.appts).toEqual([{ day: '2026-11-02', kindId: 'k1', kind: '신환', n: 5, came: 3, noshow: 1, cancel: 1, moved: 2 }])
-    expect(read.covers).toEqual([{ from: '2026-09-15', to: '2026-11-04' }])
+    // 불러온 기간은 읽은 날 안으로 자른다: 안 읽은 날을 '불러왔는데 줄이 없는 날 = 쉰 날'로 세지 않게(consult-report-all AC-21602.3)
+    expect(read.covers).toEqual([{ from: FROM, to: '2026-11-04' }])
     expect(read.lastDay).toBe('2026-11-03')
   })
 

@@ -185,12 +185,16 @@ function evidenceBlocks(body: ReportBody, measure: Measure): { head: Block; rows
   return { head, rows }
 }
 
+/** 한 묶음이 종이 한 쪽보다 길다. 아래가 잘린 종이를 만들지 않으려고 멈춘다 */
+export class TooTall extends Error {}
+
 /** 보고서 → 쪽마다 그릴 것. man = 만 원 단위 수를 글로('1억 2,000') */
 export function reportPages(body: ReportBody, measure: Measure, man: (n: number) => string): Mark[][] {
   const pages: Mark[][] = [[]]
   let y = 0
   /** 덩이를 놓는다. 안 들어가면 새 쪽으로 넘기고, 표라면 그 쪽 맨 위에 표 머리(head)를 다시 놓는다 */
   const put = (block: Block, head?: Block) => {
+    if (block.height + (head?.height ?? 0) > ROOM) throw new TooTall()
     const at = y === 0 ? 0 : y + block.before
     if (y > 0 && at + block.height > ROOM) {
       pages.push([])

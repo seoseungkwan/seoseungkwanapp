@@ -6,7 +6,7 @@ import { shortValue } from '@/components/stats/board/viz/Charts'
 import { addDays } from '@/lib/analytics/dates'
 import { makeFacts, makeSeries } from '@/lib/consulting/fixtures'
 import { buildReport } from '@/lib/consulting/report'
-import { reportPages, type Mark } from '@/lib/consulting/reportPages'
+import { reportPages, TooTall, type Mark } from '@/lib/consulting/reportPages'
 import type { Clinic, ConsultNotes, ReportBody } from '@/types/consulting'
 import { ConsultingProvider } from '../provider'
 import type { ConsultingStore } from '../store'
@@ -52,6 +52,25 @@ const ready = async () => waitFor(() => expect(go().disabled).toBe(false))
 const only = (...names: string[]) => CLINICS.filter((c) => !names.includes(c.name)).forEach((c) => fireEvent.click(box(new RegExp(c.name))))
 /** 의원 목록과 함께 밀려 숨지 않는 자리(단추 줄)인가 */
 const inFooter = (el: HTMLElement) => el.closest('.overflow-y-auto') === null && el.closest('.border-t')?.querySelector('button') !== null
+const tight = (text: string) => text.replace(/\s+/g, '')
+/** 화면 종이에 보이는 글 조각들(화면 읽기에만 있는 글은 빼고) */
+const wordsOf = (root: HTMLElement) => {
+  const out: string[] = []
+  const walk = (node: Node) => {
+    if (node instanceof Element && (node.classList.contains('sr-only') || ['title', 'desc'].includes(node.tagName))) return
+    if (node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== '') out.push(tight(node.textContent!))
+    node.childNodes.forEach(walk)
+  }
+  walk(root)
+  return out
+}
+/** 지금 화면 보고서(고른 의원 = 가나정형외과)의 글 가운데 받은 종이에 없는 것 */
+const lost = () => {
+  const covers = papers.flatMap((words, i) => (words.includes('의원 경영 보고서') ? [i] : []))
+  expect(papers[covers[0]!]).toContain('가나정형외과')
+  const paper = tight(papers.slice(covers[0], covers[1]).flat().join(''))
+  return wordsOf(screen.getByRole('article', { name: /경영 보고서/ })).filter((word) => !paper.includes(word))
+}
 const saved = () => vi.mocked(saveFile).mock.calls.map(([bytes, name, type]) => ({ bytes, name, type }))
 
 beforeEach(() => {
@@ -101,12 +120,49 @@ describe('받을 의원 고르기', () => {
     }
     draw({}, { series: holes })
     await screen.findByRole('article', { name: /경영 보고서/ })
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '글 고치기' }).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
     fireEvent.change(screen.getByLabelText('핵심 요약 1번째 글'), { target: { value: '부장이 고친 글이에요' } })
     await open()
     expect(box(/사아의원/).closest('li')!.textContent).toContain('숫자가 안 들어온 날 2일')
     expect(box(/가나정형외과/).closest('li')!.textContent).toContain('고치거나 다듬은 글로 만들어요')
     expect(box(/다라의원/).closest('li')!.textContent).not.toContain('고치거나')
+  })
+  it('AC-21601.2: 그 달에 저장해 둔 보고서만 있고 고치던 글이 없으면, 저장한 글이 아니라 새로 만든다고 적는다', async () => {
+    const head = (clinicId: string, month: string) => ({ id: `${clinicId}${month}`, clinicId, month, audience: 'internal' as const, title: '저장한 것', ai: false, createdAt: '2026-12-01T00:00:00Z' })
+    draw({}, { notes: { ...NOTES, reports: [head('a', '2026-11'), head('b', '2026-10')] } })
+    await open()
+    await ready()
+    expect(box(/가나정형외과/).closest('li')!.textContent).toContain('저장해 둔 글이 아니라 지금 숫자로 새로 만들어요')
+    expect(box(/다라의원/).closest('li')!.textContent).not.toContain('저장해 둔')
+  })
+  it('AC-21601.2: 이번 달은 보고서처럼 어제까지만 본다. 오늘 매출만 있으면 고를 수 없다', async () => {
+    const fresh = (id: string) => makeSeries({ id, from: '2025-10-01', to: '2026-12-14', day: (d) => ({ visits: 10, revenue: id === 'b' && d.startsWith('2026-12') && d !== '2026-12-14' ? null : 1_000_000 }) })
+    render(
+      <ConsultingProvider today="2026-12-14" store={fakeStore({ clinics: CLINICS, today: '2026-12-14', series: fresh, facts: (id) => makeFacts({ id }), notes: NOTES })}>
+        <ReportScreen today="2026-12-14" />
+      </ConsultingProvider>,
+    )
+    await open('2026-12')
+    await ready()
+    expect(box(/다라의원/).disabled).toBe(true)
+    expect(box(/다라의원/).closest('li')!.textContent).toContain('12월 매출 숫자가 없어요')
+    expect(box(/마바의원/).checked).toBe(true)
+  })
+  it('AC-21601.2, AC-21602.1: 이름이 같은 의원은 목록 · 파일 · 못 만든 의원에서 같은 번호로 가른다', async () => {
+    const twins = CLINICS.map((c) => (c.id === 'c' ? { ...c, name: '다라의원' } : c))
+    paint.mockImplementationOnce(() => {
+      throw new Error('그림판이 없음')
+    })
+    draw({}, { clinics: twins })
+    const dialog = await open()
+    await ready()
+    for (const name of [/가나정형외과/, /사아의원/, /자차의원/]) fireEvent.click(box(name))
+    expect([box('다라의원').checked, box('다라의원 (2)').checked]).toEqual([true, true])
+    fireEvent.click(go())
+    await waitFor(() => expect(saved()).toHaveLength(1))
+    expect(saved()[0]!.name).toBe('다라의원 2026년 11월 경영 보고서 (2).pdf')
+    expect((await within(dialog).findByText(/만들지 못한 의원/)).textContent).toContain('만들지 못한 의원: 다라의원(그림으로 바꾸다가 막혔어요).')
   })
   it('AC-21601.3: 과제나 달 저장본을 읽는 중이거나 과제를 못 읽었으면 잠그고 까닭을 보인다', async () => {
     draw({ notes: () => new Promise<ConsultNotes>(() => undefined) })
@@ -151,6 +207,7 @@ describe('파일 만들기', () => {
   it('AC-21602.1, AC-21604.1: 하나만 고르면 PDF 하나이고, 고치던 글은 그 의원 · 그 달 파일에만 들어간다', async () => {
     draw()
     await screen.findByRole('article', { name: /경영 보고서/ })
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '글 고치기' }).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
     fireEvent.change(screen.getByLabelText('핵심 요약 1번째 글'), { target: { value: '부장이 고친 글이에요' } })
     await open()
@@ -176,8 +233,8 @@ describe('파일 만들기', () => {
     await ready()
     only('다라의원', '마바의원')
     fireEvent.click(go())
-    expect((await within(dialog).findByText(/만드는 중/)).textContent).toBe('1 / 2 · 다라의원 보고서를 만드는 중이에요')
-    expect(inFooter(within(dialog).getByText(/만드는 중/))).toBe(true)
+    expect((await within(dialog).findByText(/읽는 중/)).textContent).toBe('1 / 2 · 다라의원 작년 숫자를 읽는 중이에요')
+    expect(inFooter(within(dialog).getByText(/읽는 중/))).toBe(true)
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: '닫기' }).disabled).toBe(true)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.getByRole('dialog')).toBeTruthy()
@@ -185,9 +242,59 @@ describe('파일 만들기', () => {
     expect(inFooter(await within(dialog).findByText('멈췄어요. 파일은 받지 않았어요.'))).toBe(true)
     expect(saveFile).not.toHaveBeenCalled()
   })
+  it('AC-21602.2: [PDF로 받기]를 두 번 눌러도 멈추지 않고 한 번만 받는다. 멈추기는 다른 자리의 단추다', async () => {
+    draw()
+    const dialog = await open()
+    await ready()
+    only('다라의원')
+    const start = go()
+    fireEvent.click(start)
+    fireEvent.click(start)
+    expect(start.isConnected).toBe(true)
+    expect(dialog.textContent).toContain('1 / 1 · 다라의원 보고서를 만드는 중이에요')
+    expect(start).toMatchObject({ disabled: true, textContent: 'PDF로 받기' })
+    expect(within(dialog).getByRole('button', { name: '멈추기' })).not.toBe(start)
+    await waitFor(() => expect(saved()).toHaveLength(1))
+    expect(await within(dialog).findByText(/파일을 받았어요/)).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: '멈추기' })).toBeNull()
+    expect(saved()).toHaveLength(1)
+  })
+  it('AC-21602.3, AC-21603.1: 받은 종이는 그때 화면의 보고서와 글이 같다. 작년까지 더 읽는 가장 옛 달도 어느 차례로 만들든 같다', async () => {
+    for (const month of ['2026-11', '2026-10', '2025-12']) {
+      papers.length = 0
+      draw()
+      await open(month)
+      await ready()
+      fireEvent.click(go())
+      await waitFor(() => expect(saved()).toHaveLength(1))
+      expect(await screen.findByText(/파일을 받았어요/)).toBeTruthy()
+      expect(lost(), month).toEqual([])
+      cleanup()
+      vi.mocked(saveFile).mockClear()
+    }
+  })
+  it('AC-21604.1: 다른 달에서 고친 글은 들어가지 않는다', async () => {
+    draw()
+    await screen.findByRole('article', { name: /경영 보고서/ })
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '글 고치기' }).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
+    fireEvent.change(screen.getByLabelText('핵심 요약 1번째 글'), { target: { value: '부장이 고친 글이에요' } })
+    await open('2026-09')
+    await ready()
+    only('가나정형외과')
+    fireEvent.click(go())
+    await waitFor(() => expect(saved()).toHaveLength(1))
+    expect(saved()[0]!.name).toBe('가나정형외과 2026년 9월 경영 보고서.pdf')
+    expect(papers.flat().join('')).not.toContain('부장이 고친 글이에요')
+  })
   it('AC-21602.3: 작년 같은 달이 앞서면 긴 기간을 먼저 읽고, 못 읽은 의원은 견주지 못했다고 이름을 적는다', async () => {
     const base = fakeStore({ clinics: CLINICS, today: TODAY, series })
     const asked: string[][] = []
+    let askedAtFirstPaint: string[][] | null = null
+    paint.mockImplementation(() => {
+      askedAtFirstPaint ??= asked.filter((ids) => ids.length === 1)
+      return { width: 1, height: 1, data: Uint8Array.of(1) }
+    })
     draw({
       series: async (ids, from, to) => {
         asked.push([...ids])
@@ -202,8 +309,10 @@ describe('파일 만들기', () => {
     expect(asked).toEqual(expect.arrayContaining([['b'], ['c']]))
     expect(await within(dialog).findByText('작년 같은 달 숫자를 읽지 못해 견주지 못한 의원: 마바의원')).toBeTruthy()
     expect(Object.keys(unzipSync(saved()[0]!.bytes))).toHaveLength(2)
+    // 긴 기간은 만들기 전에 모두 읽는다: 첫 종이를 그릴 때 두 곳 모두 물어본 뒤다
+    expect(askedAtFirstPaint).toEqual(expect.arrayContaining([['b'], ['c']]))
   })
-  it('AC-21602.4: 못 만든 의원은 이름을 적고 나머지는 받는다. 하나도 못 만들거나 못 받으면 오류 카드다', async () => {
+  it('AC-21602.4: 못 만든 의원은 이름과 까닭을 적고 나머지는 받는다. 하나도 못 만들거나 못 받으면 오류 카드다', async () => {
     paint.mockImplementation((marks) => {
       if (marks.some((mark) => mark.kind === 'text' && mark.text === '다라의원')) throw new Error('그림판이 없음')
       return { width: 1, height: 1, data: Uint8Array.of(1) }
@@ -215,18 +324,25 @@ describe('파일 만들기', () => {
     fireEvent.click(go())
     await waitFor(() => expect(saved()).toHaveLength(1))
     expect(saved()[0]!.name).toBe('마바의원 2026년 11월 경영 보고서.pdf')
-    expect(await within(dialog).findByText('만들지 못한 의원: 다라의원. 그 의원을 골라 [PDF로 저장]으로 받아 주세요.')).toBeTruthy()
+    expect(await within(dialog).findByText('만들지 못한 의원: 다라의원(그림으로 바꾸다가 막혔어요). 그 의원을 골라 [PDF로 저장]으로 받아 주세요.')).toBeTruthy()
+    paint.mockImplementation((marks) => {
+      if (marks.some((mark) => mark.kind === 'text' && mark.text === '다라의원')) throw new TooTall()
+      return { width: 1, height: 1, data: Uint8Array.of(1) }
+    })
+    fireEvent.click(go())
+    expect(await within(dialog).findByText(/다라의원\(한 줄에 적은 글이 종이 한 쪽보다 길어요\)/)).toBeTruthy()
+    vi.mocked(saveFile).mockClear()
     fireEvent.click(box(/마바의원/))
     fireEvent.click(go())
     expect((await within(dialog).findByRole('alert')).textContent).toContain('E-CONSULT-DOWNLOAD')
     expect(inFooter(within(dialog).getByRole('alert'))).toBe(true)
-    expect(saveFile).toHaveBeenCalledTimes(1)
+    expect(saveFile).not.toHaveBeenCalled()
     paint.mockImplementation(() => ({ width: 1, height: 1, data: Uint8Array.of(1) }))
     vi.mocked(saveFile).mockImplementationOnce(() => {
       throw new Error('받기 막힘')
     })
     fireEvent.click(go())
-    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1))
     expect((await within(dialog).findByRole('alert')).textContent).toContain('E-CONSULT-DOWNLOAD')
   })
   it('AC-21604.2: 서버로 보내지 않고 저장된 자료를 바꾸지 않는다', async () => {
@@ -242,18 +358,6 @@ describe('파일 만들기', () => {
 })
 
 describe('종이의 글', () => {
-  const tight = (text: string) => text.replace(/\s+/g, '')
-  /** 화면 종이에 보이는 글 조각들(화면 읽기에만 있는 글은 빼고) */
-  const wordsOf = (root: HTMLElement) => {
-    const out: string[] = []
-    const walk = (node: Node) => {
-      if (node instanceof Element && (node.classList.contains('sr-only') || ['title', 'desc'].includes(node.tagName))) return
-      if (node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== '') out.push(tight(node.textContent!))
-      node.childNodes.forEach(walk)
-    }
-    walk(root)
-    return out
-  }
   it('AC-21603.1: 화면의 보고서에 보이는 글이 PDF에 하나도 빠지지 않는다', () => {
     const inputs = CLINICS.map((clinic) => ({ clinic, series: series(clinic.id, '2025-10-01'), facts: makeFacts({ id: clinic.id }), months: [], info: null, costs: [], today: TODAY }))
     for (const input of inputs) {
