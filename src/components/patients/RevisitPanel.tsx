@@ -84,7 +84,7 @@ const FIELDS: readonly (readonly [keyof RevisitDefaults, string, string, string?
   ['itemRecall', '진료항목 — 정기 주사', 'w-35', '주사 종류 이름'],
   ['time', '예약시간', 'w-26', '시간 미정'],
   ['staff', '담당자', 'w-26', '비움'],
-  ['url', '리비짓 주소 ([리비짓 열기])', 'w-85'],
+  ['url', '리비짓 주소 ([리비짓 열기])', 'w-85 not-print:max-md:w-full'],
 ]
 
 const TEXT_BUTTON = `inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`

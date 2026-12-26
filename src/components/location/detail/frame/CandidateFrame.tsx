@@ -186,7 +186,7 @@ export function CandidateFrame(props: CandidateFrameProps) {
         onRefresh={() => props.onRefresh(c.id)}
         onGo={props.onGo}
       />
-      <div className="mt-5 grid grid-cols-[176px_minmax(0,1fr)] items-start gap-8">
+      <div className="mt-5 grid grid-cols-[176px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-start gap-8">
         <Toc items={toc} onJump={jump} />
         <div className="grid min-w-0 gap-10">
           <section id="sec-flags" ref={spot('flags')} tabIndex={-1} className={look.section} aria-label={T.flagsTitle}>

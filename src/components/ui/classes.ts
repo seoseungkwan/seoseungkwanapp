@@ -131,7 +131,7 @@ export const ds = {
   // 표(시안 B): 감싸개가 옆으로 밀린다. 머리 40px(field 바탕 · ink-2 13px 500 · 아래 선), 몸 44px(ink), 칸 좌우 14px(끝 칸 24px), 줄 올림 hover, 마지막 줄 아래 선 없음.
   // 줄무늬·모서리·바깥 테두리가 없다
   table: {
-    wrap: 'min-w-0 overflow-x-auto',
+    wrap: 'relative min-w-0 overflow-x-auto',
     table: 'w-full border-collapse text-small',
     th: 'h-10 whitespace-nowrap border-b border-line bg-field px-3.5 text-left font-medium text-ink-2 first:pl-6 last:pr-6',
     row: 'hover:bg-hover last:*:border-b-0',
@@ -161,8 +161,8 @@ export const ds = {
 
   // 나눔 단추(시안 B .seg) 새 이름: 홈(track) · 알약(item) · 눌린 것(on) · 안 눌린 것(off). 값은 segment와 같은 모양
   seg: {
-    track: 'inline-flex shrink-0 gap-0.5 rounded-seg border border-line bg-well p-0.75',
-    item: 'h-7 cursor-pointer rounded-tag px-3.25 text-small focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11',
+    track: 'inline-flex shrink-0 gap-0.5 rounded-seg border border-line bg-well p-0.75 not-print:max-md:shrink not-print:max-md:flex-wrap',
+    item: 'h-7 cursor-pointer rounded-tag px-3.25 text-small whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:h-11',
     on: 'bg-accent-soft font-semibold text-accent',
     off: 'font-medium text-muted transition hover:bg-hover',
   },

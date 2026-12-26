@@ -6,7 +6,7 @@ import { ds } from '@/components/ui/classes'
 // 키보드로도 밀 수 있게 초점을 받는 이름 있는 영역이다
 export function TableScroll({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className={`min-w-0 max-w-full overflow-x-auto rounded-control ${ds.focusRing}`}>
+    <div role="region" aria-label={label} tabIndex={0} className={`relative min-w-0 max-w-full overflow-x-auto rounded-control ${ds.focusRing}`}>
       {children}
     </div>
   )

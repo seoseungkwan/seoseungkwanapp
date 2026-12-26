@@ -51,7 +51,7 @@ export const look = {
   },
 
   // 체크 칸 목록(시안 .cklist): 줄마다 아래 선, 켜면 글이 흐려진다
-  checkList2: 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-8 border-t border-line',
+  checkList2: 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-1 gap-x-8 border-t border-line',
   checkList1: 'grid grid-cols-[minmax(0,1fr)] border-t border-line',
   checkRow: 'flex items-start justify-between gap-3 border-b border-line py-2.5',
   checkLabel: 'flex min-w-0 cursor-pointer items-start gap-2.5 text-small text-ink-2',

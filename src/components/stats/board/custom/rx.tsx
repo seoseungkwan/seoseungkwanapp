@@ -46,28 +46,30 @@ const CHEV = `inline-grid size-5 cursor-pointer place-items-center rounded-contr
 
 function FallbackTable({ table }: { table: TableModel }) {
   return (
-    <table className={ds.table.table}>
-      <thead>
-        <tr>
-          {table.head.map((name, i) => (
-            <th key={name} scope="col" className={table.lefts.includes(i) ? ds.table.th : TH_NUM}>
-              {name}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {table.rows.map((row, i) => (
-          <tr key={table.rowKeys?.[i] ?? i}>
-            {row.map((cell, j) => (
-              <td key={j} className={table.lefts.includes(j) ? ds.table.td : ds.table.tdNum}>
-                {cell ?? EMPTY}
-              </td>
+    <div className={ds.table.wrap}>
+      <table className={ds.table.table}>
+        <thead>
+          <tr>
+            {table.head.map((name, i) => (
+              <th key={name} scope="col" className={table.lefts.includes(i) ? ds.table.th : TH_NUM}>
+                {name}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {table.rows.map((row, i) => (
+            <tr key={table.rowKeys?.[i] ?? i}>
+              {row.map((cell, j) => (
+                <td key={j} className={table.lefts.includes(j) ? ds.table.td : ds.table.tdNum}>
+                  {cell ?? EMPTY}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -85,73 +87,75 @@ type PickGraphs = { open: string | null; onToggle: (key: string) => void; render
 function PickTable({ head, rows, total, graph }: { head: readonly string[]; rows: readonly C43Row[]; total: (string | null)[] | null; graph: PickGraphs | null }) {
   const width = head.length + (graph === null ? 0 : 1)
   return (
-    <table className={ds.table.table}>
-      <thead>
-        <tr>
-          {head.map((name, i) => (
-            <th key={name} scope="col" className={LEFTS.includes(i) ? ds.table.th : TH_NUM}>
-              {name}
-            </th>
-          ))}
-          {graph !== null && (
-            <th scope="col" className={TH_NUM}>
-              <span className="sr-only">그래프</span>
-            </th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const key = codeKey(row.code)
-          const opened = graph !== null && graph.open === key
-          const name = row.name.trim() || row.code
-          return (
-            <Fragment key={key}>
-              <tr onClick={graph === null ? undefined : () => graph.onToggle(key)} className={graph === null ? undefined : `cursor-pointer hover:bg-canvas ${opened ? 'bg-canvas' : ''}`}>
-                {row.cells.map((cell, j) => (
-                  <td key={j} className={cellClass(j)}>
-                    {cell ?? EMPTY}
-                  </td>
-                ))}
-                {graph !== null && (
-                  <td className={ds.table.tdNum}>
-                    <button
-                      type="button"
-                      aria-expanded={opened}
-                      aria-label={`${name} 그래프`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        graph.onToggle(key)
-                      }}
-                      className={CHEV}
-                    >
-                      {opened ? '▾' : '▸'}
-                    </button>
-                  </td>
-                )}
-              </tr>
-              {opened && (
-                <tr>
-                  <td colSpan={width} className="border-b border-st-line bg-canvas px-2.5 pt-3.5 pb-4 text-left whitespace-normal">
-                    {graph.render(row)}
-                  </td>
-                </tr>
-              )}
-            </Fragment>
-          )
-        })}
-        {total !== null && (
-          <tr className="font-semibold">
-            {total.map((cell, j) => (
-              <td key={j} className={cellClass(j)}>
-                {cell ?? EMPTY}
-              </td>
+    <div className={ds.table.wrap}>
+      <table className={ds.table.table}>
+        <thead>
+          <tr>
+            {head.map((name, i) => (
+              <th key={name} scope="col" className={LEFTS.includes(i) ? ds.table.th : TH_NUM}>
+                {name}
+              </th>
             ))}
-            {graph !== null && <td className={ds.table.tdNum} />}
+            {graph !== null && (
+              <th scope="col" className={TH_NUM}>
+                <span className="sr-only">그래프</span>
+              </th>
+            )}
           </tr>
-        )}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const key = codeKey(row.code)
+            const opened = graph !== null && graph.open === key
+            const name = row.name.trim() || row.code
+            return (
+              <Fragment key={key}>
+                <tr onClick={graph === null ? undefined : () => graph.onToggle(key)} className={graph === null ? undefined : `cursor-pointer hover:bg-canvas ${opened ? 'bg-canvas' : ''}`}>
+                  {row.cells.map((cell, j) => (
+                    <td key={j} className={cellClass(j)}>
+                      {cell ?? EMPTY}
+                    </td>
+                  ))}
+                  {graph !== null && (
+                    <td className={ds.table.tdNum}>
+                      <button
+                        type="button"
+                        aria-expanded={opened}
+                        aria-label={`${name} 그래프`}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          graph.onToggle(key)
+                        }}
+                        className={CHEV}
+                      >
+                        {opened ? '▾' : '▸'}
+                      </button>
+                    </td>
+                  )}
+                </tr>
+                {opened && (
+                  <tr>
+                    <td colSpan={width} className="border-b border-st-line bg-canvas px-2.5 pt-3.5 pb-4 text-left whitespace-normal">
+                      {graph.render(row)}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+          {total !== null && (
+            <tr className="font-semibold">
+              {total.map((cell, j) => (
+                <td key={j} className={cellClass(j)}>
+                  {cell ?? EMPTY}
+                </td>
+              ))}
+              {graph !== null && <td className={ds.table.tdNum} />}
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

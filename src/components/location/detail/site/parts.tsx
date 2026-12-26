@@ -163,7 +163,7 @@ export function InfoList({ children }: { children: ReactNode }) {
 
 export function InfoRow({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[148px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 border-b border-line py-2">
+    <div className="grid grid-cols-[148px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-baseline gap-x-3 gap-y-1 border-b border-line py-2">
       <dt className="text-small text-muted">
         {name}
       </dt>

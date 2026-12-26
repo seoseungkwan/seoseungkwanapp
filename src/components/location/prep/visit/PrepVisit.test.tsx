@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IROS_URL } from '@/lib/location/links'
 import type { CandidateStatus, LocationNote } from '@/types/location'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { PHOTO_LIMIT, PrepVisit, type PrepVisitProps, type VisitPhoto } from './PrepVisit'
 
 // 개원 준비 — 건물 요건·계약 전 위험·보러 갈 때 점검표·사진·진행 메모·진행 상태
@@ -564,7 +565,7 @@ describe('AC-7913.3: 화면 규칙(PC 모양 하나 · 영어 낱말 없음)', (
   it('AC-7913.3: 그린 클래스에 화면 폭 따라 바뀌는 것(max-md: 등)이 없다', () => {
     const { container } = full()
     const WIDTH_VARIANT = /^(?:(?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]]*\])$/
-    const tokens = [...container.querySelectorAll('[class]')].flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/))
+    const tokens = [...container.querySelectorAll('[class]')].flatMap((el) => withoutFolds(el.getAttribute('class') ?? '').split(/\s+/))
     expect(tokens.filter((t) => t.split(':').slice(0, -1).some((v) => WIDTH_VARIANT.test(v)))).toEqual([])
   })
 

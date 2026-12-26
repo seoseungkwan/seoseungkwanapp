@@ -64,7 +64,7 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
         <span className="text-muted">{`연락처 시트 ${plan.counts.contacts}줄 · 장비 시트 ${plan.counts.equipment}줄`}</span>
       </p>
 
-      <ul aria-label="미리 보기 숫자" className="mt-4 grid list-none grid-cols-4 gap-3">
+      <ul aria-label="미리 보기 숫자" className="mt-4 grid list-none grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
         <SumCell featured label="새로" value={counts.added} unit="곳" />
         <SumCell label="바뀜" value={counts.changed} unit="곳" />
         <SumCell label="그대로" value={counts.same} unit="곳" />
@@ -78,7 +78,7 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
         <Section title="새로 더할 업체" count={fresh.length}>
           <ul className="list-none">
             {fresh.map((c) => (
-              <li key={c.name} className={`${look.importRow} grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5`}>
+              <li key={c.name} className={`${look.importRow} grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] not-print:max-md:flex not-print:max-md:flex-wrap items-baseline gap-x-3 gap-y-0.5`}>
                 <span>
                   <span className={ds.chip.accent}>새로</span>
                 </span>
@@ -94,7 +94,7 @@ export function ImportPreview({ plan, fileName, saving, failed, onCancel, onImpo
         <Section title="바뀌는 업체" count={changed.length} note="바뀌는 칸만 보여 줘요">
           <ul className="list-none">
             {changed.map((c) => (
-              <li key={c.name} className={`${look.importRow} grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5`}>
+              <li key={c.name} className={`${look.importRow} grid grid-cols-[44px_minmax(140px,200px)_minmax(0,1fr)] not-print:max-md:flex not-print:max-md:flex-wrap items-baseline gap-x-3 gap-y-0.5`}>
                 <span>
                   <span className={ds.chip.warning}>바뀜</span>
                 </span>
@@ -206,7 +206,7 @@ function ProblemRow({ problem }: { problem: RowProblem }) {
     .split(DATE)
     .map((part, i) => (i % 2 === 1 ? <span key={i} className="whitespace-nowrap">{part}</span> : part))
   return (
-    <li className={`${look.importRow} grid grid-cols-[16px_minmax(140px,200px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5`}>
+    <li className={`${look.importRow} grid grid-cols-[16px_minmax(140px,200px)_minmax(0,1fr)] not-print:max-md:flex not-print:max-md:flex-wrap items-baseline gap-x-3 gap-y-0.5`}>
       <WarnIcon className="mt-0.5 self-start" />
       <span className="min-w-0 font-semibold text-ink tabular-nums">
         {problemPlace(problem)}

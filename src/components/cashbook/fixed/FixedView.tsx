@@ -44,7 +44,7 @@ export function FixedView({ data, month, today, book, say }: FixedViewProps) {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-x-12 gap-y-8">
+    <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] not-print:max-md:grid-cols-1 gap-x-12 gap-y-8">
       <section aria-labelledby={listId} className="min-w-0">
         <div className="mb-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <div className="min-w-0">

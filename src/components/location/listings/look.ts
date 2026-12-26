@@ -59,7 +59,7 @@ export const look = {
   whyBox: 'mt-3 max-w-220 rounded-control bg-canvas px-3 py-2.5 text-small text-ink-2',
 
   // 붙여 넣기 칸(시안 .pform 4칸 · .w2 · .w4 · .pfoot)
-  form: 'mt-3 grid grid-cols-4 gap-x-3 gap-y-4',
+  form: 'mt-3 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-x-3 gap-y-4',
   span2: 'col-span-2',
   spanAll: 'col-span-full',
   formFoot: 'col-span-full flex flex-wrap items-center justify-between gap-x-4 gap-y-2',
@@ -87,9 +87,9 @@ export const look = {
 
   // 매물 값 견주기(시안 .lcmp·.cmpbar·.cv·.hi-t·.lo-t)
   cmpList: 'mt-3 grid',
-  cmpRow: 'grid grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 gap-y-1 border-b border-line py-2',
-  cmpHead: 'grid grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 gap-y-1 border-b border-line pb-1 text-caption text-muted',
-  cmpTicks: 'grid grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 pt-1 text-caption text-muted',
+  cmpRow: 'grid grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:gap-x-2 items-center gap-x-6 gap-y-1 border-b border-line py-2',
+  cmpHead: 'grid grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:gap-x-2 items-center gap-x-6 gap-y-1 border-b border-line pb-1 text-caption text-muted',
+  cmpTicks: 'grid grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:gap-x-2 items-center gap-x-6 pt-1 text-caption text-muted',
   cmpTick: 'flex justify-between',
   cmpAvg: 'font-semibold tabular-nums text-ink-2',
   bar: 'relative h-5 min-w-40',

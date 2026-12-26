@@ -5,7 +5,7 @@ import type { BoardCtx, BoardItem, CardModel, GroupPicks, ItemId, RxPick } from 
 import { BoardCard } from './BoardCard'
 import type { BoardData, BoardRxGroup } from './collect'
 import { Delta } from './Delta'
-import { numParts } from './format'
+import { longNumber, numParts } from './format'
 import { howOf } from './howText'
 import { useDaysContext } from './days/context'
 import { OnceAddon } from './days/OnceAddon'
@@ -140,7 +140,7 @@ export const renderValue: RenderValue = (value, place): ReactNode => {
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       {num !== null ? (
-        <span className={summary ? 'text-heading font-semibold text-st-ink' : 'font-semibold text-st-ink'}>
+        <span className={summary ? `text-heading font-semibold text-st-ink${longNumber(num.text) ? ' not-print:max-lg:text-title' : ''}` : 'font-semibold text-st-ink'}>
           {num.text}
           {num.unit !== '' ? <small className="ml-0.5 text-small font-semibold text-st-ink-2">{num.unit}</small> : null}
         </span>

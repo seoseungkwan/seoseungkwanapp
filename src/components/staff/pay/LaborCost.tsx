@@ -172,7 +172,7 @@ export function LaborCost(props: LaborCostProps) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ToolRow left={<MonthNav month={month} onMonth={props.onMonth} />} />
-      <div className="grid min-w-0 grid-cols-3 gap-3">
+      <div className="grid min-w-0 grid-cols-3 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1 gap-3">
         <Tile featured label="지급 합계" value={`${won(now.pay)}원`} detail={payDetail} />
         <Tile label="병원 부담분" value={employerNow === null ? '–' : `${won(employerNow)}원`} detail="세무사가 알려준 금액" />
         <Tile label="매출 대비 인건비" value={nowRatio === null ? '–' : ratioText(nowRatio)} detail={ratioDetail} />

@@ -73,7 +73,7 @@ export function RxTable({ book, unit, onToast }: { book: RxBook; unit: RxUnit; o
       title="처방 성적표"
       desc="최근 13달 · 파란 숫자는 끝난 달 가운데 가장 많은 달"
       action={
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2">
           <Seg label="성적표 숫자" items={MEASURES} value={measure} onPick={setMeasure} />
           <button type="button" onClick={copy} className={ds.button.compact}>
             표 복사

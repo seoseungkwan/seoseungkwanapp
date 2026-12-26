@@ -157,7 +157,7 @@ function ExampleCard({
           지우기
         </button>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_160px_minmax(0,1.2fr)] items-start gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_160px_minmax(0,1.2fr)] not-print:max-md:grid-cols-1 items-start gap-3">
         {field('chart', '차트 글')}
         {field('rx', '처방')}
         {field('memo', '원하는 메모')}

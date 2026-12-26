@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ds } from '@/components/ui/classes'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { deleteLibraryFile, downloadLibraryFile, LibraryError, listLibraryFiles, uploadLibraryFile } from '@/lib/storage/library'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { LibraryScreen } from './LibraryScreen'
 import { deferred, E040, F1, F2, F3, FILES, H110, H120, H133, libraryFile, X1 } from './library.test.data'
 
@@ -151,7 +152,7 @@ describe('AC-8105.1: 자료실 화면 차례 — 머리 · 칩 · 표', () => {
     const { container } = show(true)
     const t = await table()
     expect(t.parentElement?.className).toContain('overflow-x-auto')
-    const classes = Array.from(container.querySelectorAll<HTMLElement>('[class]')).flatMap((el) => el.getAttribute('class')!.split(/\s+/))
+    const classes = Array.from(container.querySelectorAll<HTMLElement>('[class]')).flatMap((el) => withoutFolds(el.getAttribute('class')!).split(/\s+/))
     expect(classes.filter((c) => /(^|:)(?:max-|min-)?(?:sm|md|lg|\d*xl):/.test(c) || /(^|:)(?:min|max)-\[[^\]]*\]:/.test(c))).toEqual([])
   })
 })

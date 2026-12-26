@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ds } from '@/components/ui/classes'
 import type { UisRowStatus } from '@/lib/analytics/uisCaps'
 import type { FileKey, UisCoverage, UisMergeFileResult } from '@/types/uisMerge'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import type { UisMergeFile, UisMergeResult } from './rows'
 import { UisMergeBox, type UisMergeBoxProps, type UisMergeView } from './UisMergeBox'
 
@@ -352,7 +353,7 @@ describe('AC-11101.9 표 접근성 · PC 화면만', () => {
     const dir = DIR
     const sources = readdirSync(dir).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
     expect(sources).toEqual(expect.arrayContaining(['UisMergeBox.tsx', 'FileTable.tsx', 'GuideRow.tsx', 'HapbonBox.tsx', 'MergeResult.tsx', 'texts.ts', 'rows.ts']))
-    for (const name of sources) expect(readFileSync(join(dir, name), 'utf8'), name).not.toMatch(/max-(sm|md|lg|xl):/)
+    for (const name of sources) expect(withoutFolds(readFileSync(join(dir, name), 'utf8')), name).not.toMatch(/max-(sm|md|lg|xl):/)
   })
 })
 

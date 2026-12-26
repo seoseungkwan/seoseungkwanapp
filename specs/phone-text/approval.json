@@ -1,18 +1,23 @@
 {
   "status": "approved",
   "feature": "phone-text",
-  "approved_at": "2026-12-26T08:44:25Z",
+  "approved_at": "2026-12-26T09:45:34Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "3bdc70f887b21858f83607e9f5842f843114148b46ebd761826067c93c1ef95b",
+  "spec_sha256": "2cc2a77ab839f162eb0c1db8d048d7b7884389a92cf99ad2e6f2fbb2094d0a30",
   "scope": [
     "docs/**",
     "docs/UI_GUIDE.md",
     "specs/consulting/**",
+    "src/app/globals.css",
+    "src/app/phoneText.test.tsx",
+    "src/components/**",
     "src/components/consulting/**",
     "src/components/consulting/phone.test.tsx",
     "src/components/consulting/report/**",
     "src/components/consulting/report/ReportScreen.test.tsx",
-    "src/components/preview/FormattedMetricCard.tsx"
+    "src/components/preview/FormattedMetricCard.tsx",
+    "src/lib/consulting/report.test.ts",
+    "src/lib/consulting/report.ts"
   ]
 }

@@ -62,7 +62,7 @@ export function ContractRisk({ terms, checks, onToggle, onTerms, onOpenLaw }: Co
   return (
     <section aria-labelledby={titleId} className="min-w-0">
       <SectionHead id={titleId} title={T.title} />
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-8 gap-y-4">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-start gap-x-8 gap-y-4">
         <div className="min-w-0">
           <p className="text-body font-semibold text-ink">{T.regiTitle}</p>
           <ol className="mt-3 list-none border-t border-line [counter-reset:regi]">

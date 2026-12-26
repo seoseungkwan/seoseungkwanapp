@@ -168,7 +168,7 @@ function PendingRow({ appt, look, settings }: { appt: CalAppt; look: GcalLook; s
         ? T.pendingMoved(clock(appt.origStart), colorName(look.change))
         : null
   return (
-    <li className="grid grid-cols-[120px_90px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-3 py-1.75 text-small text-ink first:border-t-0">
+    <li className="grid grid-cols-[120px_90px_minmax(0,1fr)_auto] not-print:max-md:grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-3 py-1.75 text-small text-ink first:border-t-0">
       <span className="tabular-nums">{`${shortDay(appt.day)} ${clock(appt.start)}`}</span>{' '}
       <span className="text-ink-2">{word}</span>{' '}
       <span className="inline-flex min-w-0 items-center gap-1.5">

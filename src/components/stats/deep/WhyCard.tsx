@@ -26,12 +26,12 @@ function changeText({ id, from, to }: WhyPart): string {
 function Part({ part, max }: { part: WhyPart; max: number }) {
   const width = `${max === 0 ? 0 : ((Math.abs(part.won) / max) * 100).toFixed(1)}%`
   return (
-    <li className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,8.5rem)] items-center gap-3 py-2">
+    <li className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,8.5rem)] items-center gap-3 py-2 not-print:max-md:grid-cols-[minmax(0,1fr)_auto]">
       <span className="min-w-0">
         <span className="block text-body font-semibold text-st-ink">{part.name}</span>
         <span className="block text-small tabular-nums text-st-muted">{changeText(part)}</span>
       </span>
-      <span aria-hidden="true" className="grid h-3 grid-cols-2">
+      <span aria-hidden="true" className="grid h-3 grid-cols-2 not-print:max-md:order-last not-print:max-md:col-span-2">
         <span className="flex justify-end border-r border-st-line-2">{part.won < 0 && <span className="h-3 rounded-tag bg-negative" style={{ width }} />}</span>
         <span className="flex">{part.won > 0 && <span className="h-3 rounded-tag bg-positive" style={{ width }} />}</span>
       </span>

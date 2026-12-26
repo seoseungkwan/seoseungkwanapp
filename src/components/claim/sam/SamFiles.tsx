@@ -143,7 +143,7 @@ function FileBar({ sam, result }: { sam: Sam; result: SamResult }) {
   const { dragging, zone, openPicker } = useFileDrop(off, (files) => void sam.check(files), '')
   return (
     <section aria-label={LABEL} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-control px-4 py-3 ${dragging ? 'bg-accent-soft' : 'bg-canvas'}`} {...zone}>
-      <ul className="list-none flex min-w-0 flex-1 flex-col gap-0.5 text-small text-ink-2">
+      <ul className="list-none flex min-w-0 flex-1 flex-col not-print:max-md:basis-full gap-0.5 text-small text-ink-2">
         {result.files.map((file, index) => (
           <li key={index} className="flex items-center gap-1.5">
             <Icon name="check" size={12} className="shrink-0 text-positive" />
@@ -166,7 +166,7 @@ function FileBar({ sam, result }: { sam: Sam; result: SamResult }) {
           점검하는 중이에요
         </p>
       )}
-      <div className="flex shrink-0 gap-2">
+      <div className="flex shrink-0 gap-2 not-print:max-md:shrink not-print:max-md:flex-wrap">
         <button type="button" className={ds.button.primarySmall} disabled={off} onClick={() => void sam.excel()}>
           <Icon name="download" className="shrink-0" />
           엑셀 받기
@@ -192,9 +192,9 @@ function Numbers({ result, filter }: { result: SamResult; filter: SamFilter }) {
   ]
   return (
     <section aria-label="점검 결과 숫자" className="border-y border-line py-3">
-      <dl className="grid grid-cols-4 divide-x divide-line">
+      <dl className="grid grid-cols-4 divide-x divide-line not-print:max-md:grid-cols-2 not-print:max-md:gap-y-3 not-print:max-md:divide-x-0">
         {items.map(({ name, value }) => (
-          <div key={name} className="px-5 first:pl-0">
+          <div key={name} className="px-5 first:pl-0 not-print:max-md:px-0">
             <dt className="text-small text-muted">{name}</dt>
             <dd className="text-heading-m font-semibold text-ink tabular-nums">{value}</dd>
           </div>

@@ -67,7 +67,7 @@ type Pane = (typeof PANES)[number][0]
 const PICK_ROW = 'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2'
 const PICK_NAME = 'w-15 whitespace-nowrap text-small font-semibold text-ink'
 // 좁은 창에서는 이 칸만 옆으로 밀린다. 4px은 초점 고리가 잘리지 않게
-const SCROLL = '-mx-1 -mb-1 min-w-0 overflow-x-auto p-1'
+const SCROLL = 'relative -mx-1 -mb-1 min-w-0 overflow-x-auto p-1'
 
 /** 큰 숫자 하나: 보는 쪽 수 · 차이 · 비교할 쪽 수. 모르는 쪽은 –이고 차이는 둘 다 알 때만 있다. base가 없으면 견주지 않는다(아직 안 끝난 오늘) */
 function Figure({ name, swatch, a, b, base, alert = false }: { name: string; swatch?: 'visit' | 'inject'; a: number | null; b: number | null; base?: string; alert?: boolean }) {

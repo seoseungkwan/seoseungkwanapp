@@ -95,7 +95,7 @@ export function RecipeDialog({ row, data, codes, save, say, onClose }: RecipeDia
     >
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         <p className="text-small text-muted">재고에서 고른 재료의 단가는 재고 탭을 따라 저절로 바뀌어요. 직접 적은 재료는 여기서 고쳐요.</p>
-        <dl className="-mx-6 grid grid-cols-4 gap-4 border-y border-line bg-canvas px-6 py-4">
+        <dl className="-mx-6 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-4 border-y border-line bg-canvas px-6 py-4">
           <Figure name="1건 받는 돈" value={onePay === null ? '–' : `${won(onePay)}원`} />
           <Figure name="1건 재료값" value={now.one === null ? '–' : `${won(now.one)}원`} />
           <Figure name="재료비 비율" value={ratioText(now.ratio)} />

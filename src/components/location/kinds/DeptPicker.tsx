@@ -46,7 +46,7 @@ const ICON_BTN = `inline-flex size-9 cursor-pointer items-center justify-center 
 const OPTION_ON = 'border-accent bg-accent-soft font-semibold text-accent-strong ring-1 ring-inset ring-accent'
 const OPTION_OFF = 'border-line-strong bg-surface text-ink hover:bg-canvas'
 const option = (on: boolean) => `h-7.5 cursor-pointer whitespace-nowrap rounded-control border px-2.5 text-small ${ds.focusRing} ${on ? OPTION_ON : OPTION_OFF}`
-const ROW = 'grid grid-cols-[200px_auto_minmax(0,1fr)] items-center gap-3 border-b border-line py-2 last:border-b-0'
+const ROW = 'grid grid-cols-[200px_auto_minmax(0,1fr)] not-print:max-md:flex not-print:max-md:flex-wrap items-center gap-3 border-b border-line py-2 last:border-b-0'
 
 export function DeptPicker({ rule, counts, letter, radiusM, open, onChange, onSave, onClose }: DeptPickerProps) {
   const uid = useId()

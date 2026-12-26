@@ -278,7 +278,7 @@ export function RepairForm({ repair, today, onSave, onDelete, onCancel, onDone }
       onCancel={onCancel}
       onDelete={repair && onDelete ? () => void remove() : undefined}
     >
-      <div className="grid grid-cols-[160px_minmax(0,1fr)] gap-3">
+      <div className="grid grid-cols-[160px_minmax(0,1fr)] not-print:max-md:grid-cols-1 gap-3">
         <TextField id={`${id}-day`} label={labels.day} required type="date" value={day} onChange={setDay} inputRef={firstRef} />
         <TextField
           id={`${id}-content`}

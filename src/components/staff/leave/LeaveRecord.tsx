@@ -76,7 +76,7 @@ export function LeaveRecord({ member, status, leaves, link, leftover, busy, erro
         </WriteOnly>
       </div>
 
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
         {tiles.map((tile, index) => (
           <FormattedMetricCard key={tile.key} label={tile.key} value={tile.value} tone={index === 0 ? undefined : tile.tone} sub={tile.sub ?? undefined} featured={index === 0} />
         ))}

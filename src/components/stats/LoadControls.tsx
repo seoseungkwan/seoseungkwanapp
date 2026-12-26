@@ -36,7 +36,7 @@ const WORKING = { bit: '비트 PC에서 읽는 중이에요. 기간이 길면 1�
 const WIDE_SPANS = LOAD_SPANS.filter(({ span }) => span !== 'view')
 
 // [더 불러오기] 판(시안 .menu 420px · 안쪽 6px): [더 불러오기] 아래 오른쪽 끝에 맞춰 뜬다
-const PANEL = 'absolute top-full right-0 z-30 mt-2 w-105 rounded-float border border-line bg-surface p-1.5 shadow-float'
+const PANEL = 'absolute top-full right-0 z-30 mt-2 w-105 not-print:max-md:inset-x-0 not-print:max-md:w-auto rounded-float border border-line bg-surface p-1.5 shadow-float'
 const ITEM =
   'grid w-full cursor-pointer gap-0.5 rounded-control px-3 py-2 text-left transition not-aria-disabled:hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
 const DIVIDER = 'mx-1.5 my-1.5 h-px bg-line'
@@ -165,7 +165,7 @@ export function LoadControls({ state, helloError, today, range, job, closeToday,
   }
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 not-print:max-md:relative">
       {ready ? (
         <>
           <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-small font-medium text-ink">
@@ -185,7 +185,7 @@ export function LoadControls({ state, helloError, today, range, job, closeToday,
       ) : (
         <Connection state={state} helloError={helloError} onRetry={onRetry} />
       )}
-      <div ref={wrap} className="relative">
+      <div ref={wrap} className="relative not-print:max-md:static">
         <button ref={moreRef} type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)} className={ds.link}>
           <span>더 불러오기</span>
           <Icon name="chev" size={14} className={open ? 'rotate-180 transition' : 'transition'} />

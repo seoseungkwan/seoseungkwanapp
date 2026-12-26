@@ -605,7 +605,7 @@ export function MemoDetail(props: {
   // DOM 차례는 그대로 두고 lg: class(contents·order·grid)로만 모양을 바꾼다. lg 미만은 지금 모양 그대로다
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:gap-2">
-      <div className="flex items-start justify-between gap-3 lg:flex-wrap lg:items-center lg:justify-start lg:gap-x-2 lg:gap-y-1">
+      <div className="flex items-start justify-between gap-3 max-md:flex-col lg:flex-wrap lg:items-center lg:justify-start lg:gap-x-2 lg:gap-y-1">
         <div className="flex min-w-0 flex-col gap-0.5 lg:contents">
           <p className="text-caption font-semibold text-accent-strong lg:order-2 lg:ml-auto">
             {groupName} {position.index} / {position.total}
@@ -701,7 +701,7 @@ export function MemoDetail(props: {
           {/* 같은 크기 두 칸: 한 줄에 우리 메모 | 비트 메모 카드, 그 아래 줄에 우리 메모 칸의 알림 글(AC-3105.3).
               lg 이상은 세로로 우리 메모 → 알림 글 → 비트 메모 카드(order)이고 두 칸이 남은 높이를 반씩 쓴다(AC-4803.3).
               아래에 띠가 있으면 반씩 나누지 않고 내용 높이대로 한 줄씩 쌓는다(lg:grid-cols-1): 띠가 두 칸을 덮지 않고 글도 칸 안에서 잘리지 않으며, 넘치면 ① 칸이 세로로 스크롤된다(claim-learn AC-9301.1) */}
-          <div className={stacked ? 'grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
+          <div className={stacked ? 'grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
             {/* 고치는 칸을 여는 단추는 없다: 이 칸을 누르면(Enter도) 그 자리에서 연다(claim-memo-tune AC-9417.1·AC-9417.3). 열 수 있을 때만 글 커서·옅은 올림 테두리·Tab 초점이 있다 */}
             <div
               ref={memoBox}
@@ -762,7 +762,7 @@ export function MemoDetail(props: {
         </div>
 
         {/* lg 미만은 2 : 3 두 칸, lg 이상은 상자가 없어져(lg:contents) 증상 ②·처방 ③이 바깥 격자의 칸이 된다 */}
-        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 lg:contents">
+        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] not-print:max-md:grid-cols-1 gap-3 lg:contents">
           {why ?? (
             <>
               <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">

@@ -62,7 +62,7 @@ function Running({ title, run, onStop }: { title: string; run: UisState['erp']['
         <Caution>끝날 때까지 이 PC의 마우스와 키보드를 쓰지 말아 주세요. 의사랑 도우미가 대신 누르고 있어요.</Caution>
       </div>
       {run !== null && run.from !== run.to && <p className={LEAD}>{`지금 ${dayText(run.day)} 채우는 중이에요.`}</p>}
-      <Steps className="grid-cols-5" steps={STEPS} at={run === null ? 0 : run.step - 1} started={run !== null} />
+      <Steps className="grid-cols-5 not-print:max-md:grid-cols-2" steps={STEPS} at={run === null ? 0 : run.step - 1} started={run !== null} />
     </NoticeBox>
   )
 }
@@ -108,7 +108,7 @@ function Ended({ fill, span, result }: { fill: UisFillHook; span: DateRange; res
           chip={<span className={ds.chip.positive}>{spanText(span, fill.today)}</span>}
           actions={<>{openErp}{close}</>}
         >
-          <dl className="mt-4 grid grid-cols-4 gap-3">
+          <dl className="mt-4 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
             <Sum name="채운 날" value={`${filled}일`} tone="text-positive" />
             <Sum name="채운 칸" value={`${cells}개`} />
             <Sum name="건너뛴 날" value={`${skipped}일`} />

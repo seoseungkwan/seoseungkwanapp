@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import type { Company, ContactBook, Equipment, Person, Repair } from '@/types/contacts'
 
 // 부품 시험이 같이 쓰는 지어낸 주소록(시안 docs/mockups/contacts/index.html BASE를 줄인 것). 업체·사람·번호는 모두 가짜다.
@@ -115,7 +116,7 @@ export function installMatchMedia(touch: boolean) {
 export function widthClasses(root: ParentNode): string[] {
   const found = new Set<string>()
   for (const el of Array.from(root.querySelectorAll('[class]'))) {
-    for (const token of (el.getAttribute('class') ?? '').split(/\s+/)) {
+    for (const token of withoutFolds(el.getAttribute('class') ?? '').split(/\s+/)) {
       const variants = token.split(':').slice(0, -1)
       if (variants.some((v) => /^(?:max-|min-)?(?:sm|md|lg|\d*xl)$/.test(v) || (/^(?:min|max)-\[/.test(v) && v !== 'min-[1200px]'))) found.add(token)
     }

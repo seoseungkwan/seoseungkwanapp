@@ -59,7 +59,7 @@ function GridCard({ title, what, grid, picks, note, onToast }: { title: string; 
       title={title}
       desc={DESC}
       action={
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2">
           {picks}
           <CopyTable text={() => gridTsv(grid, what)} onToast={onToast} />
         </span>

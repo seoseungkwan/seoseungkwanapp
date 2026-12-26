@@ -152,8 +152,8 @@ function Result({ audit, view, rule, onRule, mine, part }: Omit<RiskTabProps, 'o
         </dl>
       </div>
       {audit.excelCode && <ExcelProblem code={audit.excelCode} />}
-      <div className={`${ds.panel} grid grid-cols-12`}>
-        <div className="col-span-4 min-w-0 border-r border-line pb-3">
+      <div className={`${ds.panel} grid grid-cols-12 not-print:max-md:grid-cols-1`}>
+        <div className="col-span-4 min-w-0 border-r not-print:max-md:col-span-1 not-print:max-md:border-r-0 border-line pb-3">
           {part(own.length > 0 ? '' : '더 보고 싶은 것을 직접 더할 수 있어요.', own.length > 0 ? own.map(item) : undefined)}
           <Part title="자율점검에서 걸렸던 항목">
             {self.map(item)}
@@ -182,7 +182,7 @@ function Result({ audit, view, rule, onRule, mine, part }: Omit<RiskTabProps, 'o
             </Part>
           )}
         </div>
-        <div className="col-span-8 flex min-w-0 flex-col">
+        <div className="col-span-8 not-print:max-md:col-span-1 flex min-w-0 flex-col">
           {picked ? <Detail key={picked.ruleId} group={picked} view={view} audit={audit} item={pickedItem} unknown={summary.unknown} actions={pickedItem && <OwnButtons item={pickedItem} mine={mine} />} /> : <p className="flex-1 px-5 py-4 text-body text-ink-2">{summary.unknown ? '위의 못 읽은 달을 다시 살펴봐 주세요.' : '살펴본 달에서는 걸린 진료를 찾지 못했어요.'}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
             <div className="flex min-w-0 flex-col gap-0.5 text-small">

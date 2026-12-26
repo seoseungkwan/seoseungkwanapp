@@ -60,9 +60,9 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-x-auto">
-      <div className="grid h-full min-w-300 grid-cols-[256px_minmax(0,1fr)_376px] grid-rows-[minmax(0,1fr)]">
-        <div className="min-h-0 overflow-y-auto border-r border-line py-6">
+    <div className="min-h-0 flex-1 overflow-x-auto not-print:max-lg:overflow-y-auto">
+      <div className="grid h-full min-w-300 grid-cols-[256px_minmax(0,1fr)_376px] grid-rows-[minmax(0,1fr)] not-print:max-lg:h-auto not-print:max-lg:min-w-0 not-print:max-lg:grid-cols-1 not-print:max-lg:grid-rows-none">
+        <div className="min-h-0 overflow-y-auto border-r border-line py-6 not-print:max-lg:max-h-60 not-print:max-lg:border-r-0 not-print:max-lg:border-b">
           <h2 className="px-6 pb-2 text-body font-semibold text-ink">자주 묻는 것</h2>
           {tops.failed && (
             <div className="grid justify-items-start gap-3 px-6">
@@ -106,7 +106,7 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
               </button>
             </div>
           )}
-          <div ref={flow} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto px-12 pt-2 pb-8">
+          <div ref={flow} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto px-12 pt-2 pb-8 not-print:max-lg:px-5">
             {talks.length === 0 && tops.rows?.length === 0 && !tops.failed && (
               <p className="mt-8 text-muted">
                 {NO_DOCS}
@@ -118,7 +118,7 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
             ))}
           </div>
 
-          <form onSubmit={submit} className="flex-none border-t border-line px-12 pt-5 pb-6">
+          <form onSubmit={submit} className="flex-none border-t border-line px-12 pt-5 pb-6 not-print:max-lg:px-5">
             <div className="flex gap-2">
               <input
                 ref={input}

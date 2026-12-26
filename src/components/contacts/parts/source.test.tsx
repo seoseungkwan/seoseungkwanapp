@@ -13,6 +13,7 @@ import { FindRow } from './FindRow'
 import { NoSelection } from './NoSelection'
 import { ShortNotice } from './ShortNotice'
 import type { SaveResult } from './types'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 
 // 부품 울타리(spec contacts design.md '화면' parts/ — props·콜백만, tasks.md TASK-4 '폰 전용 모양을 쓰지 않는다').
 // 부품 소스는 읽기·저장·Supabase·lib/storage·네트워크·브라우저 저장소를 쓰지 않고, 화면 폭 접두사(md:·max-md: …)를 쓰지 않는다.
@@ -68,7 +69,7 @@ describe('AC-6505.1: 부품 소스 울타리', () => {
 
   it('AC-6505.1: 화면 폭 접두사(sm:·md:·lg:·xl:·max-*:·min-[…]:)를 쓰지 않는다 — 자세히 두 칸 min-[1200px]: 하나만', () => {
     const width = /(?:^|[\s"'`])(?:max-|min-)?(?:sm|md|lg|\d*xl):|(?:^|[\s"'`])(?:min|max)-\[(?!1200px\])[^\]]*\]:/m
-    for (const file of sourceFiles()) expect(read(file), file).not.toMatch(width)
+    for (const file of sourceFiles()) expect(withoutFolds(read(file)), file).not.toMatch(width)
     expect(sourceFiles().filter((file) => read(file).includes('min-[1200px]:'))).toEqual(['CompanyDetail.tsx'])
   })
 

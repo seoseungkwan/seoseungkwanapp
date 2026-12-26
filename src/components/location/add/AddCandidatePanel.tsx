@@ -313,7 +313,7 @@ export function AddCandidatePanel({ today, center, listings, way: startWay = 'ad
                 <p className={ds.help}>{T.mapHelp}</p>
               </div>
               <dl>
-                <div className="grid grid-cols-[148px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 border-b border-line py-2">
+                <div className="grid grid-cols-[148px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-baseline gap-x-3 gap-y-1 border-b border-line py-2">
                   <dt className="text-small text-muted">{T.picked}</dt>
                   <dd className="min-w-0 text-body text-ink">
                     {spotText.state === 'idle' && <span className="text-muted">{T.notPicked}</span>}

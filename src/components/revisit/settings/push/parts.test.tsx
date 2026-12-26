@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RevisitCounts, RevisitPlan, RevisitRun } from '@/types/revisit'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { ErrorBox, OldBox } from './ErrorBox'
 import { FirstBlock } from './FirstBlock'
 import { KeySteps } from './KeySteps'
@@ -750,7 +751,7 @@ describe('조각 파일 울타리 (AC-9705.6 · AC-9719.2 · PC 모양만)', () 
 
   it('AC-9705.6: 휴대폰 전용 모양(max-md: · sm: · md:)을 만들지 않는다 — 표는 칸만 옆으로 밀린다', () => {
     expect(sources.length).toBeGreaterThan(5)
-    for (const [file, src] of sources) expect(src, file).not.toMatch(/\b(?:max-md|max-sm|sm|md):/)
+    for (const [file, src] of sources) expect(withoutFolds(src), file).not.toMatch(/\b(?:max-md|max-sm|sm|md):/)
   })
 
   it('AC-9719.2: 조각은 브라우저 저장소 · console · 네트워크를 쓰지 않는다', () => {

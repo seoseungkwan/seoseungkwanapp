@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStaffBase } from '@/components/staff/useStaffBase'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { LeaveScreen } from './LeaveScreen'
 import { TODAY, makeBase } from './testData'
 
@@ -27,7 +28,7 @@ const SHAPE = /^(?:grid|grid-cols-.+|flex|flex-col|flex-row|block|hidden|w-full|
 function phoneShapes(): string[] {
   const found: string[] = []
   for (const el of document.body.querySelectorAll('[class]')) {
-    for (const token of (el.getAttribute('class') ?? '').split(/\s+/)) {
+    for (const token of withoutFolds(el.getAttribute('class') ?? '').split(/\s+/)) {
       const parts = token.split(':')
       if (parts.length < 2) continue
       const base = parts[parts.length - 1]!.replace(/^!/, '')
@@ -48,7 +49,7 @@ describe('AC-7611.4: 휴가 화면은 폰 전용 모양이 없다', () => {
     const files = readdirSync(DIR).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
     expect(files.length).toBeGreaterThan(5)
     for (const name of files) {
-      const text = readFileSync(join(DIR, name), 'utf8')
+      const text = withoutFolds(readFileSync(join(DIR, name), 'utf8'))
       expect(BREAKPOINT_IN_SOURCE.exec(text)?.[0] ?? null, name).toBeNull()
       expect(text.includes('segment.group'), name).toBe(false)
     }

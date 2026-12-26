@@ -401,7 +401,7 @@ export function LeaveEditor({
   }
   return (
     <LeaveDialog title={title} wide onClose={onClose}>
-      <div className="grid grid-cols-[minmax(0,32.5rem)_minmax(0,1fr)] items-start gap-5">
+      <div className="grid grid-cols-[minmax(0,32.5rem)_minmax(0,1fr)] not-print:max-lg:grid-cols-1 items-start gap-5">
         <div className="grid min-w-0 content-start gap-4">{body}</div>
         <GcalOffResult
           info={off.info}

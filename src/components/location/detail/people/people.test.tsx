@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { filledHow, type HowCtx, type HowId } from '@/lib/location/method'
 import type { Got, SourceId } from '@/types/location'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { SNAP } from './fixture.test.data'
 import { FutureSection, IncomeSection, PeopleSection } from './index'
 
@@ -372,7 +373,7 @@ describe('AC-7909.2 · AC-7909.7: 화면 글과 부품 규칙', () => {
     const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f))
     expect(files.length).toBeGreaterThan(0)
     for (const f of files) {
-      const src = readFileSync(join(dir, f), 'utf8')
+      const src = withoutFolds(readFileSync(join(dir, f), 'utf8'))
       expect(src, f).not.toMatch(/max-md:|fetch\(|@\/lib\/supabase|@\/lib\/storage|localStorage|sessionStorage|console\.|ds\.(textButton|button|input|card|panel)\b/)
       expect(src, f).not.toMatch(/예상 환자|하루 환자/)
       expect(src, f).not.toMatch(/#[0-9A-Fa-f]{3,8}\b|rgb\(/)

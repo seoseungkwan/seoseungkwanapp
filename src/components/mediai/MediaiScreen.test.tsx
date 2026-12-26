@@ -121,12 +121,13 @@ describe('AC-13006.1: 안 메뉴', () => {
   it('AC-13006.1: 그려진 화면에 폰 전용 모양(화면 폭 앞말)이 없다', async () => {
     const { container } = await show(true)
     const look = () => Array.from(container.querySelectorAll('[class]')).flatMap((el) => el.getAttribute('class')!.split(/\s+/))
+    // 물어보기 세 칸을 위아래로 접는 규칙(not-print:max-lg:, specs/phone-text AC-21704.6)과 화면 틀의 폰 자리 둘만 예외(specs/phone-app AC-19301.7)
+    const phoneOnly = () => look().filter((c) => narrow.test(c) && !c.startsWith('not-print:max-lg:'))
     const narrow = /(^|:)(?:max-|min-)?(?:sm|md|lg|\d*xl):|(^|:)(?:min|max)-\[[^\]]*\]:/
-    // 화면 틀의 폰 자리 둘만 예외(specs/phone-app AC-19301.7)
-    expect(look().filter((c) => narrow.test(c))).toEqual(['not-print:max-md:-mt-4', 'not-print:max-md:h-[calc(100dvh-48px-var(--phone-bar))]'])
+    expect(phoneOnly()).toEqual(['not-print:max-md:-mt-4', 'not-print:max-md:h-[calc(100dvh-48px-var(--phone-bar))]'])
     fireEvent.click(screen.getByRole('button', { name: '메뉴얼 관리' }))
     await flush()
-    expect(look().filter((c) => narrow.test(c))).toEqual(['not-print:max-md:-mt-4'])
+    expect(phoneOnly()).toEqual(['not-print:max-md:-mt-4'])
   })
 })
 

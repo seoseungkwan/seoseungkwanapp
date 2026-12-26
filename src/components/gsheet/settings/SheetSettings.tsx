@@ -424,8 +424,8 @@ export function SheetSettings({ client, call, saved, onChanged, onClose, now = (
         <span className="text-small text-muted">{HEAD.hint}</span>
       </div>
 
-      <div className="grid grid-cols-[196px_minmax(0,1fr)] items-start gap-6">
-        <nav aria-label={HEAD.navName} className="sticky top-3 grid gap-0.5">
+      <div className="grid grid-cols-[196px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-start gap-6">
+        <nav aria-label={HEAD.navName} className="sticky top-3 grid not-print:max-md:static gap-0.5">
           {SECTIONS.map((s) => (
             <a
               key={s.key}

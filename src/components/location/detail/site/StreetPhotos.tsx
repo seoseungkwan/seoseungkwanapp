@@ -35,7 +35,7 @@ export function StreetPhotos({ at, markLabel = '', sign, onSign, onOpenSource, h
   const marks: MapMark[] = [{ id: 'candidate', kind: 'candidate', at, label: markLabel }]
   return (
     <Section id="photo" title="거리 사진" aside="가지 않고 둘레를 봐요" head={head} howCtx={howCtx} howOpen={howOpen} onHow={onHow}>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-8 gap-y-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-start gap-x-8 gap-y-4">
         <div className="min-w-0">
           <Roadview at={at} label="로드뷰" height={PHOTO_HEIGHT} />
           <p className={CAPTION}>마우스로 끌어 둘레를 돌려 봐요</p>

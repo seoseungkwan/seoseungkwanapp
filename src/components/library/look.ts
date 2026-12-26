@@ -53,7 +53,7 @@ export const look = {
   td: ds.table.td,
   tdSub: ds.table.tdSub,
   tdNum: ds.table.tdNum,
-  tdName: `${swap(ds.table.td, 'whitespace-nowrap', 'whitespace-normal')} py-2.5`,
+  tdName: `${swap(ds.table.td, 'whitespace-nowrap', 'whitespace-normal')} py-2.5 not-print:max-md:min-w-44`,
   tdAction: `${ds.table.td} text-right`,
   noLine: (classes: string) => swap(classes, 'border-b', 'border-b-0'),
   chipLatest: ds.chip.positive,

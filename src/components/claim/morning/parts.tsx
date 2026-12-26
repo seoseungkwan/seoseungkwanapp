@@ -93,7 +93,7 @@ export function DoneView({
             {next}
           </div>
         </div>
-        <ul aria-label="점검한 수" className="m-0 grid list-none grid-cols-3 gap-3 p-0">
+        <ul aria-label="점검한 수" className="m-0 grid list-none grid-cols-3 not-print:max-md:grid-cols-1 gap-3 p-0">
           <Tile label="고칠 환자" note={fix.length ? '비트에서 고칠 것이 있어요' : '고칠 것이 없어요'} count={fix.length} main={fix.length > 0} />
           <Tile label="메모 넣을 사람" note={memoNote(memo)} count={memo?.left ?? '—'} />
           <Tile label="이상 없음" note={rest ? `알림만 있는 ${rest}명은 뺐어요` : '걸린 규칙이 없어요'} count={clean} />
@@ -234,7 +234,7 @@ export function RunCard({ period, step, onStop, foot }: { /** 아직 날짜를 �
               멈추기
             </button>
           </div>
-          <ul aria-label="점검 단계" className="m-0 grid list-none grid-cols-4 gap-3 p-0">
+          <ul aria-label="점검 단계" className="m-0 grid list-none grid-cols-4 not-print:max-md:grid-cols-2 gap-3 p-0">
             {STEPS.map(([name], index) => {
               const state = STATE[index < at ? 2 : index === at ? 1 : 0]
               return (

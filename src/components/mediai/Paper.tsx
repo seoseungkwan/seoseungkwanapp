@@ -95,7 +95,7 @@ export function PaperPane({ state, onAgain }: { state: PaperState; onAgain(): vo
       ref={pane}
       tabIndex={0}
       aria-labelledby={id}
-      className="min-h-0 overflow-y-auto border-l border-line bg-canvas px-8 py-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      className="min-h-0 overflow-y-auto border-l border-line bg-canvas px-8 py-6 not-print:max-lg:border-t not-print:max-lg:border-l-0 not-print:max-lg:px-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
     >
       <h2 id={id} className="text-body font-semibold text-ink">
         메뉴얼 원문

@@ -120,7 +120,7 @@ export function ModeCard(props: {
 
   return (
     <Card title="보내기 방식">
-      <div role="group" aria-label="보내기 방식" aria-busy={state === 'busy' || undefined} className="grid grid-cols-3 gap-3">
+      <div role="group" aria-label="보내기 방식" aria-busy={state === 'busy' || undefined} className="grid grid-cols-3 not-print:max-md:grid-cols-1 gap-3">
         {CHOICES.map(({ mode, name, note }) => (
           <button
             key={mode}

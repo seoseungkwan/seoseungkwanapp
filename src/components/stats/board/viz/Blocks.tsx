@@ -129,7 +129,7 @@ export function HeatBlock({ viz, scale }: { viz: Heat; scale?: VizScale | null }
     <table className="w-full table-fixed border-separate border-spacing-0.75 text-caption">
       <thead>
         <tr>
-          <th scope="col" className={docs ? 'w-23' : 'w-16'} />
+          <th scope="col" className={docs ? 'w-23' : 'w-16 not-print:max-md:w-8'} />
           {viz.cols.map((col, ci) => (
             <th key={ci} scope="col" className={`px-0.5 text-center font-medium text-st-muted ${docs ? 'whitespace-normal break-keep' : 'whitespace-nowrap'}`}>
               {col}

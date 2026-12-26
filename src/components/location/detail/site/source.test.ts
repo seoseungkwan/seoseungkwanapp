@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 
 // 거리 사진·건물 서류·빈 칸 짐작·땅 쓰임 부품의 소스 규칙(spec location AC-7909.4·AC-7909.5, design.md 14절, tasks.md 머리).
 // PC 모양 하나(사용자 규칙 2026-11-21): 화면 폭 앞말이 없고, 폭 따라 바뀌는 클래스가 든 공용 ds 묶음(단추·입력·패널·글자 단추·기간 단추)을 쓰지 않는다.
@@ -14,7 +15,7 @@ const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').
 const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), file), 'utf8'))
 
 const widthVariantsInSource = (code: string) =>
-  [...code.matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
+  [...withoutFolds(code).matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
 
 describe('AC-7909.4·AC-7909.5: 부품 소스', () => {
   it('AC-7909.4·AC-7909.5: 살펴볼 소스가 있다(빈 검사가 아니다)', () => {

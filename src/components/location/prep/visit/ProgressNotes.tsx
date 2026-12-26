@@ -132,7 +132,7 @@ export function ProgressNotes({ status, notes, today, onStatus, onAddNote, onDel
         </ul>
       )}
       <WriteOnly>
-        <form className="mt-3 grid grid-cols-[160px_minmax(0,1fr)_auto] items-start gap-2" onSubmit={(e) => void add(e)} noValidate>
+        <form className="mt-3 grid grid-cols-[160px_minmax(0,1fr)_auto] not-print:max-md:grid-cols-1 items-start gap-2" onSubmit={(e) => void add(e)} noValidate>
           <input type="date" className={look.input} aria-label={T.dateLabel} value={day} onChange={(e) => setDay(e.currentTarget.value)} />
           <div className="grid min-w-0 gap-1">
             <input

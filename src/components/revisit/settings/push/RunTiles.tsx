@@ -27,7 +27,7 @@ export function LastRun({ runs }: { runs: readonly RevisitRun[] }) {
 /** 네 칸: 보낸 분 · 넣은 분(새로) · 고친 분 · 뺀 분(주황 테두리). 시안 B 숫자 카드(ui-mockb AC-17208.1) — 첫 칸이 대표, 차례로 떠오른다 */
 export function RunTiles({ counts }: { counts: RevisitCounts }) {
   return (
-    <div className="grid grid-cols-4 gap-3">
+    <div className="grid grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
       {tileTexts(counts).map((tile, i) => (
         <div
           key={tile.label}

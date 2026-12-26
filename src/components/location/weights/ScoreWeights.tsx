@@ -229,7 +229,7 @@ function GroupDetail({ id, uid, group, draft, problems, apply, rivalShort, onPic
           <legend className={PANEL_HEAD}>
             {T.bandsTitle} <span className={PANEL_NOTE}>{T.bandsNote}</span>
           </legend>
-          <div className="mt-1.5 grid grid-cols-4 gap-x-2 gap-y-1">
+          <div className="mt-1.5 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-x-2 gap-y-1">
             {AGE_BANDS.map((band, i) => (
               <label key={band} className="flex cursor-pointer items-center gap-1.5 text-caption text-ink-2">
                 <input type="checkbox" className={CHECK} checked={draft.bands.includes(i)} disabled={readOnly} onChange={() => apply(toggleBand(draft, i))} />

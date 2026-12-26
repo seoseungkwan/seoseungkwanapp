@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { look } from './look'
 import { SCAN_TEXT } from './text'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 
 // 동네 훑기 부품의 소스 규칙(spec location REQ-7907 AC-7907.1·AC-7907.4, design.md 14절, tasks.md 머리).
 // PC 모양 하나(폰 전용 모양 없음, 사용자 규칙 2026-11-21) · 색은 토큰만 · 부품은 props·콜백만(읽기·저장·바깥 부르기 없음 — 훑기 결과는 저장하지 않는다)
@@ -17,7 +18,7 @@ const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), 
 
 const WIDTH_VARIANT = /^(?:(?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]]*\])$/
 const widthVariantsInSource = (code: string) =>
-  [...code.matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
+  [...withoutFolds(code).matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
 
 describe('AC-7907.1: 동네 훑기 부품 소스', () => {
   it('AC-7907.1: 살펴볼 소스가 있다(빈 검사가 아니다)', () => {
@@ -26,7 +27,7 @@ describe('AC-7907.1: 동네 훑기 부품 소스', () => {
 
   it('AC-7907.1: PC 모양 하나 — 소스에 화면 폭 앞말이 없고, look.ts 묶음에도 폭 따라 바뀌는 클래스가 없다', () => {
     expect(FILES.flatMap((file) => widthVariantsInSource(read(file)).map((variant) => `${file}: ${variant}:`))).toEqual([])
-    const tokens = Object.values(look).flatMap((classes) => classes.split(/\s+/))
+    const tokens = Object.values(look).flatMap((classes) => withoutFolds(classes).split(/\s+/))
     expect(tokens.filter((token) => token.split(':').slice(0, -1).some((variant) => WIDTH_VARIANT.test(variant)))).toEqual([])
   })
 

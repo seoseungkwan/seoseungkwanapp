@@ -226,7 +226,7 @@ export function MonthPay(props: MonthPayProps) {
           {`${member.name} 님 합계가 0원보다 적어요. 저장하지 않았어요.`}
         </p>
       ))}
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,360px)] items-start gap-3">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,360px)] not-print:max-md:grid-cols-1 items-start gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-caption text-muted">
           <span>
             <i className={`${swatch} border-line-strong bg-surface`} />

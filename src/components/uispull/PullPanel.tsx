@@ -88,7 +88,7 @@ function Running({ view: { span, progress }, today, onStop }: Of<'run'>) {
         </div>
       )}
       <Steps
-        className="grid-cols-3"
+        className="grid-cols-3 not-print:max-md:grid-cols-1"
         at={at}
         started={progress !== null}
         steps={STEPS.map(([, name, sub], i) => ({ name, sub: progress !== null && i === at && progress.total > 0 ? `${sub} · ${progress.done}/${progress.total}` : sub }))}
@@ -123,7 +123,7 @@ function Done({ view, today, onClose, onReach, onBooks, onRetryPublish }: Of<'do
         </>
       }
     >
-      <dl className="mt-4 grid grid-cols-4 gap-3">
+      <dl className="mt-4 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
         <Sum name="새로 불러온 진료일" value={`${days}일`} />
         <Sum name="받은 엑셀 · 읽고 바로 지웠어요" value={`${files}개`} />
         {cards !== null && (

@@ -211,7 +211,7 @@ export function ImportPreview({ deps, onBack, onDone }: ImportPreviewProps) {
           <Pieces of={HEAD.lead(preview.from)} />
         </p>
 
-        <div className="grid grid-cols-5 gap-3">
+        <div className="grid grid-cols-5 not-print:max-md:grid-cols-2 gap-3">
           <Card name="past" n={CARDS.n(n(counts.past.total))} lines={[CARDS.split(n(counts.past.appts), n(counts.past.allDay)), CARDS.past.s2]} />
           <Card name="future" n={CARDS.n(n(counts.future.total))} lines={[CARDS.split(n(counts.future.appts), n(counts.future.allDay)), preview.send ? CARDS.future.s2 : CARDS.future.s2Off]} />
           <Card name="known" n={CARDS.n(n(counts.known))} lines={[CARDS.known.s1, CARDS.known.s2(n(counts.guessed))]} />

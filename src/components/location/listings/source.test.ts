@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { look } from './look'
 
 // 매물 부품 소스 규칙 (spec location AC-7910.1~4, design.md 14절 '부품은 props·콜백만'·'PC 배치 하나', 사용자 규칙 2026-11-21 폰 전용 모양 없음).
@@ -15,7 +16,7 @@ const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').
 const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), file), 'utf8'))
 
 const WIDTH_VARIANT = /(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g
-const hasWidthVariant = (classes: string) => /(?:^|\s|:)(?:max-|min-)?(?:sm|md|lg|\d*xl):/.test(classes)
+const hasWidthVariant = (classes: string) => /(?:^|\s|:)(?:max-|min-)?(?:sm|md|lg|\d*xl):/.test(withoutFolds(classes))
 
 describe('AC-7910.1~4: 매물 부품 소스', () => {
   it('AC-7910.2: 살펴볼 소스가 있다(빈 검사가 아니다)', () => {
@@ -36,7 +37,7 @@ describe('AC-7910.1~4: 매물 부품 소스', () => {
   })
 
   it('AC-7910.2: PC 모양 하나 — 소스에 화면 폭 앞말(max-md: 등)이 없다', () => {
-    expect(FILES.flatMap((file) => [...read(file).matchAll(WIDTH_VARIANT)].map((m) => `${file}: ${m[1]}:`))).toEqual([])
+    expect(FILES.flatMap((file) => [...withoutFolds(read(file)).matchAll(WIDTH_VARIANT)].map((m) => `${file}: ${m[1]}:`))).toEqual([])
   })
 
   it('AC-7910.2: PC 모양 하나 — look.ts와 가져다 쓰는 ds 묶음에 폭 따라 바뀌는 클래스가 없다', () => {

@@ -53,7 +53,7 @@ export function Row({ label, htmlFor, children }: { label: string; htmlFor?: str
     </div>
   )
   return (
-    <div role="group" aria-labelledby={labelId} className="grid grid-cols-[168px_minmax(0,1fr)] items-start gap-x-4 gap-y-1.5 border-b border-canvas py-2.5 last:border-b-0">
+    <div role="group" aria-labelledby={labelId} className="grid grid-cols-[168px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-start gap-x-4 gap-y-1.5 border-b border-canvas py-2.5 last:border-b-0">
       {name}
       <div className="grid min-w-0 gap-1.5">{children}</div>
     </div>

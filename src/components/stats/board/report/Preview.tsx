@@ -78,7 +78,7 @@ export function Preview({ clinicName, templateName, changed, period, items, rend
             </h3>
             <div className="grid gap-4">
               {section.rows.map((row) => (
-                <div key={row[0]!.id} data-cols={row.length} className={row.length === 2 ? 'grid grid-cols-2 gap-4' : 'grid grid-cols-1 gap-4'}>
+                <div key={row[0]!.id} data-cols={row.length} className={row.length === 2 ? 'grid grid-cols-2 gap-4 not-print:max-lg:grid-cols-1' : 'grid grid-cols-1 gap-4'}>
                   {row.map((item) => (
                     <div key={item.id} data-board-card="" className="relative min-w-0">
                       {renderCard(item, ctx, 'preview')}

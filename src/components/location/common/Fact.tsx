@@ -61,8 +61,8 @@ export function Fact<T>({ label, got, value, unit, note, capped, extra, onRetry,
 // 숫자 칸 줄(시안 .stats · .stats.c3): 칸 사이 세로 선, 줄이 넘어가면 가로 선, 첫 칸은 왼쪽 여백 없음, 아래 선 하나.
 // Tailwind가 소스 글자에서 클래스를 찾으므로 칸 수마다 통째로 적는다
 const GRID: Record<3 | 4, string> = {
-  3: 'grid min-w-0 grid-cols-3 border-b border-line *:border-line *:py-3 *:pr-4 *:not-nth-[3n+1]:border-l *:not-nth-[3n+1]:pl-4 *:nth-[n+4]:border-t',
-  4: 'grid min-w-0 grid-cols-4 border-b border-line *:border-line *:py-3 *:pr-4 *:not-nth-[4n+1]:border-l *:not-nth-[4n+1]:pl-4 *:nth-[n+5]:border-t',
+  3: 'grid min-w-0 grid-cols-3 not-print:max-md:grid-cols-1 not-print:max-md:*:not-first:border-t not-print:max-md:*:border-l-0! not-print:max-md:*:pl-0! border-b border-line *:border-line *:py-3 *:pr-4 *:not-nth-[3n+1]:border-l *:not-nth-[3n+1]:pl-4 *:nth-[n+4]:border-t',
+  4: 'grid min-w-0 grid-cols-4 not-print:max-md:grid-cols-1 not-print:max-md:*:not-first:border-t not-print:max-md:*:border-l-0! not-print:max-md:*:pl-0! border-b border-line *:border-line *:py-3 *:pr-4 *:not-nth-[4n+1]:border-l *:not-nth-[4n+1]:pl-4 *:nth-[n+5]:border-t',
 }
 
 export function Facts({ cols = 4, children }: { cols?: 3 | 4; children: ReactNode }) {

@@ -64,7 +64,7 @@ export const Rows = ({ children }: { children: ReactNode }) => <div className="m
 /** 줄 하나: 왼쪽 이름(과 채우는 칸), 오른쪽 코드. label = 화면 읽기에 쓰는 이름 */
 export function Row({ label, name, where, children }: { label: string; name: string; where?: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-[260px_minmax(0,1fr)] gap-x-5 gap-y-1.5 border-t border-line py-2.5 first:border-t-0">
+    <div role="group" aria-label={label} className="grid grid-cols-[260px_minmax(0,1fr)] not-print:max-md:grid-cols-1 gap-x-5 gap-y-1.5 border-t border-line py-2.5 first:border-t-0">
       <div>
         <b className="block text-body font-semibold text-ink">{name}</b>
         {where !== undefined && (

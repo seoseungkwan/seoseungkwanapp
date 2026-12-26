@@ -47,7 +47,7 @@ const H3 = 'flex items-center gap-2 text-body font-semibold text-ink'
 const SMALL = 'text-caption text-muted'
 const SUB = 'block text-caption text-muted'
 // 살펴볼 것 한 줄(시안 .row3): 무엇 210 · 글 · 단추 260. 줄 사이 선은 목록 줄(LI)이 긋는다
-const ROW3 = 'grid grid-cols-[210px_minmax(0,1fr)_260px] items-start gap-x-4 gap-y-1 px-4 py-3 text-small'
+const ROW3 = 'grid grid-cols-[210px_minmax(0,1fr)_260px] not-print:max-lg:grid-cols-1 items-start gap-x-4 gap-y-1 px-4 py-3 text-small'
 const LI = 'list-none border-b border-line last:border-b-0'
 const TH = ds.table.th.replace(' text-left', '')
 const TD = 'border-b border-line px-2.5 py-2 align-top wrap-anywhere'
@@ -138,7 +138,7 @@ function Measure({ last, months, today }: { last: LastEval | null; months: MemoA
     const monthText = stat && stat.v > 0 ? `${floorPct(stat.e, stat.v)}% · 진료 ${num(stat.v)}번 중 ${num(stat.e)}번` : '—'
     const range = `최근 ${num(diffDays(last.from, last.to) + 1)}일 (${monthDay(last.from)} ~ ${monthDay(last.to)})`
     body = (
-      <div className="grid grid-cols-[minmax(0,520px)_minmax(0,1fr)] items-start gap-x-8 gap-y-2">
+      <div className="grid grid-cols-[minmax(0,520px)_minmax(0,1fr)] not-print:max-lg:grid-cols-1 items-start gap-x-8 gap-y-2">
         <div className="flex flex-col gap-1.5">
           <p className="text-small text-ink-2">
             <b className="font-semibold text-ink">{`${month}월 ${day}일 불러오기:`}</b>

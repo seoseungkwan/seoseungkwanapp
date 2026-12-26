@@ -64,7 +64,7 @@ function syncCode(value: unknown): ErrorCode {
 /** 줄 하나: 왼쪽 제목(dt) → 오른쪽 값(dd) */
 function Row({ term, termId, children }: { term: string; termId?: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-line py-3 first:border-t-0 first:pt-0">
+    <div className="grid grid-cols-[220px_minmax(0,1fr)] not-print:max-md:grid-cols-1 gap-x-4 gap-y-2 border-t border-line py-3 first:border-t-0 first:pt-0">
       <dt id={termId} className="pt-1.5 text-small font-semibold text-ink">
         {term}
       </dt>

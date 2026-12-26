@@ -200,7 +200,7 @@ function Flow({ current, hasResult, checked, onPage, locked: phoneLocked = false
   const step = (name: FlowStep, no: number, enabled: boolean) => {
     const state = no - 1 < at ? 'done' : no - 1 === at ? 'current' : 'todo'
     return (
-      <li className="flex min-w-0 flex-1 items-center gap-3.5 last:flex-none">
+      <li className="flex min-w-0 flex-1 items-center gap-3.5 last:flex-none max-md:flex-none">
         <button
           type="button"
           disabled={!enabled}
@@ -213,12 +213,12 @@ function Flow({ current, hasResult, checked, onPage, locked: phoneLocked = false
           </span>
           {STEP_LABELS[name]}
         </button>
-        {no < STEP_ORDER.length && <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-line" />}
+        {no < STEP_ORDER.length && <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-line max-md:hidden" />}
       </li>
     )
   }
   return (
-    <ol className="flex list-none items-center gap-3.5">
+    <ol className="flex list-none items-center gap-3.5 max-md:flex-wrap max-md:gap-y-2">
       {step('dates', 1, !locked)}
       {step('result', 2, hasResult && !locked)}
       {step('memo', 3, checked && !locked)}

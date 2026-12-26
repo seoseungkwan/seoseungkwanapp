@@ -31,7 +31,7 @@ export function DailyGridCard({ view, onToast }: { view: DailyView; onToast: (te
       title="하루 치료량 성적표"
       desc={measure === 'zero' ? '최근 13달' : '최근 13달 · 파란 숫자는 끝난 달 가운데 가장 높은 달'}
       action={
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2">
           <Seg label="성적표 숫자" items={MEASURES} value={measure} onPick={setMeasure} />
           <CopyTable text={() => gridTsv(grid)} onToast={onToast} />
         </span>

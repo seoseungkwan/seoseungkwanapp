@@ -310,7 +310,7 @@ export function TagEditor({ original, draft, onChange, rules, groups, countFor, 
 
       <div className={ds.field}>
         <span className={ds.label}>조건</span>
-        <div role="radiogroup" aria-label="조건" className="grid grid-cols-4 gap-2">
+        <div role="radiogroup" aria-label="조건" className="grid grid-cols-4 not-print:max-md:grid-cols-2 gap-2">
           {TAG_KINDS.map(({ kind, title: kindTitle, desc }) => {
             const on = draft.kind === kind
             return (

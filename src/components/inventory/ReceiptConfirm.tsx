@@ -480,7 +480,7 @@ export function ReceiptConfirm({ mode, today, categories, items, initial, photo 
           )}
 
           <div className="min-w-0">
-            <div className="grid grid-cols-[200px_minmax(0,320px)] gap-4">
+            <div className="grid grid-cols-[200px_minmax(0,320px)] not-print:max-md:grid-cols-1 gap-4">
               <div className={ds.field}>
                 <label htmlFor={dayId} className={ds.label}>
                   날짜
@@ -592,7 +592,7 @@ export function ReceiptConfirm({ mode, today, categories, items, initial, photo 
                           {issue.pick && <p className={FIELD_ERROR}>{issue.pick}</p>}
                           {line.pick === NEW && (
                             <>
-                              <div className="mt-1.5 grid grid-cols-[160px_96px] gap-2">
+                              <div className="mt-1.5 grid grid-cols-[160px_96px] gap-2 not-print:max-md:grid-cols-[minmax(0,1fr)_96px]">
                                 <div className="grid content-start gap-1">
                                   <span className="text-caption font-medium text-ink-2">분류</span>
                                   <select

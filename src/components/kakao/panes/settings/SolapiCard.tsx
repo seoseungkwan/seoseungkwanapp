@@ -230,7 +230,7 @@ function Channel({ settings, solapi }: { settings: KakaoSettings; solapi: Solapi
   const value = channels.some(({ id }) => id === settings.channelId) ? settings.channelId! : ''
   return (
     <div className="grid gap-2">
-      <span className="w-65">
+      <span className="w-65 not-print:max-md:w-full">
         <select aria-label="카톡 채널" className={SELECT} disabled={picking} value={value} onChange={(event) => void solapi.pick(event.target.value)}>
           {value === '' && <option value="">고르세요</option>}
           {channels.map(({ id, name }) => (

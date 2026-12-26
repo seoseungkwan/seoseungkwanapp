@@ -96,7 +96,7 @@ export function WaitPane({ settings, templates, due, until, done, usual, now, cl
       {settings.pausedDay === today && settings.resumedDay !== today && <Paused limit={settings.dayLimit} usual={usual} todayLogHref={todayLogHref} refresh={refresh} />}
       <DayPick today={today} day={day} home={home} onPick={(next) => setChosen(next === home ? null : next)} logHref={logHref} />
       {picked !== undefined && (
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
           {tiles.map((tile, i) => (
             <Tile key={tile.sub} tile={tile} at={i} />
           ))}
@@ -118,7 +118,7 @@ export function WaitPane({ settings, templates, due, until, done, usual, now, cl
       ) : picked === undefined ? (
         <p className="text-body text-muted">{day === today ? EMPTY_TODAY : EMPTY}</p>
       ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)_18.75rem] items-start gap-6">
+        <div className="grid grid-cols-[minmax(0,1fr)_18.75rem] not-print:max-md:grid-cols-1 items-start gap-6">
           <div className="grid min-w-0 gap-6">
             {groups.map(({ key, title, note, rows: all }) => {
               const shown = opened.has(key) ? all : all.slice(0, FIRST_ROWS)

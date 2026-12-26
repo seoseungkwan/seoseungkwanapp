@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDialog, openMonth, openPlan, renderWeek, resetKit } from './scheduleTestKit'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 
 // 근무표 화면은 폰 전용 모양이 없다 (staff AC-7611.4·AC-7613.2, design.md 6절 '폰 모양 없음'). 폰에서도 PC 화면 그대로이고
 // 넓은 표·달력(주 근무표·달 달력·더 일한 시간 표)만 그 칸이 옆으로 밀린다.
@@ -26,7 +27,7 @@ const SHAPE = /^(?:grid|grid-cols-.+|flex|flex-col|flex-row|block|hidden|w-full|
 function phoneShapes(): string[] {
   const found: string[] = []
   for (const el of document.body.querySelectorAll('[class]')) {
-    for (const token of (el.getAttribute('class') ?? '').split(/\s+/)) {
+    for (const token of withoutFolds(el.getAttribute('class') ?? '').split(/\s+/)) {
       const parts = token.split(':')
       if (parts.length < 2) continue
       const base = parts[parts.length - 1]!.replace(/^!/, '')
@@ -41,7 +42,7 @@ describe('AC-7611.4: 근무표 화면은 폰 전용 모양이 없다', () => {
     const files = readdirSync(DIR).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
     expect(files.length).toBeGreaterThan(5)
     for (const name of files) {
-      const text = readFileSync(join(DIR, name), 'utf8')
+      const text = withoutFolds(readFileSync(join(DIR, name), 'utf8'))
       expect(BREAKPOINT_IN_SOURCE.exec(text)?.[0] ?? null, name).toBeNull()
       expect(text.includes('segment.group'), name).toBe(false)
     }

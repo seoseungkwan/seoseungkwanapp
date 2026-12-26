@@ -9,7 +9,7 @@ export const look = {
   aside: 'text-small text-muted',
   body: 'mt-3 grid min-w-0 gap-4',
   // 수요 칸(시안 .kgrid · .kbox)
-  grid: 'grid min-w-0 grid-cols-3 gap-x-6 border-t border-line',
+  grid: 'grid min-w-0 grid-cols-3 not-print:max-md:grid-cols-2 gap-x-6 border-t border-line',
   box: 'min-w-0 border-b border-line py-3',
   label: 'text-small text-muted',
   value: 'text-title font-semibold tabular-nums text-ink',
@@ -19,7 +19,7 @@ export const look = {
   nodata: 'text-body font-medium text-muted',
   // 교통·둘레 줄(시안 .info · .fl2)
   rows: 'm-0',
-  row: 'grid grid-cols-[148px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 border-b border-line py-2.25',
+  row: 'grid grid-cols-[148px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-baseline gap-x-3 gap-y-1 border-b border-line py-2.25',
   dt: 'text-small text-muted',
   dd: 'm-0 min-w-0 text-body text-ink wrap-anywhere',
   strong: 'font-semibold tabular-nums',

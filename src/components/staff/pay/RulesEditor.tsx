@@ -266,7 +266,7 @@ export function RulesEditor({
           <b className="font-semibold text-ink">고정 수당</b> = 매달 같은 금액
         </span>
       </p>
-      <div className="grid min-w-0 grid-cols-2 items-start gap-3">
+      <div className="grid min-w-0 grid-cols-2 not-print:max-md:grid-cols-1 items-start gap-3">
         {cards.map((member) => (
           <RuleCard key={member.id} member={member} rules={rulesOf(member.id)} busy={busy} onSave={save} />
         ))}

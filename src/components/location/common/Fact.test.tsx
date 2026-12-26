@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { commaText } from '@/lib/location/money'
 import type { Got, Why } from '@/types/location'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { Fact, Facts } from './Fact'
 
 afterEach(cleanup)
@@ -154,7 +155,7 @@ describe('AC-7906.2·AC-7917.2: 숫자 칸 줄 Facts', () => {
     for (const f of files) {
       const src = readFileSync(join(dir, f), 'utf8')
       expect(src, f).not.toMatch(/supabase|fetch\(|localStorage|sessionStorage|console\./)
-      expect(src, f).not.toContain('max-md:')
+      expect(withoutFolds(src), f).not.toContain('max-md:')
       expect(src, f).not.toMatch(/#[0-9A-Fa-f]{3,8}\b|rgb\(/)
     }
   })

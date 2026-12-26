@@ -232,7 +232,7 @@ export function FirstLearn({
       {current ? (
         <div className="flex flex-col gap-3 rounded-control border border-line bg-canvas p-4">
           <h3 className="text-subtitle font-semibold text-ink">{`${current.name} · 진료 ${current.count}건`}</h3>
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] not-print:max-md:grid-cols-1 gap-3">
             <div role="group" aria-label="차트" className={box}>
               <span className={boxLabel}>차트</span>
               {current.example.chart.map((line, index) => (

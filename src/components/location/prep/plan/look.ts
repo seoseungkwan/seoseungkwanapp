@@ -25,9 +25,9 @@ export const look = {
   inline: 'mt-3 flex flex-wrap items-end gap-x-4 gap-y-3',
 
   // 개원 비용(.cost · .crow · .crow.sub2)
-  costGrid: 'mt-1 grid grid-cols-[minmax(0,1fr)_340px] items-start gap-x-10 gap-y-6',
-  row: 'grid grid-cols-[180px_200px_minmax(0,1fr)] items-center gap-x-4 gap-y-1 border-b border-line py-2',
-  autoRow: 'grid grid-cols-[180px_200px_minmax(0,1fr)] items-center gap-x-4 gap-y-1 border-b border-line bg-canvas px-3 py-2',
+  costGrid: 'mt-1 grid grid-cols-[minmax(0,1fr)_340px] not-print:max-lg:grid-cols-1 items-start gap-x-10 gap-y-6',
+  row: 'grid grid-cols-[180px_200px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-center gap-x-4 gap-y-1 border-b border-line py-2',
+  autoRow: 'grid grid-cols-[180px_200px_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-center gap-x-4 gap-y-1 border-b border-line bg-canvas px-3 py-2',
   rowNotes: 'grid min-w-0 gap-0.5',
   auto: 'pr-3 text-right font-semibold tabular-nums text-ink',
   extra: 'text-small text-ink-2',

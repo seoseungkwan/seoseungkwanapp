@@ -48,7 +48,7 @@ const panelDomId = 'board-tabpanel'
 // 탭 줄(시안 B .subtabs, ui-mockb AC-17205.5): 34px 알약(ds.tabs.pill) + 이름 옆 수, 아래 line-strong 선, 오른쪽 끝 기간 글.
 // 앱 머리 묶음(117px, 보는 의원 띠가 있으면 162px — shell/headerSize UNDER_HEADER) 바로 아래 붙는다. z-9 = 머리 묶음(z-10) 아래.
 // 본문 안쪽 감싸개에 좌우 여백이 없어(시안 .wrap · .subtabs, ui-mockb AC-17202.1) 본문 폭 그대로 두고 옆으로 넓히지 않는다 — 높이 54px(위 8 + 알약 34 + 아래 11 + 선 1)
-const STRIP = `sticky ${UNDER_HEADER} z-9 mt-4.25 flex items-center gap-4 border-b border-line-strong bg-st-canvas pt-2 pb-2.75`
+const STRIP = `sticky ${UNDER_HEADER} z-9 mt-4.25 flex items-center gap-4 not-print:max-lg:flex-wrap not-print:max-lg:gap-y-1 border-b border-line-strong bg-st-canvas pt-2 pb-2.75`
 const TAB = `${ds.tabs.pill.item} shrink-0 whitespace-nowrap`
 // 고른 탭: 알약 글자색(ink-2) · 올림 바탕은 빼고 켜짐 색만(같은 속성 class 둘이면 글자 차례로 뒤 것이 이겨서)
 const TAB_ON = `${TAB.replace(' text-ink-2', '').replace(' hover:bg-field', '')} ${ds.tabs.pill.on}`
@@ -188,7 +188,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
             </button>
           ))}
         </div>
-        <span className="line-clamp-2 min-w-0 flex-[1_1_0%] text-right text-small break-keep text-muted">
+        <span className="line-clamp-2 min-w-0 flex-[1_1_0%] text-right text-small break-keep text-muted not-print:max-lg:basis-full not-print:max-lg:text-left">
           {view === DEEP_TAB.id ? (
             DEEP_NOTE
           ) : (

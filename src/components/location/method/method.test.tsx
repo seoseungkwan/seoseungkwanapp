@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { METHOD, bulletText } from '@/lib/location/method'
 import { DEFAULT_SCORE_RULE, type GroupId } from '@/lib/location/score'
 import type { SourceId } from '@/types/location'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { MethodCard, type MethodCardProps } from './MethodCard'
 import { MethodPanel } from './MethodPanel'
 
@@ -36,7 +37,7 @@ const latinWords = (root: HTMLElement) => {
 const WIDTH_VARIANT = /^(?:(?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]]*\])$/
 const widthClasses = (root: HTMLElement) =>
   [...root.querySelectorAll('[class]')]
-    .flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/))
+    .flatMap((el) => withoutFolds(el.getAttribute('class') ?? '').split(/\s+/))
     .filter((token) => token.split(':').slice(0, -1).some((variant) => WIDTH_VARIANT.test(variant)))
 
 type Calls = { onOpenSources: ReturnType<typeof vi.fn<() => void>>; onOpenSource: ReturnType<typeof vi.fn<(id: SourceId) => void>> }

@@ -31,7 +31,7 @@ export function PurchasePickForm({ ask, today, busy, onRead, onSkip }: { ask: Up
           {ask.name}은 {noLines ? "날짜나 수량을 읽을 수 있는 줄이 없어요. 칸이 맞는지 봐 주세요. 날짜를 못 읽는 파일이면 날짜 칸을 '고르지 않음'으로 두고 달을 골라 주세요." : '칸 이름이 달라 저절로 찾지 못했어요.'} 수량은 산 개수가 적힌 칸이에요(금액이 아니에요).
         </p>
       </div>
-      <div className="grid grid-cols-4 gap-5">
+      <div className="grid grid-cols-4 not-print:max-md:grid-cols-2 gap-5">
         {COLUMNS.map(({ column, label, hint }) => (
           <label key={column} className={ds.field}>
             <span className={ds.label}>

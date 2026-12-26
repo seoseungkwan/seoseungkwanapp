@@ -138,7 +138,7 @@ export function TemplatePane({ templates, settings, clinic, now, solapi, onTempl
 
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-[300px_minmax(0,1fr)_300px] items-start gap-6">
+      <div className="grid grid-cols-[300px_minmax(0,1fr)_300px] not-print:max-lg:grid-cols-1 items-start gap-6">
         <div className="grid gap-3">
           <div role="group" aria-label="문구 목록" className="divide-y divide-line overflow-clip rounded-float border border-line">
             {templates.map((one) => {

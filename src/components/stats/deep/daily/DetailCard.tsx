@@ -41,7 +41,7 @@ export function DetailCard({ view, row, period }: { view: DailyView; row: DailyR
                   <span className="text-st-ink-2">{dayName(day)}</span>
                   <span className="text-right">
                     <b className="font-semibold text-st-ink">{`${formatCount(count)}건`}</b>
-                    {visits !== null && <span className="ml-2 text-small text-st-muted">{`내원 ${formatCount(visits)}건`}</span>}
+                    {visits !== null && <span className="ml-2 text-small whitespace-nowrap text-st-muted">{`내원 ${formatCount(visits)}건`}</span>}
                   </span>
                 </li>
               ))}

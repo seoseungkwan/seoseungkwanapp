@@ -149,7 +149,7 @@ function countLine(month: string, report: Report, data: Loaded): string {
 
 function Tile({ name, value, unit, children, featured }: { name: string; value: number; unit: string; children: ReactNode; featured?: boolean }) {
   return (
-    <li className="min-w-0">
+    <li className={featured ? 'min-w-0 not-print:max-md:col-span-2' : 'min-w-0'}>
       <FormattedMetricCard featured={featured} label={name} value={value} unit={unit} sub={children} className="h-full" />
     </li>
   )
@@ -160,7 +160,7 @@ function Tiles({ month, report, prevReport }: { month: string; report: Report; p
   const pm = monthNo(addMonths(month, -1))
   const missing = report.rows.filter((row) => row.missing).length
   return (
-    <ul aria-label={`${m}월 숫자`} className="mt-4 grid max-w-210 list-none grid-cols-3 gap-3">
+    <ul aria-label={`${m}월 숫자`} className="mt-4 grid max-w-210 list-none grid-cols-3 not-print:max-md:grid-cols-2 gap-3">
       <Tile featured name={`${m}월 구입비`} value={report.numbers.cost} unit="원">
         {`${pm}월 ${formatWon(report.total.prevCost)} · `}
         <Change text={report.total.change} />

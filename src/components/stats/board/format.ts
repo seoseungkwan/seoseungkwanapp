@@ -55,6 +55,9 @@ export function fmtValue(value: number, unit: NumUnit, digits?: 0 | 1): string {
   return `${numberText(value, unit, digits ?? autoDigits(value, unit))}${unit}`
 }
 
+/** 아홉 글자 이상인 금액(100,601,065): 좁은 화면에서 한 단계 작게 쓴다(spec phone-text AC-21704.2) */
+export const longNumber = (text: string) => text.length >= 9
+
 /** 큰 숫자 칸: 숫자 글과 작은 단위를 나눠 준다 */
 export function numParts(num: Num): { text: string; unit: string } {
   if (!Number.isFinite(num.value)) return { text: NONE, unit: '' }

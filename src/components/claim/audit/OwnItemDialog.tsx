@@ -20,7 +20,7 @@ const TYPED_CODE = /^[0-9A-Z_.!-]{1,20}$/
 /** 칸 하나: 왼쪽 이름, 오른쪽 칸. id가 없으면 칸이 여럿이라 이름표로 묶지 않는다 */
 export function Field({ label, id, children }: { label: string; id?: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-6 gap-3">
+    <div className="grid grid-cols-6 not-print:max-md:grid-cols-1 gap-3">
       {id ? (
         <label htmlFor={id} className="pt-2 text-small font-semibold text-ink">
           {label}
@@ -28,7 +28,7 @@ export function Field({ label, id, children }: { label: string; id?: string; chi
       ) : (
         <span className="pt-2 text-small font-semibold text-ink">{label}</span>
       )}
-      <div className="col-span-5 flex min-w-0 flex-col gap-1.5">{children}</div>
+      <div className="col-span-5 not-print:max-md:col-span-1 flex min-w-0 flex-col gap-1.5">{children}</div>
     </div>
   )
 }

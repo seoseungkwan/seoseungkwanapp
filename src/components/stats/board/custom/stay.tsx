@@ -239,7 +239,7 @@ function Numbers({ data, type, onType }: { data: StayCardData; type: number; onT
   return (
     <>
       <p className="mt-3 text-small text-st-ink-2">{data.sub}</p>
-      <div role="group" aria-label="환자 종류별 가운데값" className="mt-1.5 grid grid-cols-4 gap-3">
+      <div role="group" aria-label="환자 종류별 가운데값" className="mt-1.5 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-3">
         {data.cells.map((cell, i) => {
           const on = i === type
           return (

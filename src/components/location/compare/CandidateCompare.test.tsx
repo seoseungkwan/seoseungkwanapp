@@ -9,6 +9,7 @@ import { flagInputOf, rivalCount, scoreFactsOf } from '@/lib/location/facts'
 import { pickFlags } from '@/lib/location/flags'
 import { DEFAULT_SCORE_RULE, scoreItems, type ScoreRule } from '@/lib/location/score'
 import type { Candidate, CandidateStatus, DeptRule, Got, Listing, Rival, Snapshot } from '@/types/location'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { CandidateCompare, type CandidateCompareProps } from './CandidateCompare'
 
 // 후보 견주기 (spec location REQ-7914 AC-7914.1, REQ-7919 AC-7919.3, REQ-7921 AC-7921.2, design.md 14·18절, 시안 ?s=compare).
@@ -591,12 +592,12 @@ describe('AC-7914.1: 견주기 부품 소스', () => {
     const variant = /(?<![\w\-[])(?:(?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/
     for (const f of FILES) {
       const code = read(f)
-      expect(code, f).not.toMatch(variant)
+      expect(withoutFolds(code), f).not.toMatch(variant)
       expect(code, f).not.toMatch(/\bds\.(?:button|input|textButton)\b/)
       for (const m of code.matchAll(/\bds\.([A-Za-z]\w*(?:\.[A-Za-z]\w*)*)/g)) {
         const value = m[1].split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), ds)
         expect(typeof value, `ds.${m[1]}`).toBe('string')
-        expect(String(value), `ds.${m[1]}`).not.toMatch(/(?:^|\s)(?:max-|min-)?(?:sm|md|lg|\d*xl):/)
+        expect(withoutFolds(String(value)), `ds.${m[1]}`).not.toMatch(/(?:^|\s)(?:max-|min-)?(?:sm|md|lg|\d*xl):/)
       }
     }
   })

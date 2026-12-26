@@ -144,7 +144,7 @@ export function BuildingDocs({
   return (
     <Section id="bld" title="건물 서류" aside="건축물대장" head={head} howCtx={howCtx} howOpen={howOpen} onHow={onHow}>
       {shown ? (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-8 gap-y-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] not-print:max-md:grid-cols-1 items-start gap-x-8 gap-y-4">
           <InfoList>
             <TitleRows v={shown.v} today={today} onOpenLaw={onOpenLaw} />
           </InfoList>

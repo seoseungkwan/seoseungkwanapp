@@ -75,7 +75,7 @@ function Opened({ notice }: { notice: NoticeView }) {
   return (
     <>
       <BackLink />
-      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_340px] items-start gap-x-8 gap-y-6">
+      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_340px] not-print:max-md:grid-cols-1 items-start gap-x-8 gap-y-6">
         <article className="grid min-w-0 gap-4">
           <header className="grid gap-2 border-b border-line-strong pb-4">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">

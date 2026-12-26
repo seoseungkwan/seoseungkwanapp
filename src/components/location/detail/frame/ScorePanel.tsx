@@ -133,7 +133,7 @@ export function ScorePanel(props: ScorePanelProps) {
   const usedW = groups.reduce((a, { def, got }) => (got && got.score !== null ? a + weights[def.id] : a), 0)
   const showExplain = explain != null && explain.up.length + explain.down.length > 0
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-x-8 gap-y-6">
+    <div className="grid grid-cols-[minmax(0,1fr)_360px] not-print:max-lg:grid-cols-1 items-start gap-x-8 gap-y-6">
       <div className="min-w-0">
         <div className="flex flex-wrap items-start gap-x-7 gap-y-5">
           <div className="min-w-0 grow basis-68">
@@ -160,7 +160,7 @@ export function ScorePanel(props: ScorePanelProps) {
                   <div
                     key={def.id}
                     data-testid="score-row"
-                    className="grid grid-cols-[120px_minmax(0,1fr)_72px] items-center gap-3 border-b border-line py-2 text-small"
+                    className="grid grid-cols-[120px_minmax(0,1fr)_72px] items-center gap-3 not-print:max-md:grid-cols-[96px_minmax(0,1fr)_64px] border-b border-line py-2 text-small"
                   >
                     <span data-part="name" className="text-ink-2">
                       {def.name}

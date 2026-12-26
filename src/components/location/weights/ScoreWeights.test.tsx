@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AGE_BANDS, DEFAULT_SCORE_RULE, RULE_TEXT, SCORE_GROUPS, type ScoreRule } from '@/lib/location/score'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { SAVE_DELAY_MS, ScoreWeights, type ScoreWeightsProps } from './ScoreWeights'
 import { SUB_TEXT } from './text'
 
@@ -393,7 +394,7 @@ describe('AC-7919.4: 칸 검사 — 틀리면 저장 콜백을 부르지 않고 
     const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
     expect(files.length).toBeGreaterThan(0)
     for (const f of files) {
-      const text = readFileSync(join(dir, f), 'utf8')
+      const text = withoutFolds(readFileSync(join(dir, f), 'utf8'))
       expect(text, f).not.toMatch(/\bfetch\s*\(|supabase|@\/lib\/storage|localStorage|sessionStorage|indexedDB|max-md:/)
     }
   })

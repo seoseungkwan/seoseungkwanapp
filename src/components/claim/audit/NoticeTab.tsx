@@ -96,7 +96,7 @@ export function NoticeTab({ prep: state, today, go }: NoticeTabProps) {
   return (
     <div className="flex flex-col gap-4">
       <SaveAlert code={state.code} loaded={state.prep !== null} retry={state.retry} />
-      <div className="flex items-start gap-4">
+      <div className="flex items-start gap-4 not-print:max-lg:flex-col not-print:max-lg:items-stretch">
         <section aria-label="할 일" className={`${ds.panel} flex-1`}>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
             <h2 className={ds.panelTitle}>어떤 통보를 받으셨나요</h2>
@@ -162,7 +162,7 @@ export function NoticeTab({ prep: state, today, go }: NoticeTabProps) {
             ))}
           </ul>
         </section>
-        <aside className="grid w-95 shrink-0 gap-4">
+        <aside className="grid w-95 not-print:max-lg:w-full shrink-0 gap-4">
           <section aria-label="이것만은 하지 마세요" className={ds.panel}>
             <h2 className={`${ds.panelTitle} px-5 py-4`}>이것만은 하지 마세요</h2>
             <ul className="grid list-none gap-3 px-5 pb-4">

@@ -470,7 +470,7 @@ function ColumnsSection({
           <span>{PRIVATE_NOTE}</span>
         </p>
       )}
-      <div className="mt-3 grid grid-cols-4 gap-x-6 gap-y-4">
+      <div className="mt-3 grid grid-cols-4 not-print:max-md:grid-cols-2 gap-x-6 gap-y-4">
         {FIELDS.map((field) => (
           <div key={field} className={ds.field}>
             <span className={ds.label}>
@@ -521,12 +521,12 @@ function CategorySection({
       <p id="excel-categories-h" className="text-small font-semibold text-ink">
         분류 맞추기<span className="ml-2 font-normal text-muted">{`엑셀 '${title}' 값 → 재고 탭 분류`}</span>
       </p>
-      <div className="mt-3 grid grid-cols-3 gap-x-6 gap-y-3">
+      <div className="mt-3 grid grid-cols-3 not-print:max-md:grid-cols-1 gap-x-6 gap-y-3">
         {values.map((value, i) => {
           // 새 분류 이름 = 이 값(20자). 같은 이름 분류가 있으면 새로 만들 것이 없다
           const fresh = defaultCategoryMap([value], [])[value]
           return (
-            <div key={value} className="grid grid-cols-[minmax(0,1fr)_20px_minmax(0,1.2fr)] items-center gap-2">
+            <div key={value} className="grid grid-cols-[minmax(0,1fr)_20px_minmax(0,1.2fr)] items-center gap-2 not-print:max-md:grid-cols-[minmax(0,1fr)_14px_minmax(0,1.6fr)] not-print:max-md:gap-1.5">
               <span className="min-w-0 text-small text-ink">
                 {value}
                 <span className="ml-1 text-muted">{`${counts[i]}줄`}</span>

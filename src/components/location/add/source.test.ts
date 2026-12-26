@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { ADD_TEXT, progressText, readyText } from './text'
 
 // 후보 더하기 판 소스 규칙(spec location AC-7908.1·AC-7908.2·AC-7917.1, design.md 14절, tasks.md 머리).
@@ -16,7 +17,7 @@ const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').
 const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), file), 'utf8'))
 
 const widthVariantsInSource = (code: string) =>
-  [...code.matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
+  [...withoutFolds(code).matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
 
 // ds.a.b 글자를 ds 묶음 값으로 찾는다(없는 길이면 undefined)
 function dsValue(path: string): unknown {

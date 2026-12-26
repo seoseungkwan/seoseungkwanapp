@@ -855,7 +855,7 @@ export function DonutChart({ viz }: { viz: Donut }) {
         {parts.map((p, i) => {
           const tip = termTip(p.name)
           return (
-            <li key={`${i}:${p.name}`} className="grid grid-cols-[10px_minmax(56px,1fr)_auto_48px] items-center gap-2 text-small text-st-ink-2">
+            <li key={`${i}:${p.name}`} className="grid grid-cols-[10px_minmax(56px,1fr)_auto_48px] items-center gap-2 not-print:max-lg:gap-1 text-small text-st-ink-2">
               <i aria-hidden="true" className={`size-2.5 ${seriesAt(i).bg}`} />
               <span title={tip ?? undefined} className={cx('truncate', tip !== null && TERM_CLASS)}>
                 {p.name}

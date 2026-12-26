@@ -47,7 +47,7 @@ function Source({ line }: { line: WhyLine }) {
 /** 메모 줄마다 출처(AC-9306.1): 줄 | 출처(학습 이름 또는 병원 문구 칸) + 처방 코드·차트 줄 */
 export function WhyTable({ lines }: { lines: readonly WhyLine[] }) {
   return (
-    <section aria-label="이 메모가 이렇게 나온 까닭" className="col-span-2 flex min-w-0 flex-col gap-2 lg:min-h-0 lg:overflow-y-auto">
+    <section aria-label="이 메모가 이렇게 나온 까닭" className="col-span-2 flex not-print:max-md:col-span-1 min-w-0 flex-col gap-2 lg:min-h-0 lg:overflow-y-auto">
       <h4 className="text-small font-semibold text-ink">이 메모가 이렇게 나온 까닭</h4>
       <table className="w-full table-fixed border-collapse border border-line text-small">
         <colgroup>

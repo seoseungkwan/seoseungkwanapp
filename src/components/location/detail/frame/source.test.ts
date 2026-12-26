@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SNAPSHOT_KEYS } from '@/lib/location/snapshot'
 import { isSourceId } from '@/lib/location/sources'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { makeSnapshot } from './frame.test.data'
 
 // 후보 자세히 틀의 소스 규칙(spec location AC-7909.1, design.md 14절, tasks.md 머리·TASK-32).
@@ -19,7 +20,7 @@ const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), 
 const importsOf = (code: string) => [...code.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]!)
 
 const widthVariantsInSource = (code: string) =>
-  [...code.matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
+  [...withoutFolds(code).matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
 
 describe('AC-7909.1: 후보 자세히 틀 소스', () => {
   it('AC-7909.1: 살펴볼 소스가 있다(빈 검사가 아니다)', () => {

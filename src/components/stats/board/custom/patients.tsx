@@ -143,8 +143,8 @@ const UNIT_OFF = 'border-line bg-surface text-ink-2'
 const DELTA_TONE = { up: 'text-positive', down: 'text-negative', flat: 'text-muted', none: 'text-muted' } as const
 const ARROW = { up: '▲', down: '▼' } as const
 // 줄 칸 폭(시안 .town): 이름 72 | 막대 | 명 50 | 건 · % 104 | 증감 44(견줄 때만)
-const TOWN_COMPARED = 'grid grid-cols-[72px_minmax(0,1fr)_50px_104px_44px] items-center gap-2 text-small'
-const TOWN_PLAIN = 'grid grid-cols-[72px_minmax(0,1fr)_50px_104px] items-center gap-2 text-small'
+const TOWN_COMPARED = 'grid grid-cols-[72px_minmax(0,1fr)_50px_104px_44px] not-print:max-md:grid-cols-[minmax(0,1fr)_50px_104px_44px] items-center gap-2 text-small'
+const TOWN_PLAIN = 'grid grid-cols-[72px_minmax(0,1fr)_50px_104px] not-print:max-md:grid-cols-[minmax(0,1fr)_50px_104px] items-center gap-2 text-small'
 
 function TownDelta({ row }: { row: MixRow }) {
   const delta = mixDelta(row)
@@ -186,7 +186,7 @@ function TownList({ lists, total, unit, onUnit, note }: { lists: TownLists; tota
                 <span data-name="" className={`truncate ${plain ? 'text-ink-2' : 'text-muted'}`}>
                   {row.label}
                 </span>
-                <span aria-hidden="true" className="block h-2 rounded-control bg-canvas">
+                <span aria-hidden="true" className="block h-2 rounded-control bg-canvas not-print:max-md:hidden">
                   <span data-bar="" className={`block h-2 rounded-control ${plain ? 'bg-accent' : 'bg-line-strong'}`} style={{ width: `${mixBar(row, rows)}%` }} />
                 </span>
                 <span className="text-right font-semibold whitespace-nowrap text-ink tabular-nums">{`${comma(row.people)}명`}</span>
@@ -228,14 +228,14 @@ export function MixPart({ data, fallback }: CustomProps) {
         <p className="text-small text-muted">{`${who === 'all' ? '환자' : '신환'} ${comma(mix.people)}명`}</p>
       </div>
       {towns === null ? (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 not-print:max-md:grid-cols-1 gap-4">
           {MIX_PARTS.map(([part, name]) => (
             <Ranked key={part} name={name} rows={mix[part]} total={mix.people} />
           ))}
         </div>
       ) : (
         // 동네 칸이 넓다(시안 .mix3 0.8 : 0.8 : 1.6)
-        <div className="grid grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,8fr)] gap-5">
+        <div className="grid grid-cols-[minmax(0,4fr)_minmax(0,4fr)_minmax(0,8fr)] not-print:max-md:grid-cols-1 gap-5">
           {MIX_PARTS.filter(([part]) => part !== 'town').map(([part, name]) => (
             <Ranked key={part} name={name} rows={mix[part]} total={mix.people} />
           ))}

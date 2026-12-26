@@ -310,7 +310,7 @@ export function ScanView({
         ) : null}
       </div>
 
-      <div className="mt-4 grid grid-cols-[minmax(0,1fr)_384px] items-start gap-x-8 gap-y-6">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)_384px] not-print:max-lg:grid-cols-1 items-start gap-x-8 gap-y-6">
         <div className="min-w-0">{left}</div>
         <aside className="min-w-0">
           {ready && ranked.length > 0 ? (
@@ -527,7 +527,7 @@ function Picked({ data, row, why, dong, chips, rule, rivalsOff, onAdd }: PickedP
         ) : null}
       </div>
       {why ? <p className="text-body text-ink-2">{why}</p> : null}
-      <div className="grid grid-cols-3 gap-x-4 gap-y-3">
+      <div className="grid grid-cols-3 not-print:max-md:grid-cols-2 gap-x-4 gap-y-3">
         {row.result.groups.map((g, i) => (
           <div key={g.id} data-group={g.id} className="min-w-0">
             <div className="flex justify-between gap-1 text-caption text-muted">

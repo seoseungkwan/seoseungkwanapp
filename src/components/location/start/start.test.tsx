@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DongIndex } from '@/lib/location/regions'
 import { DEFAULT_SCORE_RULE, type GroupId } from '@/lib/location/score'
 import type { KeysReply, KeyState, SourceId } from '@/types/location'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { EmptyScreen } from './EmptyScreen'
 import { KeyStatusList } from './KeyStatusList'
 import { NoKeyScreen } from './NoKeyScreen'
@@ -79,7 +80,7 @@ const latinWords = (root: HTMLElement) => {
 const WIDTH_VARIANT = /^(?:(?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]]*\])$/
 const widthClasses = (root: HTMLElement) =>
   [...root.querySelectorAll('[class]')]
-    .flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/))
+    .flatMap((el) => withoutFolds(el.getAttribute('class') ?? '').split(/\s+/))
     .filter((token) => token.split(':').slice(0, -1).some((variant) => WIDTH_VARIANT.test(variant)))
 const writableFields = (root: HTMLElement) => root.querySelectorAll('input, textarea, [contenteditable]')
 const rowsOf = (root: HTMLElement) => within(within(root).getByRole('list', { name: '열쇠 상태' })).getAllByRole('listitem')

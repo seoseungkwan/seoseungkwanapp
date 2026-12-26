@@ -15,7 +15,7 @@ export const look = {
   // 다섯 줄(.mrows·.mrow): 한 장은 왼쪽 176px, 판은 136px
   rows: 'mt-4',
   rowsInPanel: 'mt-3',
-  row: 'grid grid-cols-[176px_minmax(0,1fr)] gap-x-5 gap-y-1.5 border-t border-line py-3',
+  row: 'grid grid-cols-[176px_minmax(0,1fr)] not-print:max-md:grid-cols-1 gap-x-5 gap-y-1.5 border-t border-line py-3',
   rowInPanel: 'grid grid-cols-[136px_minmax(0,1fr)] gap-x-5 gap-y-1.5 border-t border-line py-3',
   rowTitle: 'flex gap-2 text-body font-semibold text-ink',
   rowNo: 'tabular-nums text-accent-strong',

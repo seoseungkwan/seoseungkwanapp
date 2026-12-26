@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { look } from './parts/look'
 
 // 폰 전용 모양 없음(사용자 규칙 2026-11-21, requirements.md 이미 정한 것 18, design.md '이 명세가 정한 것' 마지막·'화면' 공통, AC-6505.1).
@@ -30,8 +31,8 @@ const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), 
 
 // 화면 폭 앞말: sm:·md:·lg:·xl:·2xl:·max-*:·min-*:·min-[…]:·max-[…]:
 const WIDTH_VARIANT = /^(?:(?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]]*\])$/
-const widthVariantsInSource = (code: string) => [...code.matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
-const widthTokens = (classes: string) => classes.split(/\s+/).filter((token) => token.split(':').slice(0, -1).some((v) => WIDTH_VARIANT.test(v)))
+const widthVariantsInSource = (code: string) => [...withoutFolds(code).matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
+const widthTokens = (classes: string) => withoutFolds(classes).split(/\s+/).filter((token) => token.split(':').slice(0, -1).some((v) => WIDTH_VARIANT.test(v)))
 
 const resolveDs = (path: string): unknown => path.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), ds)
 

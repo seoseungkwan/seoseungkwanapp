@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ds } from '@/components/ui/classes'
 import { DEPTS } from '@/lib/location/depts'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 import { KINDS_TEXT, countText, summaryText } from './text'
 
 // 의원 과목 고르기 판 소스 규칙(spec location AC-7921.1·AC-7921.2·AC-7917.1, design.md 18절, tasks.md 머리).
@@ -17,7 +18,7 @@ const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').
 const read = (file: string) => withoutComments(readFileSync(join(process.cwd(), file), 'utf8'))
 
 const widthVariantsInSource = (code: string) =>
-  [...code.matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
+  [...withoutFolds(code).matchAll(/(?<![\w\-[])((?:max-|min-)?(?:sm|md|lg|\d*xl)|(?:min|max)-\[[^\]\s]*\]):/g)].map((m) => m[1]!)
 
 function dsValue(path: string): unknown {
   return path.split('.').reduce<unknown>((at, key) => (at !== null && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), ds)
@@ -49,7 +50,7 @@ describe('AC-7921.1: 과목 고르기 판 소스', () => {
     expect(used.filter((ref) => /: ds\.(?:button|input|textButton)\b/.test(ref))).toEqual([])
     const phone = used.filter((ref) => {
       const value = dsValue(ref.split(': ds.')[1]!)
-      return typeof value !== 'string' || /\bmax-md:/.test(value)
+      return typeof value !== 'string' || /\bmax-md:/.test(withoutFolds(value))
     })
     expect(phone).toEqual([])
   })

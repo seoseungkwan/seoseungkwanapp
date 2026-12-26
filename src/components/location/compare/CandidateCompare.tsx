@@ -77,7 +77,7 @@ const STEP = 'h-8 min-w-0 flex-1 cursor-pointer whitespace-nowrap border px-1.5 
 const STEP_TODO = `${STEP} border-line-strong bg-surface text-ink-2`
 const STEP_DONE = `${STEP} border-line-strong bg-accent-soft text-accent-strong`
 const STEP_CUR = `${STEP} relative z-10 border-accent bg-accent font-semibold text-surface`
-const PROG = 'grid grid-cols-[220px_minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 border-b border-line py-3'
+const PROG = 'grid grid-cols-[220px_minmax(0,1fr)_auto] not-print:max-md:grid-cols-1 items-center gap-x-6 gap-y-3 border-b border-line py-3'
 const SUMMARY = 'cursor-pointer border-b border-line py-2 font-medium text-ink-2'
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)

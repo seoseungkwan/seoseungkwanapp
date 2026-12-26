@@ -59,7 +59,7 @@ const CHIP =
 const CHIP_ON = 'border-accent bg-accent-soft font-semibold text-accent'
 const CHIP_OFF = 'border-line-strong bg-surface font-medium text-ink-2 transition hover:bg-canvas'
 // 표 줄(시안 .mrow): 96 · 110 · 나머지, 사이 14, 줄 사이 선
-const ROW = 'grid grid-cols-[96px_110px_minmax(0,1fr)] items-center gap-x-3.5 border-b border-st-line text-small'
+const ROW = 'grid grid-cols-[96px_110px_minmax(0,1fr)] not-print:max-lg:grid-cols-[72px_64px_minmax(0,1fr)] not-print:max-lg:gap-x-2 items-center gap-x-3.5 border-b border-st-line text-small'
 const HEAD_ROW = `${ROW} h-8 font-medium text-st-muted`
 const BODY_ROW = `${ROW} py-1.75`
 const COUNT = 'text-right text-st-ink-2 tabular-nums'

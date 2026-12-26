@@ -7,7 +7,7 @@ import type { BoardRxGroup } from './collect'
 import { CUSTOM } from './custom'
 import { useDaysContext } from './days/context'
 import { Delta } from './Delta'
-import { numParts, periodTag, rxName, tableTsv, vizPartial } from './format'
+import { longNumber, numParts, periodTag, rxName, tableTsv, vizPartial } from './format'
 import { Table } from './viz/Table'
 import { Viz, type VizMode, type VizProps } from './viz/Viz'
 
@@ -490,7 +490,7 @@ export function BoardCard(props: BoardCardProps) {
 function BigNumber({ num }: { num: NonNullable<Ok['num']> }) {
   const parts = numParts(num)
   return (
-    <span className="text-metric font-semibold whitespace-nowrap text-st-ink">
+    <span className={`${longNumber(parts.text) ? 'text-metric not-print:max-lg:text-heading' : 'text-metric'} font-semibold whitespace-nowrap text-st-ink`}>
       <span className="cnt" data-to={Number.isFinite(num.value) ? String(num.value) : undefined} data-digits={num.digits} data-unit={num.unit}>
         {parts.text}
       </span>

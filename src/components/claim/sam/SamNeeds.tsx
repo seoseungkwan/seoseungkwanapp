@@ -38,7 +38,7 @@ export function FindNeeds({ sam }: { sam: Sam }) {
       note="처방마다 어떤 상병이 있어야 하는지 찾아요. 코드는 앞자리라서 M17이면 M170 · M1716도 맞아요. 환자에게 실제로 있는 상병일 때만 넣어 주세요."
       side={
         <form onSubmit={submit} className="flex items-end gap-3">
-          <label className={`${ds.field} w-80`}>
+          <label className={`${ds.field} w-80 not-print:max-md:w-full`}>
             <span className={ds.label}>처방 코드나 이름</span>
             <input type="text" className={ds.input} value={query} placeholder="T6154, 라베프라졸, 슬관절" onChange={(event) => setQuery(event.target.value)} />
           </label>

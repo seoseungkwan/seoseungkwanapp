@@ -7,7 +7,7 @@ import { clock, type Shift } from './format'
 // 모양은 ds(components/ui/classes.ts)의 단추 묶음·작은 칸이다. 폰 전용 모양은 두지 않는다(묶음은 PC 모양 그대로)
 
 // 단추 묶음 틀: ds 단추 묶음 틀에서 폰 칸 나눔만 뺀 것 — 폰에서도 PC 모양 그대로다(명단·휴가 화면도 이것을 쓴다)
-const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
+const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface not-print:max-md:shrink not-print:max-md:flex-wrap'
 
 // 단추: ds.seg.item(폰 칸 나눔용 좌우 4px이 없는 모양) — 이 묶음은 폰에서 칸을 나누지 않아 4px이면 글자가 눌려 보인다(phone-app AC-19305.3)
 const SEG_BUTTON = ds.seg.item

@@ -149,7 +149,7 @@ function Head({
         <h2 className="text-subtitle font-semibold text-ink">소모량</h2>
         <p className="mt-0.5 max-w-168 text-small text-muted">{how}</p>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 not-print:max-md:flex-wrap">
         <div role="group" aria-label="묶는 단위" className={ds.seg.track}>
           {UNITS.map(({ id, label }) => (
             <button key={id} type="button" aria-pressed={id === unit} className={`${ds.seg.item} ${id === unit ? ds.seg.on : ds.seg.off}`} onClick={() => onUnit(id)}>
@@ -184,7 +184,7 @@ function Cards({ text, rows, prevMissing, period, linked, rest }: { text: Texts;
         ? { value: DASH, unit: undefined, sub: '앞 기간보다 는 물품이 없어요' }
         : { value: `+${formatQty(rise.diff)}`, unit: rise.item.unit, sub: `${rise.item.name} · 앞 기간 ${formatQty(rise.prev)}${rise.item.unit}` }
   return (
-    <ul className="mt-4 grid max-w-210 list-none grid-cols-3 gap-3">
+    <ul className="mt-4 grid max-w-210 list-none grid-cols-3 not-print:max-md:grid-cols-1 gap-3">
       <li className="min-w-0">
         <FormattedMetricCard
           featured

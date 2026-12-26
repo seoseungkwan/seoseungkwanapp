@@ -177,7 +177,7 @@ export function UisMergeBox({ look, periodName, rows, merge, onCopy, onNotice }:
           <p className="max-w-[90ch] text-body text-ink-2">{UM_HELP}</p>
           {table}
           <ErpLine />
-          <div className="grid grid-cols-[minmax(0,1fr)_340px] items-stretch gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_340px] not-print:max-lg:grid-cols-1 items-stretch gap-4">
             <div
               className={`flex min-h-24 flex-wrap items-center justify-center gap-x-4 gap-y-3 rounded-control border-[1.5px] border-dashed p-4 ${
                 dragging ? 'border-accent bg-accent-soft text-accent-strong' : 'border-line-strong bg-surface text-ink-2'

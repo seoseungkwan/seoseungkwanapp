@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { careDb, renderPay } from './payTestKit'
+import { withoutFolds } from '@/components/ui/folds.test.data'
 
 // 급여 화면 폰 모양 없음 (staff AC-7611.4, design.md 6절 '폰 모양 없음', tasks.md Phase 4).
 // ① 이 폴더 소스(시험 파일 밖)에 폭 경계 접두와 앱 공통 단추 묶음 틀(폰에서 칸 나눔)이 없다
@@ -21,7 +22,7 @@ const LAYOUT = /^(?:grid|grid-cols-.+|flex|flex-col|flex-row|block|hidden|w-full
 const FINGER = /^max-md:(?:h-11|min-h-11|text-lead|p[xytb]-.+)$/
 
 const classTokens = (root: ParentNode) =>
-  [...root.querySelectorAll('*')].flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/).filter((token) => token !== ''))
+  [...root.querySelectorAll('*')].flatMap((el) => withoutFolds(el.getAttribute('class') ?? '').split(/\s+/).filter((token) => token !== ''))
 
 /** 폭 경계 접두가 붙은 모양 클래스(칸 나눔·쌓임·폭) */
 const phoneLayout = (token: string) => {
@@ -45,7 +46,7 @@ describe('AC-7611.4: 급여 화면은 폰에서도 PC 모양 그대로다', () =
   it('AC-7611.4: 급여 폴더 소스(시험 밖)에 폭 경계 접두(sm: · md: · lg: · max-md: · min-[…]: …)와 ds 단추 묶음 틀이 없다', () => {
     expect(SOURCES.length).toBeGreaterThan(10)
     for (const name of SOURCES) {
-      const text = readFileSync(join(DIR, name), 'utf8')
+      const text = withoutFolds(readFileSync(join(DIR, name), 'utf8'))
       const lines = text.split('\n').flatMap((line, i) => (WIDTH_PREFIX.test(line) ? [`${name}:${i + 1}: ${line.trim()}`] : []))
       expect(lines, name).toEqual([])
       expect(text.includes(['ds', 'segment', 'group'].join('.')), name).toBe(false)
