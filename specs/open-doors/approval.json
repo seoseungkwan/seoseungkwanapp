@@ -1,0 +1,20 @@
+{
+  "status": "approved",
+  "feature": "open-doors",
+  "approved_at": "2026-12-26T19:10:54Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "00820dcd278325e208a6e7963ba281233bdf8d0f00a97c70f0bf0b823da14e8f",
+  "scope": [
+    "docs/ADR.md",
+    "docs/ARCHITECTURE.md",
+    "next.config.ts",
+    "package-lock.json",
+    "package.json",
+    "src/*-headers.test.ts",
+    "src/app/doors.test.ts",
+    "supabase/aiReport.rls.test.ts",
+    "supabase/doors.rls.test.ts",
+    "supabase/migrations/20261227060000_open_doors.sql"
+  ]
+}
