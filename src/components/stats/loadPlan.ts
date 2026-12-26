@@ -195,19 +195,28 @@ export function leadRange({ days }: SaveInput, from: string, today: string): Dat
   return { from: addDays(from, -LEAD_DAYS), to: earlier(addDays(last, LEAD_DAYS), today) }
 }
 
-/** 첫 30일의 같은 처방 재방문만 led(leadRange를 읽어 센 날 줄, 못 읽었으면 null)의 것으로 바꾼다. 모르는 날은 틀린 숫자 대신 뺀다(AC-21510.3) */
+/**
+ * 첫 30일의 같은 처방 재방문만 led(leadRange를 읽어 센 날 줄, 못 읽었으면 null)의 것으로 바꾼다. 두 번 읽는 사이에 비트가 바뀌었으면
+ * 다른 날 줄과 어긋날 수 있어(또 받은 날이 30일 뒤까지 걸침) 못 읽은 것과 같게 첫 30일을 모두 뺀다(AC-21510.3)
+ */
 export function mendLead(save: SaveInput, from: string, led: readonly DayPayload[] | null): SaveInput {
   const last = addDays(from, LEAD_DAYS - 1)
-  const rows = new Map((led ?? []).map((row) => [row.day, row]))
+  const to = save.days.reduce((end, { day }) => later(end, day), from)
+  const both = { from, to: earlier(to, addDays(last, LEAD_DAYS)) }
+  const rows = new Map(led !== null && rxCounts(led, both) === rxCounts(save.days, both) ? led.map((row) => [row.day, row]) : [])
   const mended = (row: DayPayload): DayPayload => {
     if (compareYmd(row.day, last) > 0 || row.again === undefined) return row
-    const seen = rows.get(row.day)
-    return seen?.again !== undefined && rxCounts(seen) === rxCounts(row) ? { ...row, again: seen.again } : without(row, 'again')
+    const again = rows.get(row.day)?.again
+    return again === undefined ? without(row, 'again') : { ...row, again }
   }
   return { ...save, days: save.days.map(mended) }
 }
-/** 두 번 읽는 사이에 비트가 바뀌었는지 볼 값: 처방마다 받은 분 */
-const rxCounts = ({ rx }: DayPayload) => rx.map(({ code, patients }) => `${code}=${patients}`).join('|')
+/** 다 끝난 날마다 처방을 받은 분 수를 이은 글(두 번 읽은 것이 같은지 견줌) */
+const rxCounts = (days: readonly DayPayload[], { from, to }: DateRange) =>
+  days
+    .flatMap(({ day, partial, rx }) => (partial || compareYmd(day, from) < 0 || compareYmd(day, to) > 0 ? [] : [[day, ...rx.map(({ code, patients }) => `${code}=${patients}`)].join('|')]))
+    .sort()
+    .join('/')
 
 // 새로 만든 줄(after30·dayRow가 만든 복사본)에서 선택 칸 하나를 뺀다(열쇠 없음 = '못 셈')
 function without<T extends object>(row: T, key: keyof T): T {

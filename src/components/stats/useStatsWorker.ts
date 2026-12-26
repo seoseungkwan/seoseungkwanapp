@@ -71,6 +71,7 @@ export function useStatsWorker() {
       keep,
       sunap,
       picks,
+      limitMs = STREAM_LIMIT_MS,
     }: {
       range: DateRange
       today: string
@@ -81,6 +82,7 @@ export function useStatsWorker() {
       // 고른 처방 묶음(rx-month-once AC-4303.2): 주면 Worker가 날 저장 줄마다 그 달 1회 신환 환자를 센다(monthOnce: { picks }). 안 주면 monthOnce가 없다.
       // 묶음처럼 비트 요청과 함께 읽고 비트 요청은 그것을 기다리지 않는다. 도우미 요청에는 가지 않는다
       picks?: Promise<PickSet | null>
+      limitMs?: number // 답 없이 기다리는 한도. 안 주면 20분
     }) => {
       const { from, to } = range
       // 묶음은 비트 요청과 함께 읽고, 비트 요청(stats.rows)은 그것을 기다리지 않는다. 거절이면 묶음 없이 센다.
@@ -89,7 +91,7 @@ export function useStatsWorker() {
       // 고른 처방도 같다: 거절을 지금 받아 두고 거절이면 null(고른 처방 없이 센다). 통계 화면이 주는 약속은 거절하지 않는다
       const pickSet = picks?.catch((): PickSet | null => null)
       // 시계는 이 요청이 끝날 때 멈춘다. 화면을 떠나면 useBridge가 연결을 닫아 요청이 끝나므로 시계가 남지 않는다
-      const clock = setTimeout(close, STREAM_LIMIT_MS)
+      const clock = setTimeout(close, limitMs)
       const { id } = await stream('stats.rows', { from, to }).finally(() => clearTimeout(clock))
       const monthOnce = pickSet === undefined ? undefined : { picks: await pickSet }
       return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap, monthOnce })

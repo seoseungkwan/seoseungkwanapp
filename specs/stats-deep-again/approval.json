@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-deep-again",
-  "approved_at": "2026-12-26T02:38:35Z",
+  "approved_at": "2026-12-26T02:44:32Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "82e51fde14110b53c2854e70713743c44047165fcc9671c5028596d83ef894c7",
+  "spec_sha256": "dbb0c02c9c1c54daf250beb7f46f1b00f54c730869fe859a9670b39bebd8ebdd",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",
@@ -24,6 +24,8 @@
     "src/components/stats/loadPlan.test.ts",
     "src/components/stats/loadPlan.ts",
     "src/components/stats/mockbScreen.test.tsx",
+    "src/components/stats/useStatsWorker.test.ts",
+    "src/components/stats/useStatsWorker.ts",
     "src/components/stats/viewMode.test.tsx",
     "src/lib/demo/**",
     "src/lib/demo/packs/stats/stats.test.ts",

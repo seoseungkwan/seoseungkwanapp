@@ -117,16 +117,17 @@ function rxOf(month: string, rows: readonly DayPayload[], mixed: ReturnType<type
 /**
  * 앞 30일을 안 읽고 저장된 날들. 그렇게 읽은 첫날은 재진까지 모든 처방의 받은 분이 모두 '시작한 분'으로 저장되고, 못 읽은 진료일이 앞 30일에 드는 동안은
  * 시작한 분이 많게 저장된다. 앞 30일에 온 분이 한 명도 없는 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다.
- * 이미 가려낸 날들 안에서는 달의 첫 진료일만 본다: 불러오기는 늘 달 1일부터 저장하고, 다른 날은 앞 방문을 덜 읽어 저절로 모두 시작한 분이 되기도 한다
+ * 이미 가려낸 날들 안에서는 달마다 가릴 수 있는 첫날만 본다: 불러오기는 늘 달 1일부터 저장하고, 다른 날은 앞 방문을 덜 읽어 저절로 모두 시작한 분이 되기도 한다
  */
 function blindSpans(rows: readonly DayPayload[], days: ReadonlyMap<string, DeepDay>, others: ReadonlySet<string>): DateRange[] {
   const spans: DateRange[] = []
   let [until, before] = ['', '']
   for (const { day, rx, again } of rows) {
+    // 한 처방에 재진이 이만큼 들어야 그 가운데 앞 30일에 받은 분이 한 명도 없는 것이 이상하다. 처방마다 센 분을 더하면 같은 분이 겹친다
+    if (again === undefined || others.has(day) || !rx.some(({ returning }) => returning >= LEAST)) continue
     const opens = monthOf(day) !== before
     before = monthOf(day)
-    // 한 처방에 재진이 이만큼 들어야 그 가운데 앞 30일에 받은 분이 한 명도 없는 것이 이상하다. 처방마다 센 분을 더하면 같은 분이 겹친다
-    if (again === undefined || others.has(day) || (day <= until && !opens) || !rx.some(({ returning }) => returning >= LEAST)) continue
+    if (day <= until && !opens) continue
     const starts = new Map(again.rx.map((line) => [line.code, line.starts]))
     if (!rx.every(({ code, patients }) => starts.get(code) === patients)) continue
     const missed = eachDay({ from: addDays(day, -REACH), to: addDays(day, -1) }).findLast((one) => days.get(one)?.visits !== 0)

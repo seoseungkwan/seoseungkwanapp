@@ -126,6 +126,8 @@ import { periodVisits, rangeOf, type StatsInput, type StatsRange } from './view'
 const REPORT_DESC = '비트 PC에서 불러온 숫자로 만든 보고 글'
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.' // 사용자가 승인한 문장(AC-514.7)
 const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어요'
+// 첫 30일의 앞뒤(석 달)만 읽는 것은 보통 몇 초다. 이만큼 답이 없으면 기다리지 않고 나머지를 저장한다(stats-deep-again AC-21510.3)
+const LEAD_LIMIT_MS = 180_000
 
 const NO_DAYS: readonly DayPayload[] = []
 const NO_MONTHS: Partial<Record<string, BoardTotals>> = {}
@@ -966,7 +968,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   async function withLead(save: SaveInput, from: string, closeToday: boolean): Promise<SaveInput> {
     const range = leadRange(save, from, today)
     if (range === null) return save
-    const view = await load({ range, today, closeToday: closeToday && range.to === today, keep: false }).catch(() => null)
+    const view = await load({ range, today, closeToday: closeToday && range.to === today, keep: false, limitMs: LEAD_LIMIT_MS }).catch(() => null)
     return mendLead(save, from, view?.quality === 'valid' ? view.days : null)
   }
 

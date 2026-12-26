@@ -190,6 +190,11 @@ describe('AC-21502.4 앞 30일을 안 읽고 저장된 달', () => {
     const book = makeAgain(deepOf(came, '2025-11-01'), LAST, savedFrom(came, ['2026-01-14', '2026-02-01']))
     expect(unled(book)).toEqual(['2026-03', '2026-02', '2026-01'])
     expect(unled(makeAgain(deepOf(came, '2025-11-01'), LAST, savedFrom(came, [])))).toEqual([])
+    // 2월 첫 진료일에 처방이 없거나 받은 분이 적어 못 가리면 그다음 날로 가린다
+    for (const first of [[visit('2026-02-01', 1)], group('2026-02-01', 3, ['B1'])]) {
+      const quiet = [...came, ...first]
+      expect(unled(makeAgain(deepOf(quiet, '2025-11-01'), LAST, savedFrom(quiet, ['2026-01-14', '2026-02-01'])))).toEqual(['2026-03', '2026-02', '2026-01'])
+    }
   })
 
   it('AC-21502.4 한 처방에 재진이 10명이 안 되는 날과 파일로 저장한 날로는 가리지 않는다', () => {

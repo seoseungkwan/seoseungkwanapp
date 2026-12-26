@@ -280,10 +280,19 @@ describe('AC-21510.1 · AC-21510.3 첫 30일만 한 번 더 읽어 같은 처방
     expect(startsOf(save)).toEqual([12, 8, 6])
   })
 
-  it('AC-21510.3 못 읽었거나 그새 받은 분 수가 달라진 날은 틀린 숫자 대신 재방문 칸을 뺀다', () => {
+  it('AC-21510.3 못 읽었거나 그새 비트가 바뀌었으면 틀린 숫자 대신 첫 30일의 재방문 칸을 뺀다', () => {
     const save = saveOf([row('2026-09-01', 12, 12), row('2026-09-02', 12, 9), row('2026-09-03', 12, null), row('2026-10-01', 12, 6)])
     expect(startsOf(mendLead(save, FROM, null))).toEqual([null, null, null, 6])
-    expect(startsOf(mendLead(save, FROM, [row('2026-09-01', 13, 3), row('2026-09-02', 12, 2)]))).toEqual([null, 2, null, 6])
+    const again = (over: Record<string, DayPayload> = {}) => ['2026-09-01', '2026-09-02', '2026-09-03', '2026-10-01'].map((day) => over[day] ?? row(day, 12, 2))
+    expect(startsOf(mendLead(save, FROM, again()))).toEqual([2, 2, null, 6])
+    // 31일째 뒤의 날이 바뀌어도 '또 받은 분'이 어긋난다
+    for (const day of ['2026-09-01', '2026-10-01']) expect(startsOf(mendLead(save, FROM, again({ [day]: row(day, 13, 3) }))), day).toEqual([null, null, null, 6])
+    expect(startsOf(mendLead(save, FROM, again().slice(1)))).toEqual([null, null, null, 6])
+    expect(startsOf(mendLead(save, FROM, [...again(), row('2026-09-10', 1, 1)]))).toEqual([null, null, null, 6])
+    // 저장하지 않는 앞뒤 날과 덜 끝난 오늘은 견주지 않는다
+    expect(startsOf(mendLead(save, FROM, [row('2026-08-31', 5, 5), ...again(), row('2026-10-02', 5, 5)]))).toEqual([2, 2, null, 6])
+    const today = { ...row('2026-10-02', 3, 0), partial: true }
+    expect(startsOf(mendLead(saveOf([...save.days, today]), FROM, [...again(), { ...row('2026-10-02', 4, 0), partial: true }]))).toEqual([2, 2, null, 6, 0])
     expect(mendLead(save, FROM, null).days.map((day) => 'again' in day)).toEqual([false, false, false, true])
   })
 })

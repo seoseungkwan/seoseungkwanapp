@@ -499,6 +499,21 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
     expect(view.result.current.state).toBe('disconnected')
   })
 
+  it('AC-21510.3 limitMs를 주면 그때 닫힌다', async () => {
+    const { view, port } = await drawReadyWithClock()
+    let failure: unknown = null
+    act(() => {
+      view.result.current.load({ range: RANGE, today: TODAY, closeToday: false, keep: false, limitMs: 180_000 }).catch((error: unknown) => {
+        failure = error
+      })
+    })
+    await advance(179_999)
+    expect(port.disconnected).toBe(false)
+    await advance(1)
+    expect(port.disconnected).toBe(true)
+    expect(errorCodeOf(failure)).toBe('E-BRIDGE-DISCONNECTED')
+  })
+
   it('AC-514.12 조각이 와도 시계는 stream을 부른 때부터다', async () => {
     const { view, port } = await drawReadyWithClock()
     startLoad(view)
