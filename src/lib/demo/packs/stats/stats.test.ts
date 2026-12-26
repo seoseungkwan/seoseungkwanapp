@@ -10,6 +10,8 @@ import { statsRange } from '@/components/stats/view'
 import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { parseAiReport } from '@/lib/ai/output'
 import { daySalesOf } from '@/lib/revenue/daySales'
+import { againPair, againRange, freshIn, lackOf, makeAgain, stateOf } from '@/lib/revenue/deep/again/book'
+import { againItems, rxView } from '@/lib/revenue/deep/again/rx'
 import { diffDays } from '@/lib/revenue/deep/check'
 import { deepSpan, toDeepDays } from '@/lib/revenue/deep/days'
 import { makeDaily, dailyRange } from '@/lib/revenue/deep/daily/book'
@@ -189,6 +191,17 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
           if (item.plain) expect(count, `${month.month} ${item.name}`).not.toBeNull()
         }
     }
+  })
+
+  it('AC-21502.2 체험판의 끝난 달은 날 수가 다 지났으면 재방문을 모두 안다', async () => {
+    const thin = thinWorld(TODAY)
+    demo = open(thin)
+    const sales = await createRevenueStore(client()).loadDays(againRange(YESTERDAY))
+    const book = makeAgain(toDeepDays(sales, []), YESTERDAY, (await readDays(againRange(YESTERDAY))).rows)
+    expect(book.months.length).toBeGreaterThan(20)
+    expect(book.months.flatMap((month) => ([7, 14, 30] as const).flatMap((win) => (['ok', 'soon'].includes(stateOf(month, win)) ? [] : [`${month.month} ${win} ${lackOf(month, win)}`])))).toEqual([])
+    expect(freshIn(book.months[2]!, 30)!.back).toBeGreaterThan(0)
+    expect(rxView(againItems(book, null), againPair(book, book.months[2]!.month, 'year', 30)).rows.length).toBeGreaterThan(3)
   })
 
   it('AC-14005.1 24달을 통째로 다시 불러와도(작은 의원) 처음 준 줄과 같다', async () => {

@@ -6,6 +6,7 @@ import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { addDays, compareYmd, eachDay } from '@/lib/analytics/dates'
 import { LATEST_HELPER } from '@/lib/bridge/versions'
+import { madeCame, madeDayRows } from '@/lib/revenue/deep/again/fixture'
 import { madeCounts, madeDaily } from '@/lib/revenue/deep/daily/fixture'
 import { madeYears } from '@/lib/revenue/deep/fixture'
 import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixture'
@@ -295,11 +296,11 @@ describe('AC-20901 탭 잇기', () => {
 })
 
 describe('AC-21101 [처방] 잇기', () => {
-  it('AC-21101.1 · AC-21101.2 · AC-21401.1 탭 줄은 깊이 보기 33이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21101.1 · AC-21101.2 · AC-21501.1 탭 줄은 깊이 보기 39이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
     draw()
-    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 33' })).toBeTruthy()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 39' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     await settle()
@@ -322,14 +323,14 @@ describe('AC-21101 [처방] 잇기', () => {
     expect(panel().getAllByRole('region')).toHaveLength(6)
   }, 30_000)
 
-  it('AC-21101.1 · AC-21401.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [치료받은 분] · [환자] 단추가 없다', async () => {
+  it('AC-21101.1 · AC-21501.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [치료받은 분] · [재방문] · [환자] 단추가 없다', async () => {
     silentChrome()
     clinicOverride.view = UIS_VIEW
     draw()
     expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 9' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    for (const name of ['처방', '하루 치료량', '치료받은 분', '환자']) expect(panel().queryByRole('button', { name })).toBeNull()
+    for (const name of ['처방', '하루 치료량', '치료받은 분', '재방문', '환자']) expect(panel().queryByRole('button', { name })).toBeNull()
   }, 30_000)
 })
 
@@ -343,7 +344,7 @@ describe('AC-21301 [하루 치료량] 잇기', () => {
     draw()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '환자'])
+    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '재방문', '환자'])
     await settle()
     expect(revenueStore.dayCounts).not.toHaveBeenCalled()
     fireEvent.click(panel().getByRole('button', { name: '하루 치료량' }))
@@ -393,6 +394,46 @@ describe('AC-21401 [치료받은 분] 잇기', () => {
     expect(revenueStore.dayCounts).toHaveBeenCalledTimes(1)
     act(() => tellSnapshotsSaved())
     await waitFor(() => expect(revenueStore.dayCounts).toHaveBeenCalledTimes(2))
+  }, 30_000)
+})
+
+describe('AC-21501 [재방문] 잇기', () => {
+  /** [재방문]이 끝난 26달치 날 줄을 읽은 때마다의 범위 */
+  const againReads = () => vi.mocked(readDays).mock.calls.map(([range]) => range).filter(({ from }) => from < '2024-12-01')
+
+  it('AC-21501.1 · AC-21501.2 눌러야 끝난 26달치를 읽고, 저장된 묶음에 든 처방으로 시작하며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+    silentChrome()
+    const rows = madeDayRows(madeCame(BIT_YEARS), LAST)
+    vi.mocked(listStatsRxGroups).mockResolvedValue([{ id: 'g1', name: '가짜 도수', codes: ['mt030', 'MT060'], sortOrder: 0 }])
+    vi.mocked(readDays).mockImplementation(async (range) => read(range.from < '2024-12-01' ? rows : daysIn(range)))
+    draw()
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    await settle()
+    expect(againReads()).toEqual([])
+    fireEvent.click(panel().getByRole('button', { name: '재방문' }))
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    const table = within(panel().getByRole('region', { name: '처방을 시작한 분이 또 받았나' }))
+    expect(table.getAllByRole('rowheader').map((one) => one.textContent).sort()).toEqual(['도수치료 30분 (MT030)', '도수치료 60분 (MT060)'])
+    expect(againReads()).toEqual([{ from: '2024-10-01', to: LAST }])
+    expect(readMonthSections).not.toHaveBeenCalled()
+    showTab('요약')
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
+    await settle()
+    expect(againReads()).toHaveLength(1)
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(againReads()).toHaveLength(2))
+  }, 30_000)
+
+  it('AC-21502.1 달 마지막 날 진료를 끝내고 저장해도 그 달을 끝난 달로 보지 않는다', async () => {
+    silentChrome()
+    vi.mocked(readCoverage).mockResolvedValue([{ from: '2024-01-01', to: '2026-11-30' }])
+    draw({ today: '2026-11-30' })
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    fireEvent.click(panel().getByRole('button', { name: '재방문' }))
+    await waitFor(() => expect(againReads()).toEqual([{ from: '2024-09-01', to: '2026-11-29' }]))
   }, 30_000)
 })
 
