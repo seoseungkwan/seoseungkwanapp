@@ -55,7 +55,8 @@ export type Consulting = {
   period: Period
   setPeriod: (period: Period) => void
   long: ById<LongState>
-  needLong: (id: string) => void
+  /** 긴 기간을 읽는다(한 번만). 답: 읽었는지. inputs는 그 바로 뒤 그림에서 긴 것으로 바뀐다 */
+  needLong: (id: string) => Promise<boolean>
   save: ReturnType<typeof makeSave>
   badge: ConsultingBadge
   handoff: Handoff | null
@@ -129,7 +130,7 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
 
   const alive = useRef(true)
   const version = useRef(0) // 저장할 때마다 오른다: 저장보다 먼저 떠난 읽기 답이 새 목록을 덮지 않게
-  const asked = useRef(new Set<string>()) // 긴 기간을 이미 부른 의원
+  const asked = useRef(new Map<string, Promise<boolean>>()) // 긴 기간을 이미 부른 의원
 
   const readNumbers = useCallback(
     async (ids: readonly string[], all: readonly string[]) => {
@@ -214,19 +215,22 @@ export function ConsultingProvider({ today, store = serverStore, children }: { t
 
   const needLong = useCallback(
     (id: string) => {
-      if (asked.current.has(id)) return
-      asked.current.add(id)
+      const before = asked.current.get(id)
+      if (before !== undefined) return before
       setLong((now) => ({ ...now, [id]: 'loading' }))
-      void store
+      const reading = store
         .series([id], addDays(today, -LONG_DAYS), today)
         .catch(() => failedRead([id]) as ConsultRead<ClinicSeries>)
         .then((answer) => {
-          if (!alive.current) return
           const series = answer.ok[id]
+          if (!alive.current) return false
           if (series === undefined) asked.current.delete(id)
           else setHeld((now) => ({ ...now, series: { ...now.series, [id]: series } }))
           setLong((now) => ({ ...now, [id]: series === undefined ? 'failed' : 'ready' }))
+          return series !== undefined
         })
+      asked.current.set(id, reading)
+      return reading
     },
     [store, today],
   )
@@ -286,7 +290,7 @@ export function useLong(id: string | null): LongState {
   const { long, needLong, inputs } = useConsulting()
   const known = id !== null && id in inputs
   useEffect(() => {
-    if (id !== null && known && long[id] === undefined) needLong(id)
+    if (id !== null && known && long[id] === undefined) void needLong(id)
   }, [id, known, long, needLong])
   return (id === null ? undefined : long[id]) ?? 'loading'
 }

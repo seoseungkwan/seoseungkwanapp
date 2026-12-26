@@ -14,6 +14,7 @@ import { useSave } from '../parts/fields'
 import { ClinicGate, Loading, LoadState, Retry } from '../parts/LoadState'
 import { ClinicPicker, PickSelect } from '../parts/pickers'
 import { useAsked, useConsulting, useKept, useLong, useNotesState } from '../provider'
+import { AllReports } from './AllReports'
 import { ReportPaper, type EditItem } from './ReportPaper'
 import { SavedReports } from './SavedReports'
 import { usePolish, type PolishNote } from './usePolish'
@@ -34,6 +35,7 @@ export function ReportScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) *
       <div className="flex flex-wrap items-center gap-3">
         <ClinicPicker />
         <PickSelect label="보고서 달" value={month} options={months.map((m, i) => ({ id: m, name: `${m.slice(0, 4)}년 ${Number(m.slice(5))}월${i === 0 ? '(어제까지)' : ''}` }))} onPick={setMonth} />
+        <AllReports month={month} />
       </div>
       <ClinicGate>{(input) => <Reports key={input.clinic.id} input={input} month={month} />}</ClinicGate>
     </LoadState>

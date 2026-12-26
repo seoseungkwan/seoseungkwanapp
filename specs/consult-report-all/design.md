@@ -14,6 +14,7 @@
 - `AllReports.tsx`: 단추와 창. 자료는 틀(`useConsulting`)의 것을 쓰고 고치던 글은 `kept`의 `report|의원`에서 읽는다. 긴 기간은 의원마다 차례로 `needLong`으로 부른다
 - `drawReport.ts`: 캔버스에 그리기(색은 밝은 종이 `data-paper` 토큰, 글꼴은 앱 글꼴) → `pdfFile`. 의원 하나를 만들 때마다 화면에 숨 쉴 틈을 준다
 - `ReportScreen.tsx`: 위 줄에 단추 하나를 더한다
+- `provider.tsx`: `needLong`이 읽었는지를 돌려준다(차례로 만들 때 기다리려고)
 
 ## 3. 확인
 - 셈 시험(쪽 나눔 · 이름) + 화면 글과 견주는 시험 + 창 시험
