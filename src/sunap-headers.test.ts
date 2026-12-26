@@ -42,6 +42,7 @@ const SUNAP = (isDev: boolean) => ({
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', // open-doors AC-22004.3
 })
 
 const SUNAP_PATHS = ['/sunap', '/sunap/x', '/sunap/2026/11']

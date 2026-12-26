@@ -67,6 +67,7 @@ const computer = (isDev: boolean) => ({
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', // open-doors AC-22004.3
 })
 
 describe('AC-13004.5 /mediai/computer 응답 머리', () => {

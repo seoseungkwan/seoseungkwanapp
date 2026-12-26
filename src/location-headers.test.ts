@@ -29,12 +29,14 @@ const OLD = (isDev: boolean) => ({
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', // open-doors AC-22004.3
 })
 const LOCATION = (isDev: boolean) => ({
   'Content-Security-Policy': buildCsp(isDev, SUPABASE, { kakao: true }),
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', // open-doors AC-22004.3
 })
 
 describe('AC-7916.2 /location 응답 머리', () => {

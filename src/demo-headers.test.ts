@@ -63,6 +63,7 @@ function before(path: string, isDev: boolean): Record<string, string> {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': path.startsWith('/location') ? 'strict-origin-when-cross-origin' : 'no-referrer',
     'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', // open-doors AC-22004.3
   }
 }
 

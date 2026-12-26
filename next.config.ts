@@ -5,7 +5,9 @@ import { DEMO_COOKIE } from './src/lib/demo/mode'
 // CSP·보안 헤더는 파일럿 그대로(plan.md §6-1). 모든 경로에 붙이고, /location만 CSP·Referrer를 넓힌다(specs/location AC-7916.2).
 // /sunap만 구글 시트 틀(frame-src https://docs.google.com)을 더한 CSP를 쓴다(specs/google-link AC-8504.2, ADR-054).
 // AI 컴퓨터 창 /mediai/computer만 같은 컴퓨터의 로컬 AI 주소를 connect-src에 더한 CSP를 쓴다(specs/mediai AC-13004.5, ADR-079)
+// 카메라 · 마이크 · 위치는 앱이 쓰지 않아 모든 주소에서 막고, 무엇으로 만들었는지 알려 주는 X-Powered-By는 보내지 않는다(specs/open-doors AC-22004.3, ADR-116)
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   // 붙임 PDF 읽기(unpdf, app/api/ai/notices/attachText.ts만 씀)는 PDF.js 묶음을 스스로 동적 import하고 import.meta.resolve를 쓴다.
   // 서버 묶음(webpack)에 넣지 않고 node_modules에서 그대로 불러온다(specs/notices design 14절)
   serverExternalPackages: ['unpdf'],
@@ -38,6 +40,7 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
         ],
       },
       { source: '/location', headers: location },
