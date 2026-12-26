@@ -59,7 +59,7 @@ function LeverItem({ lever, values, onToggle, onChange }: { lever: Lever; values
         {lever.help}
       </p>
       {values === null ? null : (
-        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
+        <div className="mt-3 grid grid-cols-2 not-print:max-lg:grid-cols-1 gap-x-4 gap-y-3">
           {lever.fields.map((field) => (
             <FieldInput key={field.id} field={field} value={values[field.id] ?? field.base} onChange={(value) => onChange({ ...values, [field.id]: value })} />
           ))}

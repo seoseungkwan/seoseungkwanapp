@@ -35,7 +35,12 @@ export function spanFor(range: DateRange, today: string): { span: Span; exact: b
   return { span: month, exact: false }
 }
 
-const ROW_COLS: Readonly<Record<PackKind, string>> = { s3: 'grid-cols-3', s4: 'grid-cols-4', m2: 'grid-cols-2', full: 'grid-cols-1' }
+const ROW_COLS: Readonly<Record<PackKind, string>> = {
+  s3: 'grid-cols-3 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1',
+  s4: 'grid-cols-4 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1',
+  m2: 'grid-cols-2 not-print:max-md:grid-cols-1',
+  full: 'grid-cols-1',
+}
 
 type Props = {
   clinic: Clinic | { id: string; name: string; own: boolean; region: string }

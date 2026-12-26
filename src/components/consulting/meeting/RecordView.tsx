@@ -73,11 +73,11 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
   const free = talk.tips.filter((t) => t.trim() && !draft.plans.some((p) => p.title === titleOf(t)))
   const full = draft.plans.length >= PLAN_MAX
   return (
-    <div className="grid grid-cols-2 items-start gap-4">
+    <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 items-start not-print:max-md:items-stretch gap-4">
       <Panel title="미팅에서 나눈 것" desc="여기 적은 글은 발표 화면과 PDF에 나오지 않아요">
         <TalkElsewhere deck={deck} />
         <div className="grid gap-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-4">
             <DateField label="미팅한 날" value={draft.day} max={today} onChange={(day) => set({ day: day ?? today })} error={tried ? early : null} />
             <DateField label="다음 방문 예정" hint="없으면 비워요" value={draft.nextDay} onChange={(nextDay) => set({ nextDay })} error={tried ? next : null} />
           </div>
@@ -98,7 +98,7 @@ export function RecordView({ deck, change, reset, onOpened }: Props) {
               <fieldset key={i} disabled={p.id !== undefined} className="grid gap-2 border-b border-st-line pb-4">
                 <legend className="sr-only">정한 일 {i + 1}</legend>
                 <TextField label={`정한 일 ${i + 1}`} value={p.title} max={80} onChange={(title) => setPlan(i, { title })} />
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-3 not-print:max-md:grid-cols-1 gap-3">
                   <TextField label="담당" value={p.owner} max={30} onChange={(owner) => setPlan(i, { owner })} />
                   <DateField label="기한" value={p.due} onChange={(due) => setPlan(i, { due })} />
                   <SelectField label="분류" value={p.category} onChange={(category) => setPlan(i, { category })} options={CATEGORIES} />

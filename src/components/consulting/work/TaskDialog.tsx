@@ -87,11 +87,11 @@ export function TaskDialog({ start, onClose }: { start: TaskDraft; onClose: () =
         onClose={onClose}
         footer={<FormFooter busy={busy} error={error} hint={tried && wrong ? CHECK_FIELDS : null} onClose={onClose} onSave={() => void submit()} remove={start.id === undefined ? undefined : { name: '과제 지우기', run: remove }} />}
       >
-        <div className="grid grid-cols-2 gap-x-8 gap-y-4">
+        <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 gap-y-4">
           <div className="grid min-w-0 content-start gap-4">
             <ClinicField value={draft.clinicId} onChange={(clinicId) => set({ clinicId })} fixed={id !== undefined || draft.visitId !== null} error={shown(problems.clinic)} />
             <TextField label="제목" value={draft.title} max={80} onChange={(title) => set({ title })} error={shown(problems.title)} />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-4">
               <SelectField label="종류" value={draft.kind} onChange={(kind) => set({ kind })} options={TASK_KINDS} />
               <SelectField label="분류" value={draft.category} onChange={(category) => set({ category })} options={CATEGORIES} />
               <SelectField label="상태" value={draft.status} onChange={(status) => setDraft((now) => ({ ...now, ...withStatus(now, status, today) }))} options={TASK_STATUSES} />
@@ -111,7 +111,7 @@ export function TaskDialog({ start, onClose }: { start: TaskDraft; onClose: () =
               options={METRIC_OPTIONS}
               help={metric === null ? '고르면 성과 화면에서 시행일 앞뒤 숫자를 견줘요' : metricNow(metric, inputs[draft.clinicId], today)}
             />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-4">
               <NumberField
                 key={metric ?? 'none'}
                 label="목표"

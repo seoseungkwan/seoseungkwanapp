@@ -23,7 +23,7 @@ export function CasesPanel({ tasks, ...rest }: CaseProps) {
       {VERDICTS.every((v) => lists[v].length === 0) ? (
         <Empty title="아직 결과를 정한 과제가 없어요" text="과제 옆 [결과 정하기]에서 성공 · 일부 · 실패 · 모름과 까닭을 적으면 여기에 모여요." />
       ) : (
-        <div className="grid grid-cols-4 gap-8">
+        <div className="grid grid-cols-4 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1 gap-8">
           {VERDICTS.map((v) => (
             <Cases key={v} verdict={v} tasks={lists[v]} {...rest} />
           ))}

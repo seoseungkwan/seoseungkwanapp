@@ -128,7 +128,7 @@ function AsksSlide({ asks, tips }: { asks: readonly string[]; tips: readonly str
     )
   return (
     <Slide title="여쭤볼 것과 제안">
-      <div className="grid grid-cols-2 items-start gap-x-8">
+      <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 items-start not-print:max-md:items-stretch gap-x-8 not-print:max-md:gap-y-5">
         {column('원장님께 여쭤볼 것', asks)}
         {column('이렇게 해 보면 어떨까요', tips)}
       </div>

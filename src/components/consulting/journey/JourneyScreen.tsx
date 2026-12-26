@@ -84,7 +84,7 @@ function Journeys({ input, today, doctor }: { input: ClinicInput; today: string;
       ) : (
         <>
           <FlowCard funnel={journey.funnel} />
-          <div className="grid grid-cols-2 items-start gap-4">
+          <div className="grid grid-cols-2 not-print:max-lg:grid-cols-1 items-start not-print:max-lg:items-stretch gap-4">
             <MovesCard moves={journey.moves} />
             <CheckCard clinicId={id} checks={journey.checks} caveats={journey.caveats} />
           </div>

@@ -30,7 +30,7 @@ export function StagePanel({ input }: { input: ClinicInput }) {
       }
     >
       <p className="text-body text-st-ink">{stage.text}.</p>
-      <div className="mt-4 grid grid-cols-2 gap-x-8 gap-y-5">
+      <div className="mt-4 grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 gap-y-5">
         <div className="min-w-0">
           {'why' in trend ? (
             <p className="text-small text-st-ink-2">{trend.why}</p>

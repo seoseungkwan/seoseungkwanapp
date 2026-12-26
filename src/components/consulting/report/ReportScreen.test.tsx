@@ -48,14 +48,20 @@ describe('보고서', () => {
     fireEvent.change(screen.getByLabelText('보고서 달'), { target: { value: '2026-10' } })
     expect((await paper()).textContent).toContain('2026년 10월 경영 보고서')
   })
-  it('AC-13219.2: 원장님용으로 바꾸면 다른 의원 이름과 예상 질문이 사라진다', async () => {
+  it('AC-21703.1, AC-21703.2: 고르는 칸 없이 보고서 하나에 의원끼리 견주기 · 추정 금액 · 예상 질문이 다 있고, 부장용 · 원장님용이라는 말이 없다', async () => {
     draw()
     const doc = await paper()
     expect(doc.textContent).toContain('다라의원')
-    expect(within(doc).getByRole('heading', { name: '원장님 예상 질문과 답' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '원장님용' }))
-    const owner = await paper()
-    for (const name of ['다라의원', '마바의원', '부장용', '예상 질문']) expect(owner.textContent).not.toContain(name)
+    for (const name of ['의원끼리 견주기', '원장님 예상 질문과 답']) expect(within(doc).getByRole('heading', { name })).toBeTruthy()
+    expect(within(doc).getByText('의원 경영 보고서')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: '누구에게' })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/부장용|원장님용|원장님께 그대로/)
+  })
+  it('AC-21703.3: 읽는 법에 다른 의원 이름과 추정 금액이 들어 있다는 것과 빼는 법이 있다', async () => {
+    draw()
+    await paper()
+    const how = screen.getByRole('region', { name: '읽는 법' })
+    expect(how.textContent).toContain('다른 의원 이름과 어림한 금액, 예상 질문과 답도 함께 들어 있어요. 원장님께 드릴 때 빼고 싶은 줄은 [글 고치기]에서 [빼기]를 눌러 주세요.')
   })
   it('AC-13219.3: 글을 고치고 줄을 뺀 뒤 저장하면 고친 그대로 남고, 근거에 없는 숫자를 적으면 알려 준다', async () => {
     const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
@@ -77,7 +83,7 @@ describe('보고서', () => {
     expect(summary.items.some((i) => i.id === 'sum:perDay')).toBe(false)
     expect(await screen.findByText('저장했어요')).toBeTruthy()
   })
-  it('AC-13219.3: [저장했어요]는 저장한 그 달과 종류에만 보이고, 고치던 글은 다른 화면에 다녀와도 남는다', async () => {
+  it('AC-13219.3: [저장했어요]는 저장한 그 달에만 보이고, 고치던 글은 다른 화면에 다녀와도 남는다', async () => {
     const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
     const Pages = () => {
       const [on, setOn] = useState(true)
@@ -100,25 +106,11 @@ describe('보고서', () => {
     fireEvent.change(screen.getByLabelText('핵심 요약 1번째 글'), { target: { value: '부장이 고친 글이에요' } })
     fireEvent.click(screen.getByRole('button', { name: '저장' }))
     expect(await screen.findByText('저장했어요')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '원장님용' }))
-    expect(screen.queryByText('저장했어요')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '부장용' }))
     fireEvent.change(screen.getByLabelText('보고서 달'), { target: { value: '2026-10' } })
     expect(screen.queryByText('저장했어요')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '옮기기' }))
     fireEvent.click(screen.getByRole('button', { name: '옮기기' }))
     expect((await paper()).textContent).toContain('부장이 고친 글이에요')
-  })
-  it('AC-13219.2: 숫자를 못 읽은 의원의 이름도 원장님용에서 가린다', async () => {
-    render(
-      <ConsultingProvider today={TODAY} store={fakeStore({ clinics: CLINICS, today: TODAY, series, broken: ['b'], notes: { ...NO_NOTES, tasks: [makeTask({ title: '다라의원처럼 안내 문자 보내기', due: '2026-12-20' })] } })}>
-        <ReportScreen today={TODAY} />
-      </ConsultingProvider>,
-    )
-    await paper()
-    fireEvent.click(screen.getByRole('button', { name: '원장님용' }))
-    await waitFor(async () => expect((await paper()).textContent).toContain('처럼 안내 문자 보내기'))
-    expect((await paper()).textContent).not.toContain('다라의원')
   })
   it('AC-13219.1, AC-13209.2: 적어 둔 과제를 아직 못 읽었으면 과제가 없다고 저장하지 않게 막고 알린다', async () => {
     draw({}, { notes: () => new Promise<ConsultNotes>(() => undefined) })
@@ -130,7 +122,7 @@ describe('보고서', () => {
     draw({ reports: [{ id: 'r1', clinicId: 'a', month: '2026-11', audience: 'owner', title: '저장한 것', ai: false, createdAt: '2026-12-12T23:30:00Z' }] })
     expect((await screen.findByText(/저장한 것/)).parentElement!.textContent).toContain('12월 13일 저장')
   })
-  it('AC-13219.3: 저장한 보고서는 그때 숫자 그대로 다시 열리고 지울 수 있다', async () => {
+  it('AC-13219.3, AC-21703.4: 저장한 보고서(전에 원장님용으로 저장한 것도)는 그때 숫자 그대로 다시 열리고 지울 수 있다', async () => {
     const old: ReportBody = { ...buildReport({ input: { clinic: CLINICS[0]!, series: series('a', '2025-10-01'), facts: null, months: [], info: null, costs: [], today: TODAY }, others: [], tasks: [], month: '2026-09', audience: 'owner' }), title: '그때 보고서' }
     const head = { id: 'r1', clinicId: 'a', month: '2026-09', audience: 'owner' as const, title: '그때 보고서', ai: false, createdAt: '2026-10-02T01:00:00Z' }
     const deleteReport = vi.fn(async () => {})

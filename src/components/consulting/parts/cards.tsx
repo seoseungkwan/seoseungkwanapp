@@ -1,7 +1,7 @@
 'use client'
 
 import { desktopTab } from '@/components/preview/desktopTab'
-import { FormattedMetricCard } from '@/components/preview/FormattedMetricCard'
+import { FormattedMetricCard, longMetric } from '@/components/preview/FormattedMetricCard'
 import { Children, createContext, useContext, useId, useState, type ReactNode } from 'react'
 import { longDate } from '@/components/stats/sections/parts'
 import { ds } from '@/components/ui/classes'
@@ -17,7 +17,7 @@ import type { DateRange } from '@/types/dates'
 export function Panel({ title, desc, action, children, id }: { title: string; desc?: ReactNode; action?: ReactNode; children?: ReactNode; id?: string }) {
   const headingId = useId()
   return (
-    <section id={id} aria-labelledby={headingId} className="min-w-0 rounded-st bg-surface px-6 py-5 shadow-st-card">
+    <section id={id} aria-labelledby={headingId} className="min-w-0 rounded-st bg-surface px-6 py-5 not-print:max-md:px-4 shadow-st-card">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id={headingId} className="text-st-18 leading-7 font-semibold text-st-ink">
           {title}
@@ -105,18 +105,25 @@ export function Kpi({ label, value, why, basis, help, change, sub }: KpiProps) {
     return (
       <FormattedMetricCard
         featured={index === 0}
+        fit
+        className={longMetric(value ?? '') ? 'not-print:max-md:col-span-2' : ''}
         label={
-          <>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.75 gap-y-1">
             <span>{label}</span>
             {help ? <HelpButton name={label} open={open} onToggle={() => setOpen((now) => !now)} controls={helpId} /> : null}
             {basis && value !== null ? <BasisTag basis={basis} /> : null}
-          </>
+          </span>
         }
         value={value ?? '–'}
         sub={
           <>
             {value === null && why ? <span data-testid="why">{why}</span> : sub}
-            {value !== null && change ? <ChangeText change={change} className="ml-1" /> : null}
+            {value !== null && change ? (
+              <>
+                <wbr />
+                <ChangeText change={change} className="ml-1" />
+              </>
+            ) : null}
             {help ? <span id={helpId} hidden={!open}>{help}</span> : null}
           </>
         }
@@ -150,10 +157,17 @@ export function Kpi({ label, value, why, basis, help, change, sub }: KpiProps) {
   )
 }
 
-const COLS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5', 6: 'grid-cols-6' } as const
+// 폰(768 미만)은 두 칸, 다섯 · 여섯 칸은 태블릿(1024 미만)에서 세 칸으로 접는다(phone-text AC-21701.2 · .3). 종이도 768보다 좁아 not-print를 꼭 붙인다
+const COLS = {
+  2: 'grid-cols-2 not-print:max-md:grid-cols-2',
+  3: 'grid-cols-3 not-print:max-md:grid-cols-2',
+  4: 'grid-cols-4 not-print:max-md:grid-cols-2',
+  5: 'grid-cols-5 not-print:max-lg:grid-cols-3 not-print:max-md:grid-cols-2',
+  6: 'grid-cols-6 not-print:max-lg:grid-cols-3 not-print:max-md:grid-cols-2',
+} as const
 export function MetricRow({ cols = 4, children }: { cols?: keyof typeof COLS; children: ReactNode }) {
   return (
-    <div className={`grid ${COLS[cols]} gap-3`}>
+    <div className={`grid ${COLS[cols]} not-print:max-md:grid-flow-row-dense gap-3`}>
       {Children.map(children, (child, index) => <MetricIndex.Provider value={index}>{child}</MetricIndex.Provider>)}
     </div>
   )
@@ -220,7 +234,7 @@ export function SignalItem({ signal, clinic, actions, open: startOpen = false }:
       <p className="mt-1 text-body text-st-ink-2">{signal.detail}</p>
       {/* hidden과 grid를 한 칸에 두면 grid가 이겨 늘 펼쳐진다 → 감추는 칸은 바깥에 따로 */}
       <div id={id} hidden={!open}>
-        <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-3 border-t border-st-line pt-3">
+        <div className="mt-3 grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 gap-y-3 border-t border-st-line pt-3">
           <div className="min-w-0">
             <Evidence rows={signal.evidence} />
             <p className="mt-2 text-caption text-st-muted">기준: {signal.rule}</p>
@@ -252,7 +266,7 @@ export function Empty({ title, text, action }: { title: string; text?: ReactNode
 /** 하나 고르는 단추 묶음 */
 export function Segment<T extends string>({ label, options, value, onPick, tabs = false }: { tabs?: boolean; label: string; options: readonly { id: T; name: string }[]; value: T | null; onPick: (id: T) => void }) {
   return (
-    <div role="group" aria-label={label} className={tabs ? ds.tabs.pill.row : 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'}>
+    <div role="group" aria-label={label} className={tabs ? ds.tabs.pill.row : 'inline-flex shrink-0 not-print:max-md:shrink not-print:max-md:flex-wrap overflow-clip rounded-control border border-line-strong bg-surface'}>
       {options.map((o) => (
         <button
           key={o.id}

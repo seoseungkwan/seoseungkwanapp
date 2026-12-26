@@ -70,7 +70,7 @@ export function NowCard({ input, today, baseline, result, typed, onType }: { inp
         {book === 'failed' ? <p className="mt-2 text-small text-st-ink-2">적어 둔 비용을 읽지 못했어요. 비어 있는 것이 아니에요. 위의 [다시 불러오기]를 눌러 주세요.</p> : null}
         {book === 'ready' ? (
           <>
-            <dl className="mt-2 grid grid-cols-3 gap-x-8 gap-y-2">
+            <dl className="mt-2 grid grid-cols-3 not-print:max-md:grid-cols-1 gap-x-8 gap-y-2">
               {COST_KEYS.map((key) => {
                 const { won, from } = knownOf(key)
                 return (
@@ -95,7 +95,7 @@ export function NowCard({ input, today, baseline, result, typed, onType }: { inp
                 <p className="text-small text-st-ink-2">
                   {missing.length > 0 ? `${missing.join(' · ')}${josa(missing.at(-1)!, '을/를')} 몰라서 이익과 손익분기를 비워 뒀어요. 넣으면 바로 셈해요. 없는 비용은 0을 적어 주세요.` : '비용이 다 채워졌어요. 저장하면 다른 화면에서도 이 값을 써요.'}
                 </p>
-                <div className="mt-3 grid grid-cols-4 gap-4">
+                <div className="mt-3 grid grid-cols-4 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1 gap-4">
                   {asked.map((key) => (
                     <NumberField key={key} label={COST_NAMES[key]} unit="원" max={MOST} value={typed[key] ?? null} onChange={(v) => set(key, v)} />
                   ))}

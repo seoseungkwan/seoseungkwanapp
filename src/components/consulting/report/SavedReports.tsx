@@ -28,8 +28,8 @@ export function SavedReports({ clinicId, opened, onOpen }: { clinicId: string; o
             <li key={r.id} className="border-b border-st-line py-3 last:border-b-0">
               <p className="text-body font-medium text-st-ink">{r.title}</p>
               <p className="text-caption text-st-muted">
-                {r.audience === 'owner' ? '원장님용' : '부장용'}
-                {r.ai ? ' · AI로 다듬음' : ''} · {dayOf(r.createdAt)} 저장
+                {r.ai ? 'AI로 다듬음 · ' : ''}
+                {dayOf(r.createdAt)} 저장
               </p>
               <div className="mt-1 -ml-2 flex">
                 <button type="button" aria-label={`${r.title} 열기`} aria-pressed={opened === r.id} onClick={() => onOpen(r.id)} className={ds.button.ghostSmall}>

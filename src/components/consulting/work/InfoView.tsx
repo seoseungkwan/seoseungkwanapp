@@ -40,7 +40,7 @@ function InfoPanel({ clinic }: { clinic: Clinic }) {
   return (
     <Panel title={`${clinic.name} 정보`} desc="모르는 칸은 비워 두세요. 빈 칸은 0이 아니라 ‘모름’이에요">
       <div className="grid gap-4">
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1 gap-4">
           <TextField label="담당자" value={draft.manager ?? ''} max={30} onChange={(manager) => set({ manager })} help="이름이나 직책만. 전화번호는 적지 않아요" />
           <DateField label="개원일" value={draft.openedOn} min={OPEN_FROM} max={LAST_DAY} onChange={(openedOn) => set({ openedOn })} error={openedProblem} />
           <TextField label="상권" value={draft.district ?? ''} max={40} placeholder="역 앞, 아파트 단지" onChange={(district) => set({ district })} />

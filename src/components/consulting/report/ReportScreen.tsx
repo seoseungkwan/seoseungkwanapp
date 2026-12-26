@@ -9,7 +9,7 @@ import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { compareRangeOf } from '@/lib/consulting/period'
 import { buildReport } from '@/lib/consulting/report'
 import type { ClinicInput, ReportAudience, ReportBody, SavedReport } from '@/types/consulting'
-import { Panel, Segment } from '../parts/cards'
+import { Panel } from '../parts/cards'
 import { useSave } from '../parts/fields'
 import { ClinicGate, Loading, LoadState, Retry } from '../parts/LoadState'
 import { ClinicPicker, PickSelect } from '../parts/pickers'
@@ -19,41 +19,40 @@ import { SavedReports } from './SavedReports'
 import { usePolish, type PolishNote } from './usePolish'
 
 // 컨설팅 › AI 보고서(specs/consulting REQ-13219, design.md §14). 의원과 달을 고르면 규칙이 바로 다 채운 보고서가 나온다(AI 없이).
-// 고치던 글은 의원 · 달 · 종류마다 컨설팅 탭이 떠 있는 동안 남고, [저장]을 눌러야 서버에 그때 숫자 그대로 남는다.
+// 고치던 글은 의원 · 달마다 컨설팅 탭이 떠 있는 동안 남고, [저장]을 눌러야 서버에 그때 숫자 그대로 남는다.
 // [AI로 다듬기](REQ-13220)는 글만 바꿔 끼우고, 안 되어도 규칙이 쓴 보고서는 그대로 쓸 수 있다
 
 const MONTHS_BACK = 12
-const AUDIENCES = [{ id: 'internal', name: '부장용' }, { id: 'owner', name: '원장님용' }] as const
+/** 보고서는 한 가지다(phone-text REQ-21703). 저장 표와 서버 경로의 종류 칸에는 늘 이 값을 넣는다. 전에 'owner'로 저장한 것도 그대로 열린다 */
+const AUDIENCE: ReportAudience = 'internal'
 
 export function ReportScreen({ today }: { /** 오늘(한국 날짜 YYYY-MM-DD) */ today: string }) {
   const [month, setMonth] = useState(() => addMonths(monthOf(today), -1))
-  const [audience, setAudience] = useState<ReportAudience>('internal')
   const months = useMemo(() => Array.from({ length: MONTHS_BACK + 1 }, (_, i) => addMonths(monthOf(today), -i)), [today])
   return (
     <LoadState>
       <div className="flex flex-wrap items-center gap-3">
         <ClinicPicker />
         <PickSelect label="보고서 달" value={month} options={months.map((m, i) => ({ id: m, name: `${m.slice(0, 4)}년 ${Number(m.slice(5))}월${i === 0 ? '(어제까지)' : ''}` }))} onPick={setMonth} />
-        <Segment label="누구에게" options={AUDIENCES} value={audience} onPick={setAudience} />
       </div>
-      <ClinicGate>{(input) => <Reports key={input.clinic.id} input={input} month={month} audience={audience} />}</ClinicGate>
+      <ClinicGate>{(input) => <Reports key={input.clinic.id} input={input} month={month} />}</ClinicGate>
     </LoadState>
   )
 }
 
-function Reports({ input, month, audience }: { input: ClinicInput; month: string; audience: ReportAudience }) {
+function Reports({ input, month }: { input: ClinicInput; month: string }) {
   const { clinics, inputs, notes, store, save } = useConsulting()
   const book = useNotesState()
   const { busy, error, save: run, clear } = useSave()
   const [edited, setEdited] = useKept<Record<string, ReportBody>>(`report|${input.clinic.id}`, () => ({}))
   const [editing, setEditing] = useState(false)
   const [opened, setOpened] = useState<string | null>(null)
-  const [saved, setSaved] = useState<string | null>(null) // 저장한 달 · 종류
+  const [saved, setSaved] = useState<string | null>(null) // 저장한 달
   // 작년 같은 달까지 견주려면 처음 읽은 430일보다 길어야 할 때가 있다
   const yoy = compareRangeOf(monthRange(month), { kind: 'yoy' }, input.today)
   const long = useLong(yoy.from < input.series.from ? input.clinic.id : null)
-  const made = useMemo(() => buildReport({ input, others: Object.values(inputs), tasks: notes.tasks, month, audience, clinics }), [input, inputs, notes.tasks, month, audience, clinics])
-  const key = `${month}|${audience}`
+  const made = useMemo(() => buildReport({ input, others: Object.values(inputs), tasks: notes.tasks, month, audience: AUDIENCE, clinics }), [input, inputs, notes.tasks, month, clinics])
+  const key = month
   const draft = edited[key] ?? made
   const old = useAsked<SavedReport>(opened === null ? null : `report|${opened}`, () => store.report(opened!))
   const shown = opened === null ? draft : old.value?.body ?? null
@@ -78,7 +77,7 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
     },
   })
   const keep = async () => {
-    const ok = await run(() => save.report({ clinicId: input.clinic.id, month, audience, title: draft.title, ai: draft.ai, body: draft }))
+    const ok = await run(() => save.report({ clinicId: input.clinic.id, month, audience: AUDIENCE, title: draft.title, ai: draft.ai, body: draft }))
     setSaved(ok ? key : null)
   }
   const print = () => {
@@ -92,15 +91,15 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
     ai.forget()
   }
   return (
-    <div className="grid grid-cols-4 items-start gap-4">
-      <div className="col-span-3 flex min-w-0 flex-col gap-4">
+    <div className="grid grid-cols-4 not-print:max-lg:grid-cols-1 items-start not-print:max-lg:items-stretch gap-4">
+      <div className="col-span-3 not-print:max-lg:col-span-1 flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           {opened === null ? (
             <>
               <button type="button" aria-pressed={editing} onClick={() => setEditing((now) => !now)} className={ds.button.secondary}>
                 {editing ? '다 고쳤어요' : '글 고치기'}
               </button>
-              <button type="button" aria-busy={ai.running !== null || undefined} onClick={() => void ai.start({ hospitalId: input.clinic.id, month, audience })} className={ds.button.secondary}>
+              <button type="button" aria-busy={ai.running !== null || undefined} onClick={() => void ai.start({ hospitalId: input.clinic.id, month, audience: AUDIENCE })} className={ds.button.secondary}>
                 {ai.running === null ? 'AI로 다듬기' : '다듬는 중이에요'}
               </button>
               {edited[key] ? (
@@ -152,7 +151,7 @@ function Reports({ input, month, audience }: { input: ClinicInput; month: string
         <Panel title="읽는 법">
           <ul className="grid list-disc gap-2 pl-5 text-small text-st-ink-2">
             <li>글 아래 ‘근거’ 번호를 보고서 끝의 표에서 찾을 수 있어요.</li>
-            <li>원장님용에는 다른 의원 이름과 문제마다 적은 금액 추정, 예상 질문이 들어가지 않아요. 매출이 달라진 까닭의 금액은 추정이라고 적혀 들어가요.</li>
+            <li>다른 의원 이름과 어림한 금액, 예상 질문과 답도 함께 들어 있어요. 원장님께 드릴 때 빼고 싶은 줄은 [글 고치기]에서 [빼기]를 눌러 주세요.</li>
             <li>[AI로 다듬기]는 글만 매끄럽게 바꿔요. 숫자와 직접 고친 글은 그대로 두고, [처음 글로]를 누르면 되돌아가요.</li>
             <li>[PDF로 저장]을 누르면 인쇄 창이 열려요. 대상을 ‘PDF로 저장’으로 골라 주세요.</li>
           </ul>

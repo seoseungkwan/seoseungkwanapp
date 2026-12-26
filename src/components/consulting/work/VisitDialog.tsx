@@ -82,10 +82,10 @@ export function VisitDialog({ start, onClose }: { start: VisitDraft; onClose: ()
         onClose={onClose}
         footer={<FormFooter busy={busy} error={error} hint={tried && wrong ? CHECK_FIELDS : null} onClose={onClose} onSave={() => void submit()} remove={start.id === undefined ? undefined : { name: '방문 지우기', run: remove }} />}
       >
-        <div className="grid grid-cols-2 gap-x-8 gap-y-4">
+        <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 gap-y-4">
           <div className="grid min-w-0 content-start gap-4">
             <ClinicField value={draft.clinicId} onChange={(clinicId) => set({ clinicId })} fixed={id !== undefined} error={shown(problems.clinic)} />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-4">
               <SelectField label="종류" value={draft.kind} onChange={(kind) => set({ kind })} options={VISIT_KINDS} />
               <SelectField
                 label="상태"

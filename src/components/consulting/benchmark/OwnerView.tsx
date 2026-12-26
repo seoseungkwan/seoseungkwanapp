@@ -16,7 +16,7 @@ export function OwnerView({ name, core, why, cases }: { name: string; core: Benc
           <Empty title="견줄 숫자가 아직 모자라요" text={why ?? '비슷한 의원이 세 곳은 있어야 평균을 낼 수 있어요.'} />
         ) : (
           <div className="grid gap-5">
-            <div className="grid grid-cols-2 gap-8">
+            <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-8">
               <Texts title="잘하고 있는 것" none="평균보다 뚜렷이 앞선 지표가 아직 없어요" list={view.good} />
               <Texts title="함께 살펴볼 것" none="평균보다 뚜렷이 뒤처진 지표가 없어요" list={view.check} />
             </div>

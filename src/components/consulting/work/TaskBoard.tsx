@@ -32,7 +32,7 @@ export function TaskBoard({ tasks, names, onOpen, onStatus }: { tasks: ConsultTa
     onStatus(task, status)
   }
   return (
-    <div ref={root} className="grid grid-cols-5 items-stretch gap-3">
+    <div ref={root} className="grid grid-cols-5 not-print:max-lg:grid-cols-3 not-print:max-md:grid-cols-1 items-stretch gap-3">
       {TASK_STATUSES.map(({ id: status, name }) => {
         const all = tasks.filter((t) => t.status === status)
         const shown = status === 'done' || status === 'dropped' ? all.slice(0, FINISHED_MAX) : all

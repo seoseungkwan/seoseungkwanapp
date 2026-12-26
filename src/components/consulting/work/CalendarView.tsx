@@ -51,7 +51,7 @@ export function CalendarView({ clinicId, ...act }: { clinicId: string | null } &
   }
   const dayItems = items.filter((i) => i.day === day)
   return (
-    <div className="flex items-start gap-4">
+    <div className="flex items-start gap-4 not-print:max-lg:flex-col not-print:max-lg:items-stretch">
       <div className="min-w-0 flex-1">
         <Panel
           title={yearMonth(`${month}-01`)}
@@ -69,23 +69,25 @@ export function CalendarView({ clinicId, ...act }: { clinicId: string | null } &
             </>
           }
         >
-          <div role="group" aria-label={`${yearMonth(`${month}-01`)} 달력`}>
-            <div aria-hidden="true" className="grid grid-cols-7 pb-1 text-caption font-medium text-st-muted">
-              {WEEKDAYS.map((w) => (
-                <span key={w} className="px-2">
-                  {w}
-                </span>
-              ))}
-            </div>
-            <div className="grid grid-cols-7">
-              {eachDay(range).map((d) => (
-                <DayCell key={d} day={d} inMonth={monthOf(d) === month} today={d === today} picked={d === day} onPick={() => setDay(d)} items={items.filter((i) => i.day === d)} name={clinicId === null ? name : null} fullName={name} onOpen={open} />
-              ))}
+          <div role="group" aria-label={`${yearMonth(`${month}-01`)} 달력`} className="relative overflow-x-auto">
+            <div className="not-print:max-md:min-w-160">
+              <div aria-hidden="true" className="grid grid-cols-7 pb-1 text-caption font-medium text-st-muted">
+                {WEEKDAYS.map((w) => (
+                  <span key={w} className="px-2">
+                    {w}
+                  </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-7">
+                {eachDay(range).map((d) => (
+                  <DayCell key={d} day={d} inMonth={monthOf(d) === month} today={d === today} picked={d === day} onPick={() => setDay(d)} items={items.filter((i) => i.day === d)} name={clinicId === null ? name : null} fullName={name} onOpen={open} />
+                ))}
+              </div>
             </div>
           </div>
         </Panel>
       </div>
-      <section aria-label={dateWithWeekday(day)} className="w-80 shrink-0 rounded-st bg-surface px-5 py-5 shadow-st-card">
+      <section aria-label={dateWithWeekday(day)} className="w-80 shrink-0 rounded-st bg-surface px-5 py-5 shadow-st-card not-print:max-lg:w-full">
         <SubTitle>{`${dateWithWeekday(day)}${day === today ? ' 오늘' : ''}`}</SubTitle>
         {dayItems.length === 0 ? (
           <p className="mt-3 text-small text-st-muted">적힌 일이 없어요.</p>

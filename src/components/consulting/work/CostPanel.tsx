@@ -119,7 +119,7 @@ function CostDialog({ row, old, carried, taken, onClose }: Open & { taken: strin
           <input id={id} type="month" value={month} min={FIRST_MONTH} max={LAST_MONTH} disabled={old} aria-describedby={describedBy} aria-invalid={invalid || undefined} onChange={(e) => set({ month: e.target.value })} className={ds.input} />
         )}
       </Field>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 not-print:max-md:grid-cols-2 gap-4">
         {COST_KEYS.map((key) => (
           <NumberField key={key} label={COST_NAMES[key]} value={draft[key]} max={COST_MAX} unit="원" onChange={(won) => set({ [key]: won })} />
         ))}

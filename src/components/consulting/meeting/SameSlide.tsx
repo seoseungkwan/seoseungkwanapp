@@ -118,12 +118,12 @@ function Result({ ask, dim, measure, fitted }: { ask: SameAsk; dim: Dim; measure
   if ('why' in out) return <p className="text-body text-st-ink-2">{out.why}.</p>
   return (
     <>
-      <div className="grid grid-cols-2 gap-x-8">
+      <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 not-print:max-md:gap-y-5">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-small font-medium text-st-ink-2">
             {measureName(measure)} {fitted ? <BasisTag basis="adjusted" /> : <BasisTag basis="actual" />}
           </p>
-          <dl className="mt-2 grid grid-cols-2 gap-x-6">
+          <dl className="mt-2 grid grid-cols-2 not-print:max-md:grid-cols-2 gap-x-6">
             <Big name={out.a.name} value={measureText(measure, fitted ? out.a.adj : out.a.raw)} sub={fitted ? `실제 ${measureText(measure, out.a.raw)}` : null} />
             <Big name={out.b.name} value={measureText(measure, fitted ? out.b.kept : out.b.raw)} sub={fitted && out.b.kept !== out.b.raw ? `실제 ${measureText(measure, out.b.raw)}` : null} />
           </dl>

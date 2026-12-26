@@ -56,8 +56,8 @@ function Meeting({ input }: { input: ClinicInput }) {
       </div>
       {deck.long === 'loading' && deck.prev.from < input.series.from ? <Loading text="오래된 날짜의 숫자를 더 읽는 중이에요" /> : null}
       {view === 'ready' ? (
-        <div className="grid grid-cols-3 items-start gap-4">
-          <div data-board-preview className="col-span-2 flex min-w-0 flex-col gap-4">
+        <div className="grid grid-cols-3 not-print:max-lg:grid-cols-1 items-start not-print:max-lg:items-stretch gap-4">
+          <div data-board-preview className="col-span-2 not-print:max-lg:col-span-1 flex min-w-0 flex-col gap-4">
             {slides.map((slide) => (
               <div key={slide.id} className="min-w-0">
                 {slide.node}

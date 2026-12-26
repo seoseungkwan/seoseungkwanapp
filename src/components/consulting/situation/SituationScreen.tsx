@@ -48,8 +48,8 @@ function Situation({ today }: { today: string }) {
           <Kpi label="늦은 과제" value={noted ? `${sum.lateTasks}건` : null} why={why} sub={sum.lateTasks > 0 ? '기한이 지났어요' : undefined} />
         </MetricRow>
       </Panel>
-      <div className="grid grid-cols-3 items-start gap-4">
-        <div className="col-span-2 flex min-w-0 flex-col gap-4">
+      <div className="grid grid-cols-3 not-print:max-lg:grid-cols-1 items-start not-print:max-lg:items-stretch gap-4">
+        <div className="col-span-2 not-print:max-lg:col-span-1 flex min-w-0 flex-col gap-4">
           <Urgent />
           <CommonProblems />
         </div>

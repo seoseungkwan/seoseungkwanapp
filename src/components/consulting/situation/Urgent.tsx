@@ -27,7 +27,7 @@ export function Urgent() {
             const top = h.signals[0]!
             const won = h.signals.reduce<number | null>((most, s) => (s.won !== null && s.won > (most ?? 0) ? s.won : most), null)
             return (
-              <li key={h.id} className={ds.listLine.row}>
+              <li key={h.id} className={`${ds.listLine.row} not-print:max-md:flex-wrap`}>
                 <span aria-hidden="true" className="w-6 shrink-0 text-st-18 leading-7 font-semibold text-st-muted tabular-nums">
                   {i + 1}
                 </span>
@@ -36,7 +36,7 @@ export function Urgent() {
                     <span className="text-st-15 leading-7 font-semibold text-st-ink">{clinic.name}</span>
                     <StatusBadge status={h.status} />
                     {won === null ? null : (
-                      <span className="flex items-center gap-1.5 text-small text-st-ink-2">
+                      <span className="flex items-center gap-1.5 whitespace-nowrap text-small text-st-ink-2">
                         한 달 <b className="font-semibold text-st-ink tabular-nums">{wonShort(won)}</b>쯤 <BasisTag basis="estimate" />
                       </span>
                     )}
@@ -47,7 +47,7 @@ export function Urgent() {
                   </p>
                   {h.reasons.length > 0 ? <p className="mt-1 text-small text-st-muted">{h.reasons.join(' · ')}</p> : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2 not-print:max-md:basis-full not-print:max-md:justify-end">
                   <GoLink href="/consulting/analysis" clinicId={h.id} look="button">
                     정밀분석
                   </GoLink>

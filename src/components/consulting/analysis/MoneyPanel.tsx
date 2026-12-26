@@ -48,7 +48,7 @@ export function MoneyPanel({ input }: { input: ClinicInput }) {
         <Empty title="다 찬 달의 매출이 아직 없어요" text="한 달이 다 지나면 그 달 줄이 생겨요." />
       ) : (
         <>
-          <div className="mb-4 grid grid-cols-2 gap-x-8 gap-y-5">
+          <div className="mb-4 grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 gap-y-5">
             {chart('인건비율', rows.map((r) => r.ratio), '%')}
             {chart('직원 1인당 매출(만 원)', rows.map((r) => toMan(r.perStaff)), '만원')}
           </div>

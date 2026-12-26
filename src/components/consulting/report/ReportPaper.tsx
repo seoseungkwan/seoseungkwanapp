@@ -20,14 +20,13 @@ const refText = (refs: readonly string[]) => `근거 ${refs.map((r) => r.slice(1
 export type EditItem = (sectionId: string, itemId: string, next: Partial<Pick<ReportItem, 'text' | 'sub'>> | null) => void
 
 export function ReportPaper({ report, editing = false, onEdit }: { report: ReportBody; editing?: boolean; onEdit?: EditItem }) {
-  const owner = report.audience === 'owner'
   return (
     <div data-paper="" data-board-preview className="rounded-st bg-surface shadow-st-card">
-      <article aria-label={report.title} className="mx-auto max-w-198 p-8">
+      <article aria-label={report.title} className="mx-auto max-w-198 p-8 not-print:max-md:p-4">
         <header className="break-after-page border-b border-st-line pb-8">
-          <p className="text-small font-medium text-st-muted">{owner ? '의원 경영 보고서' : '부장용 · 원장님께 그대로 드리지 않아요'}</p>
+          <p className="text-small font-medium text-st-muted">의원 경영 보고서</p>
           <h1 className="mt-2 text-st-22 leading-9 font-semibold text-st-ink">{report.title}</h1>
-          <dl className="mt-6 grid grid-cols-3 gap-x-6 text-small">
+          <dl className="mt-6 grid grid-cols-3 not-print:max-md:grid-cols-1 gap-x-6 not-print:max-md:gap-y-3 text-small">
             {[['의원', report.clinicName], ['보는 달', `${report.month.slice(0, 4)}년 ${Number(report.month.slice(5))}월`], ['만든 날', day(report.madeOn)]].map(([name, value]) => (
               <div key={name}>
                 <dt className="text-st-muted">{name}</dt>
@@ -58,7 +57,7 @@ function SectionView({ section, report, editing, onEdit }: { section: ReportSect
           ))}
         </div>
       ) : (
-        <ul className={`list-none ${kpi ? 'mt-3 grid grid-cols-3 gap-x-6 gap-y-4' : 'mt-1'}`}>
+        <ul className={`list-none ${kpi ? 'mt-3 grid grid-cols-3 not-print:max-md:grid-cols-2 gap-x-6 gap-y-4' : 'mt-1'}`}>
           {section.items.map((item) => (
             <li key={item.id} data-board-card className={kpi ? 'min-w-0' : 'border-b border-st-line py-3 last:border-b-0'}>
               <p className="text-body font-medium text-st-ink">{item.text}</p>

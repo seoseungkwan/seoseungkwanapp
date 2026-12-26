@@ -9,7 +9,7 @@ export function FlowCard({ funnel }: { funnel: Journey['funnel'] }) {
   if (missing(funnel)) return <Panel title="신환이 어디서 끊기나요"><WhyLine>{funnel.why}</WhyLine></Panel>
   return (
     <Panel title="신환이 어디서 끊기나요" desc={funnel.worst?.text}>
-      <ol className="list-none grid grid-cols-4 gap-x-8">
+      <ol className="list-none grid grid-cols-4 not-print:max-lg:grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 not-print:max-lg:gap-y-5">
         {funnel.steps.map((step, i) => (
           <StepItem key={step.id} step={step} first={i === 0} worst={funnel.worst?.id === step.id} />
         ))}
@@ -28,7 +28,7 @@ function StepItem({ step, first, worst }: { step: Step; first: boolean; worst: b
   return (
     <li className="relative min-w-0">
       {first ? null : (
-        <span aria-hidden="true" className="absolute top-8 -left-6 text-st-18 text-st-muted">
+        <span aria-hidden="true" className="absolute top-8 -left-6 not-print:max-lg:hidden text-st-18 text-st-muted">
           →
         </span>
       )}

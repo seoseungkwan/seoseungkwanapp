@@ -70,12 +70,12 @@ function Ready({ input, today, baseline }: { input: ClinicInput; today: string; 
   return (
     <>
       <NowCard input={input} today={today} baseline={filled} result={result} typed={typed} onType={setTyped} />
-      <div className="grid grid-cols-5 items-start gap-4">
-        <div className="col-span-2 min-w-0">
+      <div className="grid grid-cols-5 not-print:max-md:grid-cols-1 items-start not-print:max-md:items-stretch gap-4">
+        <div className="col-span-2 not-print:max-md:col-span-1 min-w-0">
           <LeverList levers={levers} onSet={set} onClear={() => setLevers({})} />
         </div>
         {/* 결과 칸은 앱 머리 묶음(117px, shell/headerSize) 아래 24px = 141px에 붙는다 */}
-        <div className="sticky top-35.25 col-span-3 flex min-w-0 flex-col gap-4">
+        <div className="sticky top-35.25 not-print:max-md:static col-span-3 not-print:max-md:col-span-1 flex min-w-0 flex-col gap-4">
           <ResultCard result={result} cases={cases} onCases={setCases} levers={levers} />
           <SavedCard clinicId={input.clinic.id} state={{ levers, cases, typed }} baseline={baseline} onOpen={open} />
         </div>

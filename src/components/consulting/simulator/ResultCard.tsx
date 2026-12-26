@@ -80,7 +80,7 @@ export function ResultCard({ result, cases, onCases, levers }: { result: SimResu
       )}
       <div className="mt-4 border-t border-st-line pt-4">
         <p className="text-small text-st-ink-2">낙관과 보수는 늘어날 매출에만 아래 비율을 곱해요. 줄어드는 매출과 비용에는 곱하지 않아요.</p>
-        <div className="mt-3 grid grid-cols-3 gap-4">
+        <div className="mt-3 grid grid-cols-3 not-print:max-md:grid-cols-1 gap-4">
           {CASES.map((id) => (
             <NumberField key={id} label={`${CASE_NAMES[id]} 비율`} unit="%" max={500} value={Math.round(cases[id] * 100)} onChange={(v) => onCases({ ...cases, [id]: (v ?? 0) / 100 })} />
           ))}

@@ -81,7 +81,7 @@ export function StaffingView({ staffing }: { staffing: Staffing }) {
       {short.length + spare.length + empty.length === 0 ? (
         <p className="text-body text-st-ink-2">모자라거나 남는 시간이 뚜렷하지 않아요.</p>
       ) : (
-        <div className="grid grid-cols-3 gap-x-6 gap-y-4">
+        <div className="grid grid-cols-3 not-print:max-md:grid-cols-1 gap-x-6 gap-y-4">
           <Blocks level="short" blocks={short} />
           <Blocks level="spare" blocks={spare} />
           <Blocks level="empty" blocks={empty} />

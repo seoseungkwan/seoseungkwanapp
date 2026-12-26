@@ -117,7 +117,7 @@ function Numbers({ o, clinicId, long }: { o: OutcomeDone; clinicId: string; long
   const waiting = long === 'loading' && lastYear === null
   const missed = long === 'failed' && lastYear === null
   return (
-    <div className="mt-3 grid grid-cols-7 gap-x-4">
+    <div className="mt-3 grid grid-cols-7 not-print:max-lg:grid-cols-4 not-print:max-md:grid-cols-2 gap-x-4 not-print:max-lg:gap-y-3">
       <Cell label={`시행 전 ${longOf(windows.kind, windows.before)}`} tag={<BasisTag basis={before.basis} />} sub={`숫자가 든 날 ${before.days}일`}>
         {before.text}
       </Cell>

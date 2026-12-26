@@ -66,7 +66,7 @@ export function NumbersSlide({ deck, onLook }: { deck: Deck; onLook: (metric: Me
       title="핵심 숫자"
       desc={side ? `${whoText(deck, side)} · ${side.nowText}, 견준 때 ${side.prevText}` : `${deck.nowText} · 견준 때 ${deck.prevText}${scoped ? ' · 원장님별 숫자가 없어 의원 전체예요' : ''}`}
     >
-      <div className={`grid gap-x-6 gap-y-3 ${side ? 'grid-cols-3' : 'grid-cols-4'}`}>
+      <div className={`grid gap-x-6 gap-y-3 ${side ? 'grid-cols-3 not-print:max-md:grid-cols-2' : 'grid-cols-4 not-print:max-md:grid-cols-2'}`}>
         {cells.map((c) => (
           <NumberCell key={c.id} cell={c} open={open?.id === c.id} onToggle={() => onLook(open?.id === c.id ? null : c.id)} />
         ))}

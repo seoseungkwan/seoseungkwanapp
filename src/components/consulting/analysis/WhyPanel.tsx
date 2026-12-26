@@ -31,7 +31,7 @@ export function WhyPanel({ input, now, prev, sums, same }: Props) {
         <p className="text-body text-st-ink-2">{result.why}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-x-8 gap-y-5">
+          <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 gap-y-5">
             <div className="min-w-0">
               <Viz
                 viz={{ kind: 'waterfall', steps: [{ label: '견준 때', value: result.used.prev.revenue }, ...result.parts.map((p) => ({ label: p.name, value: p.won })), { label: '이번', value: result.used.now.revenue }] }}
@@ -137,7 +137,7 @@ function Splits({ input, now, prev }: Pick<Props, 'input' | 'now' | 'prev'>) {
     }
   }, [input, now, prev, kind])
   const beside = (left: ReactNode, right: ReactNode) => (
-    <div className="grid grid-cols-2 gap-x-8">
+    <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 not-print:max-md:gap-y-5">
       <div className="grid min-w-0 content-start gap-5">
         <PaySplit input={input} now={now} prev={prev} />
         {left}

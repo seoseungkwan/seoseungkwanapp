@@ -63,7 +63,7 @@ function setup({ tasks = [FRESH], savings = [], over = {}, ...rest }: { tasks?: 
 const panel = async (name: string) => await screen.findByRole('region', { name })
 const item = async (title: string) => await screen.findByRole('article', { name: title })
 const kpi = async (label: string) => {
-  const box = within(await panel('한눈에 보기')).getByText(label).parentElement!.parentElement!
+  const box = within(await panel('한눈에 보기')).getByText(label).closest<HTMLElement>('[data-track]')!
   return box.textContent!
 }
 const rowOf = (area: HTMLElement, name: RegExp) => {

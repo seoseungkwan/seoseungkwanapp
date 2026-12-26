@@ -13,7 +13,7 @@ export function StrengthPanel({ core }: { core: BenchCore }) {
   const rowsOf = (ids: readonly string[]) => ids.flatMap((id) => core.rows.find((r) => r.id === id) ?? [])
   return (
     <Panel title="강점과 약점" desc="비슷한 의원 평균과 3% 안쪽이면 강점도 약점도 아니에요">
-      <div className="grid grid-cols-3 gap-8">
+      <div className="grid grid-cols-3 not-print:max-md:grid-cols-1 gap-8">
         <Column title="강점" none="비슷한 의원보다 뚜렷이 앞선 지표가 아직 없어요" rows={rowsOf(core.strong)}>
           {(r) => r.text}
         </Column>

@@ -34,7 +34,7 @@ export function BookingCard({ bookings, slots }: { bookings: Bookings; slots: As
           예약 다시 읽기
         </button>
       ) : null}
-      <div className="mt-5 grid grid-cols-2 gap-x-8 border-t border-st-line pt-4">
+      <div className="mt-5 grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8 not-print:max-md:gap-y-5 border-t border-st-line pt-4">
         <div className="min-w-0">
           <SubTitle>안 온 뒤 다시 온 분</SubTitle>
           {missing(comeBack) ? (

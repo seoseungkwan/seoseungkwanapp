@@ -65,7 +65,7 @@ function Sheet({ input, onVisit, onTask }: { input: ClinicInput } & Act) {
           </KpiRow>
         </Part>
 
-        <div className="grid grid-cols-2 gap-x-8">
+        <div className="grid grid-cols-2 not-print:max-md:grid-cols-1 gap-x-8">
           <div className="min-w-0">
             <Part title="여쭤볼 것" desc={brief.asks.length > 0 ? `${brief.asks.length}가지` : undefined}>
               {brief.asks.length === 0 ? (

@@ -26,7 +26,7 @@ export function DataTable({ caption, head, rows, empty, wrapText = false, screen
   const bodyCell = screen ? ds.table.td.split(' ').filter((name) => name !== 'whitespace-nowrap').join(' ') : TD
   const heads = head.map((h) => (typeof h === 'string' ? { name: h, num: false, hidden: false, sort: undefined } : { num: false, hidden: false, sort: undefined, ...h }))
   return (
-    <div className={ds.table.wrap}>
+    <div className={`relative ${ds.table.wrap}`}>
       <table className={ds.table.table}>
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -53,7 +53,7 @@ export function DataTable({ caption, head, rows, empty, wrapText = false, screen
           {rows.map((row) => (
             <tr key={row.key} aria-selected={row.picked} onClick={row.onPick} className={`last:*:border-b-0 ${row.picked ? 'bg-accent-soft' : 'hover:bg-st-canvas'} ${row.onPick ? 'cursor-pointer' : ''}`}>
               {row.cells.map((cell, i) => (
-                <td key={i} className={`${bodyCell} ${heads[i]?.num ? 'text-right whitespace-nowrap tabular-nums' : wrapText ? 'py-2' : 'whitespace-nowrap'}`}>
+                <td key={i} className={`${bodyCell} ${heads[i]?.num ? 'text-right whitespace-nowrap tabular-nums' : wrapText ? 'py-2 not-print:max-lg:min-w-36' : 'whitespace-nowrap'}`}>
                   {cell}
                 </td>
               ))}

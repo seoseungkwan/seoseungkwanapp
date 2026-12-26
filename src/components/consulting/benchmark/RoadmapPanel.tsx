@@ -29,7 +29,7 @@ export function RoadmapPanel({ clinicId, bench }: { clinicId: string; bench: Ben
       ) : (
         <>
           {notesFailed ? <p className="mb-4 text-small text-st-ink-2">적어 둔 과제를 읽지 못해, 이미 하고 있는 일이 겹쳐 나올 수 있어요.</p> : null}
-          <div className="grid grid-cols-3 gap-8">
+          <div className="grid grid-cols-3 not-print:max-md:grid-cols-1 gap-8">
             {road.columns.map((c) => (
               <div key={c.days} className="min-w-0">
                 <div className="mb-3 flex items-baseline gap-2">

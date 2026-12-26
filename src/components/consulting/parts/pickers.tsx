@@ -51,7 +51,7 @@ export function ClinicPicker() {
         <Icon name="chev" className="shrink-0" />
       </button>
       {open ? (
-        <div className={`absolute top-full left-0 z-20 mt-1 w-80 p-2 ${ds.layer}`}>
+        <div className={`absolute top-full left-0 z-20 mt-1 w-80 not-print:max-md:max-w-[calc(100vw-32px)] p-2 ${ds.layer}`}>
           <input
             type="search"
             autoFocus
@@ -136,7 +136,7 @@ export function PeriodPicker({ compare = true }: { compare?: boolean }) {
   const setCompare = (kind: Compare['kind']) => setPeriod({ range, compare: kind === 'custom' ? { kind, range: compareRangeOf(range, { kind: 'prev' }, today) } : { kind } })
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small text-st-ink-2">
-      <div role="group" aria-label="기간" className="inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface">
+      <div role="group" aria-label="기간" className="inline-flex shrink-0 not-print:max-md:shrink not-print:max-md:flex-wrap overflow-clip rounded-control border border-line-strong bg-surface">
         {quickRanges(today).map((q) => {
           const on = q.range.from === range.from && q.range.to === range.to
           return (
