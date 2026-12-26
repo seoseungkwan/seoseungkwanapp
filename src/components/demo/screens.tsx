@@ -35,6 +35,10 @@ export const SCREENS: Record<DemoPath, () => Promise<Draw>> = {
     const { StatsScreen } = await import('@/components/stats/StatsScreen')
     return ({ today }) => <StatsScreen hospitalName={DEMO_HOSPITAL.name} today={today} />
   },
+  '/stats/explain': async () => {
+    const { ExplainScreen } = await import('@/components/stats/deep/course/ExplainScreen')
+    return ({ search }) => <ExplainScreen hospitalName={DEMO_HOSPITAL.name} code={text(search.dx)} />
+  },
   '/claim': async () => {
     const { ClaimEntry } = await import('@/components/claim/setup/ClaimEntry')
     return () => <ClaimEntry />

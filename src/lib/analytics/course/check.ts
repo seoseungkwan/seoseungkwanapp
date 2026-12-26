@@ -1,12 +1,11 @@
 import { addMonths, diffDays, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { isText } from '@/lib/payload/validate'
 import type { CourseBody, CourseDx, CourseRx } from '@/types/course'
-import { MIN_PEOPLE, RX_KEEP } from './count'
+import { COURSE_CODE, MIN_PEOPLE, RX_KEEP } from './count'
 import { WATCH_DAYS, WEEKS } from './span'
 
 // 우리 의원 경험 저장 몸 검사(spec dx-course AC-21803.6). 저장 전 · 읽은 뒤 같은 검사다. 정해진 열쇠만 · 합이 맞을 때만 새 객체로, 아니면 null
 
-const CODE = /^[A-Z][0-9A-Z]{2,3}$/
 const GROUP = /^[A-Za-z0-9-]{1,64}$/
 const MAX_DX = 2_000
 const MAX_NAMES = 200
@@ -29,7 +28,7 @@ function rxOf(value: unknown, n: number): CourseRx | null {
 
 function dxOf(value: unknown): CourseDx | null {
   const o = exactly(value, ['code', 'n', 'visits', 'weeks', 'gap', 'rx'])
-  if (o === null || typeof o.code !== 'string' || !CODE.test(o.code) || !isCount(o.n, MIN_PEOPLE)) return null
+  if (o === null || typeof o.code !== 'string' || !COURSE_CODE.test(o.code) || !isCount(o.n, MIN_PEOPLE)) return null
   const { code, n } = o
   const [visits, weeks] = [countsOf(o.visits, n), countsOf(o.weeks, n)]
   if (visits === null || visits.at(-1) === 0 || weeks === null || weeks.length !== WEEKS) return null

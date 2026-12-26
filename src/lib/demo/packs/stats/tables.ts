@@ -3,14 +3,15 @@ import type { DemoDb, DemoWorld, Row, TableRule } from '../../types'
 import { DemoError } from '../../store'
 import { injBody, injMonths, isOld, once, savedDays, savedMonths, statsSlot, type MonthBody } from './days'
 import { lazyJson } from './lazy'
-import { savedMarks, savedWorks, type SavedMark } from './saved'
+import { COURSE_SLOT, courseBody, savedMarks, savedWorks, type SavedMark } from './saved'
 import { INJ_GROUP, INJ_GROUPS } from './settings'
 import { createWarm, type Lane, type Warm } from './warm'
 
-// 통계 숫자 표: 날 · 달 줄, 덮은 기간, 저장본, 주차별 치료 현황, 대시보드 날 줄. 표를 열 때는 줄 목록만 만들고 몸은 화면이 읽을 때 센다(lazy.ts)
+// 통계 숫자 표: 날 · 달 줄, 덮은 기간, 저장본, 주차별 치료 현황, 우리 의원 경험, 대시보드 날 줄. 표를 열 때는 줄 목록만 만들고 몸은 화면이 읽을 때 센다(lazy.ts)
 
 const warm = once((w): Warm => createWarm(w.today))
 const OLD_LANE: Lane = 1
+const COURSE_LANE: Lane = 2
 
 const atKorea = (day: string, time: string) => new Date(`${day}T${time}:00+09:00`).toISOString()
 /** 아침 저절로 올리기가 끝난 시각 · 오늘 줄을 마지막으로 저장한 시각. 아직 그 시각이 안 됐으면 지금 */
@@ -93,6 +94,14 @@ export const statsTables = (w: DemoWorld) => ({
       })),
     )
   },
+  /** 우리 의원 경험: 열두 달치를 세느라 몇 초 걸려 뒤에서 다 셀 때까지 답을 늦춘다. 뒤 Worker가 없으면 그 자리에서 센다 */
+  get stats_courses(): Row[] {
+    const body = () => {
+      const given = warm(w).get(COURSE_SLOT, COURSE_LANE)
+      return given === undefined ? courseBody(w) : given
+    }
+    return [{ body: lazyJson(body, () => warm(w).when(COURSE_SLOT, COURSE_LANE)), updated_at: stamp(w, '08:40') }]
+  },
   /** 대시보드가 체험 비트를 읽고 스스로 채운다 */
   get dash_days(): Row[] {
     return []
@@ -110,6 +119,7 @@ export const statsRules: Record<string, TableRule> = {
     before: (row, old) => (old !== null && old.sig === row.sig && String(row.as_of) < String(old.as_of) ? old : row),
   },
   stats_inj_weeks: { key: ['hospital_id', 'month', 'grp'] },
+  stats_courses: { key: ['hospital_id'] },
   dash_days: { key: ['hospital_id', 'day'], before: keepDone },
 }
 

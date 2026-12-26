@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dx-course",
-  "approved_at": "2026-12-26T13:55:30Z",
+  "approved_at": "2026-12-26T14:02:24Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "7f94ce39b2a96134a4dc6ccf2f722023fdccfe927f054ea3959bbb6eb7c78b69",
+  "spec_sha256": "edf92bfc3caa2b8410ae238fe3aea975930b75a0b4bc8e737d09db949d1cb6b7",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",

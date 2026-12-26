@@ -7,6 +7,8 @@ import { composeSnapshot } from '@/components/stats/snapshot/compose'
 import { groupItems } from '@/components/stats/deep/treated/items'
 import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { statsRange } from '@/components/stats/view'
+import { countCourse } from '@/lib/analytics/course/count'
+import { courseSpan } from '@/lib/analytics/course/span'
 import { addDays, eachDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import { parseAiReport } from '@/lib/ai/output'
 import { daySalesOf } from '@/lib/revenue/daySales'
@@ -19,6 +21,7 @@ import { codeItems, figuresOf, makeTreated, treatedShown, treatedSpan, treatedVi
 import { makeWho, whoRange } from '@/lib/revenue/deep/who/book'
 import { readMyUploadPlan, readStatsMarks } from '@/lib/storage/autoUpload'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, saveAdCost, saveDoctorGoal, saveGroupGoal } from '@/lib/storage/boardTables'
+import { readCourse, saveCourse } from '@/lib/storage/courses'
 import { saveDashDays } from '@/lib/storage/dashDays'
 import { listDaySales } from '@/lib/storage/daySales'
 import { readDeskUploadPlan } from '@/lib/storage/deskUpload'
@@ -42,7 +45,8 @@ import { BLOCK_GROUP, PT_GROUP } from '../money/groups'
 import { makeWorld, sumByCode, sumVisits, visitsIn, worldMonths } from '../../world'
 import { pack } from './index'
 import { savedWorks } from './saved'
-import { INJ_GROUPS, SUNAP } from './settings'
+import { statsRows } from './raw'
+import { DEFS, INJ_GROUPS, SUNAP } from './settings'
 import { thinWorld } from './thin.test.data'
 import { createWarm, runWarm, type WarmAsk, type WarmWorker } from './warm'
 
@@ -346,6 +350,18 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     // 저장 함수에 그대로 넣어도 걸리지 않고, 읽는 쪽의 진짜 검사도 모두 지난다
     expect(await saveInjWeeks(pages as never)).toEqual({ saved: pages.length })
     expect((await readInjWeeks()).length).toBe(pages.length)
+  })
+
+  it('AC-21801.4, AC-14005.1: 우리 의원 경험 한 줄이 있고, 체험 비트에서 다시 세어도 같다', async () => {
+    demo = open(w)
+    const saved = await readCourse()
+    expect(saved!.body.dx.length).toBeGreaterThan(4)
+    expect(saved!.body.dx[0]!.rx.length).toBeGreaterThan(0)
+    const { span, read } = courseSpan(addDays(TODAY, -1))
+    expect(saved!.body.span).toEqual(span)
+    const { rows, extra } = loadJob(statsRows(demo.world, read), { ...read, today: TODAY, closeToday: false }).bit.data
+    expect(saved!.body.dx).toEqual(countCourse({ dx: extra!.dx!, rows, span, groups: DEFS }).dx)
+    expect(await saveCourse(saved!.body)).toMatchObject({ body: saved!.body })
   })
 
   it('AC-14006.3 뒤에서 센 저장본은 도착하는 대로 채워지고 화면에 다시 읽으라고 알린다. 세는 것이 멈추면 그 자리에서 센다', async () => {

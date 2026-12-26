@@ -5,6 +5,7 @@
 export const DEMO_TITLES = {
   '/dashboard': '대시보드',
   '/stats': '통계',
+  '/stats/explain': '우리 의원 경험',
   '/claim': '청구',
   '/claim/sam': 'SAM점검',
   '/claim/audit': '실사 대비',

@@ -80,13 +80,13 @@ export const courseTable = ({ dx, names }: CourseBody): CourseRow[] =>
       return { code: one.code, n, usual, once: one.visits[0]!, gap, lastWeek, rx: treats(one, names, TABLE_RX).map(({ name }) => name) }
     })
 
-/** 한 번만 오신 비율(%). 소수 첫째 자리까지 버린다 */
-export const onceRate = ({ once, n }: Pick<CourseRow, 'once' | 'n'>) => (Math.floor((once * 1000) / n) / 10).toFixed(1)
+/** 비율(%). 소수 첫째 자리까지 버린다 */
+export const rateText = (part: number, of: number) => (Math.floor((part * 1000) / of) / 10).toFixed(1)
 
 const HEAD = ['상병', '이름', '새로 오신 분', '보통 몇 번', '한 번만 오신 비율(%)', '두 번째까지(일)', '보통 몇 주째까지', '많이 받은 치료']
 /** 엑셀에 붙는 글 */
 export const tableCopy = (rows: readonly CourseRow[], nameOf: (code: string) => string): string =>
-  [HEAD, ...rows.map((row) => [row.code, nameOf(row.code), row.n, row.usual, onceRate(row), row.gap ?? '', row.lastWeek, row.rx.join(' · ')])]
+  [HEAD, ...rows.map((row) => [row.code, nameOf(row.code), row.n, row.usual, rateText(row.once, row.n), row.gap ?? '', row.lastWeek, row.rx.join(' · ')])]
     .map((line) => line.map((cell) => String(cell).replace(/\s+/g, ' ')).join('\t'))
     .join('\n')
 

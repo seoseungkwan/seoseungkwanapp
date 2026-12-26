@@ -13,6 +13,7 @@ import { madeDayCodes, madeSaved, madeTotals } from '@/lib/revenue/deep/rx/fixtu
 import { madeGiven, madePayloads } from '@/lib/revenue/deep/treated/fixture'
 import { madeMonths } from '@/lib/revenue/deep/who/fixture'
 import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
+import { readCourse, saveCourse } from '@/lib/storage/courses'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
@@ -65,6 +66,7 @@ vi.mock('@/lib/storage/doctorLines', async (importOriginal) => ({
   removeDoctorLine: vi.fn(),
 }))
 vi.mock('@/lib/storage/injWeeks', () => ({ saveInjWeeks: vi.fn(), readInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
+vi.mock('@/lib/storage/courses', () => ({ readCourse: vi.fn(), saveCourse: vi.fn() }))
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
 vi.mock('@/lib/storage/snapshots', () => ({ readSnapshots: vi.fn(), saveSnapshots: vi.fn(), readSnapshotMarks: vi.fn(), SnapshotStoreError: class extends Error {} }))
 vi.mock('@/lib/storage/reportTemplates', () => ({ readReportTemplates: vi.fn(), saveReportTemplate: vi.fn() }))
@@ -118,6 +120,7 @@ const SPLIT_VIEW: RxSplitView = {
   headline: '가짜 머리 글',
 }
 const EMPTY_TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+const COURSE_DX = { code: 'M75', n: 30, visits: [10, 20], weeks: [10, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gap: 7, rx: [{ id: groupDefs([PLAIN])[0]!.id, people: 12, days: 2 }] }
 const INJ_EMPTY: InjWeekView = { kind: 'ready', range: { from: R30.load.from, to: LAST }, available: [], pages: [] }
 
 // 도우미 답의 날 줄: 참고 금액 칸은 확인 필요한 날에만 있다
@@ -169,7 +172,7 @@ function fakeWorker() {
     postMessage: vi.fn((message: StatsWorkerRequest) => {
       sent.push(message)
       const reply = (data: StatsWorkerMessage) => queueMicrotask(() => worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>))
-      if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: LOADED })
+      if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: message.course === undefined ? LOADED : { ...LOADED, course: { span: message.course, dx: [COURSE_DX] } } })
       if (message.type === 'split') reply({ type: 'split-result', streamId: message.streamId, view: SPLIT_VIEW })
       if (message.type === 'board') reply({ type: 'board-result', streamId: message.streamId, totals: EMPTY_TOTALS })
       if (message.type === 'inj-week') reply({ type: 'inj-week-result', streamId: message.streamId, view: INJ_EMPTY })
@@ -236,6 +239,8 @@ beforeEach(() => {
   vi.mocked(saveInjWeeks).mockResolvedValue({ saved: 0 })
   vi.mocked(readInjWeeks).mockResolvedValue([])
   vi.mocked(readInjGroupChoice).mockResolvedValue(null)
+  vi.mocked(readCourse).mockResolvedValue(null)
+  vi.mocked(saveCourse).mockImplementation(async (body) => ({ body, savedAt: '2026-12-25T03:00:00Z' }))
   vi.mocked(readSnapshots).mockResolvedValue([])
   vi.mocked(readReportTemplates).mockResolvedValue([])
   vi.mocked(readUisPeriods).mockResolvedValue([])
@@ -296,11 +301,11 @@ describe('AC-20901 탭 잇기', () => {
 })
 
 describe('AC-21101 [처방] 잇기', () => {
-  it('AC-21101.1 · AC-21101.2 · AC-21501.1 탭 줄은 깊이 보기 39이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21101.1 · AC-21101.2 · AC-21501.1 · AC-21801.1 탭 줄은 깊이 보기 42이고, [처방]을 눌러야 달마다 합을 읽으며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     revenueStore.codeTotals.mockImplementation(async (range: DateRange) => madeTotals(CODES, range))
     draw()
-    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 39' })).toBeTruthy()
+    expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 42' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     await settle()
@@ -323,14 +328,14 @@ describe('AC-21101 [처방] 잇기', () => {
     expect(panel().getAllByRole('region')).toHaveLength(6)
   }, 30_000)
 
-  it('AC-21101.1 · AC-21501.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [치료받은 분] · [재방문] · [환자] 단추가 없다', async () => {
+  it('AC-21101.1 · AC-21501.1 · AC-21801.1 의사랑은 깊이 보기 9이고 [처방] · [하루 치료량] · [치료받은 분] · [재방문] · [환자] · [병마다 경과] 단추가 없다', async () => {
     silentChrome()
     clinicOverride.view = UIS_VIEW
     draw()
     expect(within(tabBar()).getByRole('tab', { name: '깊이 보기 9' })).toBeTruthy()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    for (const name of ['처방', '하루 치료량', '치료받은 분', '재방문', '환자']) expect(panel().queryByRole('button', { name })).toBeNull()
+    for (const name of ['처방', '하루 치료량', '치료받은 분', '재방문', '환자', '병마다 경과']) expect(panel().queryByRole('button', { name })).toBeNull()
   }, 30_000)
 })
 
@@ -344,7 +349,7 @@ describe('AC-21301 [하루 치료량] 잇기', () => {
     draw()
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
-    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '재방문', '환자'])
+    expect(within(panel().getByRole('group', { name: '깊이 볼 것' })).getAllByRole('button').map((one) => one.textContent)).toEqual(['내원 · 매출', '처방', '하루 치료량', '치료받은 분', '재방문', '환자', '병마다 경과'])
     await settle()
     expect(revenueStore.dayCounts).not.toHaveBeenCalled()
     fireEvent.click(panel().getByRole('button', { name: '하루 치료량' }))
@@ -565,4 +570,49 @@ describe('AC-20908 비트와 맞춰 보기 잇기', () => {
     clinicOverride.view = UIS_VIEW
     expect(await shown({}, true)).toEqual({ button: false, note: false })
   }, 60_000)
+})
+
+describe('AC-21801 [병마다 경과] 잇기', () => {
+  const open = async () => {
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
+    fireEvent.click(panel().getByRole('button', { name: '병마다 경과' }))
+  }
+
+  it('AC-21801.2 · AC-21803.1 · AC-21803.3 비트 PC: 눌러야 저장된 것을 읽고, [비트에서 세기]는 같은 연결로 한 번 읽어 저장하며 화면이 들고 있던 것은 그대로다', async () => {
+    const { sent } = fakeWorker()
+    const port = fakeChrome()
+    draw()
+    await sayHello(port)
+    await settle()
+    expect(readCourse).not.toHaveBeenCalled()
+    await open()
+    await waitFor(() => expect(readCourse).toHaveBeenCalledTimes(1))
+    const start = await panel().findByRole('button', { name: '비트에서 세기' })
+    const before = vi.mocked(saveStats).mock.calls.length
+    fireEvent.click(start)
+    await waitFor(() => expect(port.last().cmd).toBe('stats.rows'))
+    // 12월 24일까지 끝났으니 9월에 시작한 분까지 12주가 다 지났다
+    expect(port.last().args).toEqual({ from: '2025-07-03', to: '2026-12-22' })
+    expect(panel().getByRole('button', { name: '세는 중이에요' }).getAttribute('aria-busy')).toBe('true')
+    await act(async () => port.reply({ v: 1, id: port.last().id, type: 'end', count: 0, bytes: 0, sha256: '0'.repeat(64) }))
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(3))
+    const loads = sent.filter((message) => message.type === 'load')
+    expect(loads).toHaveLength(1)
+    expect(loads[0]).toMatchObject({ keep: false, course: { from: '2025-10-01', to: '2026-09-30' }, groups: groupDefs([PLAIN]) })
+    expect(saveCourse).toHaveBeenCalledExactlyOnceWith({ v: 1, span: { from: '2025-10-01', to: '2026-09-30' }, dx: [COURSE_DX], names: { [COURSE_DX.rx[0]!.id]: '가짜 묶음' } })
+    expect(vi.mocked(saveStats).mock.calls.length).toBe(before)
+    showTab('요약')
+    showTab('깊이 보기')
+    await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(3))
+    expect(readCourse).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it('AC-21803.2 비트 PC가 아니거나 다른 의원을 보는 중이면 단추 대신 안내가 있다', async () => {
+    silentChrome()
+    draw({ viewing: VIEWING })
+    await open()
+    expect(await panel().findByText('비트 PC에서 열면 셀 수 있어요')).toBeTruthy()
+    expect(panel().queryByRole('button', { name: /세기/ })).toBeNull()
+  }, 30_000)
 })

@@ -13,6 +13,8 @@ import { QUIET_DAYS, WATCH_DAYS, WEEKS } from './span'
 export const MIN_PEOPLE = 20
 /** 상병마다 남기는 치료 묶음 수(받은 분이 많은 차례) */
 export const RX_KEEP = 12
+/** 세는 상병 열쇠의 모양(영어 글자 하나 + 숫자 · 글자 둘이나 셋). 아닌 것은 세지 않는다 */
+export const COURSE_CODE = /^[A-Z][0-9A-Z]{2,3}$/
 /** 상병 앞 세 자리(M75)와 네 자리(M750)를 따로 센다 */
 const KEY_LENGTHS = [3, 4] as const
 
@@ -71,6 +73,7 @@ export function countCourse({ dx, rows, span, groups }: CourseInput): CourseTota
   const lastStart = diffDays(span.from, span.to)
   const people = new Map<string, Map<string, Days>>()
   for (const [who, day, code, main] of dx) {
+    if (!COURSE_CODE.test(code.slice(0, 4))) continue
     const chart = who.trim() // 앞뒤 공백만 다른 차트번호는 같은 분이다
     let mine = people.get(chart)
     if (mine === undefined) people.set(chart, (mine = new Map()))

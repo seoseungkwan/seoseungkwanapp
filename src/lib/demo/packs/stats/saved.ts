@@ -1,14 +1,18 @@
 import { boardRow, keyRows, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
 import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
+import { countCourse } from '@/lib/analytics/course/count'
+import { courseSpan } from '@/lib/analytics/course/span'
 import { addDays, addMonths, eachDay, monthOf } from '@/lib/analytics/dates'
 import type { BoardAppt } from '@/lib/analytics/board/input'
 import { dayRead, monthRead } from '@/lib/snapshot/keys'
+import type { CourseBody } from '@/types/course'
 import type { DateRange } from '@/types/dates'
 import type { SnapshotPart, SnapshotRow, SnapshotSpan } from '@/types/snapshot'
 import { boardJob } from '@/workers/stats/board'
-import { sectionsJob, splitJob } from '@/workers/stats/jobs'
+import { loadJob, sectionsJob, splitJob } from '@/workers/stats/jobs'
 import type { DemoAppt, DemoWorld } from '../../types'
 import { countStats, injBody, injMonths, monthSlots, oldSlots, once, recentFrom, savedDays, savedMonths, type Slots } from './days'
+import { statsRows } from './raw'
 import { DEFS, INJ_GROUPS, LINES, SUNAP } from './settings'
 
 // 저장본(stats_snapshots): 켜자마자 통계 탭을 채우는 기간마다의 합계. 저절로 올리기(components/autoUpload)가 밤새 두는 것과 같은 열쇠 · 기간 · 셈이다.
@@ -59,6 +63,18 @@ function countKey(w: DemoWorld, { key, range, span }: SnapshotJob, kind: 'day' |
   const totals = boardJob(bit, { ...at, previous, today: w.today, appts: apptsIn(w, previous ? [at, previous] : [at]), stay: { view: [], skip: [] } })
   return bodies(key, [...keyRows({ ...head, sections, split: splitJob(memory, at), checks: view.checks, lines: LINES }), boardRow({ ...head, totals })])
 }
+
+/** 우리 의원 경험(stats_courses 한 줄, spec dx-course)이 있는 자리 */
+export const COURSE_SLOT = 'all/course'
+/** [비트에서 세기]와 같은 셈: 체험 비트의 상병 줄 · 처방 줄로 새로 오신 분의 12주를 센 합계 */
+export const courseBody = once((w): CourseBody | null => {
+  const { span, read } = courseSpan(addDays(w.today, -1))
+  const { rows, extra } = loadJob(statsRows(w, read), { ...read, today: w.today, closeToday: false }).bit.data
+  if (extra?.dx === undefined) return null
+  const totals = countCourse({ dx: extra.dx, rows, span, groups: DEFS })
+  const used = new Set(totals.dx.flatMap(({ rx }) => rx.map(({ id }) => id)))
+  return { v: 1, ...totals, names: Object.fromEntries(INJ_GROUPS.flatMap(({ key, name }) => (used.has(key) ? [[key, name]] : []))) }
+})
 
 /** 뒤 Worker가 도는 일 하나. lane이 다르면 다른 Worker가 나란히 돈다 */
 export type SavedWork = { lane: 0 | 1 | 2; name: string; slots: string[]; run(): Slots }
@@ -122,6 +138,7 @@ export function savedWorks(w: DemoWorld): SavedWork[] {
     ...old,
     ...past.filter((_, i) => i % 2 === 0).map((job) => keyed(1, job, 'month')),
     wide(),
+    { lane: 2, name: 'course', slots: [COURSE_SLOT], run: () => [[COURSE_SLOT, courseBody(w)]] },
     ...past.filter((_, i) => i % 2 === 1).map((job) => keyed(2, job, 'month')),
     ...whole.map((job) => keyed(2, job, 'month')),
   ]

@@ -67,6 +67,10 @@ describe('새로 오신 분', () => {
     const rows = Array.from({ length: 20 }, (_, i): Row => [`c${i}  `, '20260302', 'MM010'])
     expect(of('M750', dx, rows)).toMatchObject({ n: 20, visits: [0, 20], rx: [{ id: 'pt', people: 20, days: 1 }] })
   })
+  it('AC-21802.2: 상병 코드 모양이 아닌 것은 세지 않고, 나머지는 그대로 저장할 수 있다', () => {
+    const odd = people(20, (c) => [[c, '20260302', '9990', 1], [c, '20260302', 'M7-0', 1], [c, '20260302', 'M750', 1], [c, '20260302', 'AB', 1]])
+    expect(count(odd).dx.map(({ code }) => code)).toEqual(['M75', 'M750'])
+  })
   it('AC-21802.7: 20명이 안 되는 상병은 없다', () => {
     expect(MIN_PEOPLE).toBe(20)
     expect(count(people(19, (c) => [[c, '20260105', 'M750', 1]])).dx).toEqual([])

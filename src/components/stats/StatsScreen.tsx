@@ -57,6 +57,8 @@ import { UisLacksBox } from './board/UisLacksBox'
 import { openDays, setMany, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { yearAgoOf } from './board/yearAgo'
 import { AgainPane } from './deep/again/AgainPane'
+import { CoursePane } from './deep/course/CoursePane'
+import { useCourse } from './deep/course/useCourse'
 import { useDeepAgain } from './deep/again/useDeepAgain'
 import { DailyPane } from './deep/daily/DailyPane'
 import { useDeepDaily } from './deep/daily/useDeepDaily'
@@ -576,6 +578,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const deepTreated = useDeepTreated({ on: sideOn && deepSide === 'treated', sales: deep.sales, lastDay: yesterday })
   const deepAgain = useDeepAgain({ on: sideOn && deepSide === 'again', sales: deep.sales, lastDay: yesterday })
   const deepWho = useDeepWho({ on: sideOn && deepSide === 'who', sales: deep.sales, lastDay: yesterday })
+  // 깊이 보기 [병마다 경과](spec dx-course): 저장된 합계 한 줄. 비트 PC에서 세면 이 화면의 비트 연결로 한 번 읽고, 화면이 들고 있던 날 · 메모리는 그대로 둔다(keep: false)
+  const course = useCourse({
+    on: sideOn && deepSide === 'course',
+    today,
+    groups: groups.groups,
+    load: ({ range, course: span }) => load({ range, today, closeToday: false, keep: false, groups: groups.forLoad(), course: span }),
+  })
   // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
   const bitFixed = useCallback(() => {
     setRevenueSyncs((n) => n + 1)
@@ -1279,6 +1288,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             treated={uis ? undefined : <TreatedPane treated={deepTreated} groups={savedGroups} hospitalName={hospitalName} onToast={say} />}
             again={uis ? undefined : <AgainPane again={deepAgain} groups={savedGroups} hospitalName={hospitalName} onToast={say} />}
             who={uis ? undefined : <WhoPane who={deepWho} hospitalName={hospitalName} onToast={say} />}
+            course={uis ? undefined : <CoursePane course={course} can={canCheck} busy={job !== null} onCount={() => void runJob('bit', course.count, { keep: true })} onToast={say} />}
           />
         }
         report={

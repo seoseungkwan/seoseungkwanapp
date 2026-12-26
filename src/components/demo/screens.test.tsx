@@ -84,6 +84,8 @@ const ASKS: SearchValues[] = [
   { ptab: 'no-such', field: 'x' },
   { part: 'month' },
   { part: ['month', 'year'] },
+  { dx: 'M75' },
+  { dx: ['M75', 'M54'] },
 ]
 
 /** 부품 · 넘긴 값 · key만 남긴다. 약속으로 넘긴 값은 풀어서 본다 */
