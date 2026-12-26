@@ -164,6 +164,15 @@ describe('청구 · MediAi · 표', () => {
     expect(read('cashbook/book/BookTable.tsx').match(/not-print:max-md:min-w-\d+/g)).toHaveLength(2)
     expect(read('cashbook/fixed/FixedView.tsx')).toContain('not-print:max-md:min-w-24')
   })
+  it('AC-21704.13: 업무일지 종이의 벌린 글자 사이는 폰에서만 줄고, 인쇄는 그대로다', () => {
+    const css = read('worklog/sheet.module.css')
+    const phone = /@media \(max-width: 767px\) \{([\s\S]*?)\n\}/.exec(css)![1]!
+    expect(phone).toMatch(/\.sheet \.gap \{\s*font-size: 4px;/)
+    expect(phone).toMatch(/\.sheet \.tight \{\s*font-size: var\(--c10\);/)
+    expect(css.slice(css.lastIndexOf('@media print'))).toMatch(/\.sheet \.gap,\s*\.sheet \.tight \{\s*font-size: inherit;/)
+    // 벌린 글자는 모두 Gap으로 쓴다(글은 전과 같다)
+    expect(read('worklog/WorklogSheet.tsx')).not.toContain('&nbsp;')
+  })
   it('AC-21704.7: 표를 감싼 칸은 숨은 글의 자리 기준이다', () => {
     expect(tokens(ds.table.wrap)).toContain('relative')
     render(<TableScroll label="급여 표">표</TableScroll>)

@@ -220,6 +220,9 @@ function MemoCell({ sheet }: { sheet: Sheet }) {
 
 const NO_BIT_FIELDS: readonly WorklogNumberKey[] = []
 
+/** 양식의 벌린 글자 사이('담    당'). 폰에서는 칸이 좁아 이 빈칸만 줄인다(phone-text AC-21704.13) */
+const Gap = ({ n }: { n: number }) => <span className={s.gap}>{'\u00a0'.repeat(n)}</span>
+
 export function WorklogSheet({
   ymd,
   day,
@@ -257,9 +260,9 @@ export function WorklogSheet({
               결<br />
               <br />재
             </td>
-            <td className={s.lav}>담&nbsp;&nbsp;&nbsp;&nbsp;당</td>
-            <td className={s.lav}>팀&nbsp;&nbsp;&nbsp;&nbsp;장</td>
-            <td className={classes(s.lav, s.R)}>원&nbsp;&nbsp;&nbsp;&nbsp;장</td>
+            <td className={s.lav}>담<Gap n={4} />당</td>
+            <td className={s.lav}>팀<Gap n={4} />장</td>
+            <td className={classes(s.lav, s.R)}>원<Gap n={4} />장</td>
           </tr>
           <tr className={s.r3}>
             <td className={s.lav} />
@@ -274,14 +277,14 @@ export function WorklogSheet({
             <td />
             <td />
             <td colSpan={2} rowSpan={3}>
-              업무사항
+              <span className={s.tight}>업무사항</span>
             </td>
             <MemoCell sheet={sheet} />
           </tr>
           <tr className={s.r28}>
             <td>신 환</td>
             <NumberCell sheet={sheet} cell="newPatients" className={s.cnt} />
-            <td className={s.lav}>합&nbsp;&nbsp;계</td>
+            <td className={s.lav}>합<Gap n={2} />계</td>
           </tr>
           <tr className={s.r28}>
             <td>재 진</td>
@@ -290,7 +293,7 @@ export function WorklogSheet({
           </tr>
           <tr>
             <td rowSpan={9} className={s.L}>
-              수&nbsp;&nbsp;&nbsp;입
+              수<Gap n={3} />입
             </td>
             <NameCell sheet={sheet} amount="totalFee" colSpan={3} className={s.gray} />
             <NumberCell sheet={sheet} cell="totalFee" colSpan={5} className={classes(s.gray, s.R)} />
@@ -335,10 +338,10 @@ export function WorklogSheet({
             <td rowSpan={7} className={s.L}>
               지 출
             </td>
-            <td colSpan={3}>&nbsp;항&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;목</td>
-            <td colSpan={3}>금&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;액</td>
+            <td colSpan={3}><Gap n={1} />항<Gap n={10} />목</td>
+            <td colSpan={3}>금<Gap n={8} />액</td>
             <td colSpan={2} className={s.R}>
-              비&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;고
+              비<Gap n={8} />고
             </td>
           </tr>
           <tr className={s.r20}>
@@ -373,7 +376,7 @@ export function WorklogSheet({
           </tr>
           <tr>
             <td colSpan={4} className={classes(s.L, s.B)}>
-              합&nbsp;&nbsp;&nbsp;계
+              합<Gap n={3} />계
             </td>
             <td colSpan={5} className={classes(s.lav, s.R, s.B)}>
               {wonAutoText(totals.net)}
