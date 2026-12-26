@@ -67,18 +67,20 @@ export function dropRows({ visits }: CourseDx): DropRow[] {
   return rows.map((row) => ({ ...row, most: best > 0 && row.came >= MIN_PEOPLE && row.gone / row.came === best }))
 }
 
+/** 상병 칸과 표에 나오는 상병: 앞 세 자리. 앞 세 자리로는 20명이 안 되면 네 자리 그대로 */
+export const topOf = ({ dx }: Pick<CourseBody, 'dx'>, code: string): string => (dx.some((one) => one.code === code.slice(0, FAMILY)) ? code.slice(0, FAMILY) : code)
+export const topDx = (body: Pick<CourseBody, 'dx'>): CourseDx[] => body.dx.filter(({ code }) => topOf(body, code) === code)
+
 /** 그 상병이 든 앞 세 자리 상병과 그 아래 네 자리 상병들(많은 차례) */
 export const familyOf = ({ dx }: CourseBody, code: string): CourseDx[] =>
   dx.filter((one) => one.code.slice(0, FAMILY) === code.slice(0, FAMILY)).sort((a, b) => a.code.length - b.code.length || b.n - a.n)
 
 export type CourseRow = { code: string; n: number; usual: number; once: number; gap: number | null; lastWeek: number; rx: string[] }
-export const courseTable = ({ dx, names }: CourseBody): CourseRow[] =>
-  dx
-    .filter(({ code }) => code.length === FAMILY)
-    .map((one) => {
-      const { n, usual, gap, lastWeek } = courseFacts(one, names)
-      return { code: one.code, n, usual, once: one.visits[0]!, gap, lastWeek, rx: treats(one, names, TABLE_RX).map(({ name }) => name) }
-    })
+export const courseTable = (body: CourseBody): CourseRow[] =>
+  topDx(body).map((one) => {
+    const { n, usual, gap, lastWeek } = courseFacts(one, body.names)
+    return { code: one.code, n, usual, once: one.visits[0]!, gap, lastWeek, rx: treats(one, body.names, TABLE_RX).map(({ name }) => name) }
+  })
 
 /** 비율(%). 소수 첫째 자리까지 버린다 */
 export const rateText = (part: number, of: number) => (Math.floor((part * 1000) / of) / 10).toFixed(1)

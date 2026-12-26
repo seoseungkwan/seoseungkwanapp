@@ -17,5 +17,5 @@ export default async function ExplainPage({ searchParams }: { searchParams: Prom
     throw new Error('승인된 병원 줄이 없어요')
   }
   const { dx } = await searchParams
-  return <ExplainScreen hospitalName={hospital.name} code={typeof dx === 'string' ? dx : undefined} />
+  return <ExplainScreen hospitalId={hospital.id} hospitalName={hospital.name} code={typeof dx === 'string' ? dx : undefined} />
 }

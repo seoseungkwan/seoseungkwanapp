@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CourseBody, CourseDx } from '@/types/course'
 import { courseBodyOf } from './check'
-import { courseFacts, courseTable, dropRows, familyOf, newerSpan, perHundred, tableCopy } from './view'
+import { courseFacts, courseTable, dropRows, familyOf, newerSpan, perHundred, tableCopy, topDx, topOf } from './view'
 
 // 저장된 합계 → 화면 글(spec dx-course REQ-21804 ~ REQ-21806). 숫자는 지어낸 값이다
 
@@ -74,7 +74,7 @@ describe('한 표 · 고르기', () => {
   const body: CourseBody = {
     v: 1,
     span: { from: '2025-10-01', to: '2026-09-30' },
-    names: NAMES,
+    names: { ...NAMES, gone: '셋째 묶음' },
     dx: [dx(), dx({ code: 'M54', n: 60, visits: [60], weeks: twelve([60]), gap: null, rx: [] }), dx({ code: 'M750', n: 45, visits: [45], weeks: twelve([45]), gap: null, rx: [] }), dx({ code: 'M751', n: 30, visits: [30], weeks: twelve([30]), gap: null, rx: [] })],
   }
   it('AC-21806.1: 앞 세 자리만 많은 차례로, 치료는 둘까지', () => {
@@ -86,6 +86,13 @@ describe('한 표 · 고르기', () => {
   it('AC-21806.2: 네 자리 상병은 앞 세 자리 아래에 모인다', () => {
     expect(familyOf(body, 'M751').map(({ code }) => code)).toEqual(['M75', 'M750', 'M751'])
     expect(familyOf(body, 'M54').map(({ code }) => code)).toEqual(['M54'])
+  })
+  it('AC-21806.1, AC-21806.2: 앞 세 자리로는 20명이 안 되는 네 자리 상병은 네 자리 그대로 표와 목록에 나온다', () => {
+    const [m75, m54] = body.dx
+    const only = { ...body, dx: [m75!, { ...m54!, code: 'S134' }, { ...m54!, code: 'M750', n: 60 }] }
+    expect(topDx(only).map(({ code }) => code)).toEqual(['M75', 'S134'])
+    expect(courseTable(only).map(({ code }) => code)).toEqual(['M75', 'S134'])
+    expect([topOf(only, 'M750'), topOf(only, 'S134'), topOf(only, 'M75')]).toEqual(['M75', 'S134', 'M75'])
   })
   it('AC-21806.3: 엑셀에 붙는 글', () => {
     expect(tableCopy(courseTable(body), (code) => (code === 'M75' ? '어깨 병변' : ''))).toBe(
@@ -115,6 +122,8 @@ describe('한 표 · 고르기', () => {
     expect(bad((b) => void (b.span.to = '2026-09-31'))).toBeNull()
     expect(bad((b) => void ((b.dx[0] as unknown as Record<string, unknown>).chart = '1'))).toBeNull()
     expect(bad((b) => void (b.names.inj = '010-1234-5678'))).toBeNull()
+    // AC-21803.8: 이름이 없는 묶음 줄
+    expect(bad((b) => void delete (b.names as Record<string, string>)[b.dx[0]!.rx[0]!.id])).toBeNull()
     expect([null, [], 'x', {}].map(courseBodyOf)).toEqual([null, null, null, null])
   })
 })

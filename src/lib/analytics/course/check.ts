@@ -53,5 +53,7 @@ export function courseBodyOf(value: unknown): CourseBody | null {
   if (!Array.isArray(o.dx) || o.dx.length > MAX_DX) return null
   const dx = o.dx.map(dxOf)
   if (dx.some((one) => one === null) || new Set(dx.map((one) => one!.code)).size !== dx.length) return null
+  // 이름이 없는 묶음 줄은 화면에서 말없이 빠진다 → 저장하지도 받지도 않는다(AC-21803.8)
+  if (dx.some((one) => one!.rx.some(({ id }) => !Object.hasOwn(o.names as object, id)))) return null
   return { v: 1, span: { from, to }, names: Object.fromEntries(names) as Record<string, string>, dx: dx as CourseDx[] }
 }

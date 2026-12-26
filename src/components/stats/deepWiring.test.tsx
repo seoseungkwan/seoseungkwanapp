@@ -240,7 +240,7 @@ beforeEach(() => {
   vi.mocked(readInjWeeks).mockResolvedValue([])
   vi.mocked(readInjGroupChoice).mockResolvedValue(null)
   vi.mocked(readCourse).mockResolvedValue(null)
-  vi.mocked(saveCourse).mockImplementation(async (body) => ({ body, savedAt: '2026-12-25T03:00:00Z' }))
+  vi.mocked(saveCourse).mockImplementation(async (body) => ({ body, savedAt: '2026-12-25T03:00:00Z', hospitalId: 'h-1' }))
   vi.mocked(readSnapshots).mockResolvedValue([])
   vi.mocked(readReportTemplates).mockResolvedValue([])
   vi.mocked(readUisPeriods).mockResolvedValue([])
@@ -606,6 +606,32 @@ describe('AC-21801 [병마다 경과] 잇기', () => {
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(3))
     expect(readCourse).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it('AC-21803.3 다른 기기에서 묶음을 고쳤어도 세는 일은 그 묶음으로 세되 화면의 묶음을 바꾸지 않는다', async () => {
+    const { sent } = fakeWorker()
+    const port = fakeChrome()
+    const codes = madeDaily(BIT_YEARS)
+    const mine: RxGroup[] = [{ id: 'g1', name: '가짜 도수', codes: ['mt030', 'MT060'], sortOrder: 0 }]
+    const others: RxGroup[] = [{ id: 'g1', name: '다른 기기에서 고친 묶음', codes: ['mt030'], sortOrder: 0 }]
+    vi.mocked(listStatsRxGroups).mockResolvedValue(mine)
+    vi.mocked(readMonths).mockResolvedValue({ rows: madePayloads(BIT_YEARS, madeGiven(BIT_YEARS, codes), groupDefs(mine)), dropped: 0, latest: null })
+    vi.mocked(readMonthSections).mockResolvedValue(madeMonths(BIT_YEARS))
+    revenueStore.dayCounts.mockResolvedValue(madeCounts(codes))
+    draw()
+    await sayHello(port)
+    await settle()
+    await open()
+    vi.mocked(listStatsRxGroups).mockResolvedValue(others)
+    fireEvent.click(await panel().findByRole('button', { name: '비트에서 세기' }))
+    await waitFor(() => expect(port.last().cmd).toBe('stats.rows'))
+    await act(async () => port.reply({ v: 1, id: port.last().id, type: 'end', count: 0, bytes: 0, sha256: '0'.repeat(64) }))
+    await waitFor(() => expect(sent.filter((message) => message.type === 'load')).toHaveLength(1))
+    expect(sent.find((message) => message.type === 'load')).toMatchObject({ groups: groupDefs(others) })
+    await settle()
+    fireEvent.click(panel().getByRole('button', { name: '치료받은 분' }))
+    expect(((await panel().findByRole('combobox', { name: '볼 치료' })) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('가짜 도수')
+    expect(saveStatsRxGroups).not.toHaveBeenCalled()
   }, 30_000)
 
   it('AC-21803.2 비트 PC가 아니거나 다른 의원을 보는 중이면 단추 대신 안내가 있다', async () => {

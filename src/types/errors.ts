@@ -148,7 +148,7 @@ export type ErrorCode =
   | 'E-CONSULT-READ' | 'E-CONSULT-SAVE' | 'E-CONSULT-DELETE' | 'E-CONSULT-PRIVACY'
   | 'E-CONSULT-FILE-SIZE' | 'E-CONSULT-FILE' | 'E-CONSULT-DOWNLOAD' | 'E-CONSULT-AI'
   // 우리 의원 경험(specs/dx-course AC-21803.4): 도우미 답에 상병 줄 없음 · 센 숫자 저장
-  | 'E-COURSE-NO-DX' | 'E-COURSE-SAVE-FAILED'
+  | 'E-COURSE-NO-DX' | 'E-COURSE-NO-GROUPS' | 'E-COURSE-TOO-BIG' | 'E-COURSE-SAVE-FAILED'
   // 수입지출 탭(specs/cashbook design.md 4절): 읽기 · 저장(지우기도)
   | 'E-CASH-READ' | 'E-CASH-SAVE'
 

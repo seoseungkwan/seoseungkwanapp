@@ -582,8 +582,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const course = useCourse({
     on: sideOn && deepSide === 'course',
     today,
-    groups: groups.groups,
-    load: ({ range, course: span }) => load({ range, today, closeToday: false, keep: false, groups: groups.forLoad(), course: span }),
+    groups: groups.state === 'ready' ? groups.groups : null,
+    load: ({ range, course: span, groups: defs }) => load({ range, today, closeToday: false, keep: false, groups: Promise.resolve(defs), course: span }),
   })
   // 비트와 맞춰 보기가 다른 날을 고쳤으면 보는 기간 매출 · 목표도 함께 다시 읽는다
   const bitFixed = useCallback(() => {

@@ -5,12 +5,15 @@ import { addDays } from '@/lib/analytics/dates'
 import { courseSpan } from '@/lib/analytics/course/span'
 import { newerSpan } from '@/lib/analytics/course/view'
 import { readCourse, saveCourse } from '@/lib/storage/courses'
+import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
+import type { RxGroupDef } from '@/types/analysis'
 import type { CourseSaved, CourseTotals } from '@/types/course'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { StatsLoaded } from '@/types/stats'
-import { groupKey } from '../../treatmentView'
+import { groupDefs, groupKey } from '../../treatmentView'
+import { FOR_LOAD_LIMIT_MS } from '../../useStatsRxGroups'
 import { errorCodeOf } from '../../useStatsWorker'
 import type { DeepDaysState } from '../useDeepDays'
 
@@ -36,9 +39,10 @@ export type Course = {
 type Ask = {
   on: boolean
   today: string
-  groups: readonly StatsRxGroup[]
+  /** 화면의 묶음(저장된 것이 없으면 제안). 아직 못 읽었으면 null */
+  groups: readonly StatsRxGroup[] | null
   /** 통계 화면의 비트 연결로 한 번 읽는다(메모리를 바꾸지 않는다) */
-  load(ask: { range: DateRange; course: DateRange }): Promise<Pick<StatsLoaded, 'course'>>
+  load(ask: { range: DateRange; course: DateRange; groups: RxGroupDef[] }): Promise<Pick<StatsLoaded, 'course' | 'quality'>>
 }
 type Held = { state: DeepDaysState; saved: CourseSaved | null }
 
@@ -53,13 +57,28 @@ function namesOf({ dx }: CourseTotals, groups: readonly StatsRxGroup[]): Record<
   return Object.fromEntries(names)
 }
 
+/** 저장된 묶음을 다시 읽는다(다른 기기에서 고쳤을 수 있다). 화면 상태의 묶음은 바꾸지 않는다. 비었거나 못 읽거나 늦으면 null */
+async function savedGroups(): Promise<readonly StatsRxGroup[] | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), FOR_LOAD_LIMIT_MS)))
+  const rows = await Promise.race([listStatsRxGroups().catch(() => null), late])
+  clearTimeout(timer)
+  return rows === null || rows.length === 0 ? null : rows
+}
+
+/** 이 화면에서는 기간을 줄일 수 없다 */
+const codeOf = (error: unknown): ErrorCode => {
+  const code = errorCodeOf(error)
+  return code === 'E-STATS-TOO-BIG' ? 'E-COURSE-TOO-BIG' : code
+}
+
 export function useCourse({ on, today, groups, load }: Ask): Course {
   const [held, setHeld] = useState<Held | null>(null)
   const [code, setCode] = useState('')
   const [counting, setCounting] = useState(false)
   const [problem, setProblem] = useState<ErrorCode | null>(null)
   const asked = useRef(false)
-  // 세는 동안 묶음을 고쳐도 다 센 때의 이름을 붙인다
+  // 읽기가 끝난 뒤에도 지금 화면의 것을 본다
   const latest = useRef({ groups, load })
   useEffect(() => {
     latest.current = { groups, load }
@@ -82,13 +101,17 @@ export function useCourse({ on, today, groups, load }: Ask): Course {
     setCounting(true)
     setProblem(null)
     try {
+      // 셈에 쓸 정의와 이름을 여기서 함께 굳힌다: 세는 동안 묶음을 고쳐도 센 것과 이름이 어긋나지 않는다(AC-21803.8)
+      const mine = (await savedGroups()) ?? latest.current.groups
+      if (mine === null) return setProblem('E-COURSE-NO-GROUPS')
       const { span, read } = courseSpan(lastDone)
-      const { course } = await latest.current.load({ range: read, course: span })
+      const { course, quality } = await latest.current.load({ range: read, course: span, groups: groupDefs(mine) })
       if (course == null) return setProblem('E-COURSE-NO-DX')
-      const saved = await saveCourse({ v: 1, ...course, names: namesOf(course, latest.current.groups) })
+      if (quality !== 'valid') return setProblem('E-BIT-DATA-UNSURE')
+      const saved = await saveCourse({ v: 1, ...course, names: namesOf(course, mine) })
       setHeld({ state: 'ready', saved })
     } catch (error) {
-      setProblem(errorCodeOf(error))
+      setProblem(codeOf(error))
     } finally {
       setCounting(false)
     }

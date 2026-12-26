@@ -3,10 +3,13 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { courseTable, tableCopy } from '@/lib/analytics/course/view'
 import { CourseStoreError, readCourse, saveCourse } from '@/lib/storage/courses'
+import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import type { CourseBody, CourseDx, CourseSaved, CourseTotals } from '@/types/course'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { StatsLoaded } from '@/types/stats'
-import { groupKey } from '../../treatmentView'
+import { ViewingProvider } from '@/components/shell/viewing'
+import { groupDefs, groupKey } from '../../treatmentView'
+import { FOR_LOAD_LIMIT_MS } from '../../useStatsRxGroups'
 import { CoursePane, type CoursePaneProps } from './CoursePane'
 import { ExplainScreen } from './ExplainScreen'
 import { useCourse, type Course } from './useCourse'
@@ -14,6 +17,7 @@ import { useCourse, type Course } from './useCourse'
 // 우리 의원 경험 화면(spec dx-course TASK-4): 깊이 보기 [병마다 경과] 칸 셋 · 환자분께 보여 드리는 화면 · 읽기와 세기. 상병 이름과 숫자는 지어낸 값이다
 
 vi.mock('@/lib/storage/courses', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/courses')>()), readCourse: vi.fn(), saveCourse: vi.fn() }))
+vi.mock('@/lib/storage/statsRxGroups', () => ({ listStatsRxGroups: vi.fn() }))
 vi.mock('@/lib/precheck/sam/dxNames', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/precheck/sam/dxNames')>()),
   loadDxNames: async () => ({ M75: '어깨병변', M750: '어깨의 유착성 관절낭염', M751: '회전근개증후군', M54: '등통증' }),
@@ -36,11 +40,12 @@ const BODY: CourseBody = {
   names: { inj: '주사치료', pt: '물리치료', x: '엑스레이' },
   dx: [dx(), dx({ code: 'M750', n: 60, visits: [30, 30], weeks: twelve([30, 30]), gap: 7, rx: [] }), once('M54', 41), once('M751', 25)],
 }
-const SAVED: CourseSaved = { body: BODY, savedAt: '2026-12-26T03:00:00+00:00' }
+const SAVED: CourseSaved = { body: BODY, savedAt: '2026-12-26T03:00:00+00:00', hospitalId: 'h-1' }
 
 beforeEach(() => {
   vi.mocked(readCourse).mockReset().mockResolvedValue(SAVED)
-  vi.mocked(saveCourse).mockReset().mockImplementation(async (body) => ({ body, savedAt: '2026-12-27T03:00:00+00:00' }))
+  vi.mocked(saveCourse).mockReset().mockImplementation(async (body) => ({ body, savedAt: '2026-12-27T03:00:00+00:00', hospitalId: 'h-1' }))
+  vi.mocked(listStatsRxGroups).mockReset().mockImplementation(async () => [...GROUPS])
 })
 afterEach(() => {
   cleanup()
@@ -93,7 +98,7 @@ describe('[병마다 경과]', () => {
   it('AC-21801.4, AC-21804.2, AC-21804.6: 환자분께 보여 드릴 숫자', () => {
     draw()
     const text = card('환자분께 보여 드릴 숫자').textContent!
-    for (const one of ['보통 몇 번', '4번', '100명 중 60명은 2~6번 오셨어요', '보통 언제까지', '4주째까지', '두 번째는 보통', '4일 뒤', '보통은 오신 분들을 차례로 세웠을 때 한가운데 분의 숫자예요']) expect(text, one).toContain(one)
+    for (const one of ['보통 몇 번', '4번', '100명 중 60명은 2~6번 오셨어요', '보통 언제까지', '4주째까지', '두 번째는 보통', '4일 뒤', '보통은 오신 분들을 차례로 세웠을 때 한가운데 분의 숫자예요', '새로 오신 날부터 12주 안에서', '새로 오신 분에는 이 병으로 석 달 넘게 안 오시다 다시 오신 분도 들어 있어요']) expect(text, one).toContain(one)
     const bands = within(card('환자분께 보여 드릴 숫자')).getByRole('list', { name: '몇 번 오셨나요' })
     expect(within(bands).getAllByRole('listitem').map((one) => one.textContent)).toEqual(['1번100명 중 20명', '2~3번100명 중 25명', '4~6번100명 중 35명', '7~10번100명 중 18명', '11번 이상100명 중 2명'])
     const rx = within(card('환자분께 보여 드릴 숫자')).getByRole('list', { name: '무엇을 받으셨나요' })
@@ -101,7 +106,7 @@ describe('[병마다 경과]', () => {
     cleanup()
     draw({}, { code: 'M54' })
     const alone = card('환자분께 보여 드릴 숫자').textContent!
-    for (const one of ['100명 중 100명은 1번 오셨어요', '두 번째는 보통–', '두 번 오신 분이 없어요', '묶음에 든 치료를 받은 분이 없어요']) expect(alone, one).toContain(one)
+    for (const one of ['100명 중 100명은 1번 오셨어요', '두 번째는 보통–', '두 번 오신 분이 없어요', '보여 드릴 치료가 없어요']) expect(alone, one).toContain(one)
   })
 
   it('AC-21804.1, AC-21804.7: [환자분께 보여 드리기]는 고른 상병으로 새 창을 열고, 광고 심의 말이 옆에 있다', () => {
@@ -166,6 +171,15 @@ describe('[병마다 경과]', () => {
     expect(screen.queryByRole('combobox', { name: '자세한 상병' })).toBeNull()
   })
 
+  it('AC-21806.2: 앞 세 자리로는 20명이 안 되고 네 자리로만 되는 상병은 네 자리 그대로 고르고 표에 나온다', async () => {
+    draw({}, { saved: { ...SAVED, body: { ...BODY, dx: [once('M750', 25), once('M751', 21)] } } })
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: '상병' })
+    expect(select.value).toBe('M750')
+    await waitFor(() => expect([...select.options].map((one) => one.textContent)).toEqual(['M750 어깨의 유착성 관절낭염 · 25분', 'M751 회전근개증후군 · 21분']))
+    expect(screen.queryByRole('combobox', { name: '자세한 상병' })).toBeNull()
+    expect(rowsOf('상병마다 한눈에').map(([name]) => name)).toEqual(['M750 어깨의 유착성 관절낭염', 'M751 회전근개증후군'])
+  })
+
   it('AC-21803.1, AC-21803.2, AC-21803.5: 세기 단추는 비트 PC에서만, 세는 동안과 다른 일이 도는 동안 눌리지 않고, 더 새 달을 알린다', () => {
     const { onCount } = draw({}, { newer: '2026-10' })
     const again = screen.getByRole<HTMLButtonElement>('button', { name: '다시 세기' })
@@ -209,8 +223,9 @@ const GROUPS: readonly StatsRxGroup[] = [
 const KEY = groupKey(['KK061'])
 const TOTALS: CourseTotals = { span: BODY.span, dx: [dx({ rx: [{ id: KEY, people: 61, days: 2 }] })] }
 type Ask = Parameters<typeof useCourse>[0]
+const COUNTED = { quality: 'valid', course: TOTALS } as StatsLoaded
 const hook = (over: Partial<Ask> = {}) => {
-  const load = vi.fn<Ask['load']>(async () => ({ course: TOTALS }) as StatsLoaded)
+  const load = vi.fn<Ask['load']>(async () => COUNTED)
   return { load, ...renderHook((props: Partial<Ask>) => useCourse({ on: true, today: '2026-12-27', groups: GROUPS, load, ...over, ...props }), { initialProps: {} }) }
 }
 
@@ -239,14 +254,15 @@ describe('읽기와 세기', () => {
     let running!: Promise<void>
     act(() => void (running = result.current.count()))
     expect(result.current.counting).toBe(true)
-    expect(load).toHaveBeenCalledExactlyOnceWith({ range: { from: '2025-07-03', to: '2026-12-22' }, course: { from: '2025-10-01', to: '2026-09-30' } })
+    await waitFor(() => expect(load).toHaveBeenCalled())
+    expect(load).toHaveBeenCalledExactlyOnceWith({ range: { from: '2025-07-03', to: '2026-12-22' }, course: { from: '2025-10-01', to: '2026-09-30' }, groups: groupDefs(GROUPS) })
     await act(async () => {
-      done({ course: TOTALS } as StatsLoaded)
+      done(COUNTED)
       await running
     })
     const body = { v: 1, ...TOTALS, names: { [KEY]: '주사치료' } }
     expect(saveCourse).toHaveBeenCalledExactlyOnceWith(body)
-    expect(result.current).toMatchObject({ counting: false, problem: null, saved: { body, savedAt: '2026-12-27T03:00:00+00:00' } })
+    expect(result.current).toMatchObject({ counting: false, problem: null, saved: { body, savedAt: '2026-12-27T03:00:00+00:00', hospitalId: 'h-1' } })
   })
 
   it('AC-21803.4: 옛 도우미 · 읽기 실패 · 저장 실패는 번호를 남기고 앞에 센 것을 그대로 둔다', async () => {
@@ -256,14 +272,78 @@ describe('읽기와 세기', () => {
       await act(async () => await result.current.count())
       expect([result.current.problem, result.current.saved, result.current.counting]).toEqual([code, SAVED, false])
     }
-    load.mockResolvedValueOnce({ course: null } as StatsLoaded)
+    load.mockResolvedValueOnce({ quality: 'valid', course: null } as StatsLoaded)
     await fail('E-COURSE-NO-DX')
     load.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'E-BIT-READ-FAILED' }))
     await fail('E-BIT-READ-FAILED')
+    // 줄이 너무 많다는 말은 '기간을 줄이라'가 아니라 이 화면에 맞는 말로 바꾼다
+    load.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'E-STATS-TOO-BIG' }))
+    await fail('E-COURSE-TOO-BIG')
+    // 차트번호가 없거나 겹친 접수가 있으면 저장하지 않는다
+    load.mockResolvedValueOnce({ ...COUNTED, quality: 'incomplete' })
+    await fail('E-BIT-DATA-UNSURE')
+    expect(saveCourse).not.toHaveBeenCalled()
     vi.mocked(saveCourse).mockRejectedValueOnce(new CourseStoreError('E-COURSE-SAVE-FAILED'))
     await fail('E-COURSE-SAVE-FAILED')
     await act(async () => await result.current.count())
     expect(result.current.problem).toBeNull()
+  })
+
+  it('AC-21803.8: 세는 동안 묶음을 고쳐도 세기 시작할 때 읽은 묶음과 그 이름으로 저장한다', async () => {
+    const { result, load, rerender } = hook()
+    await waitFor(() => expect(result.current.saved).toEqual(SAVED))
+    let done!: (view: StatsLoaded) => void
+    load.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)))
+    let running!: Promise<void>
+    act(() => void (running = result.current.count()))
+    await waitFor(() => expect(load).toHaveBeenCalled())
+    rerender({ groups: [{ id: 'a', name: '이름도 처방도 바뀐 묶음', codes: ['KK061', 'KK062'], sortOrder: 0 }] })
+    await act(async () => {
+      done(COUNTED)
+      await running
+    })
+    expect(vi.mocked(saveCourse).mock.calls[0]![0].names).toEqual({ [KEY]: '주사치료' })
+  })
+
+  it('AC-21803.3, AC-21803.8: 다른 기기에서 고친 묶음은 읽어서 세되, 저장된 묶음이 없거나 못 읽으면 화면의 묶음으로 센다. 둘 다 없으면 세지 않는다', async () => {
+    const other: StatsRxGroup[] = [{ id: 'z', name: '다른 기기에서 고친 묶음', codes: ['KK061'], sortOrder: 0 }]
+    const { result, load, rerender } = hook()
+    await waitFor(() => expect(result.current.saved).toEqual(SAVED))
+    const count = () => act(async () => await result.current.count())
+    vi.mocked(listStatsRxGroups).mockResolvedValueOnce(other)
+    await count()
+    expect(load.mock.lastCall![0].groups).toEqual(groupDefs(other))
+    expect(vi.mocked(saveCourse).mock.lastCall![0].names).toEqual({ [KEY]: '다른 기기에서 고친 묶음' })
+    vi.mocked(listStatsRxGroups).mockResolvedValueOnce([])
+    await count()
+    expect(load.mock.lastCall![0].groups).toEqual(groupDefs(GROUPS))
+    vi.mocked(listStatsRxGroups).mockRejectedValueOnce(new Error('x'))
+    await count()
+    expect(load.mock.lastCall![0].groups).toEqual(groupDefs(GROUPS))
+    rerender({ groups: null })
+    vi.mocked(listStatsRxGroups).mockRejectedValueOnce(new Error('x'))
+    await count()
+    expect([result.current.problem, load.mock.calls.length, vi.mocked(saveCourse).mock.calls.length]).toEqual(['E-COURSE-NO-GROUPS', 3, 3])
+  })
+
+  it('AC-21803.8: 묶음 읽기가 멈춰도 5초 뒤에는 화면의 묶음으로 센다', async () => {
+    const { result, load } = hook()
+    await waitFor(() => expect(result.current.saved).toEqual(SAVED))
+    vi.useFakeTimers()
+    try {
+      vi.mocked(listStatsRxGroups).mockReturnValueOnce(new Promise(() => undefined))
+      let running!: Promise<void>
+      act(() => void (running = result.current.count()))
+      await act(async () => await vi.advanceTimersByTimeAsync(FOR_LOAD_LIMIT_MS - 1))
+      expect(load).not.toHaveBeenCalled()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+        await running
+      })
+      expect(load.mock.lastCall![0].groups).toEqual(groupDefs(GROUPS))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('AC-21803.5: 저장된 것보다 더 새 달까지 셀 수 있으면 그 달을 준다', async () => {
@@ -277,15 +357,15 @@ describe('읽기와 세기', () => {
 
 describe('환자분께 보여 드리는 화면', () => {
   const show = async (code?: string) => {
-    render(<ExplainScreen hospitalName="가짜정형외과" code={code} />)
+    render(<ExplainScreen hospitalId="h-1" hospitalName="가짜정형외과" code={code} />)
     return screen.findByRole('dialog')
   }
   it('AC-21804.1 ~ AC-21804.3: 큰 글씨로 병 이름 · 숫자 · 늘 보이는 말이 있고, 끊기는 곳 · 표 · 광고 말은 없다', async () => {
     const dialog = await show('M75')
     await waitFor(() => expect(within(dialog).getByRole('heading', { level: 1 }).textContent).toBe('어깨병변'))
     const text = dialog.textContent!
-    for (const one of ['가짜정형외과', '저희 의원에 이 병으로 새로 오신 100분이 12주 동안 어떻게 다니셨는지 센 숫자예요', '100명 중 60명은 2~6번 오셨어요', '4주째까지', '4일 뒤', '이만큼 오면 낫는다는 뜻이 아니에요. 사람마다 증상과 치료가 달라서, 몇 번 오실지는 원장님과 정해요.']) expect(text, one).toContain(one)
-    for (const one of ['끊', '매출', '광고', '한 번만 오신', '다시 세기', 'M75 ']) expect(within(dialog).getByRole('main').textContent, one).not.toContain(one)
+    for (const one of ['가짜정형외과', '저희 의원에 이 병으로 새로 오신 100분이 12주 동안 어떻게 다니셨는지 센 숫자예요', '100명 중 60명은 2~6번 오셨어요', '4주째까지', '4일 뒤', '2025년 10월 ~ 2026년 9월에 새로 오신 분', '석 달 넘게 안 오시다 다시 오신 분도 들어 있어요', '이만큼 오면 낫는다는 뜻이 아니에요. 사람마다 증상과 치료가 달라서, 몇 번 오실지는 원장님과 정해요.']) expect(text, one).toContain(one)
+    for (const one of ['끊', '매출', '광고', '한 번만 오신', '다시 세기', 'M75 ', '처음', '묶음']) expect(within(dialog).getByRole('main').textContent, one).not.toContain(one)
     expect(within(dialog).getByRole('link', { name: '통계로 돌아가기' }).getAttribute('href')).toBe('/stats')
   })
   it('AC-21804.4: 다른 병을 고르면 그 자리에서 바뀌고, 주소의 상병이 목록에 없으면 가장 많은 상병이다', async () => {
@@ -296,6 +376,39 @@ describe('환자분께 보여 드리는 화면', () => {
     await waitFor(() => expect(within(dialog).getByRole('heading', { level: 1 }).textContent).toBe('등통증'))
     expect(dialog.textContent).toContain('새로 오신 41분이')
     expect(readCourse).toHaveBeenCalledTimes(1)
+  })
+  it('AC-21804.1, AC-21804.4: 글쇠만으로 상병을 고르고 나갈 수 있고, 기기의 뒤로 가기는 [통계로 돌아가기]를 누른다', async () => {
+    const dialog = await show('M75')
+    const first = await within(dialog).findByRole('combobox', { name: '상병' })
+    const back = within(dialog).getByRole('link', { name: '통계로 돌아가기' })
+    expect(document.activeElement).toBe(dialog)
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(back)
+    fireEvent.keyDown(back, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    expect(dialog.querySelector('[data-back-close]')).toBe(back)
+  })
+  it('AC-21804.8: 읽은 줄이 화면 이름의 의원 것이 아니면 숫자를 보이지 않는다', async () => {
+    const CHANGED = '보는 의원이 바뀌었어요. 화면을 새로 고쳐 주세요'
+    const drawAs = (viewing: { hospitalId: string; name: string } | null) =>
+      render(
+        <ViewingProvider viewing={viewing}>
+          <ExplainScreen hospitalId="h-1" hospitalName="가짜정형외과" />
+        </ViewingProvider>,
+      )
+    drawAs({ hospitalId: 'h-2', name: '다른가짜의원' })
+    expect(await screen.findByText(CHANGED)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('새로 오신')
+    cleanup()
+    vi.mocked(readCourse).mockResolvedValue({ ...SAVED, hospitalId: 'h-2' })
+    drawAs({ hospitalId: 'h-2', name: '다른가짜의원' })
+    await waitFor(() => expect(document.body.textContent).toContain('새로 오신 100분이'))
+    expect(document.body.textContent).toContain('다른가짜의원')
+    cleanup()
+    drawAs(null)
+    expect(await screen.findByText(CHANGED)).toBeTruthy()
   })
   it('AC-21804.5: 저장된 것이 없거나 읽지 못하면 그렇게 말한다', async () => {
     vi.mocked(readCourse).mockResolvedValueOnce(null)

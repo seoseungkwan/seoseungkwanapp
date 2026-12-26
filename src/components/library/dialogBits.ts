@@ -31,7 +31,7 @@ export function useEscape(onEscape: () => void, blocked: boolean) {
   }, [])
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /** 창 안에서만 Tab이 돈다(끝에서 Tab이면 처음으로, 처음에서 Shift+Tab이면 끝으로) */
 export function keepTabInside(event: KeyboardEvent<HTMLElement>) {

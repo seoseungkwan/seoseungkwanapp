@@ -23,4 +23,5 @@ export type CourseDx = {
 export type CourseTotals = { span: DateRange; dx: CourseDx[] }
 /** 저장하는 몸: 합계 + 묶음 열쇠의 이름 */
 export type CourseBody = CourseTotals & { v: 1; names: Record<string, string> }
-export type CourseSaved = { body: CourseBody; savedAt: string }
+/** hospitalId = 그 줄의 의원(DB가 정한다). 환자분 화면이 이름과 숫자가 같은 의원 것인지 본다 */
+export type CourseSaved = { body: CourseBody; savedAt: string; hospitalId: string }

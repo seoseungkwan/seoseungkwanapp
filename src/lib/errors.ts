@@ -228,6 +228,14 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '비트에서 상병을 읽지 못했어요',
     fix: '이 PC의 도우미가 예전 버전이에요. 도우미가 새 버전으로 바뀐 뒤 다시 세어 주세요.',
   },
+  'E-COURSE-NO-GROUPS': {
+    what: '처방 묶음을 읽지 못해 세지 않았어요',
+    fix: '인터넷 연결을 확인하고 다시 세어 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
+  'E-COURSE-TOO-BIG': {
+    what: '진료 기록이 많아 한 번에 세지 못했어요',
+    fix: '오류 번호를 관리자에게 알려 주세요.',
+  },
   'E-COURSE-SAVE-FAILED': {
     what: '센 숫자를 저장하지 못했어요',
     fix: '인터넷 연결을 확인하고 다시 세어 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',

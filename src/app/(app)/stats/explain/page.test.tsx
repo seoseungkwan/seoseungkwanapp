@@ -12,12 +12,12 @@ const { default: ExplainPage, dynamic, metadata } = await import('./page')
 const ask = async (dx?: string | string[]) => (await ExplainPage({ searchParams: Promise.resolve({ dx }) })) as ReactElement | null
 
 describe('/stats/explain', () => {
-  beforeEach(() => currentMe.mockReset().mockResolvedValue({ hospital: { name: '가짜정형외과' } as Me['hospital'] }))
+  beforeEach(() => currentMe.mockReset().mockResolvedValue({ hospital: { id: 'h-1', name: '가짜정형외과' } as Me['hospital'] }))
 
   it('AC-21804.1, AC-21804.4: 의원 이름과 주소의 상병을 넘긴다. 상병이 없거나 여럿이면 비운다', async () => {
-    expect((await ask('M75'))!.props).toEqual({ hospitalName: '가짜정형외과', code: 'M75' })
-    expect((await ask())!.props).toEqual({ hospitalName: '가짜정형외과', code: undefined })
-    expect((await ask(['M75', 'M54']))!.props).toEqual({ hospitalName: '가짜정형외과', code: undefined })
+    expect((await ask('M75'))!.props).toEqual({ hospitalId: 'h-1', hospitalName: '가짜정형외과', code: 'M75' })
+    expect((await ask())!.props).toEqual({ hospitalId: 'h-1', hospitalName: '가짜정형외과', code: undefined })
+    expect((await ask(['M75', 'M54']))!.props).toEqual({ hospitalId: 'h-1', hospitalName: '가짜정형외과', code: undefined })
     expect([dynamic, metadata.title]).toEqual(['force-dynamic', '우리 의원 경험'])
   })
   it('AC-21804.1: 데스크는 앱 틀이 막은 화면을 그리고, 승인된 의원이 없으면 던진다', async () => {
