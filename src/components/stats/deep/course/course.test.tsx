@@ -96,7 +96,7 @@ describe('[병마다 경과]', () => {
     for (const one of ['보통 몇 번', '4번', '100명 중 60명은 2~6번 오셨어요', '보통 언제까지', '4주째까지', '두 번째는 보통', '4일 뒤', '보통은 오신 분들을 차례로 세웠을 때 한가운데 분의 숫자예요']) expect(text, one).toContain(one)
     const bands = within(card('환자분께 보여 드릴 숫자')).getByRole('list', { name: '몇 번 오셨나요' })
     expect(within(bands).getAllByRole('listitem').map((one) => one.textContent)).toEqual(['1번100명 중 20명', '2~3번100명 중 25명', '4~6번100명 중 35명', '7~10번100명 중 18명', '11번 이상100명 중 2명'])
-    const rx = within(card('환자분께 보여 드릴 숫자')).getByRole('list', { name: '어떤 치료를 받으셨나요' })
+    const rx = within(card('환자분께 보여 드릴 숫자')).getByRole('list', { name: '무엇을 받으셨나요' })
     expect(within(rx).getAllByRole('listitem').map((one) => one.textContent)).toEqual(['주사치료100명 중 61명보통 2번', '물리치료100명 중 50명보통 4번', '엑스레이100명 중 40명보통 1번'])
     cleanup()
     draw({}, { code: 'M54' })

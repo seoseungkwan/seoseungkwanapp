@@ -91,7 +91,7 @@ function TableCard({ body, picked, names, onPick, onToast }: { body: CourseBody;
   return (
     <DeepCard title="상병마다 한눈에" desc="이름을 누르면 위 칸이 그 상병으로 바뀌어요" action={<CopyTable text={() => tableCopy(rows, (code) => dxNameOf(names, code))} onToast={onToast} />}>
       <RowsTable
-        head={['상병', '새로 오신 분', '보통 몇 번', '한 번만 오신 비율', '두 번째까지', '보통 언제까지', '많이 받은 치료']}
+        head={['상병', '새로 오신 분', '보통 몇 번', '한 번만 오신 비율', '두 번째까지', '보통 언제까지', '많이 받은 처방']}
         rows={(all ? rows : rows.slice(0, SHOWN)).map((row) => ({
           key: row.code,
           name: (
@@ -122,7 +122,7 @@ function Cards({ body, code, onPick, onToast }: { body: CourseBody; code: string
         title="환자분께 보여 드릴 숫자"
         desc={`${dxLabel(names, one.code)} · 새로 오신 ${peopleText(one.n)}`}
         action={
-          <a href={`/stats/explain?dx=${one.code}`} target="_blank" rel="noopener" className={ds.button.primarySmall}>
+          <a href={`/stats/explain?dx=${one.code}`} target="_blank" rel="noopener" className={`${ds.button.primarySmall} no-underline`}>
             환자분께 보여 드리기
           </a>
         }

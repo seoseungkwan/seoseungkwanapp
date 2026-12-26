@@ -31,7 +31,7 @@ function Shown({ body, code, hospitalName, onPick }: { body: CourseBody; code: s
         <p className="text-st-18 font-semibold text-st-ink-2">{hospitalName}</p>
         <DxPicker body={body} one={one} names={names} onPick={onPick} />
       </div>
-      <main className="mt-8 flex flex-col gap-10">
+      <main className="mt-8 flex flex-col gap-8">
         <div className="flex flex-col gap-3">
           <h1 className="text-st-40 font-semibold text-st-ink">{dxNameOf(names, one.code) || one.code}</h1>
           <p className="text-st-22 text-st-ink-2">{`저희 의원에 이 병으로 새로 오신 ${formatCount(one.n)}분이 12주 동안 어떻게 다니셨는지 센 숫자예요`}</p>
@@ -62,7 +62,7 @@ export function ExplainScreen({ hospitalName: mine, code: asked = '' }: { hospit
   }, [read])
   return (
     <div ref={box} role="dialog" aria-modal="true" aria-label="우리 의원 경험" tabIndex={-1} onKeyDown={keepTabInside} className="fixed inset-0 z-50 overflow-y-auto bg-st-canvas outline-none">
-      <div className="mx-auto flex min-h-full max-w-300 flex-col px-10 py-8 max-md:px-4">
+      <div className="mx-auto flex min-h-full max-w-300 flex-col px-8 py-8 max-md:px-4">
         {held.state === 'reading' && (
           <p role="status" className={SAY}>
             읽는 중이에요
@@ -78,7 +78,7 @@ export function ExplainScreen({ hospitalName: mine, code: asked = '' }: { hospit
         )}
         {held.state === 'ready' &&
           (held.body === null ? <p className={SAY}>아직 센 적이 없어요. 통계 › 깊이 보기 › 병마다 경과에서 먼저 세어 주세요</p> : <Shown body={held.body} code={code} hospitalName={hospitalName} onPick={setCode} />)}
-        <div className="mt-auto pt-10 text-right print:hidden">
+        <div className="mt-auto pt-8 text-right print:hidden">
           <Link href="/stats" className={ds.link}>
             통계로 돌아가기
           </Link>
