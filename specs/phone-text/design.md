@@ -15,7 +15,7 @@
 - 달력은 바깥을 `overflow-x-auto relative`, 안쪽에 폰 최소 폭을 준다.
 
 ## 4. 보고서 하나로
-- `ReportScreen`에서 고르는 칸과 상태를 없애고 늘 `internal`로 짓는다. 규칙(`lib/consulting/report.ts`) · 서버 경로 · 저장 모양 · 표는 안 바꾼다 → 전에 저장한 보고서도 그대로 열린다.
+- `ReportScreen`에서 고르는 칸과 상태를 없애고 늘 `internal`로 짓는다. 규칙(`lib/consulting/report.ts`)은 어긋나는 답 글 하나만 빼고, 서버 경로 · 저장 모양 · 표는 안 바꾼다 → 전에 저장한 보고서도 그대로 열린다.
 - 종이 머리 글과 저장 목록의 종류 글을 없앤다.
 
 ## 5. 다른 탭

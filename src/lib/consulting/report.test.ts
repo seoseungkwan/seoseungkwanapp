@@ -56,13 +56,15 @@ describe('보고서 짓기(buildReport)', () => {
     expect(part(r, 'actions').items[0]!.sub).toContain('가장 먼저')
     expect(textOf(r)).not.toMatch(/늘리세요|더 오게|더 받게/)
   })
-  it('AC-13219.2: 부장용에는 의원 이름이 든 비교 · 추정 금액 · 예상 질문이 있다', () => {
+  it('AC-13219.2, AC-21703.1: 보고서 하나에 의원 이름이 든 비교 · 추정 금액 · 예상 질문이 있다', () => {
     const r = made('internal')
     expect(JSON.stringify(part(r, 'peers'))).toContain('다라의원')
     expect(JSON.stringify(part(r, 'problems'))).toContain('추정')
     const qna = part(r, 'qna')
     expect(qna.items.length).toBeGreaterThanOrEqual(3)
     expect(qna.items.every((q) => q.text.endsWith('?') && (q.sub ?? '').length > 0)).toBe(true)
+    // AC-21703.1: 같은 보고서에 의원 이름이 나오므로 이름을 말하지 않는다는 답은 두지 않는다
+    expect(textOf(r)).not.toContain('말씀드리지 않아요')
   })
   it('AC-13219.2: 원장님용에는 다른 의원 이름 · 부장 메모 · 내부 점수 · 추정 손실이 없다', () => {
     const r = made('owner')

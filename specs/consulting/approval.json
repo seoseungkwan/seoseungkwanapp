@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "consulting",
-  "approved_at": "2026-12-13T08:50:04Z",
+  "approved_at": "2026-12-26T09:20:11Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "4ba226d8ddb6541c5b099bfa61541ac8e980889d4b0013c87b03a1487ab0669b",
+  "spec_sha256": "cedb37565506c971aadc6b181e6b403c7bf88e887ce663fab029bf7de6b4a173",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

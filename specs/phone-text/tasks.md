@@ -15,6 +15,6 @@
 - Step: Phase 2
 - REQ: REQ-21703
 - AC: AC-21703.1, AC-21703.2, AC-21703.3, AC-21703.4
-- Files: src/components/consulting/report/**, specs/consulting/**, docs/**
-- Tests: src/components/consulting/report/ReportScreen.test.tsx
+- Files: src/components/consulting/report/**, src/lib/consulting/report.ts, specs/consulting/**, docs/**
+- Tests: src/components/consulting/report/ReportScreen.test.tsx, src/lib/consulting/report.test.ts
 - TDD: required

@@ -12,6 +12,7 @@ import { signalsOf } from './signals'
 
 // 규칙으로 쓰는 보고서(spec consulting REQ-13219, design.md §14). AI가 없어도 다 채워진다.
 // 글의 숫자는 근거 표(evidence)에서만 온다: 줄마다 refs가 가리키는 근거에 그 숫자가 있어야 하고 strayNumbers가 찾아낸다.
+// 화면은 이제 한 가지(internal)만 짓는다(phone-text REQ-21703). 아래 원장님용(owner) 규칙은 전에 저장한 보고서와 서버 경로 때문에 남겨 둔다.
 // 원장님용에는 다른 의원 이름 · 부장이 적은 메모와 자세한 글 · 줄어든 금액 추정 · 의원끼리의 자리를 넣지 않는다.
 // 신호와 벤치마킹은 '그 달이 끝난 날'까지의 숫자로 다시 본다(지금 숫자로 보면 지난달 보고서에 이번 달 일이 섞인다)
 
@@ -304,7 +305,7 @@ function questions(draft: Draft, problems: readonly Problem[], why: readonly Rep
   }
   if (!failed(bench)) {
     const peer = join(around.filter((i) => i.id !== 'peer:who').slice(0, 3))
-    out.push({ id: 'q:peers', text: '다른 의원들은 어때요?', sub: `${peer.text} 어느 의원인지는 말씀드리지 않아요.`, refs: peer.refs })
+    out.push({ id: 'q:peers', text: '다른 의원들은 어때요?', sub: `${peer.text}`, refs: peer.refs })
   }
   const labor = metricOf('laborRatio', input, monthRange(month))
   if (labor.value !== null) {
