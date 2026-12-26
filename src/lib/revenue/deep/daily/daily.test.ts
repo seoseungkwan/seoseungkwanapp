@@ -373,7 +373,7 @@ describe('REQ-21307 하루에 몇 건 했나', () => {
   })
 })
 
-describe('REQ-21308 말할 거리', () => {
+describe('REQ-21308 보고할 내용', () => {
   const lines = (book = small(), key = 'DOSU', count: 1 | 3 | 12 = 1) => talkDaily(dailyView(book, EACH), key, periodOf(book, count)!)
 
   it('AC-21308.1 셀 수 있는 것만 문장으로, 숫자는 다른 칸과 같다', () => {

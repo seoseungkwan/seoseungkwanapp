@@ -18,7 +18,7 @@
 - `average.ts`: 치료마다 하루 평균 줄과 표 글
 - `spread.ts`: 요일마다 · 환자가 몰리는 날 · 하루에 몇 건 했나
 - `grid.ts`: 13달 성적표
-- `talk.ts`: 말할 거리
+- `talk.ts`: 보고할 내용
 - `fixture.ts`: 시험 · 사진용 지어낸 건수
 - 묶음 나누기(`codeUnit` · `groupUnit`)와 달 자르기는 `deep/rx/book.ts`, 붐비는 날 나눔(`cutsOf` · `stepOf`)은 `deep/calendar.ts` 것을 같이 쓴다
 

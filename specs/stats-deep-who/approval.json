@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-deep-who",
-  "approved_at": "2026-12-25T13:47:37Z",
+  "approved_at": "2026-12-26T01:01:30Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "27143953e679fa86758c2377ba11dce575c2d6354aacd656b4f3dcf94d5d8044",
+  "spec_sha256": "298b6edbd955dcd5e60d3d6982d481dcf4a20120430d9d44eb721943f07cf4c4",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",

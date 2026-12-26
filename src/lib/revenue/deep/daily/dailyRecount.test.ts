@@ -125,7 +125,7 @@ for (const [name, unit] of [['묶음', groupUnit(RX_GROUPS)], ['처방 하나씩
     })
   })
 
-  it(`AC-21309.1 · AC-21308.1 ${name} · 말할 거리의 숫자`, () => {
+  it(`AC-21309.1 · AC-21308.1 ${name} · 보고할 내용의 숫자`, () => {
     const [from, to, agoFrom, agoTo] = SPANS[3]
     const [days, ago] = [daysIn(from, to), daysIn(agoFrom, agoTo)]
     const quiet = [...new Set(OPEN.map(({ day }) => day.slice(0, 7)))].sort().reverse().slice(1, 13)

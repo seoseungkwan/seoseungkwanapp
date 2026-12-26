@@ -114,7 +114,7 @@ function Cards({ book, groups, hospitalName, onToast }: Omit<TreatedPaneProps, '
           {usable ? (
             <>
               <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-2">
-                <TalkLines lines={lines} none="이 달은 이 치료의 숫자가 비어 있어 말할 거리가 없어요" end={monthRange(month).to} hospitalName={hospitalName} onToast={onToast} />
+                <TalkLines lines={lines} none="이 달은 이 치료의 숫자가 비어 있어 보고할 내용이 없어요" end={monthRange(month).to} hospitalName={hospitalName} onToast={onToast} />
                 <TimesCard item={item} pair={pair} />
               </div>
               <ReasonsCard view={view} pair={pair} onToast={onToast} />

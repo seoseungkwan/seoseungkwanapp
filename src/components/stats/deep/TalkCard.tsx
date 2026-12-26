@@ -8,7 +8,7 @@ import { talkOf } from '@/lib/revenue/deep/talk'
 import { copyText } from '../uismerge/useUisMerge'
 import { DeepCard, fullDay } from './parts'
 
-// 원장님께 말할 거리(spec stats-deep REQ-20909 · stats-deep-rx REQ-21108): 다른 칸과 같은 셈으로 만든 사실 문장. 합계만 있고 환자 이름은 없다
+// 원장님께 보고할 내용(spec stats-deep REQ-20909 · stats-deep-rx REQ-21108): 다른 칸과 같은 셈으로 만든 사실 문장. 합계만 있고 환자 이름은 없다
 
 type Shared = { end: string; hospitalName: string; onToast: (text: string) => void }
 
@@ -30,7 +30,7 @@ export function TalkLines({ lines, none = '숫자가 더 모이면 보여요', e
   }
   return (
     <DeepCard
-      title="원장님께 말할 거리"
+      title="원장님께 보고할 내용"
       desc="아래 칸 숫자로 만든 글"
       action={
         lines.length > 0 && (

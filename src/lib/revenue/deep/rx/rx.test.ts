@@ -342,7 +342,7 @@ describe('한 건 값이 달라진 처방 (REQ-21107)', () => {
   })
 })
 
-describe('원장님께 말할 거리 (REQ-21108)', () => {
+describe('원장님께 보고할 내용 (REQ-21108)', () => {
   it('AC-21108.1 문장의 숫자는 다른 칸과 같고 권하는 말이 없다', () => {
     const lines = talkRx({ book: BOOK, unit: byCode, names: byCode, won })
     const view = moversOf(BOOK, moverRanges('2026-12', 'year', END), byCode)
@@ -366,7 +366,7 @@ describe('원장님께 말할 거리 (REQ-21108)', () => {
   })
 })
 
-describe('금액을 모르는 처방과 말할 거리 (REQ-21108)', () => {
+describe('금액을 모르는 처방과 보고할 내용 (REQ-21108)', () => {
   it('AC-21108.1 이번 달에 금액을 모르는 처방이 있으면 합계 문장에 몇 가지를 뺀 값인지 적는다', () => {
     const codes = CODES.map((row): RevenueDayCodeRow => (row[1] === 'CARM1' && row[0] === '2026-12-02' ? [row[0], row[1], row[2], null, 1] : row))
     const book = bookOf(YEARS, codes)

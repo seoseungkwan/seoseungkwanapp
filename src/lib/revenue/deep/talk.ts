@@ -6,7 +6,7 @@ import { shiftOf } from './shift'
 import { changeOf, known, one, sumDeep } from './sum'
 import { whyOf, type WhyPart } from './why'
 
-// 원장님께 말할 거리(spec stats-deep REQ-20909): 다른 칸과 같은 셈으로 만든 사실 문장. 권하는 말 · 앞일을 짐작하는 말은 쓰지 않는다. 셀 수 없으면 그 문장이 없다
+// 원장님께 보고할 내용(spec stats-deep REQ-20909): 다른 칸과 같은 셈으로 만든 사실 문장. 권하는 말 · 앞일을 짐작하는 말은 쓰지 않는다. 셀 수 없으면 그 문장이 없다
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'] as const
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')

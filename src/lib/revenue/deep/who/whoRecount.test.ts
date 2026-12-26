@@ -89,7 +89,7 @@ describe.each([
       expect(row.values).toEqual(values((s) => { const mine = s.doctors?.find(({ name }) => name === row.name); return mine === undefined || s.won === null ? null : Math.trunc(mine.amount / mine.patients) }))
   })
 
-  it('AC-21209.1 늘고 준 나이대와 말할 거리', () => {
+  it('AC-21209.1 늘고 준 나이대와 보고할 내용', () => {
     for (const month of again.shown) {
       const [now, ago] = [again.of(month), again.of(back(month, 12))]
       const view = ageMoves(book, month, 'year')

@@ -338,7 +338,7 @@ describe('REQ-21407 성적표', () => {
   })
 })
 
-describe('REQ-21408 말할 거리', () => {
+describe('REQ-21408 보고할 내용', () => {
   it('AC-21408.1 다른 칸과 같은 숫자로 말한다', () => {
     expect(talkTreated(VIEW, DOSU, YEAR)).toEqual([
       '도수 (DOSU): 2026년 11월에 10분이 받았어요. 작년 같은 달 20분보다 50.0% 줄었어요.',

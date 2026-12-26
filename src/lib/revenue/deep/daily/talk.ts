@@ -5,7 +5,7 @@ import { spanText, type DailyPeriod, type DailyView } from './book'
 import { gridMonths, gridRow } from './grid'
 import { crowdView, weekdayView } from './spread'
 
-// 고른 치료 하나로 원장님께 말할 거리(spec stats-deep-daily REQ-21308): 다른 칸과 같은 셈으로 만든 사실 문장. 셀 수 없으면 그 문장이 없다
+// 고른 치료 하나로 원장님께 보고할 내용(spec stats-deep-daily REQ-21308): 다른 칸과 같은 셈으로 만든 사실 문장. 셀 수 없으면 그 문장이 없다
 
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 

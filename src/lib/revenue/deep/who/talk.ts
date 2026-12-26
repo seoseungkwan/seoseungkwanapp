@@ -6,7 +6,7 @@ import { findMonth, type WhoBook } from './book'
 import { timeGrid, type TimeAxis } from './grid'
 import { ageMoves, perPerson, two, type AgeMove } from './people'
 
-// 환자로 원장님께 말할 거리(spec stats-deep-who REQ-21208): 마지막으로 끝난 달을 다른 칸과 같은 셈으로 말한 사실 문장. 셀 수 없으면 그 문장이 없다
+// 환자로 원장님께 보고할 내용(spec stats-deep-who REQ-21208): 마지막으로 끝난 달을 다른 칸과 같은 셈으로 말한 사실 문장. 셀 수 없으면 그 문장이 없다
 
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 const NO_AGE = '생년월일 없음'

@@ -15,7 +15,7 @@ import type { BitCheck, CheckView } from './useBitCheck'
 const LAST = '2026-12-24'
 const YEARS = madeYears()
 const DAYS = toDeepDays(YEARS, [])
-const TITLES = ['원장님께 말할 거리', '매출이 달라진 까닭', '한눈에 성적표', '1년 달력', '언제부터 달라졌나', '계절을 뺀 흐름', '가장 많았던 날 · 적었던 날', '월초 · 중순 · 월말', '붐비는 날과 한산한 날']
+const TITLES = ['원장님께 보고할 내용', '매출이 달라진 까닭', '한눈에 성적표', '1년 달력', '언제부터 달라졌나', '계절을 뺀 흐름', '가장 많았던 날 · 적었던 날', '월초 · 중순 · 월말', '붐비는 날과 한산한 날']
 const copied: string[] = []
 
 function draw(over: Partial<DeepTabProps> = {}) {
@@ -196,7 +196,7 @@ describe('달력 · 볼 숫자 (REQ-20904)', () => {
   })
 })
 
-describe('달라진 때 · 까닭 · 말할 거리', () => {
+describe('달라진 때 · 까닭 · 보고할 내용', () => {
   it('AC-20905.1 달라진 주와 앞뒤 하루 평균을 글로 보인다', () => {
     draw()
     expect(card('언제부터 달라졌나').textContent).toMatch(/8월 3일 주부터 하루 평균 [\d.]+건 → [\d.]+건\(−[\d.]+%\)/)
@@ -249,7 +249,7 @@ describe('달라진 때 · 까닭 · 말할 거리', () => {
 
   it('AC-20909.2 [글 복사]는 병원 이름 · 끝 날과 문장을 줄로 복사한다', async () => {
     const { onToast } = draw()
-    const box = card('원장님께 말할 거리')
+    const box = card('원장님께 보고할 내용')
     await act(async () => void fireEvent.click(within(box).getByRole('button', { name: '글 복사' })))
     const lines = copied[0]!.split('\n')
     expect(lines[0]).toBe('가짜정형외과 · 2026년 12월 24일까지')

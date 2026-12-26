@@ -12,7 +12,7 @@ import { WhoPane, type WhoPaneProps } from './WhoPane'
 const END = '2026-12-24'
 const YEARS = madeYears()
 const SAVED = madeMonths(YEARS)
-const TITLES = ['원장님께 말할 거리', '늘고 준 나이대', '환자 한 분', '나이대 성적표', '요일 · 시간 성적표', '원장님 성적표']
+const TITLES = ['원장님께 보고할 내용', '늘고 준 나이대', '환자 한 분', '나이대 성적표', '요일 · 시간 성적표', '원장님 성적표']
 const copied: string[] = []
 const bookOf = (saved: readonly SavedSections[] = SAVED) => makeWho(toDeepDays(YEARS, []), END, saved)
 const mixOf = (month: string) => SAVED.find((one) => one.month === month)!.sections!.mix
@@ -83,10 +83,10 @@ describe('AC-21202.3 까닭에 맞는 안내', () => {
     expect(screen.getByText('비어 있는 달 1개는 통계에서 그 달을 다시 불러오면 보여요.')).toBeTruthy()
   })
 
-  it('AC-21208.1 마지막으로 끝난 달을 쓸 수 없으면 말할 거리에 그 달을 말한다', () => {
+  it('AC-21208.1 마지막으로 끝난 달을 쓸 수 없으면 보고할 내용에 그 달을 말한다', () => {
     draw({ book: bookOf(SAVED.filter(({ month }) => month !== '2026-11')) })
-    expect(card('원장님께 말할 거리').getByText('11월 숫자가 비어 있어 아직 말할 거리가 없어요')).toBeTruthy()
-    expect(card('원장님께 말할 거리').queryByRole('button')).toBeNull()
+    expect(card('원장님께 보고할 내용').getByText('11월 숫자가 비어 있어 아직 보고할 내용이 없어요')).toBeTruthy()
+    expect(card('원장님께 보고할 내용').queryByRole('button')).toBeNull()
   })
 })
 
@@ -214,10 +214,10 @@ describe('REQ-21205 ~ REQ-21207 성적표', () => {
   })
 })
 
-describe('REQ-21208 말할 거리', () => {
+describe('REQ-21208 보고할 내용', () => {
   it('AC-21208.2 [글 복사]는 병원 이름 · 끝난 달 끝 날과 문장을 줄로 복사한다', async () => {
     const { onToast } = draw()
-    await act(async () => press('원장님께 말할 거리', '글 복사'))
+    await act(async () => press('원장님께 보고할 내용', '글 복사'))
     const lines = copied[0]!.split('\n')
     expect(lines[0]).toBe('가짜정형외과 · 2026년 11월 30일까지')
     expect(lines[1]).toContain(`11월에 다녀간 환자는 ${comma(mixOf('2026-11').people)}명이에요.`)

@@ -197,7 +197,7 @@ for (const [name, items] of [['묶음', GROUPS], ['처방 하나씩', codeItems(
       }
     })
 
-    it('AC-21409.1 말할 거리의 숫자', () => {
+    it('AC-21409.1 보고할 내용의 숫자', () => {
       const pair = pairOf(BOOK, NOW, 'year')
       for (const item of view.items) {
         const [now, ago] = [again(NOW, item), again('2025-11', item)]

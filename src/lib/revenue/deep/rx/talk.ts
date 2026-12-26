@@ -8,7 +8,7 @@ import { moverRanges, moversOf, type Move } from './movers'
 import { shareOf } from './share'
 import { startedOf } from './turnover'
 
-// 처방으로 원장님께 말할 거리(spec stats-deep-rx REQ-21108): 다른 칸과 같은 셈으로 만든 사실 문장. 셀 수 없으면 그 문장이 없다
+// 처방으로 원장님께 보고할 내용(spec stats-deep-rx REQ-21108): 다른 칸과 같은 셈으로 만든 사실 문장. 셀 수 없으면 그 문장이 없다
 
 const NAMED = 3
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')

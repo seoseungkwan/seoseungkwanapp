@@ -12,7 +12,7 @@ import { RxPane, type RxPaneProps } from './RxPane'
 const END = '2026-12-24'
 const YEARS = madeYears()
 const CODES = madeDayCodes(YEARS)
-const TITLES = ['원장님께 말할 거리', '몇 가지 처방에 몰렸나', '늘고 준 처방', '처방 성적표', '새로 시작한 처방 · 안 하게 된 처방', '한 건 값이 달라진 처방']
+const TITLES = ['원장님께 보고할 내용', '몇 가지 처방에 몰렸나', '늘고 준 처방', '처방 성적표', '새로 시작한 처방 · 안 하게 된 처방', '한 건 값이 달라진 처방']
 const copied: string[] = []
 
 function bookOf(rows = YEARS, codes: readonly RevenueDayCodeRow[] = CODES, blank: readonly string[] = []) {
@@ -80,11 +80,11 @@ describe('AC-21101.4 묶음 · 처방 하나씩', () => {
     expect(screen.getByRole('button', { name: '묶음' }).getAttribute('aria-pressed')).toBe('true')
     expect(rowOf('도수치료', '처방 성적표')).toBeTruthy()
     expect(rowOf('묶음에 없는 처방', '처방 성적표')).toBeTruthy()
-    expect(card('원장님께 말할 거리').textContent).toContain('가장 많이 줄어든 묶음 — 도수치료:')
+    expect(card('원장님께 보고할 내용').textContent).toContain('가장 많이 줄어든 묶음 — 도수치료:')
     fireEvent.click(screen.getByRole('button', { name: '처방 하나씩' }))
     expect(rowOf('도수치료 30분 (MT030)', '처방 성적표')).toBeTruthy()
     expect(rowOf('도수치료 30분 (MT030)', '늘고 준 처방')).toBeTruthy()
-    expect(card('원장님께 말할 거리').textContent).toContain('가장 많이 줄어든 처방 — 도수치료 30분 (MT030):')
+    expect(card('원장님께 보고할 내용').textContent).toContain('가장 많이 줄어든 처방 — 도수치료 30분 (MT030):')
   })
 
   it('AC-21101.4 묶음이 없거나 못 읽었으면 단추 없이 처방 하나씩이다', () => {

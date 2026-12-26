@@ -221,7 +221,7 @@ describe.each(CASES)('AC-21109.3 따로 센 값과 같다 — $name', ({ rows, b
     }
   })
 
-  it.each(units)('AC-21109.3 말할 거리의 숫자 — %s', (kind, unit, name) => {
+  it.each(units)('AC-21109.3 보고할 내용의 숫자 — %s', (kind, unit, name) => {
     const money = (n: number) => `${n}원`
     const lines = talkRx({ book, unit, names: codeUnit(RX_NAMES), won: money })
     const [month, year] = [re.months[0]!, back(re.months[0]!, 12)]

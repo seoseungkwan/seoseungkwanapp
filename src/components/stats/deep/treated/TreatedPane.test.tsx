@@ -27,7 +27,7 @@ const CODES = madeDaily(YEARS)
 const GIVEN = madeGiven(YEARS, CODES)
 /** 빼는 처방이 있는 묶음 하나를 더한 저장된 묶음 */
 const GROUPS: readonly StatsRxGroup[] = [...RX_GROUPS, { id: 'g4', name: '견인만', codes: ['MM015', 'MM010'], out: ['MM070'], sortOrder: 3 }]
-const TITLES = ['원장님께 말할 거리', '한 달에 몇 번 받았나', '건수가 왜 달라졌나', '치료마다 받은 분', '신환이 처음 온 날 받은 치료', '치료받은 분 성적표']
+const TITLES = ['원장님께 보고할 내용', '한 달에 몇 번 받았나', '건수가 왜 달라졌나', '치료마다 받은 분', '신환이 처음 온 날 받은 치료', '치료받은 분 성적표']
 const [REASONS, PEOPLE, FRESH, GRID] = TITLES.slice(2) as [string, string, string, string]
 const copied: string[] = []
 
@@ -179,7 +179,7 @@ describe('REQ-21402 비어 있는 달', () => {
     choose('볼 달', '2026-10')
     choose('볼 치료', 'g3')
     expect(within(card('한 달에 몇 번 받았나')).getByText('이 달은 이 묶음으로 세어 둔 숫자가 없어요. 통계에서 그 달을 다시 불러오면 보여요')).toBeTruthy()
-    expect(within(card('원장님께 말할 거리')).getByText('이 달은 이 치료의 숫자가 비어 있어 말할 거리가 없어요')).toBeTruthy()
+    expect(within(card('원장님께 보고할 내용')).getByText('이 달은 이 치료의 숫자가 비어 있어 보고할 내용이 없어요')).toBeTruthy()
     pick('나눌 단위', '처방 하나씩')
     expect(screen.queryByText(said)).toBeNull()
   })
@@ -323,10 +323,10 @@ describe('AC-21407.1 고른 숫자는 그대로', () => {
   })
 })
 
-describe('REQ-21408 말할 거리 · 복사', () => {
+describe('REQ-21408 보고할 내용 · 복사', () => {
   it('AC-21408.1 · AC-21408.2 고른 치료로 만든 글이 병원 이름 · 끝 날과 함께 복사된다', async () => {
     const { onToast } = draw()
-    const said = () => within(card('원장님께 말할 거리')).getAllByRole('listitem').map((line) => line.textContent)
+    const said = () => within(card('원장님께 보고할 내용')).getAllByRole('listitem').map((line) => line.textContent)
     expect(said()).toEqual(talkTreated(VIEW, VIEW.items[0]!, YEAR))
     choose('볼 치료', 'g2')
     choose('볼 달', '2026-10')

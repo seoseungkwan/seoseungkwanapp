@@ -17,7 +17,7 @@ import { DailyPane, type DailyPaneProps } from './DailyPane'
 const END = '2026-12-24'
 const YEARS = madeYears()
 const CODES = madeDaily(YEARS)
-const TITLES = ['원장님께 말할 거리', '하루에 몇 건 했나', '치료마다 하루 평균', '요일마다 하루 평균', '환자가 몰리는 날에도 느나', '하루 치료량 성적표']
+const TITLES = ['원장님께 보고할 내용', '하루에 몇 건 했나', '치료마다 하루 평균', '요일마다 하루 평균', '환자가 몰리는 날에도 느나', '하루 치료량 성적표']
 const copied: string[] = []
 
 function bookOf({ rows = YEARS, codes = CODES, blank = [], last = END }: { rows?: typeof YEARS; codes?: typeof CODES; blank?: readonly string[]; last?: string } = {}) {
@@ -230,7 +230,7 @@ describe('REQ-21306 하루 치료량 성적표', () => {
   })
 })
 
-describe('REQ-21307 하루에 몇 건 했나 · REQ-21308 말할 거리', () => {
+describe('REQ-21307 하루에 몇 건 했나 · REQ-21308 보고할 내용', () => {
   it('AC-21307.1 · AC-21307.2 고른 치료의 막대와 가장 많이 한 다섯 날이 나온다', () => {
     draw()
     const title = '하루에 몇 건 했나'
@@ -249,7 +249,7 @@ describe('REQ-21307 하루에 몇 건 했나 · REQ-21308 말할 거리', () => 
 
   it('AC-21308.1 · AC-21308.2 고른 치료로 만든 글이 나오고 병원 이름 · 끝 날과 함께 복사된다', async () => {
     const { onToast } = draw()
-    const said = () => within(card('원장님께 말할 거리')).getAllByRole('listitem').map((one) => one.textContent)
+    const said = () => within(card('원장님께 보고할 내용')).getAllByRole('listitem').map((one) => one.textContent)
     expect(said()).toEqual(talkDaily(VIEW, VIEW.rows[0]!.key, Q))
     const shock = VIEW.rows.find(({ name }) => name === '충격파')!
     fireEvent.change(screen.getByRole('combobox', { name: '볼 치료' }), { target: { value: shock.key } })

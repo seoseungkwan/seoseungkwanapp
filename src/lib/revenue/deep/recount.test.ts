@@ -268,7 +268,7 @@ describe.each(CASES)('AC-20909.3 따로 센 값과 같다 — $name', ({ rows, e
     })
   })
 
-  it('AC-20909.3 말할 거리의 숫자', () => {
+  it('AC-20909.3 보고할 내용의 숫자', () => {
     const won = (n: number) => `${n}원`
     const lines = talkOf({ days, end, gaps: true, won })
     const last = monthBack(month, 12)
