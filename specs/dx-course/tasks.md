@@ -39,6 +39,6 @@
 - Step: Phase 4
 - REQ: REQ-21801, REQ-21802, REQ-21803, REQ-21804, REQ-21806
 - AC: AC-21803.3, AC-21803.4, AC-21803.8, AC-21804.1, AC-21804.2, AC-21804.4, AC-21804.8, AC-21806.1, AC-21806.2
-- Files: src/lib/analytics/course/**, src/types/course.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/storage/courses.ts, src/components/stats/deep/course/**, src/components/stats/StatsScreen.tsx, src/components/library/dialogBits.ts, src/components/demo/screens.tsx, src/app/(app)/stats/explain/page.tsx, src/lib/demo/**
+- Files: src/lib/analytics/course/**, src/types/course.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/storage/courses.ts, src/components/stats/deep/course/**, src/components/stats/StatsScreen.tsx, src/components/library/dialogBits.ts, src/components/ui/paperRoots.ts, src/app/*.test.tsx, src/components/demo/screens.tsx, src/app/(app)/stats/explain/page.tsx, src/lib/demo/**
 - Tests: src/lib/analytics/course/view.test.ts, src/lib/storage/courses.test.ts, src/components/stats/deep/course/course.test.tsx, src/components/stats/deepWiring.test.tsx, src/app/(app)/stats/explain/page.test.tsx, src/lib/errors.test.ts
 - TDD: required

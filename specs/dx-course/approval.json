@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "dx-course",
-  "approved_at": "2026-12-26T14:53:43Z",
+  "approved_at": "2026-12-26T15:35:17Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "8872472e8fa938644571b6c3506df682a022496809e9d92a82ecef641666c942",
+  "spec_sha256": "e251fb7b6f95f5ad3b2045dfcec496e02d8c242b92f2c2cfb9d4d1fe40eb61d5",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -31,6 +31,7 @@
     "src/components/stats/deepWiring.test.tsx",
     "src/components/stats/useStatsWorker.test.ts",
     "src/components/stats/useStatsWorker.ts",
+    "src/components/ui/paperRoots.ts",
     "src/lib/analytics/course/**",
     "src/lib/analytics/course/count.test.ts",
     "src/lib/analytics/course/view.test.ts",

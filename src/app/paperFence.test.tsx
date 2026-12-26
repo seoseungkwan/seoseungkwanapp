@@ -63,6 +63,7 @@ const roots: [path: string, tag: string, match?: Match][] = [
   ['stats/report/MonthlyReport', 'article', attr('data-print-report')],
   ['stats/sections/ReportSection', 'div', attr('className', 'TEXT_BOX')],
   ['consulting/report/ReportPaper', 'div', attr('data-board-preview')],
+  ['consulting/report/AllReports', 'div', attr('ref', 'swatches')],
   ['consulting/work/BriefView', 'div', wraps('Panel')],
   ['consulting/meeting/Slide', 'section', attr('data-board-card')],
   ['consulting/meeting/slides', 'section', attr('aria-label', '표지')],

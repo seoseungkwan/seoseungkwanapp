@@ -17,7 +17,7 @@ export function DxPicker({ body, one, names, onPick }: { body: CourseBody; one: 
   const family = familyOf(body, head)
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-      <label className="flex min-w-0 items-center gap-3">
+      <label className="flex max-w-full min-w-0 items-center gap-3">
         <span className={`shrink-0 ${LABEL}`}>상병</span>
         <select value={head} onChange={({ target }) => onPick(target.value)} className={BOX}>
           {topDx(body).map(({ code, n }) => (
@@ -26,7 +26,7 @@ export function DxPicker({ body, one, names, onPick }: { body: CourseBody; one: 
         </select>
       </label>
       {head.length === FAMILY && family.length > 1 && (
-        <label className="flex min-w-0 items-center gap-3">
+        <label className="flex max-w-full min-w-0 items-center gap-3">
           <span className={`shrink-0 ${LABEL}`}>자세한 상병</span>
           <select value={one.code} onChange={({ target }) => onPick(target.value)} className={BOX}>
             {family.map(({ code, n }) => (

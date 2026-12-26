@@ -17,6 +17,7 @@ export const PAPER_ROOTS: readonly { file: string; root: string }[] = [
   { file: 'src/components/stats/report/MonthlyReport.tsx', root: 'MonthlyReport article[data-print-report]' },
   { file: 'src/components/stats/sections/ReportSection.tsx', root: 'ReportText div[id={boxId}]' },
   { file: 'src/components/consulting/report/ReportPaper.tsx', root: 'ReportPaper div[data-board-preview]' },
+  { file: 'src/components/consulting/report/AllReports.tsx', root: 'AllReports div[ref={swatches}] (보이지 않는 칸 — 종이 색을 읽어 PDF에 옮김)' },
   { file: 'src/components/consulting/work/BriefView.tsx', root: 'Sheet div (Panel)' },
   { file: 'src/components/consulting/meeting/Slide.tsx', root: 'Slide section[data-board-card]' },
   { file: 'src/components/consulting/meeting/slides.tsx', root: 'section[aria-label="표지"]' },

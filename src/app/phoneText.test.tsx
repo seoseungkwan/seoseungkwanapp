@@ -58,6 +58,7 @@ const KEEP: Readonly<Record<string, readonly [number, string]>> = {
   'claim/audit/RiskTab.tsx': [1, '달마다 걸린 수(한 줄 12달, 숫자 한두 글자)'],
   'staff/roster/MemberCard.tsx': [1, '연차 숫자 셋(한두 글자)'],
   'stats/board/custom/patients.tsx': [2, '이름 · 막대 · 비율 한 줄(바깥 칸을 접어 온 폭을 쓴다)'],
+  'stats/deep/course/CourseFacts.tsx': [2, '이름 · 막대 · 몇 명 한 줄(바깥 칸을 접어 온 폭을 쓴다)'],
   'stats/sections/DoctorBars.tsx': [3, '지금 화면에 안 나오는 옛 통계 칸'],
   'stats/sections/DoctorsSection.tsx': [1, '지금 화면에 안 나오는 옛 통계 칸'],
   'stats/sections/PatientMixSection.tsx': [2, '지금 화면에 안 나오는 옛 통계 칸'],
