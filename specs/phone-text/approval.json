@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "phone-text",
-  "approved_at": "2026-12-26T10:18:02Z",
+  "approved_at": "2026-12-26T11:51:03Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "9fd8fcd5cbd9f9c7615955fab4622d428da8587a1cd64b361ee829b89d1932b0",
+  "spec_sha256": "f66a12993ee72e5d3a5efd06f2dc8ad46e5034de3ef0ce07e99535b1e3023c98",
   "scope": [
     "docs/**",
     "docs/UI_GUIDE.md",
@@ -16,6 +16,7 @@
     "src/components/consulting/phone.test.tsx",
     "src/components/consulting/report/**",
     "src/components/consulting/report/ReportScreen.test.tsx",
+    "src/components/mediai/AskView.test.tsx",
     "src/components/preview/FormattedMetricCard.tsx",
     "src/components/stats/board/viz/chartWidth.test.tsx",
     "src/lib/consulting/report.test.ts",

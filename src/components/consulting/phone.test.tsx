@@ -69,7 +69,8 @@ describe('표 · 달력 · 붙어 오는 칸', () => {
   it('AC-21702.2: 달력은 폰에서 달력 칸만 밀리고, 고른 날 칸은 폰 · 태블릿에서 아래에 온 폭으로 놓인다', () => {
     const text = files.find((f) => f.name === 'work/CalendarView.tsx')!.text
     expect(text).toContain('not-print:max-md:min-w-160')
-    expect(text).toMatch(/relative overflow-x-auto/)
+    // PC에서는 밀리는 칸이 아니다(칸 밖 2px 초점 테두리가 잘리지 않게)
+    expect(text).toContain('className="not-print:max-md:relative not-print:max-md:overflow-x-auto"')
     expect(text).toMatch(/flex items-start gap-4 not-print:max-lg:flex-col not-print:max-lg:items-stretch/)
     expect(text).toMatch(/w-80 shrink-0[^"]*not-print:max-lg:w-full/)
   })

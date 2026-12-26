@@ -1269,7 +1269,7 @@ function Panel(props: MemoPanelProps) {
                 </span>{' '}
                 · 빠지는 사람 {leftCount}명
               </p>
-              {hand && <span className={`${ds.chip.accent} self-center`}>{hand}</span>}
+              {hand && <span className={`${ds.chip.accent} self-center not-print:max-md:shrink not-print:max-md:whitespace-normal`}>{hand}</span>}
               <span className="flex-1" />
               {extras && extras.notes + extras.dx > 0 && (
                 <p className="self-center text-small font-medium text-ink">

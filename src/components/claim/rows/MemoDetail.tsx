@@ -627,7 +627,7 @@ export function MemoDetail(props: {
           )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 lg:order-3 lg:flex-row lg:items-center">
-          <div className="flex gap-1.5">
+          <div className="flex not-print:max-md:flex-wrap not-print:max-md:justify-end gap-1.5">
             {onWhy && (
               <button type="button" className={ds.button.secondarySmall} aria-pressed={why !== undefined} onClick={onWhy}>
                 왜 이렇게?

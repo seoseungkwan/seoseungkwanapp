@@ -83,6 +83,46 @@ describe('보고서', () => {
     expect(summary.items.some((i) => i.id === 'sum:perDay')).toBe(false)
     expect(await screen.findByText('저장했어요')).toBeTruthy()
   })
+  it('AC-21703.3: 줄을 빼면 그 줄만 가리키던 근거 숫자도 근거 표와 저장본에서 빠지고, 남은 번호는 그대로다', async () => {
+    const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
+    draw({}, { saveReport })
+    await paper()
+    const rows = () => within(screen.getByRole('table', { name: '보고서 글이 가리키는 숫자' })).getAllByRole('row').slice(1).map((row) => row.textContent ?? '')
+    const before = rows()
+    fireEvent.click(screen.getByRole('button', { name: '글 고치기' }))
+    for (;;) {
+      const [out] = screen.queryAllByRole('button', { name: /^의원끼리 견주기 .*줄 빼기$/ })
+      if (!out) break
+      fireEvent.click(out)
+    }
+    for (;;) {
+      const [out] = screen.queryAllByRole('button', { name: /^원장님 예상 질문과 답 .*줄 빼기$/ })
+      if (!out) break
+      fireEvent.click(out)
+    }
+    const after = rows()
+    expect(after.length).toBeLessThan(before.length)
+    expect(before).toEqual(expect.arrayContaining(after))
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(saveReport).toHaveBeenCalledTimes(1))
+    const { sections, evidence } = saveReport.mock.calls[0]![0].body
+    const used = new Set(sections.flatMap((s) => s.items.flatMap((i) => i.refs)))
+    expect(evidence.map((e) => e.id).filter((id) => !used.has(id))).toEqual([])
+    expect([...used].filter((id) => !evidence.some((e) => e.id === id))).toEqual([])
+  })
+  it('AC-21703.4: 이름과 저장한 날이 같은 보고서가 둘이면 저장한 시각까지 적는다', async () => {
+    const head = { clinicId: 'a', month: '2026-11', title: '같은 보고서', ai: false }
+    draw({
+      reports: [
+        { ...head, id: 'r1', audience: 'internal', createdAt: '2026-12-02T01:05:00Z' },
+        { ...head, id: 'r2', audience: 'owner', createdAt: '2026-12-02T06:40:00Z' },
+        { ...head, id: 'r3', audience: 'owner', createdAt: '2026-12-01T06:40:00Z' },
+      ],
+    })
+    await paper()
+    const lines = within(screen.getByRole('region', { name: '저장한 보고서' })).getAllByRole('listitem').map((li) => li.querySelectorAll('p')[1]!.textContent)
+    expect(lines).toEqual(['12월 2일 10:05 저장', '12월 2일 15:40 저장', '12월 1일 저장'])
+  })
   it('AC-13219.3: [저장했어요]는 저장한 그 달에만 보이고, 고치던 글은 다른 화면에 다녀와도 남는다', async () => {
     const saveReport = vi.fn(async (draft: Saved): Promise<SavedReport> => ({ ...draft, id: 'r9', createdAt: '2026-12-13T01:00:00Z' }))
     const Pages = () => {

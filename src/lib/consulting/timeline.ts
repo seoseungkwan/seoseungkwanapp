@@ -21,6 +21,9 @@ const HOUR = 3_600_000
 /** 서버 시각 → 한국 날짜 */
 export const koreaDay = (at: string): string => new Date(Date.parse(at) + 9 * HOUR).toISOString().slice(0, 10)
 
+/** 서버 시각 → 한국 시각 '15:40' */
+export const koreaTime = (at: string): string => new Date(Date.parse(at) + 9 * HOUR).toISOString().slice(11, 16)
+
 /** '12월 3일'. near와 해가 다르면 해까지 */
 export function dayText(day: string, near = day): string {
   const text = `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`

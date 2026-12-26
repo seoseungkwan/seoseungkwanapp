@@ -1,4 +1,5 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import type { ItemSize } from '@/types/statsBoard'
 
 // 그래프 그림 폭(phone-text AC-21704.10). 카드 크기마다 굳은 폭(viewBox)이라, 폰 · 태블릿처럼 카드가 그보다 좁으면 글자까지 그림째 줄어 읽을 수 없었다.
@@ -12,15 +13,41 @@ const LEAST = 200
 /** Tailwind max-lg:와 같은 글. screen: A4 종이는 이보다 좁아, 없으면 인쇄할 때도 다시 짠다 */
 const QUERY = 'screen and (width < 64rem)'
 const media = () => (typeof window === 'undefined' || typeof window.matchMedia !== 'function' ? null : window.matchMedia(QUERY))
-function subscribe(onChange: () => void) {
+
+// 앱 단추는 누름 처리 안에서 바로 window.print()를 부른다. React는 그 처리가 끝난 뒤에야 다시 그려서, 그대로 두면 폰 폭 그림이 종이에 찍힌다.
+// 그래서 인쇄 신호(beforeprint)와 화면 폭 바뀜을 받은 그 자리에서 바로 다시 그린다(flushSync). 그래프마다 따로 그리지 않게 듣는 곳은 하나다
+let printing = false
+const charts = new Set<() => void>()
+const redraw = () => flushSync(() => charts.forEach((tell) => tell()))
+const onPrint = (event: Event) => {
+  printing = event.type === 'beforeprint'
+  redraw()
+}
+let stop = () => {}
+function listen() {
   const list = media()
-  list?.addEventListener?.('change', onChange)
-  return () => list?.removeEventListener?.('change', onChange)
+  list?.addEventListener?.('change', redraw)
+  window.addEventListener('beforeprint', onPrint)
+  window.addEventListener('afterprint', onPrint)
+  stop = () => {
+    list?.removeEventListener?.('change', redraw)
+    window.removeEventListener('beforeprint', onPrint)
+    window.removeEventListener('afterprint', onPrint)
+    printing = false
+  }
+}
+function subscribe(onChange: () => void) {
+  if (charts.size === 0) listen()
+  charts.add(onChange)
+  return () => {
+    charts.delete(onChange)
+    if (charts.size === 0) stop()
+  }
 }
 const useHandScreen = () =>
   useSyncExternalStore(
     subscribe,
-    () => media()?.matches ?? false,
+    () => !printing && (media()?.matches ?? false),
     () => false,
   )
 

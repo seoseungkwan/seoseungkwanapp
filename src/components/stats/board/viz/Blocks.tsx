@@ -4,7 +4,7 @@ import type { Viz } from '@/types/statsBoard'
 import { Delta } from '../Delta'
 import { NONE, cellText, fmtNumber, fmtValue, numParts, pctChange } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
-import { Legend, PREV_BG } from './Charts'
+import { Legend, PREV_BG, textWidth } from './Charts'
 import { scaled, type VizScale } from './scale'
 
 // HTML 그림 다섯(stats-board TASK-6, 시안 index.html rank · heat · progress · stat4 · alerts): 가로 막대 · 칸 그림 · 목표 막대 · 네 칸 숫자 · 목록.
@@ -119,16 +119,26 @@ export function HBarsBlock({ viz, scale }: { viz: HBars; scale?: VizScale | null
 
 const LEVEL = ['bg-st-h0 text-st-ink', 'bg-st-h1 text-st-ink', 'bg-st-h2 text-st-ink', 'bg-st-h3 text-st-ink', 'bg-st-h4 text-surface', 'bg-st-h5 text-surface'] as const
 
+const HEAT_FONT = 12
+/** 폰에서 이보다 좁아지면 숫자 · 이름이 옆 칸을 덮는 폭: 줄 이름 칸 + 칸마다 가장 긴 글(원장님 칸 색표의 머리는 낱말마다 줄이 바뀐다) */
+function heatLeast(viz: Heat, texts: readonly string[], docs: boolean): number {
+  const heads = docs ? viz.cols.flatMap((col) => col.split(' ')) : viz.cols
+  const widest = Math.max(...[...heads, ...texts].map((text) => textWidth(text, HEAT_FONT)))
+  return Math.ceil((docs ? 92 : 32) + viz.cols.length * (widest + 7))
+}
+
 export function HeatBlock({ viz, scale }: { viz: Heat; scale?: VizScale | null }) {
   if (viz.rows.length === 0 || viz.cols.length === 0) return null
   const values = viz.cells.flat().filter(fin)
   const max = scaled(scale?.max, Math.max(0, ...values)) || 1
   const docs = viz.docRows === true
+  const textOf = (v: number) => (docs ? `${fmtNumber(v, 1)}${viz.unit === '%' ? '%' : ''}` : viz.unit === '%' ? fmtNumber(v, 1) : cellText(v))
+  const least = { '--heat': `${heatLeast(viz, values.map(textOf), docs)}px` } as CSSProperties
   let k = 0
   return (
-    // 360px 폰에서는 숫자가 칸보다 넓다: 줄이지 않고 표만 옆으로 민다
+    // 폰에서 칸이 숫자 · 이름보다 좁아지면 줄이지 않고 표만 옆으로 민다(phone-text AC-21704.11)
     <div className="not-print:max-md:relative not-print:max-md:overflow-x-auto">
-      <table className="w-full not-print:max-[380px]:min-w-92 table-fixed border-separate border-spacing-0.75 text-caption">
+      <table style={least} className="w-full not-print:max-md:min-w-(--heat) table-fixed border-separate border-spacing-0.75 text-caption">
         <thead>
           <tr>
             <th scope="col" className={docs ? 'w-23' : 'w-16 not-print:max-md:w-8'} />
@@ -155,7 +165,7 @@ export function HeatBlock({ viz, scale }: { viz: Heat; scale?: VizScale | null }
                   )
                 }
                 const level = Math.min(5, Math.max(0, Math.floor((v / max) * 5.999)))
-                const text = docs ? `${fmtNumber(v, 1)}${viz.unit === '%' ? '%' : ''}` : viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)
+                const text = textOf(v)
                 return (
                   <td
                     key={ci}

@@ -440,6 +440,9 @@ function PairStackChart({ viz, prev, ...rest }: ChartProps<Stack> & { prev: NonN
 
 // ── 막대 ────────────────────────────────────────────────
 
+/** 막대 위 숫자가 막대 끝에서 떠 있는 높이 */
+const LABEL_LIFT = 6
+
 export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>) {
   const hatch = useHatchId()
   const { width: W, fitted, ref } = useChartWidth(size, narrow)
@@ -458,8 +461,18 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.62, 46))
   const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), roomFont(narrow, fitted), (i) => pl + cw * (i + 0.5))
-  // 카드 폭에 맞춘 그림은 막대 위 숫자도 겹치지 않는 것만 쓴다(큰 값 먼저)
-  const said = fitted ? roomyValues(values.map((v, i) => (fin(v) ? { v, at: pl + cw * (i + 0.5), wide: textWidth(shortValue(v, viz.unit), LABEL_FONT) } : null))) : null
+  // 카드 폭에 맞춘 그림은 막대 위 숫자도 겹치지 않는 것만 쓴다(큰 값 먼저). 옆의 더 높은 막대에 덮일 숫자는 뺀다
+  const tall = (v: number) => Math.max(1, ((H - pt - pb) * Math.max(0, v)) / max)
+  const covered = (v: number, i: number, wide: number) => values.some((other, k) => k !== i && fin(other) && tall(other) > tall(v) + LABEL_LIFT && cw * Math.abs(k - i) < (wide + bw) / 2)
+  const said = fitted
+    ? roomyValues(
+        values.map((v, i) => {
+          if (!fin(v)) return null
+          const wide = textWidth(shortValue(v, viz.unit), LABEL_FONT)
+          return covered(v, i, wide) ? null : { v, at: pl + cw * (i + 0.5), wide }
+        }),
+      )
+    : null
   const color = barColor(viz.color)
   return (
     <Svg w={W} h={H} box={ref}>
@@ -476,7 +489,7 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
             </text>
           ) : null
         }
-        const h = Math.max(1, ((H - pt - pb) * Math.max(0, v)) / max)
+        const h = tall(v)
         const y = H - pb - h
         const partial = viz.partialLast && i === n - 1
         return (
@@ -499,7 +512,7 @@ export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>
               <title>{`${label} · ${fmtValue(v, viz.unit)}`}</title>
             </rect>
             {top && (said === null || said.has(i)) ? (
-              <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y - 6)} textAnchor="middle" fontSize="11" fill="currentColor">
+              <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y - LABEL_LIFT)} textAnchor="middle" fontSize="11" fill="currentColor">
                 {shortValue(v, viz.unit)}
               </text>
             ) : null}
@@ -570,7 +583,10 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
   const topY = Math.min(...focusDots.map((dot) => dot.y))
   const fx = X(focus)
   const side: TipSide = n > 1 && (fx - pl) / (W - pl - pr) < 0.21 ? 'start' : n > 1 && (fx - pl) / (W - pl - pr) > 0.79 ? 'end' : 'middle'
-  const tipX = side === 'start' ? fx - TIP_EDGE : side === 'end' ? fx - TIP_W + TIP_EDGE : fx - TIP_W / 2
+  // 카드 폭에 맞춘 그림(폰 · 태블릿)은 말풍선을 그림 안에 두고 글 줄을 바꾼다. 화면 밖으로 나간 글은 볼 길이 없다
+  const tipW = fitted ? Math.min(TIP_W, W) : TIP_W
+  const tipAtX = side === 'start' ? fx - TIP_EDGE : side === 'end' ? fx - tipW + TIP_EDGE : fx - tipW / 2
+  const tipX = fitted ? Math.min(W - tipW, Math.max(0, tipAtX)) : tipAtX
   // 한 줄 선의 x 범위(선 그라데이션 자리): 값 있는 첫 점 → 끝 점
   const oneXs = one ? viz.series[0]!.values.flatMap((v, i) => (fin(v) ? [X(i)] : [])) : []
   return (
@@ -665,9 +681,9 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
         ))}
         {small || hover === null || focus !== hover || focusDots.length === 0 ? null : (
           // 말풍선(시안 .chart-tip, data-tip 그림자 · 떠오름): 마우스를 댄 x만
-          <foreignObject x={px(tipX)} y={px(topY - TIP_H - 12)} width={TIP_W} height={TIP_H} className="pointer-events-none overflow-visible">
+          <foreignObject x={px(tipX)} y={px(topY - TIP_H - 12)} width={tipW} height={TIP_H} className="pointer-events-none overflow-visible">
             <div className={`flex h-full items-end ${TIP_JUSTIFY[side]}`}>
-              <div data-tip="" className="rounded-control border border-accent-rim bg-tip-bg px-2.75 py-1.75 text-small font-semibold whitespace-nowrap text-ink">
+              <div data-tip="" className={cx('rounded-control border border-accent-rim bg-tip-bg px-2.75 py-1.75 text-small font-semibold text-ink', fitted ? 'break-keep' : 'whitespace-nowrap')}>
                 {tipLine(focus)}
               </div>
             </div>
@@ -752,6 +768,9 @@ export function causeText(won: number): string {
 
 const toneOf = (v: number) => (v > 0 ? 'text-positive' : v < 0 ? 'text-negative' : 'text-st-muted')
 
+/** 이보다 좁으면 이름 · 값을 막대 위로 올린다 */
+const STACKED = 260
+
 export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<Waterfall>) {
   const { width: W, ref } = useChartWidth(size, narrow)
   const n = viz.steps.length
@@ -759,9 +778,11 @@ export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<
   const moves = viz.steps.slice(1, -1).map((step) => ({ label: step.label, value: fin(step.value) ? step.value : 0, total: false }))
   const rows = [...moves, { label: '합계', value: moves.reduce((sum, row) => sum + row.value, 0), total: true }]
   const small = size === 'S'
-  const lw = small ? 0 : 84
-  const vw = small ? 0 : 104
-  const rh = small ? 10 : 34
+  // 아주 좁은 칸(발표 화면의 폰)은 이름 · 값 자리를 빼면 막대가 다 같은 길이가 된다: 이름 · 값을 막대 위로 올리고 막대가 온 폭을 쓴다
+  const stacked = !small && W < STACKED
+  const lw = small || stacked ? 0 : 84
+  const vw = small || stacked ? 0 : 104
+  const rh = small ? 10 : stacked ? 42 : 34
   const pt = small ? 2 : 8
   const gap = small ? 4 : 10
   const bh = small ? 7 : 16
@@ -776,6 +797,8 @@ export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<
       {rows.map((row, i) => {
         const y = pt + rh * i + (row.total ? gap : 0)
         const cy = y + rh / 2
+        const textY = stacked ? y + 14 : cy + 4
+        const barY = stacked ? y + 20 : cy - bh / 2
         const v = row.value
         const w = v === 0 ? 0 : Math.max(2, (Math.abs(v) / top) * half)
         const tone = toneOf(v)
@@ -784,7 +807,7 @@ export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<
           <g key={i}>
             {row.total ? <line x1="0" x2={W} y1={px(y - gap / 2)} y2={px(y - gap / 2)} stroke="currentColor" className="text-st-line" /> : null}
             {small ? null : (
-              <text x="0" y={px(cy + 4)} fontSize="12" fill="currentColor" className={cx(weight, row.total ? 'text-st-ink' : 'text-st-ink-2')}>
+              <text x="0" y={px(textY)} fontSize="12" fill="currentColor" className={cx(weight, row.total ? 'text-st-ink' : 'text-st-ink-2')}>
                 {row.label}
               </text>
             )}
@@ -794,7 +817,7 @@ export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<
                 className={cx('gw', tone)}
                 style={{ ...order(i), transformBox: 'fill-box', transformOrigin: v > 0 ? '0% 50%' : '100% 50%' }}
                 x={px(v > 0 ? mid : mid - w)}
-                y={px(cy - bh / 2)}
+                y={px(barY)}
                 width={px(w)}
                 height={bh}
                 rx={small ? 2 : 3}
@@ -803,7 +826,7 @@ export function WaterfallChart({ viz, size, scale, narrow = false }: ChartProps<
               />
             ) : null}
             {small ? null : (
-              <text className={cx('gf', weight, tone)} style={order(i)} x={W} y={px(cy + 4)} textAnchor="end" fontSize="12" fill="currentColor">
+              <text className={cx('gf', weight, tone)} style={order(i)} x={W} y={px(textY)} textAnchor="end" fontSize="12" fill="currentColor">
                 {causeText(v)}
               </text>
             )}

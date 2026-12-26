@@ -66,11 +66,11 @@ export function BookTable({ label, days, freshId, onSkip, onEdit, onDelete, say 
               const name = `${dayName(row.day)} ${row.item} ${row.text}`
               return (
                 <tr key={row.key} className={`${row.lineId !== null && row.lineId === freshId ? 'bg-accent-soft' : 'hover:bg-hover'} ${row === lastRow ? '' : '*:border-b *:border-line'}`}>
-                  <td className={`${TD} ${off || 'text-ink'}`}>
+                  <td className={`${TD} not-print:max-md:min-w-24 ${off || 'text-ink'}`}>
                     {row.item}
                     {row.skipped ? <span className="sr-only">뺀 줄</span> : null}
                   </td>
-                  <td className={`${TD} wrap-anywhere ${off || 'text-ink'}`}>{row.text}</td>
+                  <td className={`${TD} not-print:max-md:min-w-40 wrap-anywhere ${off || 'text-ink'}`}>{row.text}</td>
                   <td className={`${NUM} ${off || 'text-ink'}`}>{row.kind === 'in' ? won(row.amount) : ''}</td>
                   <td className={`${NUM} ${off || 'text-ink'}`}>{row.kind === 'out' ? won(row.amount) : ''}</td>
                   <td className={`${TD} whitespace-nowrap ${off || 'text-muted'}`}>

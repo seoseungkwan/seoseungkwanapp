@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { look } from '@/components/library/look'
 import { ds } from '@/components/ui/classes'
 import { leaveQuestion, topTitles } from '@/lib/storage/mediai'
@@ -38,7 +39,9 @@ const heardText = (heard: string) => heard.replace(/[\s?？!.~]+$/, '')
 
 export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; hospitalName: string | null; onPower(on: boolean): void }) {
   const id = useId()
+  const frame = useRef<HTMLDivElement>(null)
   const flow = useRef<HTMLDivElement>(null)
+  const form = useRef<HTMLFormElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const tops = useRows(topTitles)
   const { box, setBox, isPrivate, talks, selected, select, ask, reset, readPapers } = useAsk({ isAdmin, hospitalName }, onPower)
@@ -52,7 +55,20 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
   const paper = latest?.paper
   useEffect(() => {
     if (flow.current) flow.current.scrollTop = flow.current.scrollHeight
+    // 1024px 미만은 세 칸이 위아래로 놓여 바깥이 밀린다: 새 답 바로 아래의 질문 칸 끝까지 내린다(phone-text AC-21704.6). PC는 바깥이 안 밀려 그대로다
+    if (count > 0 && frame.current && form.current) frame.current.scrollTop += form.current.getBoundingClientRect().bottom - frame.current.getBoundingClientRect().bottom
   }, [count, step, text, paper])
+
+  /** [찾은 곳]을 누르면 아래에 놓인 메뉴얼 원문이 맨 위에 오게 바깥을 민다. 칠한 문장이 그 아래에 가려 있으면 보이는 데까지 더 */
+  function showPaper(key: number) {
+    flushSync(() => select(key))
+    const box = frame.current
+    const pane = box?.querySelector('aside')
+    if (!box || !pane) return
+    box.scrollTop += pane.getBoundingClientRect().top - box.getBoundingClientRect().top
+    const hidden = (pane.querySelector('mark')?.getBoundingClientRect().bottom ?? 0) - box.getBoundingClientRect().bottom
+    if (hidden > 0) box.scrollTop += hidden + 32
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -60,7 +76,7 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-x-auto not-print:max-lg:overflow-y-auto">
+    <div ref={frame} className="min-h-0 flex-1 overflow-x-auto not-print:max-lg:overflow-y-auto">
       <div className="grid h-full min-w-300 grid-cols-[256px_minmax(0,1fr)_376px] grid-rows-[minmax(0,1fr)] not-print:max-lg:h-auto not-print:max-lg:min-w-0 not-print:max-lg:grid-cols-1 not-print:max-lg:grid-rows-none">
         <div className="min-h-0 overflow-y-auto border-r border-line py-6 not-print:max-lg:max-h-60 not-print:max-lg:border-r-0 not-print:max-lg:border-b">
           <h2 className="px-6 pb-2 text-body font-semibold text-ink">자주 묻는 것</h2>
@@ -114,11 +130,11 @@ export function AskView({ isAdmin, hospitalName, onPower }: { isAdmin: boolean; 
               </p>
             )}
             {talks.map((talk) => (
-              <Turn key={talk.key} talk={talk} latest={talk === latest} pressed={talk.key === selected} onSelect={() => select(talk.key)} onAsk={(word) => void ask(word, null)} />
+              <Turn key={talk.key} talk={talk} latest={talk === latest} pressed={talk.key === selected} onSelect={() => showPaper(talk.key)} onAsk={(word) => void ask(word, null)} />
             ))}
           </div>
 
-          <form onSubmit={submit} className="flex-none border-t border-line px-12 pt-5 pb-6 not-print:max-lg:px-5">
+          <form ref={form} onSubmit={submit} className="flex-none border-t border-line px-12 pt-5 pb-6 not-print:max-lg:px-5">
             <div className="flex gap-2">
               <input
                 ref={input}

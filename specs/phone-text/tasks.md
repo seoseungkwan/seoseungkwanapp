@@ -22,7 +22,7 @@
 ## TASK-3: 다른 탭 칸 접기 · 넘치는 글
 - Step: Phase 3
 - REQ: REQ-21704
-- AC: AC-21704.1, AC-21704.2, AC-21704.3, AC-21704.4, AC-21704.5, AC-21704.6, AC-21704.7, AC-21704.8, AC-21704.9, AC-21704.10
+- AC: AC-21704.1, AC-21704.2, AC-21704.3, AC-21704.4, AC-21704.5, AC-21704.6, AC-21704.7, AC-21704.8, AC-21704.9, AC-21704.10, AC-21704.11, AC-21704.12
 - Files: src/components/**, src/app/phoneText.test.tsx, src/app/globals.css, docs/UI_GUIDE.md
-- Tests: src/app/phoneText.test.tsx, src/components/stats/board/viz/chartWidth.test.tsx
+- Tests: src/app/phoneText.test.tsx, src/components/stats/board/viz/chartWidth.test.tsx, src/components/mediai/AskView.test.tsx
 - TDD: required
