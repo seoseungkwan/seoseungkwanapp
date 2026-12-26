@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "consult-report-all",
-  "approved_at": "2026-12-26T11:39:14Z",
+  "approved_at": "2026-12-26T13:34:18Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "f57da4d6525fe75bd3f0edfe8da3b5b4a657b947029e8a4820e20aedc4908ca9",
+  "spec_sha256": "b2d63689c8145c0ed852360ebecc9122811a8ddb4851395ff645059b4b05572d",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",
