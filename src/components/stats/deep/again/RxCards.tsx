@@ -28,7 +28,7 @@ export function RxCard({ items, pair, grouped, onToast }: Shared & { pair: Again
   if (!pair.month.led)
     return (
       <DeepCard title={title}>
-        <p className="text-body text-st-ink-2">{`${monthText(pair.month.month)}은 앞 달 숫자 없이 저장돼서 처방을 시작한 분을 셀 수 없어요. 통계에서 앞 달부터 다시 불러오면 보여요.`}</p>
+        <p className="text-body text-st-ink-2">{`${monthText(pair.month.month)}은 앞 달 숫자 없이 저장돼서 처방을 시작한 분을 셀 수 없어요. 통계에서 그 달을 다시 불러오면 보여요.`}</p>
       </DeepCard>
     )
   return (

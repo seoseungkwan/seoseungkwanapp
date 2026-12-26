@@ -142,7 +142,7 @@ describe('REQ-21502 볼 수 없는 달', () => {
     const book = makeAgain(DAYS, LAST, ROWS.map((row) => (row.day >= '2026-10-01' ? { ...row, again: later.get(row.day)!.again } : row)))
     draw({}, { book })
     expect(titles()).toEqual(TITLES)
-    expect(within(card(RX)).getByText('2026년 10월은 앞 달 숫자 없이 저장돼서 처방을 시작한 분을 셀 수 없어요. 통계에서 앞 달부터 다시 불러오면 보여요.')).toBeTruthy()
+    expect(within(card(RX)).getByText('2026년 10월은 앞 달 숫자 없이 저장돼서 처방을 시작한 분을 셀 수 없어요. 통계에서 그 달을 다시 불러오면 보여요.')).toBeTruthy()
     expect(within(card(RX)).queryByRole('table')).toBeNull()
     expect(heads(GRID).slice(1, 4)).toEqual(['26년 11월12월 31일부터', '26년 10월다시 불러올 달', '26년 9월'])
     expect(cells(rowOf('체외충격파', GRID)).slice(0, 2)).toEqual(['–', '–'])
