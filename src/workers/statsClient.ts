@@ -9,6 +9,7 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { CalAppt } from '@/types/calendar'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
+import type { YearAsk } from '@/types/freshYear'
 import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type { MonthOnceAsk } from '@/types/monthOnce'
 import type {
@@ -124,7 +125,7 @@ function ask<T>(
 // (admin-view REQ-8018). 없거나 null이면 열쇠를 두지 않는다(지금 메시지 모양 그대로).
 // monthOnce('그 달 1회 신환' 셈 요청, rx-month-once AC-4301.4)를 주면 { picks: null } 또는 { picks: { key, codes } }를 새로 만들어 싣는다(화면이 준 다른 열쇠는 안 감).
 // 주지 않으면 열쇠를 두지 않는다(지금 메시지 모양 그대로 — 대시보드 비트 읽기는 주지 않는다).
-// course(우리 의원 경험에서 시작한 날을 셀 기간, dx-course AC-21803.1)를 주면 from · to만 싣는다
+// course(우리 의원 경험에서 시작한 날을 셀 기간, dx-course AC-21803.1)를 주면 from · to만 싣는다. year(신환 1년의 몇 번째 조각인가, fresh-year AC-21902.8)도 같다
 export function requestLoad(
   worker: WorkerLike,
   req: {
@@ -139,10 +140,11 @@ export function requestLoad(
     monthOnce?: MonthOnceAsk
     report?: false
     course?: DateRange
+    year?: YearAsk
   },
   opts: { timeoutMs?: number } = {},
 ): Promise<StatsLoaded> {
-  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce, report, course } = req
+  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce, report, course, year } = req
   const request: StatsLoadRequest = {
     type: 'load',
     streamId,
@@ -156,6 +158,7 @@ export function requestLoad(
     ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
     ...(report === false ? { report } : {}),
     ...(course ? { course: { from: course.from, to: course.to } } : {}),
+    ...(year ? { year: { from: year.from, to: year.to, part: year.part } } : {}),
   }
   return ask(worker, request, (message) => (message.type === 'loaded' ? message.view : undefined), opts.timeoutMs)
 }

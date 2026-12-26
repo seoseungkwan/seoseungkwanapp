@@ -95,6 +95,15 @@ describe('AC-505.7 statsClient — 가짜 Worker', () => {
     fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
   })
 
+  it('AC-21902.8: year를 주면 스물네 달과 몇 번째 조각인지만 새로 만들어 싣고, 없으면 열쇠가 없다', () => {
+    const fake = fakeWorker()
+    void requestLoad(fake.like, { ...REQ, keep: false, year: { from: '2024-12', to: '2026-11', part: 2, name: '가짜' } as { from: string; to: string; part: number } })
+    expect(fake.sent).toEqual([
+      { type: 'load', streamId: REQ.streamId, from: REQ.from, to: REQ.to, today: REQ.today, closeToday: REQ.closeToday, groups: [], keep: false, year: { from: '2024-12', to: '2026-11', part: 2 } },
+    ])
+    fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
+  })
+
   it('loaded → 받은 모양으로 resolve. Worker는 끝내지 않는다(메모리가 Worker에 남는다)', async () => {
     const fake = fakeWorker()
     const running = requestLoad(fake.like, REQ)

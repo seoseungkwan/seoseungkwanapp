@@ -7,6 +7,7 @@ import type { StayCodes } from '@/lib/analytics/board/stays'
 import { isErrorCode } from '@/lib/errors'
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
+import type { YearAsk } from '@/types/freshYear'
 import type { ErrorCode } from '@/types/errors'
 import type { PickSet } from '@/types/monthOnce'
 import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
@@ -72,6 +73,7 @@ export function useStatsWorker() {
       sunap,
       picks,
       course,
+      year,
       limitMs = STREAM_LIMIT_MS,
     }: {
       range: DateRange
@@ -84,6 +86,7 @@ export function useStatsWorker() {
       // 묶음처럼 비트 요청과 함께 읽고 비트 요청은 그것을 기다리지 않는다. 도우미 요청에는 가지 않는다
       picks?: Promise<PickSet | null>
       course?: DateRange // 우리 의원 경험(dx-course AC-21803.1): 시작한 날을 셀 기간. 주면 답에 course가 온다. 도우미 요청에는 가지 않는다
+      year?: YearAsk // 신환 1년(fresh-year AC-21902.8): 여섯 달씩 나눠 읽는 몇 번째 조각인가. 주면 답에 year가 온다. 도우미 요청에는 가지 않는다
       limitMs?: number // 답 없이 기다리는 한도. 안 주면 20분
     }) => {
       const { from, to } = range
@@ -96,7 +99,7 @@ export function useStatsWorker() {
       const clock = setTimeout(close, limitMs)
       const { id } = await stream('stats.rows', { from, to }).finally(() => clearTimeout(clock))
       const monthOnce = pickSet === undefined ? undefined : { picks: await pickSet }
-      return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap, monthOnce, course })
+      return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap, monthOnce, course, year })
     },
     [close, stream, worker],
   )

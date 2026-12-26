@@ -4,6 +4,7 @@ import type { RxGroupDef } from './analysis'
 import type { ClinicReportNumbers } from './clinicReport'
 import type { CourseTotals } from './course'
 import type { DateRange } from './dates'
+import type { YearAsk, YearTotals } from './freshYear'
 import type { InjWeekView, StatsInjWeekRequest } from './injWeek'
 import type { MonthOnceAsk } from './monthOnce'
 import type { DayPayload, MonthPayload, MonthSections } from './payload'
@@ -30,6 +31,8 @@ export type StatsLoaded = {
   report: { daily: ClinicReportNumbers[]; monthly: ClinicReportNumbers[] }
   // 우리 의원 경험(dx-course REQ-21803): course를 물었을 때만 있다. 상병 코드 · 묶음 열쇠와 수뿐이다. 상병 줄이 없는 옛 도우미 답이면 null
   course?: CourseTotals | null
+  // 신환 1년(fresh-year REQ-21902): year를 물었을 때만 있다. 다음 조각을 기다리면 'more', 마지막 조각이면 합계뿐이다. 금액 줄이 없는 옛 도우미 답이면 null
+  year?: YearTotals | 'more' | null
 }
 
 // 처방별 신환·재진(AC-509.4). 처방마다 수와 이름뿐이다. 환자 번호·진료 줄은 Worker 밖으로 나오지 않는다
@@ -207,6 +210,7 @@ export type StatsLoadRequest = {
   monthOnce?: MonthOnceAsk // 있으면 날 줄에 monthOnce·monthOnceTo(·pickOnce)를 싣는다(rx-month-once REQ-4301). 없으면 열쇠가 없다
   report?: false // 보고를 빼고 읽은 답이다(stats.rows에 같은 칸을 보낸 때만, quiet-upload AC-18208.2)
   course?: DateRange // 우리 의원 경험(dx-course REQ-21803): 시작한 날을 셀 기간. 있으면 답에 course를 싣는다. 읽는 기간은 앞 90일 · 뒤 12주를 더한 from · to다
+  year?: YearAsk // 신환 1년(fresh-year AC-21902.8): 스물네 달을 여섯 달씩 나눠 읽는 몇 번째 답인가. 0부터 차례로 와야 이어 센다
 }
 // split의 streamId는 통로 요청이 아니라 requestSplit이 정한 일 번호다. 답을 가려 받는 쓰임은 같다
 export type StatsSplitRequest = { type: 'split'; streamId: string; from: string; to: string }

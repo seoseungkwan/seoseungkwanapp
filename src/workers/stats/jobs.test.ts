@@ -3988,3 +3988,110 @@ describe('AC-21803.1 · AC-21803.3 · AC-21803.4 load의 course: 상병마다 �
     expect(reply?.type === 'loaded' && reply.view.course).toBeNull()
   })
 })
+
+// ── 신환 1년(spec fresh-year REQ-21902 · REQ-21903): 여섯 달씩 네 번 읽은 답을 이어 세고 마지막에 합계만 준다. 사람 · 날짜 · 금액은 지어낸 값이다 ──
+describe('AC-21902.8 · AC-21903.3 · AC-21903.4 load의 year: 나눠 읽어 이어 세기', () => {
+  const MANY = Array.from({ length: 24 }, (_, i) => chart(500 + i))
+  const span = { from: '2024-12', to: '2026-11' }
+  const groups = [{ id: 'heat', codes: ['MM042'] }]
+  const RANGES = [
+    ['2024-12-01', '2025-05-31'],
+    ['2025-06-01', '2025-11-30'],
+    ['2025-12-01', '2026-05-31'],
+    ['2026-06-01', '2026-11-30'],
+  ] as const
+  // 스물네 분이 2025-01-06에 처음 와 MM042를 받고 60,000원, 2025-07-01(177일째)에 10,000원, 2026-07-01에 1,000원
+  const DAYS = ['20250106', '20250701', null, '20260701'] as const
+  const PAID = [60_000, 10_000, 0, 1_000]
+  const partJson = (part: number, over: Record<string, unknown> = {}) => {
+    const [from, to] = RANGES[part]!
+    const day = DAYS[part]!
+    const came = day === null ? [] : MANY
+    const fresh = part === 0 ? 24 : 0
+    return helperJson(
+      {
+        v: 7,
+        from,
+        rows: part === 0 ? came.map((who) => [who, day, 'MM042', '20250106']) : [],
+        patientDays: came.map((who) => [who, day, 1, '20250106', 0, part === 0 ? 1 : 0]),
+        summary: { visits: came.length, patients: came.length, newPatients: fresh, noChart: 0, duplicate: 0, noFirst: 0 },
+        days: day === null ? [] : [[day, 24, 24, fresh]],
+        visits: came.map((who) => [who, day, '0915', '건강보험', 'D9001']),
+        people: came.map((who) => [who, '19800505', null]),
+        doctors: day === null ? [] : [['D9001', '김가상']],
+        doctorDays: [],
+        pays: came.map((who) => [who, day, PAID[part]]),
+        doses: [],
+        sexes: came.map((who) => [who, 'M']),
+        dx: [],
+        nonPays: [],
+        ...over,
+      },
+      to,
+    )
+  }
+  type Under = ReturnType<typeof hostUnderTest>
+  async function loadPart({ host, sent }: Under, part: number, over: Partial<StatsLoadRequest> = {}, text = partJson(part)) {
+    const id = `y${part}-${sent.length}`
+    bridgeMessages(id, text).forEach((m) => host.fromBridge(m))
+    const [from, to] = RANGES[part]!
+    await host.load(loadRequest(id, { from, to, today: '2026-12-27', keep: false, groups, year: { ...span, part }, ...over }))
+    const reply = sent.at(-1)!
+    return reply.type === 'loaded' ? reply.view.year : reply.type === 'failed' ? reply.code : 'none'
+  }
+
+  it('AC-21902.8, AC-21903.6: 앞 세 조각은 more, 마지막 조각의 답에 스물네 달을 이어 센 합계만 있다', async () => {
+    const under = hostUnderTest()
+    for (const part of [0, 1, 2]) expect(await loadPart(under, part)).toBe('more')
+    const year = await loadPart(under, 3)
+    if (typeof year !== 'object' || year === null) throw new Error('합계가 아니다')
+    expect(year.months[1]).toEqual({ month: '2025-01', n: 24, sums: [1_440_000, 1_440_000, 1_440_000, 1_680_000, 1_680_000], days: [24, 24, 24, 48, 48], once: 0 })
+    expect(year.first).toEqual([{ id: 'heat', n: 24, sum: 1_680_000, days: 48, once: 0 }])
+    expect(year.shares.find(({ month }) => month === '2026-07')).toEqual({ month: '2026-07', people: [0, 0, 24], sums: [0, 0, 24_000] })
+    expect(year.top).toMatchObject({ people: 24, sum: 24_000 })
+    const text = JSON.stringify(under.sent.map((reply) => reply.type === 'loaded' && reply.view.year))
+    for (const who of MANY) expect(text).not.toContain(who)
+  })
+
+  it('AC-21903.4: 차례가 어긋나거나 기간이 다르면 실패하고, 이어 세던 것을 버린다. 처음부터 다시 세면 된다', async () => {
+    const under = hostUnderTest()
+    expect(await loadPart(under, 1)).toBe('E-ANALYZE-FAILED')
+    expect(await loadPart(under, 0)).toBe('more')
+    expect(await loadPart(under, 2)).toBe('E-ANALYZE-FAILED')
+    expect(await loadPart(under, 1)).toBe('E-ANALYZE-FAILED')
+    expect(await loadPart(under, 0)).toBe('more')
+    expect(await loadPart(under, 1, { year: { from: '2024-11', to: '2026-10', part: 1 } })).toBe('E-ANALYZE-FAILED')
+    // 다른 불러오기가 끼면 이어 세지 않는다
+    expect(await loadPart(under, 0)).toBe('more')
+    expect(await loadPart(under, 1, { year: undefined })).toBeUndefined()
+    expect(await loadPart(under, 1)).toBe('E-ANALYZE-FAILED')
+    const parts = []
+    for (const part of [0, 1, 2, 3]) parts.push(await loadPart(under, part))
+    expect(parts.slice(0, 3)).toEqual(['more', 'more', 'more'])
+    expect(parts[3]).toMatchObject({ first: [{ n: 24, sum: 1_680_000 }] })
+  })
+
+  it('AC-21903.4: 금액 줄이 없는 옛 도우미 답이면 null이고 이어 세지 않는다', async () => {
+    const under = hostUnderTest()
+    expect(await loadPart(under, 0, {}, partJson(0, { v: 5, pays: undefined, doses: undefined, sexes: undefined, dx: undefined, nonPays: undefined }))).toBeNull()
+    expect(await loadPart(under, 1)).toBe('E-ANALYZE-FAILED')
+  })
+
+  it('AC-21903.3: 세는 읽기는 Worker가 들고 있던 숫자를 바꾸지 않고, year가 없으면 답에 열쇠가 없다', async () => {
+    const under = hostUnderTest()
+    const { host, sent } = under
+    bridgeMessages('s1', v3Json()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1'))
+    const first = sent[0]
+    expect(first?.type === 'loaded' && 'year' in first.view).toBe(false)
+    const ask = () => {
+      sent.length = 0
+      host.split({ type: 'split', streamId: 'q', from: FROM, to: TODAY })
+      host.sections(sectionsRequest('b', WHOLE))
+      return structuredClone(sent)
+    }
+    const before = ask()
+    for (const part of [0, 1, 2, 3]) await loadPart(under, part)
+    expect(ask()).toEqual(before)
+  })
+})

@@ -15,6 +15,8 @@ import { countCourse } from '@/lib/analytics/course/count'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
+import { createYearBook, type YearBook } from '@/lib/analytics/freshYear/count'
+import { yearParts } from '@/lib/analytics/freshYear/span'
 import { injWeekMonth, injWeekMonths } from '@/lib/analytics/injWeek'
 import { injWeekMore } from '@/lib/analytics/injWeekMore'
 import { onceDoctorOf } from '@/lib/analytics/onceDoctor'
@@ -34,6 +36,7 @@ import type { PatientDay, RxGroupDef } from '@/types/analysis'
 import type { AnalysisResult } from '@/types/analyze'
 import type { ConsumptionRow } from '@/types/consumption'
 import type { DateRange } from '@/types/dates'
+import type { YearAsk, YearTotals } from '@/types/freshYear'
 import type { InjWeekPage, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type { MonthOnceAsk } from '@/types/monthOnce'
 import type {
@@ -438,6 +441,21 @@ function withoutCodes(table: DoctorBreakdown | null): DoctorBreakdown | null {
   return { rows: table.rows.map(({ label, rates }) => ({ code: null, label, rates })), total: table.total }
 }
 
+// 신환 1년(fresh-year AC-21902.8): 이어 세는 중인 책과 다음에 와야 할 조각. 환자 줄은 이 Worker 메모리에만 있고 마지막 조각에서 합계만 남기고 버린다
+type YearGoing = { from: string; to: string; next: number; book: YearBook }
+
+/** 조각 하나를 더한다. 차례 · 기간이 다르면 던지고, 금액 줄이 없는 답이면 null이다(둘 다 이어 세지 않는다) */
+function yearStep(going: YearGoing | null, { from, to, part }: YearAsk, { bit: { data } }: ReturnType<typeof loadJob>, groups: readonly RxGroupDef[]): { going: YearGoing | null; year: YearTotals | 'more' | null } {
+  const parts = yearParts({ from, to })
+  const now = part === 0 ? { from, to, next: 0, book: createYearBook({ from, to }, groups) } : going
+  const range = parts[part]
+  if (now === null || now.next !== part || now.from !== from || now.to !== to || range?.from !== data.from || range.to !== data.to) throw new Error('조각 차례가 다름')
+  const pays = data.extra?.pays
+  if (pays === undefined) return { going: null, year: null }
+  now.book.add({ patientDays: data.patientDays, rows: data.rows, pays })
+  return part === parts.length - 1 ? { going: null, year: now.book.finish() } : { going: { ...now, next: part + 1 }, year: 'more' }
+}
+
 type PendingText = { promise: Promise<string>; resolve(text: string | Promise<string>): void; reject(reason: unknown): void }
 
 function pendingText(): PendingText {
@@ -485,6 +503,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   let rsv: UisRsv | null = null
   let door: Door | null = null
   let bitLoads = 0
+  let yearGoing: YearGoing | null = null
   // 화면이 아직 받았다고 알리지 않은 마지막 합치기(streamId)와 그 앞 창 메모리 · 통계 메모리. 화면이 받지 못했으면 이것으로 되돌린다(AC-11109.5)
   let undo: { streamId: string; uis: UisStore; hand: UisStore; rsv: UisRsv | null; memory: StatsMemory | null; bit: BitMemory | null } | null = null
 
@@ -528,12 +547,14 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       }
     },
 
-    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce, report, course }) {
+    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce, report, course, year }) {
       latest = streamId
       bitLoads += 1
       uis = hand = emptyUisStore()
       rsv = null
       undo = null // 비트 자료가 들어오면 앞 합치기로 되돌리지 않는다
+      const going = yearGoing
+      yearGoing = null // 이 답이 다음 조각일 때만 다시 이어 센다(fresh-year AC-21903.4)
       let reply: StatsWorkerMessage
       try {
         const text = await textOf(streamId).promise
@@ -548,6 +569,11 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
         if (course !== undefined) {
           const { rows, extra } = loaded.bit.data
           loaded.view.course = extra?.dx === undefined ? null : countCourse({ dx: extra.dx, rows, span: course, groups: groups ?? [] })
+        }
+        if (year !== undefined) {
+          const step = yearStep(going, year, loaded, groups ?? [])
+          yearGoing = step.going
+          loaded.view.year = step.year
         }
         reply = { type: 'loaded', streamId, view: loaded.view }
       } catch (e) {

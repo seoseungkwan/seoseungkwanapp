@@ -26,3 +26,5 @@ export type YearTotals = {
 /** 저장하는 몸: 합계 + 묶음 열쇠의 이름 */
 export type YearBody = YearTotals & { v: 1; names: Record<string, string> }
 export type YearSaved = { body: YearBody; savedAt: string; hospitalId: string }
+/** 나눠 읽기: 스물네 달과 몇 번째 조각(0부터) */
+export type YearAsk = { from: string; to: string; part: number }
