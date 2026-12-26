@@ -46,11 +46,11 @@ describe('사이트 주소', () => {
     expect(shown.map(({ address }) => address).sort()).toEqual([...OPEN].sort())
   })
 
-  // 문 하나(GET · POST …)의 코드. 문이 handle에 넘기면 handle의 코드를 본다
+  // 문 하나(GET · POST …)의 코드. 문이 하는 일이 handle에 넘기는 것 하나뿐이면 handle의 코드를 본다
   const doorsOf = (text: string) => {
     const parts = text.split(/^(?=export |async function |function )/m)
     const handle = parts.find((part) => /^(?:export )?async function handle\b/.test(part))
-    return parts.filter((part) => /^export (?:async )?(?:function|const) (?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/.test(part)).map((part) => (/\breturn handle\(/.test(part) && handle !== undefined ? handle : part))
+    return parts.filter((part) => /^export (?:async )?(?:function|const) (?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/.test(part)).map((part) => (/\)(?:: [^{]+)? \{\s+return handle\([^\n]*\)\s+\}/.test(part) && handle !== undefined ? handle : part))
   }
   const COMMENT = String.raw`(?:\/\/.*\s+)*`
   const GUARDS = [

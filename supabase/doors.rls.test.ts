@@ -122,7 +122,7 @@ const MARKS = ['zz-home', HOME, thing('home'), USERS.home, String(NUMBER), 'home
 const SHARED_MARKS = ['zz-shared', thing('shared')]
 
 type Column = { t: string; c: string; type: string; needed: boolean; key: boolean; skip: boolean }
-type Fn = { sig: string; name: string; args: string[]; anon: boolean; signed: boolean; definer: boolean; fixed: boolean }
+type Fn = { sig: string; name: string; args: string[]; anon: boolean; signed: boolean; definer: boolean }
 
 let db: PGlite
 let columns: Column[] = []
@@ -162,6 +162,7 @@ const hasHospital = (table: string) => columnsOf(table).some(({ c }) => c === 'h
 function valueOf({ c, type }: Column, who: Owner | 'shared'): string {
   if (type === 'uuid') return `'${who !== 'shared' && c.endsWith('hospital_id') ? hospital(who) : who !== 'shared' && /user|owner|author|admin|_by$/.test(c) ? USERS[who] : thing(who)}'`
   if (type.endsWith('[]')) return `'{}'`
+  if (/^(logo_)?path$/.test(c)) return `'${who === 'shared' ? thing(who) : `${hospital(who)}/zz-new.png`}'` // 올릴 파일을 적어 둔 줄(이 줄이 있어야 올라가는 바구니가 있다)
   if (/^(text|character)/.test(type)) return c.includes('month') ? `'2026-12'` : `'zz-${who}'`
   if (/^(integer|bigint|numeric$)/.test(type)) return who === 'home' ? `${NUMBER}` : '3'
   if (/^(smallint|numeric|real|double)/.test(type)) return '7'
@@ -172,6 +173,16 @@ function valueOf({ c, type }: Column, who: Owner | 'shared'): string {
   if (type.startsWith('json')) return `'{"m": "zz-${who}"}'`
   return 'null'
 }
+// 바구니마다 받는 이름 꼴이 다르다. 꼴이 틀려서 막힌 것을 권한으로 막혔다고 보지 않게 쓰는 꼴을 모두 해 본다:
+// 의원 폴더 안 번호 · 달 이름, 폴더 없이 번호만(자료실 · 공지), 설치 파일 이름
+const namesIn = (folder: string, who: Owner) => [
+  ...['zz.png', 'logo.png', '2026-12.xlsx', ...['', '.png', '.jpg', '.zip', '.xlsx', '.pdf'].map((end) => `${thing(who)}${end}`)].map((name) => `${folder}/${name}`),
+  thing(who),
+  who === 'home' ? '1' : '2',
+  `helper/precheck-helper-${who === 'home' ? 1 : 2}.0.0.zip`,
+]
+// A 의원의 올릴 파일을 적어 둔 줄과 이름이 맞는 것(배경 그림은 번호 이름)
+const READY = [`${HOME}/zz-new.png`, `${HOME}/${thing('home')}.jpg`]
 const insertSql = (table: string, who: Owner | 'shared', list: Column[]) => `insert into public."${table}" (${list.map(({ c }) => `"${c}"`).join(', ')}) values (${list.map((one) => valueOf(one, who)).join(', ')})`
 
 beforeAll(async () => {
@@ -191,8 +202,7 @@ beforeAll(async () => {
   tables = [...new Set(columns.map(({ t }) => t))]
   functions = await rows<Fn>(`
     select p.oid::regprocedure::text as sig, p.proname as name, array(select format_type(x, null) from unnest(p.proargtypes) x) as args,
-      has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as signed, p.prosecdef as definer,
-      exists (select 1 from unnest(coalesce(p.proconfig, '{}')) s where s like 'search_path=%') as fixed
+      has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as signed, p.prosecdef as definer
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'trigger'::regtype order by 1`)
   buckets = await rows(`select id, public from storage.buckets order by 1`)
 
@@ -214,8 +224,7 @@ beforeAll(async () => {
     if ((await rows(`select 1 from public."${table}" limit 1`)).length > 0) continue
     for (const who of whose) await db.query(insertSql(table, who, list))
   }
-  // 의원 폴더 안 파일과, 폴더 없이 번호만 이름인 파일(공용 바구니 꼴) 하나씩
-  for (const { id } of buckets) for (const name of [`${HOME}/zz-home.png`, thing('home')]) await db.query('insert into storage.objects (bucket_id, name, owner) values ($1, $2, $3)', [id, name, USERS.home])
+  for (const { id } of buckets) for (const name of namesIn(HOME, 'home')) await db.query('insert into storage.objects (bucket_id, name, owner) values ($1, $2, $3)', [id, name, USERS.home])
   await db.exec('set session_replication_role = origin')
 }, 240_000)
 afterAll(() => db?.close())
@@ -226,7 +235,7 @@ describe('모든 표', () => {
     expect(tables.length).toBeGreaterThan(150)
     expect(await rows(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relrowsecurity`)).toEqual([])
     expect(await rows(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('v', 'm', 'f')`)).toEqual([])
-    const grants = await rows<{ g: string }>(`select distinct table_name || ' ' || privilege_type as g from information_schema.column_privileges where table_schema = 'public' and grantee in ('anon', 'PUBLIC') order by 1`)
+    const grants = await rows<{ g: string }>(`select table_name || ' ' || privilege_type as g from information_schema.column_privileges where table_schema = 'public' and grantee in ('anon', 'PUBLIC') union select table_name || ' ' || privilege_type from information_schema.table_privileges where table_schema = 'public' and grantee in ('anon', 'PUBLIC') order by 1`)
     expect(grants.map(({ g }) => g)).toEqual(OPEN.anonTables.map((name) => `${name} SELECT`))
     // 통째로 비우기 · 트리거 달기 권한은 누구에게도 없다
     expect(await rows(`select grantee, table_name from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated', 'PUBLIC') and privilege_type in ('TRUNCATE', 'TRIGGER', 'REFERENCES')`)).toEqual([])
@@ -265,6 +274,9 @@ describe('모든 표', () => {
   it.each(OUTSIDE)('AC-22001.2, AC-22001.4: %s에게는 정해 둔 공용 표와 제 가입 신청 줄만 보인다', async (who) => {
     const own = who === 'waiting' || who === 'rejected' ? ['hospitals'] : []
     expect(await seenBy(who)).toEqual([...(who === 'anon' ? OPEN.anonTables : OPEN.signedInTables), ...own].sort())
+    if (who !== 'waiting' && who !== 'rejected') return
+    await become(who)
+    expect(await rows('select id from public.hospitals')).toEqual([{ id: hospital(who) }])
   })
   it.each(['other', 'desk'] as const)('AC-22001.2: 다른 의원 사람(%s)에게는 A 의원 줄이 하나도 안 보이고, 공용 표도 정해 둔 것뿐이다', async (who) => {
     const seen = await seenBy(who)
@@ -277,10 +289,12 @@ describe('모든 표', () => {
 })
 
 describe('모든 함수', () => {
-  it('AC-22002.1: 로그인 없이 부를 수 있는 것은 올리기 열쇠 함수뿐이고, 주인 권한 함수는 모두 찾는 자리가 굳어 있다', () => {
+  it('AC-22002.1: 로그인 없이 부를 수 있는 것은 올리기 열쇠 함수뿐이고, 주인 권한 함수는 모두 찾는 자리가 굳어 있다', async () => {
+    await operator()
     expect(functions.filter(({ anon }) => anon).map(({ sig }) => sig).sort()).toEqual(OPEN.anonFunctions)
     expect(functions.filter(({ anon }) => anon).every(({ definer }) => definer)).toBe(true)
-    expect(functions.filter(({ definer, fixed }) => definer && !fixed).map(({ sig }) => sig)).toEqual([])
+    // 바로 부르지 못하는 트리거 함수까지
+    expect(await rows(`select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) s where s like 'search_path=%')`)).toEqual([])
   })
 
   const prints = new Map<string, string>()
@@ -355,6 +369,19 @@ describe('모든 파일 바구니', () => {
     expect(buckets.length).toBeGreaterThan(8)
     expect(buckets.filter((one) => one.public)).toEqual([])
   })
+  it('AC-22003.1: 시험이 헛돌지 않는다 — A 의원 원장은 의원 폴더를 쓰는 바구니마다 제 파일을 보고 올릴 수 있다', async () => {
+    await become('home')
+    const mine = (await rows<{ b: string }>(`select distinct bucket_id as b from storage.objects where name like $1 order by 1`, [`${HOME}/%`])).map(({ b }) => b)
+    const put: string[] = []
+    for (const { id } of buckets)
+      for (const name of READY) {
+        const tried = await tryOut(() => db.query('insert into storage.objects (bucket_id, name) values ($1, $2)', [id, name]))
+        if (!('code' in tried) || tried.code !== DENIED) put.push(id) // 권한은 지났고 같은 이름이 있어 멈춘 것도 올릴 수 있는 것이다
+      }
+    expect(mine).toEqual(expect.arrayContaining(['clinic-logos', 'form-backgrounds', 'inventory-photos', 'staff-files', 'uis-books']))
+    // uis-books는 의사랑 의원만 올린다(제 시험: uis 쪽)
+    expect(put).toEqual(expect.arrayContaining(['clinic-logos', 'form-backgrounds', 'inventory-photos', 'staff-files']))
+  })
   it.each(STRANGERS)('AC-22003.1: %s에게는 A 의원 파일이 보이지 않고, 지우거나 고치거나 올리지 못한다', async (who) => {
     await become(who)
     const shared = who === 'other' || who === 'desk' ? OPEN.sharedBuckets[who] : []
@@ -363,7 +390,7 @@ describe('모든 파일 바구니', () => {
     expect(await tryOut(async () => (await db.query('update storage.objects set metadata = null')).affectedRows ?? 0)).toEqual({ got: 0 })
     const put: string[] = []
     for (const { id } of buckets)
-      for (const name of [`${HOME}/zz-new.png`, `${HOME}/${thing('other')}`, thing('other')]) {
+      for (const name of [...namesIn(HOME, 'other').filter((one) => !/zz|logo|2026/.test(one)), ...READY, `${HOME}/2026-11.xlsx`]) {
         const tried = await tryOut(() => db.query('insert into storage.objects (bucket_id, name) values ($1, $2)', [id, name]))
         if (!('code' in tried) || tried.code !== DENIED) put.push(`${id} ${name}`)
       }
