@@ -7,6 +7,9 @@
 - 다시 온 신환 = 신환 × 다시 온 비율. 차이를 둘로 나누는 셈은 '건수가 왜 달라졌나'와 같다(`lib/consulting/decompose`의 `shapley` · `settle`)
 - 한 분이 한 달에 같은 처방을 두 번 시작할 수 없다(사이가 30일보다 길어야 함) → 그 달 시작한 분은 서로 다른 분이다
 
+- 2026-12-26 검토 뒤 더함: '시작한 분'은 앞 30일을 봐야 아는데 통계 탭의 불러오기는 가장 옛 조각의 앞을 읽지 않고 저장했다. ① `loadPlan.ts`가 그 앞까지 읽게 고치고(저장 범위는 그대로) ② 이미 그렇게 저장된 달은 저장된 줄만 보고 가려낸다: 그날 처방을 받은 분(10명 이상)이 처방마다 모두 '시작한 분'인데 앞 30일에 온 분이 있거나 모르면 앞을 안 읽은 첫날이다. 표시 칸을 새로 두지 않은 까닭: 옛 저장본이 모두 비게 된다
+- 파일로 저장한 날은 `stats_days.source`로 가른다(`readOtherDays`)
+
 ## 1. 셈 `src/lib/revenue/deep/again/` (순수 함수)
 - `book.ts`: `againRange` · `againEarly`(읽을 범위) · `makeAgain(days, lastDay, rows) → AgainBook`(끝난 달마다 날 수 셋의 상태 · 신환 · 다시 온 신환 · 요일 줄 · 처방 줄) · `againPair` · 비율과 10명 규칙
 - `fresh.ts`: `monthsView`(13달) · `stepsOf`(며칠 만에) · `weekdayView`(처음 온 요일) · 표 글
