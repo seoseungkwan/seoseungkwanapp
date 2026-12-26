@@ -223,6 +223,15 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '저장된 통계를 읽지 못했어요',
     fix: '잠시 뒤 [다시 읽기]를 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
   },
+  // 우리 의원 경험(통계 › 깊이 보기 › 병마다 경과, spec dx-course AC-21803.4)
+  'E-COURSE-NO-DX': {
+    what: '비트에서 상병을 읽지 못했어요',
+    fix: '이 PC의 도우미가 예전 버전이에요. 도우미가 새 버전으로 바뀐 뒤 다시 세어 주세요.',
+  },
+  'E-COURSE-SAVE-FAILED': {
+    what: '센 숫자를 저장하지 못했어요',
+    fix: '인터넷 연결을 확인하고 다시 세어 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
   // 통계 탭에서 고른 처방 저장·읽기(lib/storage/rxPicks.ts, spec rx-picker AC-811.5)
   'E-STATS-PICK-READ-FAILED': {
     what: '고른 처방을 읽지 못했어요',

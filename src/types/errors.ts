@@ -147,6 +147,8 @@ export type ErrorCode =
   // 컨설팅 탭(specs/consulting REQ-13204): 읽기 · 저장 · 지우기 · 개인정보 모양 · 파일 크기 · 붙이기 · 열기와 받기
   | 'E-CONSULT-READ' | 'E-CONSULT-SAVE' | 'E-CONSULT-DELETE' | 'E-CONSULT-PRIVACY'
   | 'E-CONSULT-FILE-SIZE' | 'E-CONSULT-FILE' | 'E-CONSULT-DOWNLOAD' | 'E-CONSULT-AI'
+  // 우리 의원 경험(specs/dx-course AC-21803.4): 도우미 답에 상병 줄 없음 · 센 숫자 저장
+  | 'E-COURSE-NO-DX' | 'E-COURSE-SAVE-FAILED'
   // 수입지출 탭(specs/cashbook design.md 4절): 읽기 · 저장(지우기도)
   | 'E-CASH-READ' | 'E-CASH-SAVE'
 

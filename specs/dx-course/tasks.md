@@ -15,8 +15,8 @@
 - Step: Phase 1
 - REQ: REQ-21803
 - AC: AC-21803.6, AC-21803.7
-- Files: supabase/migrations/20261226230000_stats_courses.sql, src/types/db.ts, src/lib/storage/courses.ts, src/lib/errors.ts
-- Tests: supabase/statsCourses.rls.test.ts, src/lib/storage/courses.test.ts
+- Files: supabase/migrations/20261226230000_stats_courses.sql, src/types/db.ts, src/lib/storage/courses.ts, src/lib/errors.ts, src/types/errors.ts
+- Tests: supabase/statsCourses.rls.test.ts, src/lib/storage/courses.test.ts, src/lib/errors.test.ts
 - TDD: required
 
 ## TASK-3: 통계 Worker에 잇기
