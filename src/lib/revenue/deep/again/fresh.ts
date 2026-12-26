@@ -3,7 +3,7 @@ import type { AgainWindow } from '@/types/payload'
 import { tableText } from '../daily/book'
 import { one } from '../sum'
 import { AGAINST_NAMES, type Against } from '../treated/book'
-import { addLines, againPair, againShown, extremes, freshIn, gapOf, monthLabel, shareOf, stateOf, weekdayLines, type AgainBook, type AgainMonth, type FreshLine } from './book'
+import { addLines, againPair, againShown, extremes, freshIn, gapOf, lackOf, monthLabel, shareOf, stateOf, weekdayLines, type AgainBook, type AgainMonth, type FreshLine } from './book'
 
 // 신환이 다시 왔나(spec stats-deep-again REQ-21503) · 며칠 만에 다시 왔나(REQ-21504) · 처음 온 요일마다(REQ-21505)
 
@@ -43,8 +43,8 @@ export function splitBack(now: FreshLine | null, ago: FreshLine | null): Pick<Mo
 export function monthsView(book: AgainBook, against: Against, win: AgainWindow): MonthsView {
   const rows = againShown(book).map((month): MonthLine => {
     const [now, ago] = [freshIn(month, win), freshIn(againPair(book, month.month, against, win).other, win)]
-    // 볼 수 없는 달은 견줄 숫자도 비운다
-    return { month: month.month, label: monthLabel(month, win), fresh: now?.fresh ?? null, back: now?.back ?? null, ...ratesOf(now, now === null ? null : ago), ...splitBack(now, ago) }
+    // 볼 수 없는 달 · 신환이 없는 달은 견줄 숫자도 비운다
+    return { month: month.month, label: monthLabel(month, lackOf(month, win)), fresh: now?.fresh ?? null, back: now?.back ?? null, ...ratesOf(now, now === null || now.fresh === 0 ? null : ago), ...splitBack(now, ago) }
   })
   const { high, low } = extremes(rows.map(({ rate }) => rate))
   const names = (at: readonly number[]) => at.map((i) => rows[i]!.month)

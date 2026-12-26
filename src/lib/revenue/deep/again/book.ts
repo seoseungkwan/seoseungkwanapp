@@ -32,6 +32,8 @@ export type AgainMonth = {
   weekdays: readonly FreshSum[]
   /** 대문자 처방 코드 → 합. 대문자 · 소문자가 섞여 이어서 못 세면 null */
   rx: ReadonlyMap<string, RxSum | null>
+  /** 앞 30일까지 보고 저장돼 처방을 시작한 분을 믿을 수 있는가. 아니면 rx를 쓰지 않는다(신환 재방문은 앞을 안 봐도 같다) */
+  led: boolean
 }
 export type AgainBook = {
   /** 끝난 달만, 새 달부터 저장된 첫 달까지(26달까지) */
@@ -46,8 +48,8 @@ const upper = (code: string) => code.toUpperCase()
 const indexOf = (win: AgainWindow) => AGAIN_WINDOWS.indexOf(win)
 const lastWhole = (lastDay: string) => whoRange(lastDay).to
 
-/** 읽을 날: 다 끝난 26달의 첫날 ~ 어제(요일 칸이 다 지난 12달과 그 앞 12달을 견줄 수 있게) */
-export const againRange = (lastDay: string): DateRange => ({ from: monthRange(addMonths(lastWhole(lastDay), 1 - MONTHS_READ)).from, to: lastDay })
+/** 읽을 날: 다 끝난 26달의 첫날 30일 앞 ~ 어제(26달 = 요일 칸이 다 지난 12달과 그 앞 12달을 견줄 수 있게, 30일 = 그 첫 달의 시작을 믿을 수 있는지 보게) */
+export const againRange = (lastDay: string): DateRange => ({ from: addDays(monthRange(addMonths(lastWhole(lastDay), 1 - MONTHS_READ)).from, -REACH), to: lastDay })
 
 /** 이미 읽은 하루 숫자의 첫날보다 앞이라 더 읽을 날. 없으면 null */
 export function againEarly(first: string, lastDay: string): DateRange | null {
@@ -60,11 +62,16 @@ const backOf = ({ within7, within14, within30 = null }: RevisitPayload) => [with
 
 /** 고른 날 수가 다 지나 처음 볼 수 있는 날 */
 const seenFrom = (month: string, win: AgainWindow) => addDays(monthRange(month).to, win + 1)
+/** 언제부터 볼 수 있는가: '12월 31일부터' */
+export function openText(month: string, win: AgainWindow): string {
+  const day = seenFrom(month, win)
+  return `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일부터`
+}
 
-function statesOf(month: string, lastDay: string, days: ReadonlyMap<string, DeepDay>, rows: ReadonlyMap<string, DayPayload>): Three<AgainState> {
+function statesOf(month: string, lastDay: string, days: ReadonlyMap<string, DeepDay>, rows: ReadonlyMap<string, DayPayload>, others: ReadonlySet<string>): Three<AgainState> {
   const list = eachDay(monthRange(month)).map((day) => ({ day: days.get(day), row: rows.get(day) }))
   const none = list.some(({ day, row }) => day === undefined || (row === undefined && day.visits !== 0))
-  const wrong = list.some(({ day, row }) => row !== undefined && (row.partial || row.totals.patients !== day?.visits || row.totals.newPatients !== day.fresh))
+  const wrong = list.some(({ day, row }) => row !== undefined && (others.has(row.day) || row.partial || row.totals.patients !== day?.visits || row.totals.newPatients !== day.fresh))
   const state = (k: 0 | 1 | 2): AgainState => {
     if (seenFrom(month, AGAIN_WINDOWS[k]) > addDays(lastDay, 1)) return 'soon'
     if (none || wrong) return none ? 'none' : 'stale'
@@ -107,11 +114,33 @@ function rxOf(month: string, rows: readonly DayPayload[], mixed: ReturnType<type
   return sums
 }
 
-/** days = 저장된 하루 숫자 전부(날짜 차례), lastDay = 어제, saved = 통계 날 줄 */
-export function makeAgain(days: readonly DeepDay[], lastDay: string, saved: readonly DayPayload[]): AgainBook {
+/**
+ * 앞 30일을 안 읽고 저장된 날들. 그렇게 읽은 첫날은 모든 처방의 받은 분이 모두 '시작한 분'으로 저장되고, 못 읽은 진료일이 앞 30일에 드는 동안은
+ * 시작한 분이 많게 저장된다. 앞 30일에 온 분이 한 명도 없는 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다
+ */
+function blindSpans(rows: readonly DayPayload[], days: ReadonlyMap<string, DeepDay>): DateRange[] {
+  const spans: DateRange[] = []
+  for (const { day, rx, again } of rows) {
+    const done = spans.at(-1)
+    if (again === undefined || (done !== undefined && day <= done.to) || rx.reduce((sum, { patients }) => sum + patients, 0) < LEAST) continue
+    const starts = new Map(again.rx.map((line) => [line.code, line.starts]))
+    if (!rx.every(({ code, patients }) => starts.get(code) === patients)) continue
+    const missed = eachDay({ from: addDays(day, -REACH), to: addDays(day, -1) }).findLast((one) => days.get(one)?.visits !== 0)
+    if (missed !== undefined) spans.push({ from: day, to: addDays(missed, REACH) })
+  }
+  return spans
+}
+function isLed(month: string, blind: readonly DateRange[]): boolean {
+  const { from, to } = monthRange(month)
+  return !blind.some((span) => span.from <= to && span.to >= from)
+}
+
+/** days = 저장된 하루 숫자 전부(날짜 차례), lastDay = 어제, saved = 통계 날 줄, others = 비트가 아니라 파일로 저장한 날(처방 없는 접수가 빠져 있다) */
+export function makeAgain(days: readonly DeepDay[], lastDay: string, saved: readonly DayPayload[], others: readonly string[] = []): AgainBook {
   const last = lastWhole(lastDay)
   const first = days.length === 0 ? null : monthOf(days[0]!.day)
   const [byDay, rows] = [new Map(days.map((day) => [day.day, day])), new Map(saved.map((row) => [row.day, row]))]
+  const notBit = new Set(others)
   const sorted = [...saved].sort((a, b) => (a.day < b.day ? -1 : 1))
   const inMonths = new Map<string, DayPayload[]>()
   for (const row of sorted) {
@@ -119,14 +148,14 @@ export function makeAgain(days: readonly DeepDay[], lastDay: string, saved: read
     list.push(row)
     inMonths.set(monthOf(row.day), list)
   }
-  const mixed = mixedCodes(sorted)
+  const [mixed, blind] = [mixedCodes(sorted), blindSpans(sorted, byDay)]
   const names = new Map<string, string>()
   for (const { rx } of sorted) for (const { code, name } of rx) if (name.trim() !== '' || !names.has(upper(code))) names.set(upper(code), name.trim())
   const months = Array.from({ length: MONTHS_READ }, (_, i) => addMonths(last, -i)).filter((month) => first !== null && month >= first)
   return {
     months: months.map((month): AgainMonth => {
       const list = inMonths.get(month) ?? []
-      return { month, states: statesOf(month, lastDay, byDay, rows), weekdays: weekdaysOf(list), rx: rxOf(month, list, mixed) }
+      return { month, states: statesOf(month, lastDay, byDay, rows, notBit), weekdays: weekdaysOf(list), rx: rxOf(month, list, mixed), led: isLed(month, blind) }
     }),
     running: last === monthOf(lastDay) ? null : monthOf(lastDay),
     names,
@@ -145,11 +174,12 @@ export function lackOf(month: AgainMonth, win: AgainWindow): string | null {
   const state = stateOf(month, win)
   if (state === 'ok') return null
   if (state !== 'soon') return state === 'none' ? '저장 안 됨' : '다시 불러올 달'
-  const day = seenFrom(month.month, win)
-  return `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일부터`
+  return openText(month.month, win)
 }
+/** 처방 숫자를 쓸 수 없는 달에 붙이는 말 */
+export const rxLackOf = (month: AgainMonth, win: AgainWindow): string | null => lackOf(month, win) ?? (month.led ? null : '다시 불러올 달')
 /** 표 복사 글의 달 이름 */
-export const monthLabel = (month: AgainMonth, win: AgainWindow) => (lackOf(month, win) === null ? month.month : `${month.month} (${lackOf(month, win)})`)
+export const monthLabel = ({ month }: AgainMonth, lack: string | null) => (lack === null ? month : `${month} (${lack})`)
 
 /** 처음 볼 달: 다 지나고 숫자가 있는 가장 새 달, 없으면 다 지난 가장 새 달 */
 export function firstMonth(book: AgainBook, win: AgainWindow): string {
@@ -182,7 +212,7 @@ export type RxLine = {
 
 /** 그 달 그 처방을 시작한 분과 또 받은 분 */
 export function rxIn(month: AgainMonth | null, code: string, win: AgainWindow): RxLine {
-  const line = month === null || stateOf(month, win) !== 'ok' ? null : month.rx.get(code)
+  const line = month === null || !month.led || stateOf(month, win) !== 'ok' ? null : month.rx.get(code)
   if (line === null) return { starts: null, back: null, rate: null, each: null }
   if (line === undefined) return { starts: 0, back: 0, rate: null, each: null }
   const [back, more] = [line.back[indexOf(win)]!, line.more[indexOf(win)]!]
@@ -213,3 +243,5 @@ export function againPair(book: AgainBook, month: string, against: Against, win:
 
 /** 견줄 달을 쓸 수 있는가 */
 export const canCompare = ({ other, win }: AgainPair) => other !== null && stateOf(other, win) === 'ok'
+/** 견줄 달의 처방 숫자를 쓸 수 있는가 */
+export const canCompareRx = (pair: AgainPair) => canCompare(pair) && pair.other!.led

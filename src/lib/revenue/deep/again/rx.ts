@@ -1,7 +1,7 @@
 import type { AgainWindow } from '@/types/payload'
 import { cut, tableText } from '../daily/book'
 import { one } from '../sum'
-import { againShown, canCompare, extremes, gapOf, monthLabel, rxIn, type AgainBook, type AgainMonth, type AgainPair, type RxLine } from './book'
+import { againShown, canCompareRx, extremes, gapOf, monthLabel, rxIn, rxLackOf, type AgainBook, type AgainMonth, type AgainPair, type RxLine } from './book'
 
 // 처방을 시작한 분이 또 받았나(spec stats-deep-again REQ-21506) · 또 받은 비율 성적표(REQ-21507). 처방 하나씩만 센다:
 // 저장된 것은 처방마다 몇 분인지뿐이라 묶음으로는 겹친 분을 뺄 수 없다
@@ -24,7 +24,7 @@ export function rxView(items: readonly AgainItem[], pair: AgainPair): RxView {
   const rows = items.flatMap((item): RxRow[] => {
     const [now, ago] = [rxIn(month, item.key, win), rxIn(other, item.key, win)]
     // 두 달 다 시작한 분이 없으면 뺀다. 견줄 달은 쓸 수 있는데 이 처방만 모르면 그만둔 처방일 수 있어 남긴다
-    const seen = now.starts !== 0 || (ago.starts === null ? canCompare(pair) : ago.starts !== 0)
+    const seen = now.starts !== 0 || (ago.starts === null ? canCompareRx(pair) : ago.starts !== 0)
     return seen ? [{ ...item, now, ago, gap: gapOf(now.rate, ago.rate) }] : []
   })
   return cut(rows.sort((a, b) => (b.now.starts ?? -1) - (a.now.starts ?? -1) || (a.key < b.key ? -1 : 1)))
@@ -54,7 +54,9 @@ export function againGrid(book: AgainBook, items: readonly AgainItem[], measure:
     const lines = months.map((month) => rxIn(month, item.key, win))
     const starts = lines.reduce((sum, line) => sum + (line.starts ?? 0), 0)
     const values = lines.map((line) => line[measure])
-    return starts === 0 ? [] : [{ starts, row: { ...item, values, peaks: extremes(values).high } }]
+    // 볼 수 있는 달인데 이 처방만 모르면(대문자 · 소문자가 섞임) 0명이 아니므로 줄을 남긴다
+    const unknown = lines.some((line, i) => line.starts === null && rxLackOf(months[i]!, win) === null)
+    return starts === 0 && !unknown ? [] : [{ starts, row: { ...item, values, peaks: extremes(values).high } }]
   })
   return { measure, win, months, ...cut(rows.sort((a, b) => b.starts - a.starts || (a.row.key < b.row.key ? -1 : 1)).map(({ row }) => row)) }
 }
@@ -63,4 +65,4 @@ export function againGrid(book: AgainBook, items: readonly AgainItem[], measure:
 export const measureText = (value: number, measure: AgainMeasure) => (measure === 'starts' ? String(value) : one(value))
 
 export const gridTsv = ({ measure, win, months, rows, more }: AgainGrid): string =>
-  tableText([['처방', ...months.map((month) => monthLabel(month, win))], ...[...rows, ...more].map(({ name, values }) => [name, ...values.map((value) => text(value, (n) => measureText(n, measure)))])])
+  tableText([['처방', ...months.map((month) => monthLabel(month, rxLackOf(month, win)))], ...[...rows, ...more].map(({ name, values }) => [name, ...values.map((value) => text(value, (n) => measureText(n, measure)))])])

@@ -25,7 +25,7 @@ import { readReportTemplates } from '@/lib/storage/reportTemplates'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readSnapshots } from '@/lib/storage/snapshots'
 import { createStaffStore } from '@/lib/storage/staff'
-import { readCoverage, readDays, readMonths, readMonthSections, saveStats } from '@/lib/storage/stats'
+import { readCoverage, readDays, readMonths, readMonthSections, readOtherDays, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { listSunapDays, loadSunapSettings } from '@/lib/storage/sunap'
 import { readUisHave, readUisPeriods } from '@/lib/storage/uisarang'
@@ -46,7 +46,7 @@ import { statsRange } from './view'
 // 통계 탭 [깊이 보기] 잇기(specs/stats-deep TASK-3, REQ-20901 · AC-20908.1 · AC-20908.5 · specs/stats-deep-rx TASK-3, REQ-21101 · AC-21109.1): 탭을 열 때만 25달치를 읽고, 비트 PC에서는 같은 연결로 맞춰 본다.
 // 가짜 Worker · 가짜 chrome.runtime · 가짜 저장은 reportWiring 시험을 본떴다. 의원 이름과 숫자는 모두 지어낸 값이다
 
-vi.mock('@/lib/storage/stats', () => ({ readDays: vi.fn(), readMonths: vi.fn(), readMonthSections: vi.fn(), readCoverage: vi.fn(), saveStats: vi.fn() }))
+vi.mock('@/lib/storage/stats', () => ({ readDays: vi.fn(), readOtherDays: vi.fn(async () => []), readMonths: vi.fn(), readMonthSections: vi.fn(), readCoverage: vi.fn(), saveStats: vi.fn() }))
 vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks: vi.fn(), addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
 vi.mock('@/lib/storage/statsRxGroups', () => ({ listStatsRxGroups: vi.fn(), saveStatsRxGroups: vi.fn(), StatsRxGroupStoreError: class extends Error {} }))
 vi.mock('@/workers/statsClient', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/workers/statsClient')>()), createStatsWorker: vi.fn() }))
@@ -398,10 +398,10 @@ describe('AC-21401 [치료받은 분] 잇기', () => {
 })
 
 describe('AC-21501 [재방문] 잇기', () => {
-  /** [재방문]이 끝난 26달치 날 줄을 읽은 때마다의 범위 */
+  /** [재방문]이 끝난 26달과 그 앞 30일치 날 줄을 읽은 때마다의 범위 */
   const againReads = () => vi.mocked(readDays).mock.calls.map(([range]) => range).filter(({ from }) => from < '2024-12-01')
 
-  it('AC-21501.1 · AC-21501.2 눌러야 끝난 26달치를 읽고, 저장된 묶음에 든 처방으로 시작하며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
+  it('AC-21501.1 · AC-21501.2 눌러야 끝난 26달과 그 앞 30일치를 읽고, 저장된 묶음에 든 처방으로 시작하며, 옮겼다 와도 그대로이고 새로 저장됐을 때만 다시 읽는다', async () => {
     silentChrome()
     const rows = madeDayRows(madeCame(BIT_YEARS), LAST)
     vi.mocked(listStatsRxGroups).mockResolvedValue([{ id: 'g1', name: '가짜 도수', codes: ['mt030', 'MT060'], sortOrder: 0 }])
@@ -415,7 +415,8 @@ describe('AC-21501 [재방문] 잇기', () => {
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(6))
     const table = within(panel().getByRole('region', { name: '처방을 시작한 분이 또 받았나' }))
     expect(table.getAllByRole('rowheader').map((one) => one.textContent).sort()).toEqual(['도수치료 30분 (MT030)', '도수치료 60분 (MT060)'])
-    expect(againReads()).toEqual([{ from: '2024-10-01', to: LAST }])
+    expect(againReads()).toEqual([{ from: '2024-09-01', to: LAST }])
+    expect(readOtherDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-09-01', to: LAST })
     expect(readMonthSections).not.toHaveBeenCalled()
     showTab('요약')
     showTab('깊이 보기')
@@ -433,7 +434,7 @@ describe('AC-21501 [재방문] 잇기', () => {
     showTab('깊이 보기')
     await waitFor(() => expect(panel().getAllByRole('region')).toHaveLength(9))
     fireEvent.click(panel().getByRole('button', { name: '재방문' }))
-    await waitFor(() => expect(againReads()).toEqual([{ from: '2024-09-01', to: '2026-11-29' }]))
+    await waitFor(() => expect(againReads()).toEqual([{ from: '2024-08-02', to: '2026-11-29' }]))
   }, 30_000)
 })
 

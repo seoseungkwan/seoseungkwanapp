@@ -309,6 +309,17 @@ export async function readDays(
   return readPeriod('stats_days', 'day', validateDayPayload, range, deps)
 }
 
+/** 비트가 아닌 것(파일 · 의사랑)으로 저장한 날(spec stats-deep-again AC-21502.5). 파일에는 처방 없는 접수가 없어 재방문이 적게 나온다 */
+export async function readOtherDays(range: { from: string; to: string }, deps?: Deps): Promise<string[]> {
+  return attempt('E-STATS-READ-FAILED', async () => {
+    const client = deps?.client ?? supabaseBrowser()
+    const stored = await readAllPages<{ day: string }>((first, last) =>
+      client.from('stats_days').select('day').neq('source', 'bit').gte('day', range.from).lte('day', range.to).order('day', { ascending: true }).range(first, last),
+    )
+    return stored.map(({ day }) => day)
+  })
+}
+
 export async function readMonths(
   range: { from: string; to: string },
   deps?: Deps,

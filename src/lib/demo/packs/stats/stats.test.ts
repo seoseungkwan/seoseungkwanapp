@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { saveBitDays } from '@/components/dashboard/live/saveBitDays'
-import { planLoad, partSave, type LoadSpan } from '@/components/stats/loadPlan'
+import { planLoad, partSave, type LoadPart, type LoadSpan } from '@/components/stats/loadPlan'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { composeSnapshot } from '@/components/stats/snapshot/compose'
 import { groupItems } from '@/components/stats/deep/treated/items'
@@ -66,11 +66,12 @@ beforeAll(() => {
   w = makeWorld(TODAY)
 })
 /** 화면이 [이 기간 불러오기]를 눌렀을 때와 같은 차례: 묶음 읽기 → 비트 원본 줄 → 진짜 셈 → 저장 */
-async function reload(of: TestDemo, span: LoadSpan) {
+async function reload(of: TestDemo, span: LoadSpan, readOf = (part: LoadPart) => part.read) {
   const groups = groupDefs(await listStatsRxGroups())
   const picks = pickSetOf(await readRxPicks())
   const plan = planLoad(TODAY, statsRange(TODAY, '30d'), span)
-  for (const part of plan.parts) {
+  for (const { save, ...asked } of plan.parts) {
+    const part = { save, read: readOf({ save, ...asked }) }
     const text = JSON.stringify(await of.ask('stats.rows', part.read))
     const { view } = loadJob(text, { ...part.read, today: TODAY, closeToday: false, groups, sunap: SUNAP, monthOnce: { picks } })
     expect(view.quality).toBe('valid')
@@ -202,6 +203,25 @@ describe('통계 묶음(specs/demo TASK-5)', { timeout: SLOW }, () => {
     expect(book.months.flatMap((month) => ([7, 14, 30] as const).flatMap((win) => (['ok', 'soon'].includes(stateOf(month, win)) ? [] : [`${month.month} ${win} ${lackOf(month, win)}`])))).toEqual([])
     expect(freshIn(book.months[2]!, 30)!.back).toBeGreaterThan(0)
     expect(rxView(againItems(book, null), againPair(book, book.months[2]!.month, 'year', 30)).rows.length).toBeGreaterThan(3)
+  })
+
+  it("AC-21510.2 지금 보는 기간만 다시 불러와 저장해도 첫 30일의 '시작한 분'이 앞 달까지 읽어 센 것과 같고, 앞을 안 읽고 저장한 달은 비운다", async () => {
+    demo = open(w)
+    const { from } = statsRange(TODAY, '30d').load
+    const read = async () => (await readDays({ from, to: YESTERDAY })).rows.map(({ day, again }) => ({ day, again }))
+    const bookOf = async () => makeAgain(toDeepDays(await createRevenueStore(client()).loadDays(againRange(YESTERDAY)), []), YESTERDAY, (await readDays(againRange(YESTERDAY))).rows)
+    const unled = async () => (await bookOf()).months.filter(({ led }) => !led).map(({ month }) => month)
+    const [before, blank] = [await read(), await unled()]
+    expect(before.length).toBeGreaterThan(50)
+    expect(blank).not.toContain(monthOf(from))
+    await reload(demo, 'view')
+    expect(await read()).toEqual(before)
+    expect(await unled()).toEqual(blank)
+    // 옛 방법: 저장할 날만 읽으면 첫 30일에 시작한 분이 많게 저장된다
+    await reload(demo, 'view', ({ save }) => save)
+    const sum = (rows: typeof before) => rows.slice(0, 20).reduce((all, { again }) => all + again!.rx.reduce((n, { starts }) => n + starts, 0), 0)
+    expect(sum(await read())).toBeGreaterThan(sum(before))
+    expect(await unled()).toContain(monthOf(from))
   })
 
   it('AC-14005.1 24달을 통째로 다시 불러와도(작은 의원) 처음 준 줄과 같다', async () => {

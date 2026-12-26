@@ -88,15 +88,19 @@ describe('REQ-21501 읽는 중 · 실패 · 없음 · 칸 여섯', () => {
     const line = freshIn(PAIR.month, 30)!
     expect(screen.getByText(`2026년 10월 · 신환 ${count(line.fresh)}명 · 30일 안에 다시 온 신환 ${count(line.back)}명`)).toBeTruthy()
     expect(screen.getByText('2026년 11월은 30일이 다 지나는 12월 31일부터 볼 수 있어요.')).toBeTruthy()
+    // 덜 끝난 달은 끝나자마자가 아니라 고른 날 수까지 지나야 보인다
+    expect(screen.getByText(/^끝난 달만 담았어요\. 12월은 30일이 다 지나는 1월 31일부터 보여요\. 다시 온 분은/)).toBeTruthy()
+    pick('며칠 안에', '7일')
+    expect(screen.getByText(/12월은 7일이 다 지나는 1월 8일부터 보여요\./)).toBeTruthy()
   })
 
   it('AC-21501.4 날 수를 바꾸면 여섯 칸이 모두 그 날 수로 바뀌고, 안 고른 달은 그 날 수로 볼 수 있는 가장 새 달이 된다', () => {
     draw()
     pick('며칠 안에', '7일')
     expect((screen.getByRole('combobox', { name: '볼 달' }) as HTMLSelectElement).value).toBe('2026-11')
-    expect(screen.queryByText(/다 지나는/)).toBeNull()
+    expect(screen.queryByText(/다 지나는 .*볼 수 있어요/)).toBeNull()
     const pair = againPair(BOOK, '2026-11', 'year', 7)
-    expect(within(card(TALK)).getAllByRole('listitem').map((line) => line.textContent)).toEqual(talkAgain(BOOK, ITEMS, pair))
+    expect(within(card(TALK)).getAllByRole('listitem').map((line) => line.textContent)).toEqual(talkAgain(BOOK, ITEMS, pair, true))
     expect(within(card(STEPS)).getAllByRole('listitem')).toHaveLength(2)
     expect(cells(rowOf('2026년 11월', MONTHS))[1]).toBe(people(freshIn(pair.month, 7)!.back))
     expect(cells(rowOf('전체', WEEK))[1]).toBe(people(weekdayView(BOOK, 7).head.back))
@@ -132,9 +136,37 @@ describe('REQ-21502 볼 수 없는 달', () => {
     expect(within(screen.getByRole('combobox', { name: '볼 달' })).getAllByRole('option')[1]!.textContent).toBe('2026년 10월 (다시 불러올 달)')
   })
 
+  it('AC-21502.4 앞 달 숫자 없이 저장된 달은 처방 칸에만 까닭을 적고 신환 칸은 그대로 보인다', () => {
+    // 10월 1일부터 읽어 저장한 줄: 그 앞 방문을 모른다
+    const later = new Map(madeDayRows(madeCame(YEARS).filter(({ day }) => day >= '2026-10-01'), LAST).map((row) => [row.day, row]))
+    const book = makeAgain(DAYS, LAST, ROWS.map((row) => (row.day >= '2026-10-01' ? { ...row, again: later.get(row.day)!.again } : row)))
+    draw({}, { book })
+    expect(titles()).toEqual(TITLES)
+    expect(within(card(RX)).getByText('2026년 10월은 앞 달 숫자 없이 저장돼서 처방을 시작한 분을 셀 수 없어요. 통계에서 앞 달부터 다시 불러오면 보여요.')).toBeTruthy()
+    expect(within(card(RX)).queryByRole('table')).toBeNull()
+    expect(heads(GRID).slice(1, 4)).toEqual(['26년 11월12월 31일부터', '26년 10월다시 불러올 달', '26년 9월'])
+    expect(cells(rowOf('체외충격파', GRID)).slice(0, 2)).toEqual(['–', '–'])
+    expect(cells(rowOf('2026년 10월', MONTHS))[1]).toBe(people(freshIn(PAIR.month, 30)!.back))
+    // 견줄 달만 그러면 볼 달 숫자는 보이고 견줌만 –다
+    pick('며칠 안에', '14일')
+    choose('볼 달', '2026-11')
+    pick('견줄 때', '앞 달')
+    expect(within(card(RX)).getByText(/앞 달\(2026년 10월\)은 앞 달 숫자 없이 저장돼서 견주지 않아요\./)).toBeTruthy()
+    expect(cells(rowOf('체외충격파', RX))[1]).toBe('–')
+    expect(within(card(RX)).queryByText(/섞여 저장된/)).toBeNull()
+  })
+
+  it('AC-21507.1 처방을 셀 수 있는 달이 하나도 없으면 시작한 분이 없다고 하지 않는다', () => {
+    // 11월부터 저장한 의원: 30일로는 볼 수 있는 달이 아직 없다
+    const some = YEARS.filter(({ date }) => date >= '2026-10-01')
+    draw({}, { book: makeAgain(toDeepDays(some, []), LAST, madeDayRows(madeCame(some), LAST).filter(({ day }) => day >= '2026-11-01')) })
+    expect(within(card(GRID)).getByText('아직 처방을 시작한 분을 셀 수 있는 달이 없어요')).toBeTruthy()
+    expect(within(card(GRID)).queryByText(/시작한 분이 없어요/)).toBeNull()
+  })
+
   it('AC-21502.3 비율을 안 보이는 까닭을 적는다', () => {
     draw()
-    expect(screen.getByText(/신환이나 시작한 분이 10명보다 적으면 한두 분에 크게 흔들려서 비율은 –로 보여요/)).toBeTruthy()
+    expect(screen.getByText(/신환이나 시작한 분이 10명보다 적으면 한두 분에 크게 흔들려서 비율과 한 분 평균은 –로 보여요/)).toBeTruthy()
   })
 })
 
@@ -265,7 +297,7 @@ describe('REQ-21507 또 받은 비율 성적표', () => {
 describe('REQ-21508 보고할 내용 · 복사', () => {
   it('AC-21508.1 · AC-21508.2 다른 칸과 같은 숫자로 만든 글이 병원 이름 · 끝 날과 함께 복사된다', async () => {
     const { onToast } = draw()
-    const lines = talkAgain(BOOK, ITEMS, PAIR)
+    const lines = talkAgain(BOOK, ITEMS, PAIR, true)
     expect(within(card(TALK)).getAllByRole('listitem').map((line) => line.textContent)).toEqual(lines)
     await act(async () => void fireEvent.click(within(card(TALK)).getByRole('button', { name: '글 복사' })))
     expect(copied).toEqual([['가짜정형외과 · 2026년 10월 31일까지', ...lines.map((line) => `· ${line}`)].join('\n')])

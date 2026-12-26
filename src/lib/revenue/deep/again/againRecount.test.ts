@@ -12,7 +12,7 @@ import { talkAgain } from './talk'
 // 실제 비트 값으로 하는 같은 견줌은 배포 전에 저장소 밖에서 한다(숫자는 저장소에 넣지 않는다)
 
 const LAST = '2026-12-24'
-const YEARS = madeYears({ from: '2024-10-01' })
+const YEARS = madeYears({ from: '2024-08-01' }) // 가장 옛 달(2024-10)의 앞 30일까지
 const CAME = madeCame(YEARS)
 const BOOK = makeAgain(toDeepDays(YEARS, []), LAST, madeDayRows(CAME, LAST))
 const ITEMS = againItems(BOOK, null)
@@ -27,6 +27,13 @@ const gap = (a: number | null, b: number | null) => (a === null || b === null ? 
 const back = (month: string, n: number) => {
   const at = Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1 - n
   return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`
+}
+
+/** 1명 아래를 버리고 남는 수는 더 큰 몫에 */
+function split(exact: readonly number[], diff: number): number[] {
+  const kept = exact.map((n) => Math.trunc(Math.round(n * 1e9) / 1e9) + 0)
+  const at = Math.abs(exact[0]!) >= Math.abs(exact[1]!) ? 0 : 1
+  return kept.map((n, i) => (i === at ? n + diff - kept[0]! - kept[1]! : n))
 }
 
 /** 사람마다 온 날, 사람 · 처방마다 받은 날(날 번호) */
@@ -73,8 +80,7 @@ describe.each(WINDOWS)('AC-21509.1 %i일 안에', (win) => {
         // 두 요인을 바꾸는 차례 둘을 하나하나 해 보고 평균 낸 몫
         const [r1, r0] = [now.back / now.fresh, ago.back / ago.fresh]
         const exact = [((now.fresh - ago.fresh) * r0 + (now.fresh - ago.fresh) * r1) / 2, (now.fresh * (r1 - r0) + ago.fresh * (r1 - r0)) / 2]
-        expect(row.parts![0]! + row.parts![1]!).toBe(now.back - ago.back)
-        row.parts!.forEach((part, i) => expect(Math.abs(part - exact[i]!), `${month} ${against}`).toBeLessThan(2))
+        expect(row.parts, `${month} ${against}`).toEqual(split(exact, now.back - ago.back))
       }
       const marks = (list: readonly string[]) => list.map((month) => shown(rows.find((one) => one.month === month)!.rate))
       const rates = months.map((month) => shown(percent(returned(inMonth(month), win).back, returned(inMonth(month), win).fresh))!)
@@ -132,14 +138,49 @@ describe.each(WINDOWS)('AC-21509.1 %i일 안에', (win) => {
     }
   })
 
-  it('AC-21509.1 글에 든 숫자', () => {
-    const month = months[0]!
-    const lines = talkAgain(BOOK, ITEMS, againPair(BOOK, month, 'year', win))
-    const now = returned(inMonth(month), win)
-    expect(lines[0]).toContain(`신환 ${now.fresh}명 가운데 ${now.back}명(${tenth(percent(now.back, now.fresh)!).toFixed(1)}%)`)
-    if (win > 7) {
-      const soon = returned(inMonth(month), 7)
-      expect(lines.join('\n')).toContain(`7일 안에 다시 온 분은 ${soon.back}명(${tenth(percent(soon.back, soon.fresh)!).toFixed(1)}%)`)
-    }
+  it('AC-21509.1 글에 든 숫자를 달마다 · 견줄 때마다 다시 센다', () => {
+    const comma = (n: number) => n.toLocaleString('ko-KR')
+    const share = (part: number, whole: number) => (percent(part, whole) === null ? '' : `(${tenth(percent(part, whole)!).toFixed(1)}%)`)
+    const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${comma(Math.abs(n))}명`
+    const newest = win === 30 ? '2026-10' : '2026-11'
+    const year = new Set(Array.from({ length: 12 }, (_, i) => back(newest, i)))
+    const days = NAMES.map((name, i) => {
+      const { fresh, back: again } = returned(newcomers.filter(({ day }) => year.has(day.slice(0, 7)) && (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7 === i), win)
+      return { name, rate: shown(percent(again, fresh)) }
+    }).filter((one): one is { name: string; rate: number } => one.rate !== null)
+    const edge = (rate: number) => `${days.filter((one) => one.rate === rate).map(({ name }) => name).join(' · ')}(${rate.toFixed(1)}%)`
+    const [top, low] = [Math.max(...days.map(({ rate }) => rate)), Math.min(...days.map(({ rate }) => rate))]
+    for (const month of months)
+      for (const [against, n, when] of [['year', 12, '작년 같은 달'], ['month', 1, '앞 달']] as const) {
+        const lines = talkAgain(BOOK, ITEMS, againPair(BOOK, month, against, win))
+        const [now, ago] = [returned(inMonth(month), win), returned(inMonth(back(month, n)), win)]
+        const diff = now.back - ago.back
+        const [r1, r0] = [now.back / now.fresh, ago.back / ago.fresh]
+        const parts = split([((now.fresh - ago.fresh) * (r0 + r1)) / 2, ((r1 - r0) * (now.fresh + ago.fresh)) / 2], diff)
+        const soon = returned(inMonth(month), 7)
+        const want = [
+          `${month.slice(0, 4)}년 ${Number(month.slice(5))}월 신환 ${comma(now.fresh)}명 가운데 ${comma(now.back)}명${share(now.back, now.fresh)}이 ${win}일 안에 다시 왔어요. ${when}은 ${comma(ago.fresh)}명 가운데 ${comma(ago.back)}명${share(ago.back, ago.fresh)}이에요.`,
+          diff === 0
+            ? `다시 온 신환은 ${when}과 같은 ${comma(now.back)}명이에요.`
+            : `다시 온 신환은 ${when} ${comma(ago.back)}명에서 ${comma(now.back)}명으로 ${comma(Math.abs(diff))}명 ${diff > 0 ? '늘었어요' : '줄었어요'}. 나눠 보면 신환 수 때문에 ${signed(parts[0]!)}, 다시 온 비율 때문에 ${signed(parts[1]!)}이에요.`,
+          ...(win === 7 ? [] : [`7일 안에 다시 온 분은 ${comma(soon.back)}명${share(soon.back, soon.fresh)}이에요.`]),
+          `처음 온 요일로 보면, ${win === 30 ? '2025년 11월 ~ 2026년 10월' : '2025년 12월 ~ 2026년 11월'}에 처음 온 분이 다시 온 비율은 ${edge(top)}이 가장 높고 ${edge(low)}이 가장 낮아요.`,
+        ]
+        expect(lines.slice(0, want.length), `${month} ${against}`).toEqual(want)
+        // 또 받은 비율이 가장 많이 오르고 내린 처방
+        const moved = ITEMS.flatMap(({ key, name }) => {
+          const [a, b] = [started(month, key, win), started(back(month, n), key, win)].map(({ starts: s, back: r }) => shown(percent(r, s))) as [number | null, number | null]
+          return a === null || b === null ? [] : [{ name, a, b, gap: Math.round((a - b) * 10) / 10 }]
+        })
+        const [up, down] = [Math.max(0, ...moved.map((one) => one.gap)), Math.min(0, ...moved.map((one) => one.gap))]
+        const rest = lines.slice(want.length)
+        expect(rest).toHaveLength((up > 0 ? 1 : 0) + (down < 0 ? 1 : 0))
+        for (const [value, word] of [[up, '오른'], [down, '내린']] as const) {
+          if (value === 0) continue
+          const line = rest.find((one) => one.startsWith(`또 받은 비율이 ${when}보다 가장 많이 ${word} 처방: `))!
+          const list = moved.filter((one) => one.gap === value).map(({ name, a, b }) => `${name} ${b.toFixed(1)}% → ${a.toFixed(1)}%`)
+          expect(line.split('처방: ')[1]!.split('%, ').join('%|').split('|').sort(), `${month} ${against} ${word}`).toEqual(list.sort())
+        }
+      }
   })
 })

@@ -22,8 +22,8 @@ import { useDeepWho } from './who/useDeepWho'
 
 const store = vi.hoisted(() => ({ saveRange: vi.fn(), loadDays: vi.fn(), codeTotals: vi.fn(), dayCodes: vi.fn(), dayCounts: vi.fn(), monthCodes: vi.fn() }))
 vi.mock('@/lib/storage/revenue', () => ({ createRevenueStore: vi.fn(() => store) }))
-const { readDays, readMonths, readMonthSections } = vi.hoisted(() => ({ readDays: vi.fn(), readMonths: vi.fn(), readMonthSections: vi.fn() }))
-vi.mock('@/lib/storage/stats', () => ({ readDays, readMonths, readMonthSections }))
+const { readDays, readOtherDays, readMonths, readMonthSections } = vi.hoisted(() => ({ readDays: vi.fn(), readOtherDays: vi.fn(), readMonths: vi.fn(), readMonthSections: vi.fn() }))
+vi.mock('@/lib/storage/stats', () => ({ readDays, readOtherDays, readMonths, readMonthSections }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) }))
 
 const LAST = '2026-12-24'
@@ -41,6 +41,7 @@ beforeEach(() => {
   readMonths.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null })
   readMonthSections.mockReset().mockResolvedValue([])
   readDays.mockReset().mockResolvedValue({ rows: [], dropped: 0, latest: null, fromFile: false })
+  readOtherDays.mockReset().mockResolvedValue([])
 })
 
 describe('useDeepDays (REQ-20901)', () => {
@@ -568,15 +569,16 @@ describe('useDeepAgain (REQ-21501)', () => {
     readDays.mockResolvedValue({ rows: CAME, dropped: 0, latest: null, fromFile: false })
   }
 
-  it('AC-21501.2 [재방문]을 누르기 전에는 읽지 않고, 누르면 끝난 26달치를 한 번씩 읽고 다시 와도 또 읽지 않는다', async () => {
+  it('AC-21501.2 [재방문]을 누르기 전에는 읽지 않고, 누르면 끝난 26달과 그 앞 30일치를 한 번씩 읽고 다시 와도 또 읽지 않는다', async () => {
     answer()
     const { result, rerender } = read({ on: false })
     expect(readDays).not.toHaveBeenCalled()
     rerender({ on: true })
     expect(result.current.state).toBe('reading')
     await waitFor(() => expect(result.current.state).toBe('ready'))
-    expect(readDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-10-01', to: LAST })
-    expect(store.loadDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-10-01', to: '2024-11-30' })
+    expect(readDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-09-01', to: LAST })
+    expect(readOtherDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-09-01', to: LAST })
+    expect(store.loadDays).toHaveBeenCalledExactlyOnceWith({ from: '2024-09-01', to: '2024-11-30' })
     expect(result.current.book!.months).toHaveLength(26)
     expect(result.current.book!.months.slice(1).every(({ states }) => states.every((state) => state === 'ok'))).toBe(true)
     rerender({ on: false })
@@ -596,8 +598,16 @@ describe('useDeepAgain (REQ-21501)', () => {
     expect(result.current.book!.months[1]!.states).toEqual(['none', 'none', 'none'])
   })
 
-  it('AC-21501.3 둘 가운데 하나라도 못 읽으면 failed이고 [다시 읽기]로 다시 읽는다. 저장된 날이 없으면 읽지 않는다', async () => {
-    for (const fail of [readDays, store.loadDays]) {
+  it('AC-21502.5 파일로 저장한 날이 든 달은 다시 불러올 달이다', async () => {
+    answer()
+    readOtherDays.mockResolvedValue(['2026-10-15'])
+    const { result } = read({ on: true })
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(result.current.book!.months.slice(1, 3).map(({ month, states }) => [month, ...states])).toEqual([['2026-10', 'stale', 'stale', 'stale'], ['2026-09', 'ok', 'ok', 'ok']])
+  })
+
+  it('AC-21501.3 셋 가운데 하나라도 못 읽으면 failed이고 [다시 읽기]로 다시 읽는다. 저장된 날이 없으면 읽지 않는다', async () => {
+    for (const fail of [readDays, readOtherDays, store.loadDays]) {
       answer()
       fail.mockRejectedValueOnce(failWith('E-STATS-READ-FAILED'))
       const { result, unmount } = read({ on: true })

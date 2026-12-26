@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, addMonths, eachDay } from '@/lib/analytics/dates'
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
 import type { DayAgainPayload, DayPayload, MonthDropoff, MonthPayload, MonthSections } from '@/types/payload'
-import { StorageError, readCoverage, readDays, readMonths, readMonthSections, saveStats, type SupabaseLike } from './stats'
+import { StorageError, readCoverage, readDays, readMonths, readOtherDays, readMonthSections, saveStats, type SupabaseLike } from './stats'
 
 // 통계 숫자 저장·읽기(브라우저 → Supabase). 실제 Supabase에 붙지 않는다 — 가짜 클라이언트가 어느 표에 어떤 칸이
 // 몇 번 나갔는지 적어 두고, 읽기는 받은 조건대로 걸러 돌려준다. 권한·제약 자체는 supabase/stats-rls.test.ts가 증명한다
@@ -21,7 +21,7 @@ const SERVER_MAX_ROWS = 1000 // Supabase가 한 번에 주는 줄 수 기본값.
 
 type Stored = Record<string, unknown>
 type WriteCall = { table: string; op: 'upsert' | 'insert'; rows: Stored[]; options?: unknown }
-type Filter = ['gte' | 'lte', string, string]
+type Filter = ['gte' | 'lte' | 'neq', string, string]
 type ReadCall = { table: string; op: 'select'; columns: string; filters: Filter[]; orders: [string, unknown][]; range: [number, number] | null }
 type Call = WriteCall | ReadCall
 type Setup = { stored?: Record<string, Stored[]>; fail?: (call: Call) => 'error' | 'throw' | null }
@@ -49,13 +49,17 @@ function fakeClient({ stored = {}, fail = () => null }: Setup = {}) {
     const call: ReadCall = { table, op: 'select', columns, filters: [], orders: [], range: null }
     const rows = () => {
       const kept = (stored[table] ?? []).filter((row) =>
-        call.filters.every(([op, column, value]) => (op === 'gte' ? compare(row[column], value) >= 0 : compare(row[column], value) <= 0)),
+        call.filters.every(([op, column, value]) => (op === 'neq' ? row[column] !== value : op === 'gte' ? compare(row[column], value) >= 0 : compare(row[column], value) <= 0)),
       )
       for (const [column] of [...call.orders].reverse()) kept.sort((a, b) => compare(a[column], b[column]))
       const [start, end] = call.range ?? [0, SERVER_MAX_ROWS - 1]
       return kept.slice(start, Math.min(end + 1, start + SERVER_MAX_ROWS))
     }
     const builder = {
+      neq(column: string, value: string) {
+        call.filters.push(['neq', column, value])
+        return builder
+      },
       gte(column: string, value: string) {
         call.filters.push(['gte', column, value])
         return builder
@@ -782,6 +786,13 @@ describe('AC-507.2 readDays', () => {
 
     expect(rows).toHaveLength(2)
     expect(fromFile).toBe(false)
+  })
+
+  it('AC-21502.5 비트가 아닌 것으로 저장한 날만 날짜 차례로 준다(숫자는 읽지 않는다)', async () => {
+    const stored = { stats_days: [storedDay('2026-09-03', { source: 'file' }), storedDay('2026-09-01', { source: 'uisarang' }), storedDay('2026-09-02'), storedDay('2026-08-31', { source: 'file' })] }
+    const { client, calls } = fakeClient({ stored })
+    expect(await readOtherDays(RANGE, { client })).toEqual(['2026-09-01', '2026-09-03'])
+    expect(calls.map((call) => (call as ReadCall).columns)).toEqual(['day'])
   })
 
   it("AC-507.2 검사에 걸려 뺀 줄만 'file'이면 fromFile은 false다", async () => {

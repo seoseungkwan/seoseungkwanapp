@@ -27,28 +27,29 @@ function whyLine(now: FreshLine, ago: FreshLine | null, when: string): string[] 
 }
 
 function weekdayTalk(book: AgainBook, { win }: AgainPair): string[] {
-  const { months, rows } = weekdayView(book, win)
+  const { months, wanted, rows } = weekdayView(book, win)
   const named = (mark: WeekdayLine['mark']) => {
     const list = rows.filter((row) => row.mark === mark)
     return list.length === 0 ? null : `${list.map(({ name }) => name).join(' · ')}(${one(list[0]!.rate!)}%)`
   }
   const [high, low] = [named('high'), named('low')]
-  return high === null || low === null ? [] : [`처음 온 요일로 보면, 숫자를 아는 최근 ${months.length}달에 다시 온 비율은 ${high}이 가장 높고 ${low}이 가장 낮아요.`]
+  return high === null || low === null ? [] : [`처음 온 요일로 보면, ${spanText(months)}에 처음 온 분이 다시 온 비율은 ${high}이 가장 높고 ${low}이 가장 낮아요.${months.length < wanted ? ` 그 가운데 숫자를 아는 ${months.length}달로 셌어요.` : ''}`]
 }
 
-function rxTalk(items: readonly AgainItem[], pair: AgainPair): string[] {
+function rxTalk(items: readonly AgainItem[], pair: AgainPair, grouped: boolean): string[] {
   const { rows, more } = rxView(items, pair)
   const known = [...rows, ...more].filter((row): row is RxRow & { gap: number } => row.gap !== null)
   const line = (edge: number, word: string) => {
     if (edge === 0) return []
     const list = known.filter(({ gap }) => gap === edge).map(({ name, now, ago }) => `${name} ${one(ago.rate!)}% → ${one(now.rate!)}%`)
-    return [`또 받은 비율이 ${AGAINST_NAMES[pair.against]}보다 가장 많이 ${word} 처방: ${list.join(', ')}`]
+    return [`또 받은 비율이 ${AGAINST_NAMES[pair.against]}보다 가장 많이 ${word} 처방${grouped ? '(묶음에 든 처방 가운데)' : ''}: ${list.join(', ')}`]
   }
   const gaps = known.map(({ gap }) => gap)
   return [...line(Math.max(0, ...gaps), '오른'), ...line(Math.min(0, ...gaps), '내린')]
 }
 
-export function talkAgain(book: AgainBook, items: readonly AgainItem[], pair: AgainPair): string[] {
+/** grouped = items가 묶음에 든 처방만인가 */
+export function talkAgain(book: AgainBook, items: readonly AgainItem[], pair: AgainPair, grouped = false): string[] {
   const { month, other, against, win } = pair
   const [now, ago] = [freshIn(month, win), freshIn(other, win)]
   const [name, when] = [spanText([month.month]), AGAINST_NAMES[against]]
@@ -61,5 +62,5 @@ export function talkAgain(book: AgainBook, items: readonly AgainItem[], pair: Ag
           ...whyLine(now, ago, when),
           ...(win === 7 ? [] : [`7일 안에 다시 온 분은 ${people(now.by[0], now)}이에요.`]),
         ]
-  return [...fresh, ...weekdayTalk(book, pair), ...rxTalk(items, pair)]
+  return [...fresh, ...weekdayTalk(book, pair), ...rxTalk(items, pair, grouped)]
 }

@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
 import { monthRange } from '@/lib/analytics/dates'
-import { againPair, againShown, canCompare, canSee, firstMonth, freshIn, lackOf, LEAST, stateOf, type AgainBook, type AgainMonth } from '@/lib/revenue/deep/again/book'
+import { againPair, againShown, canCompare, canSee, firstMonth, freshIn, lackOf, LEAST, openText, stateOf, type AgainBook, type AgainMonth } from '@/lib/revenue/deep/again/book'
 import { againItems } from '@/lib/revenue/deep/again/rx'
 import { talkAgain } from '@/lib/revenue/deep/again/talk'
 import type { Against } from '@/lib/revenue/deep/treated/book'
@@ -78,7 +78,7 @@ function Cards({ book, groups, hospitalName, onToast }: Omit<AgainPaneProps, 'ag
   const codes = useMemo(() => (groups ?? []).flatMap((group) => group.codes), [groups])
   const grouped = codes.length > 0 && scope === 'group'
   const items = useMemo(() => againItems(book, grouped ? codes : null), [book, grouped, codes])
-  const lines = useMemo(() => talkAgain(book, items, pair), [book, items, pair])
+  const lines = useMemo(() => talkAgain(book, items, pair, grouped), [book, items, pair, grouped])
 
   const line = freshIn(pair.month, win)
   const soon = shown.filter((one) => stateOf(one, win) === 'soon')
@@ -110,7 +110,7 @@ function Cards({ book, groups, hospitalName, onToast }: Omit<AgainPaneProps, 'ag
       <div className="flex flex-col gap-1">
         {line !== null && <p className="text-body text-st-ink-2">{`${monthText(month)} · 신환 ${peopleText(line.fresh)} · ${win}일 안에 다시 온 신환 ${peopleText(line.back)}`}</p>}
         <p className={NOTE}>
-          {`끝난 달만 담았어요.${book.running === null ? '' : ` ${Number(book.running.slice(5))}월은 끝나면 보여요.`} 다시 온 분은 처음 온 다음 날부터 ${win}일째까지 한 번이라도 다시 온 분이에요. 신환이나 시작한 분이 ${LEAST}명보다 적으면 한두 분에 크게 흔들려서 비율은 –로 보여요.`}
+          {`끝난 달만 담았어요.${book.running === null ? '' : ` ${Number(book.running.slice(5))}월은 ${win}일이 다 지나는 ${openText(book.running, win)} 보여요.`} 다시 온 분은 처음 온 다음 날부터 ${win}일째까지 한 번이라도 다시 온 분이에요. 신환이나 시작한 분이 ${LEAST}명보다 적으면 한두 분에 크게 흔들려서 비율과 한 분 평균은 –로 보여요.`}
         </p>
         {soon.map((one) => (
           <p key={one.month} className={NOTE}>{`${monthText(one.month)}은 ${win}일이 다 지나는 ${lackOf(one, win)} 볼 수 있어요.`}</p>

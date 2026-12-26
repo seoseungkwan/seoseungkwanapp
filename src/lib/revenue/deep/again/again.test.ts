@@ -1,16 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { eachDay } from '@/lib/analytics/dates'
 import { validateDayPayload } from '@/lib/payload/validate'
 import type { DayPayload } from '@/types/payload'
 import { toDeepDays } from '../days'
 import { closedRow, madeRow, madeYears } from '../fixture'
-import { againEarly, againPair, againRange, againShown, canSee, extremes, firstMonth, freshIn, lackOf, makeAgain, monthIn, type AgainBook } from './book'
+import { againEarly, againPair, againRange, againShown, canSee, extremes, firstMonth, freshIn, lackOf, makeAgain, monthIn, rxIn, rxLackOf, type AgainBook } from './book'
 import { madeCame, madeDayRows, type Came } from './fixture'
 import { monthsTsv, monthsView, stepsOf, weekdayTsv, weekdayView } from './fresh'
 import { againGrid, againItems, gridTsv, rxTsv, rxView } from './rx'
 import { talkAgain } from './talk'
 
 // 재방문 셈(specs/stats-deep-again TASK-1). 큰 자료는 지어낸 26달, 작은 예는 손으로 센 것이다
+
+// 26달치 줄을 시험 안에서 다시 만드는 것이 있어 PC가 바쁘면 5초를 넘는다
+vi.setConfig({ testTimeout: 30_000 })
 
 const LAST = '2026-12-24'
 const YEARS = madeYears({ from: '2024-10-01' })
@@ -45,15 +48,23 @@ describe('지어낸 자료', () => {
 })
 
 describe('REQ-21502 쓸 수 있는 달', () => {
-  it('AC-21502.1 어제까지로 끝난 달만, 최근 13달을 보이고 26달까지 읽는다', () => {
-    expect(againRange(LAST)).toEqual({ from: '2024-10-01', to: LAST })
-    expect(againRange('2026-11-30')).toEqual({ from: '2024-10-01', to: '2026-11-30' })
-    expect(againEarly('2024-12-01', LAST)).toEqual({ from: '2024-10-01', to: '2024-11-30' })
-    expect(againEarly('2024-10-01', LAST)).toBeNull()
+  it('AC-21502.1 어제까지로 끝난 달만, 최근 13달을 보이고 26달과 그 앞 30일까지 읽는다', () => {
+    expect(againRange(LAST)).toEqual({ from: '2024-09-01', to: LAST })
+    expect(againRange('2026-11-30')).toEqual({ from: '2024-09-01', to: '2026-11-30' })
+    // 2월이 짧아도 가장 옛 달(2024년 2월)의 앞 30일이 모두 든다
+    expect(againRange('2026-04-15')).toEqual({ from: '2024-01-02', to: '2026-04-15' })
+    expect(againEarly('2024-12-01', LAST)).toEqual({ from: '2024-09-01', to: '2024-11-30' })
+    expect(againEarly('2024-09-01', LAST)).toBeNull()
     expect(BOOK.months.map(({ month }) => month)).toHaveLength(26)
     expect([BOOK.months[0]!.month, BOOK.months.at(-1)!.month, BOOK.running]).toEqual(['2026-11', '2024-10', '2026-12'])
     expect(againShown(BOOK)).toHaveLength(13)
     expect(makeAgain(DAYS, '2026-11-30', ROWS).running).toBeNull()
+  })
+
+  it('AC-21502.5 파일로 저장한 날이 하루라도 든 달은 다시 불러올 달이다', () => {
+    const book = makeAgain(DAYS, LAST, ROWS, ['2026-09-16'])
+    expect([monthIn(book, '2026-10')!, monthIn(book, '2026-09')!, monthIn(book, '2026-08')!].map((month) => lackOf(month, 30))).toEqual([null, '다시 불러올 달', null])
+    expect(freshIn(monthIn(book, '2026-09'), 7)).toBeNull()
   })
 
   it('AC-21502.1 말일에서 고른 날 수가 어제까지로 다 지나지 않은 달은 아직이고, 언제부터 볼 수 있는지 안다', () => {
@@ -112,6 +123,65 @@ describe('REQ-21502 쓸 수 있는 달', () => {
   })
 })
 
+/** 그날부터 읽어 앞 30일을 못 본 채 저장한 줄(진짜로 다시 불러온 것처럼 그날 앞 방문을 모른다) */
+const blindFrom = (from: string) => {
+  const later = new Map(madeDayRows(CAME.filter(({ day }) => day >= from), LAST).map((row) => [row.day, row]))
+  return ROWS.map((row) => (row.day >= from && row.day <= '2026-12-24' ? { ...row, again: later.get(row.day)!.again } : row))
+}
+
+describe('AC-21502.4 앞 30일을 안 읽고 저장된 달', () => {
+  const blind = makeAgain(DAYS, LAST, blindFrom('2026-10-01'))
+  const rate = (book: AgainBook, month: string) => rxIn(monthIn(book, month), 'MT030', 14)
+
+  it('AC-21502.4 처방 숫자만 모름이고 신환 숫자는 그대로다. 앞 달과 다음 달은 그대로 쓴다', () => {
+    expect(blind.months.filter(({ led }) => !led).map(({ month }) => month)).toEqual(['2026-10', '2024-10'])
+    expect(rate(blind, '2026-10')).toEqual({ starts: null, back: null, rate: null, each: null })
+    for (const month of ['2026-09', '2026-11']) expect(rate(blind, month)).toEqual(rate(BOOK, month))
+    expect(freshIn(monthIn(blind, '2026-10'), 30)).toEqual(freshIn(monthIn(BOOK, '2026-10'), 30))
+    expect(rxLackOf(monthIn(blind, '2026-10')!, 30)).toBe('다시 불러올 달')
+    expect(lackOf(monthIn(blind, '2026-10')!, 30)).toBeNull()
+    const grid = againGrid(blind, ITEMS, 'rate', 30)
+    expect(grid.rows.every(({ values }) => values[1] === null)).toBe(true)
+    expect(gridTsv(grid).split('\n')[0]).toContain('2026-10 (다시 불러올 달)')
+    expect(monthsTsv(monthsView(blind, 'year', 30), 30)).toBe(monthsTsv(monthsView(BOOK, 'year', 30), 30))
+  })
+
+  it('AC-21502.4 볼 달이나 견줄 달이 그러면 처방 문장도 견줌도 없다', () => {
+    const talk = (book: AgainBook, month: string) => talkAgain(book, ITEMS, againPair(book, month, 'month', 14))
+    expect(talk(BOOK, '2026-10').some((line) => line.startsWith('또 받은 비율'))).toBe(true)
+    for (const month of ['2026-10', '2026-11']) expect(talk(blind, month).some((line) => line.startsWith('또 받은 비율')), month).toBe(false)
+    const view = rxView(ITEMS, againPair(blind, '2026-11', 'month', 14))
+    expect(view.rows.length).toBeGreaterThan(3)
+    expect(view.rows.every(({ now, ago, gap }) => now.starts !== null && now.starts > 0 && ago.starts === null && gap === null)).toBe(true)
+  })
+
+  it('AC-21502.4 달 가운데부터 읽었으면 그 뒤 30일이 걸친 달이 모두 모름이다', () => {
+    const middle = makeAgain(DAYS, LAST, blindFrom('2026-09-15'))
+    expect(middle.months.filter(({ led }) => !led).map(({ month }) => month)).toEqual(['2026-10', '2026-09', '2024-10'])
+    const first = makeAgain(DAYS, LAST, blindFrom('2026-09-01'))
+    expect(first.months.filter(({ led }) => !led).map(({ month }) => month)).toEqual(['2026-09', '2024-10'])
+  })
+
+  it('AC-21502.4 못 읽은 진료일이 앞 30일에서 벗어난 날부터는 맞는 숫자라, 연휴 뒤에 읽기 시작했어도 다음 달은 비우지 않는다', () => {
+    // 9월 24일까지 열고 10월 4일에 다시 엶. 10월 1일부터 읽으면 첫 진료일은 4일이고, 9월 24일은 10월 24일까지만 앞 30일에 든다
+    const codes = ['A1', 'B1']
+    const came = ['2026-09-10', '2026-09-24', '2026-10-04', '2026-10-06', '2026-11-02'].flatMap((day) => Array.from({ length: 12 }, (_, i) => visit(day, i, false, codes)))
+    const later = new Map(madeDayRows(came.filter(({ day }) => day >= '2026-10-01'), '2026-12-24').map((row) => [row.day, row]))
+    const rows = madeDayRows(came, '2026-12-24').map((row) => later.get(row.day) ?? row)
+    const days = toDeepDays(eachDay({ from: '2026-08-01', to: '2026-12-24' }).map((date) => (came.some(({ day }) => day === date) ? madeRow(date, 12, 0, { insurer: 0, copay: 0, noncovered: 0, other: 0 }) : closedRow(date))), [])
+    const book = makeAgain(days, '2026-12-24', rows)
+    expect(book.months.filter(({ led }) => !led).map(({ month }) => month)).toEqual(['2026-10'])
+    expect(rxIn(monthIn(book, '2026-11'), 'A1', 7).starts).toBe(0)
+  })
+
+  it('AC-21502.4 앞 30일에 한 분도 안 온 것을 알면(새로 연 의원) 모두 시작한 분인 것이 맞다', () => {
+    const came = Array.from({ length: 12 }, (_, i) => visit('2026-09-01', i, true, ['AA1']))
+    const [opened, unknown] = [tiny(came, { from: '2026-08-01', last: '2026-11-30' }), tiny(came, { from: '2026-09-01', last: '2026-11-30' })]
+    expect(rxIn(monthIn(opened, '2026-09'), 'AA1', 30).starts).toBe(12)
+    expect(rxIn(monthIn(unknown, '2026-09'), 'AA1', 30).starts).toBeNull()
+  })
+})
+
 describe('REQ-21503 신환이 다시 왔나', () => {
   /** 8월 신환 20명 가운데 10명, 9월 신환 30명 가운데 12명 */
   const book = tiny([...newcomers('2026-08-03', 1, 20, 10, '2026-08-06'), ...newcomers('2026-09-02', 101, 30, 12, '2026-09-22')], { from: '2026-07-01', last: '2026-12-24' })
@@ -141,6 +211,12 @@ describe('REQ-21503 신환이 다시 왔나', () => {
     const none = tiny([visit('2026-08-03', 1), ...newcomers('2026-09-02', 101, 30, 12, '2026-09-22')], { from: '2026-07-01', last: '2026-12-24' })
     expect(monthsView(none, 'month', 30).rows.find(({ month }) => month === '2026-09')).toMatchObject({ fresh: 30, agoRate: null, gap: null, diff: null, parts: null })
     expect(monthsView(book, 'year', 30).rows.every(({ diff, parts, agoRate }) => diff === null && parts === null && agoRate === null)).toBe(true)
+  })
+
+  it('AC-21503.2 볼 달 신환이 0명이어도 견줄 때 %까지 비운다', () => {
+    const none = tiny([...newcomers('2026-08-03', 1, 20, 10, '2026-08-20'), visit('2026-09-02', 900)], { from: '2026-07-01', last: '2026-12-24' })
+    expect(monthsView(none, 'month', 30).rows.find(({ month }) => month === '2026-09')).toMatchObject({ fresh: 0, back: 0, rate: null, agoRate: null, gap: null, diff: null, parts: null })
+    expect(monthsView(none, 'month', 30).rows.find(({ month }) => month === '2026-08')).toMatchObject({ fresh: 20, back: 10, rate: 50 })
   })
 
   it('AC-21503.2 아는 것이 셋 이상일 때만 최고 · 최저이고, 같은 숫자로 보이면 모두, 모두 같으면 없다', () => {
@@ -253,6 +329,16 @@ describe('REQ-21506 처방을 시작한 분이 또 받았나', () => {
     expect(['2026-10', '2026-09', '2026-08'].map(starts)).toEqual([null, null, null])
     expect(starts('2026-07')).toBeGreaterThan(0)
   })
+
+  it('AC-21506.2 섞여서 셀 수 없는 처방은 0명이 아니라 모르는 것이라 성적표에 줄이 남는다', () => {
+    const came = [visit('2026-08-20', 1, false, ['A1']), visit('2026-09-10', 2, false, ['a1']), visit('2026-07-02', 3)]
+    const book = tiny(came, { from: '2026-07-01', last: '2026-10-31' })
+    const grid = againGrid(book, againItems(book, null), 'starts', 30)
+    expect(grid.months.map(({ month }) => month)).toEqual(['2026-10', '2026-09', '2026-08', '2026-07'])
+    expect(grid.rows.map(({ key, values }) => [key, ...values])).toEqual([['A1', null, null, null, 0]])
+    // 셀 수 있는데 시작한 분이 없는 처방은 지금처럼 줄이 없다
+    expect(againGrid(BOOK, [{ key: 'NOPE', name: 'NOPE' }], 'starts', 30).rows).toEqual([])
+  })
 })
 
 describe('REQ-21507 또 받은 비율 성적표', () => {
@@ -281,9 +367,19 @@ describe('REQ-21508 글 · 표 복사 글', () => {
     expect(lines[0]).toBe(`2026년 10월 신환 ${row.fresh}명 가운데 ${row.back}명(${cut(row.rate!)}%)이 30일 안에 다시 왔어요. 작년 같은 달은 ${freshIn(pair.other, 30)!.fresh}명 가운데 ${freshIn(pair.other, 30)!.back}명(${cut(row.agoRate!)}%)이에요.`)
     expect(lines[1]).toContain('나눠 보면 신환 수 때문에')
     expect(lines.some((line) => line.startsWith('7일 안에 다시 온 분은'))).toBe(true)
-    expect(lines.some((line) => line.includes('토요일'))).toBe(true)
+    expect(lines.some((line) => line.startsWith('처음 온 요일로 보면, 2025년 11월 ~ 2026년 10월에 처음 온 분이 다시 온 비율은 ') && line.includes('토요일') && line.endsWith('가장 낮아요.'))).toBe(true)
+    // 지난 달을 골라도 요일은 최근 12달이라 어느 달들인지 적는다. 모르는 달이 있으면 몇 달로 셌는지 적는다
+    expect(talkAgain(BOOK, ITEMS, againPair(BOOK, '2026-05', 'year', 30)).some((line) => line.includes('2025년 11월 ~ 2026년 10월에 처음 온 분이'))).toBe(true)
+    const gone = makeAgain(DAYS, LAST, ROWS.filter(({ day }) => day !== '2026-03-11'))
+    expect(talkAgain(gone, ITEMS, againPair(gone, '2026-10', 'year', 30)).some((line) => line.endsWith('그 가운데 숫자를 아는 11달로 셌어요.'))).toBe(true)
     expect(lines.some((line) => line.startsWith('또 받은 비율이 작년 같은 달보다 가장 많이 '))).toBe(true)
     expect(talkAgain(BOOK, ITEMS, againPair(BOOK, '2026-11', 'year', 7)).some((line) => line.startsWith('7일 안에'))).toBe(false)
+    // 묶음에 든 처방만 보는 중이면 그 가운데라고 적는다
+    const grouped = talkAgain(BOOK, ITEMS, pair, true)
+    const moved = grouped.filter((line) => line.startsWith('또 받은 비율이'))
+    expect(moved.length).toBeGreaterThan(0)
+    expect(moved.every((line) => /^또 받은 비율이 작년 같은 달보다 가장 많이 (오른|내린) 처방\(묶음에 든 처방 가운데\): /.test(line))).toBe(true)
+    expect(grouped.map((line) => line.replace('(묶음에 든 처방 가운데)', ''))).toEqual(lines)
     expect(lines.join(' ')).not.toMatch(/하세요|해 보세요|예상/)
   })
 
