@@ -34,3 +34,11 @@
 - Files: src/components/stats/deep/**, src/app/(app)/stats/explain/**, src/components/stats/board/registry.ts, src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/**/*.test.tsx, src/components/demo/**, src/lib/demo/**, src/app/*.test.tsx, src/app/*.test.ts, src/components/shell/*.test.tsx, src/components/shell/*.test.ts, e2e/**, docs/PRD.md, docs/ARCHITECTURE.md, docs/ADR.md
 - Tests: src/components/stats/deep/course/course.test.tsx, src/components/stats/deepWiring.test.tsx, src/lib/demo/packs/stats/stats.test.ts, src/app/(app)/stats/explain/page.test.tsx
 - TDD: required
+
+## TASK-5: 검토에서 나온 것 고치기
+- Step: Phase 4
+- REQ: REQ-21801, REQ-21802, REQ-21803, REQ-21804, REQ-21806
+- AC: AC-21803.3, AC-21803.4, AC-21803.8, AC-21804.1, AC-21804.2, AC-21804.4, AC-21804.8, AC-21806.1, AC-21806.2
+- Files: src/lib/analytics/course/**, src/types/course.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/storage/courses.ts, src/components/stats/deep/course/**, src/components/stats/StatsScreen.tsx, src/components/library/dialogBits.ts, src/components/demo/screens.tsx, src/app/(app)/stats/explain/page.tsx, src/lib/demo/**
+- Tests: src/lib/analytics/course/view.test.ts, src/lib/storage/courses.test.ts, src/components/stats/deep/course/course.test.tsx, src/components/stats/deepWiring.test.tsx, src/app/(app)/stats/explain/page.test.tsx, src/lib/errors.test.ts
+- TDD: required

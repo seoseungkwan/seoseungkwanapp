@@ -17,7 +17,7 @@
 - `types/stats.ts`: `StatsLoadRequest.course?: DateRange` · `StatsLoaded.course?: CourseTotals | null`(null = 상병 줄 없는 답)
 - `workers/stats/jobs.ts` host.load가 `loadJob` 뒤 `countCourse`를 부른다. `statsClient.requestLoad` · `useStatsWorker.load`는 `course`를 넘기기만 한다
 - `lib/storage/courses.ts`: `readCourse()` · `saveCourse(body)`. 실패는 StorageError
-- `components/stats/deep/course/useCourse.ts`: 켜질 때 한 번 읽기, 세기(읽기 → 이름 붙이기 → 저장 → 화면)
+- `components/stats/deep/course/useCourse.ts`: 켜질 때 한 번 읽기, 세기(처방 묶음을 이 화면 상태와 따로 읽어 정의와 이름을 함께 굳히기 → 비트 읽기 → 저장 → 화면). 묶음은 5초 · 저장은 20초까지 기다린다
 
 ## 3. 화면
 - `components/stats/deep/course/`: `CoursePane`(병원 화면) · `CourseFacts`(두 화면이 함께 쓰는 큰 글씨 칸) · `DropCard` · `CourseTable` · `DxPicker` · `ExplainScreen`(새 창)
