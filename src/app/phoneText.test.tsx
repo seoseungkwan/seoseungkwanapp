@@ -173,6 +173,16 @@ describe('청구 · MediAi · 표', () => {
     // 벌린 글자는 모두 Gap으로 쓴다(글은 전과 같다)
     expect(read('worklog/WorklogSheet.tsx')).not.toContain('&nbsp;')
   })
+  it('AC-21704.14: 설정의 긴 글 · 두 칸 묶음은 폰에서 줄을 바꾸고 한 칸으로 쌓인다', () => {
+    expect(read('settings/RuleSettings.tsx')).toMatch(/const cellPhone = '[^']*max-md:whitespace-normal/)
+    expect(read('gcalSettings/connect/Connect.tsx')).toContain('grid min-w-0 grid-cols-1 gap-2.5')
+    expect(read('common/ErrorCard.tsx')).toContain('not-print:max-md:wrap-anywhere')
+    for (const file of ['gcalSettings/colors/StaffKinds.tsx', 'gsheet/settings/sections.tsx', 'erp/uis/UisFill.tsx']) {
+      const pairs = read(file).match(/grid grid-cols-2 [^"]*/g) ?? []
+      expect(pairs.length, file).toBeGreaterThan(0)
+      for (const classes of pairs) expect(classes, file).toContain('not-print:max-md:grid-cols-1')
+    }
+  })
   it('AC-21704.7: 표를 감싼 칸은 숨은 글의 자리 기준이다', () => {
     expect(tokens(ds.table.wrap)).toContain('relative')
     render(<TableScroll label="급여 표">표</TableScroll>)

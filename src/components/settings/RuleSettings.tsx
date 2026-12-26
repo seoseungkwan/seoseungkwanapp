@@ -223,7 +223,7 @@ function useRuleBadges(): ReadonlyMap<string, RuleBadge> {
 
 // 폰(768px 미만): 표 머리를 숨기고 줄마다 세로로 쌓는다(옆으로 밀지 않아도 모든 칸이 보인다). 첫 칸(켜기) 옆 칸에 나머지가 차례로 온다
 const rowClass = `${ds.table.row} max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:gap-x-3 max-md:gap-y-1 max-md:border-b max-md:border-line max-md:px-4 max-md:py-3`
-const cellPhone = 'max-md:col-start-2 max-md:h-auto max-md:border-b-0 max-md:p-0 max-md:last:pr-0'
+const cellPhone = 'max-md:col-start-2 max-md:h-auto max-md:border-b-0 max-md:p-0 max-md:last:pr-0 max-md:whitespace-normal'
 const cellClass = `${ds.table.td} ${cellPhone}`
 const cellWrap = `${cellClass} whitespace-normal`
 const cellSub = `${ds.table.tdSub} ${cellPhone} whitespace-normal`

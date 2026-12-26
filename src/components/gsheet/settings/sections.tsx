@@ -338,7 +338,7 @@ export function BitSection(props: {
         </div>
         <p className={HINT}>{BIT.hospitalHint}</p>
       </Row>
-      <div className="grid grid-cols-2 gap-4 py-2.5">
+      <div className="grid grid-cols-2 gap-4 py-2.5 not-print:max-md:grid-cols-1">
         <div className="grid content-start gap-2 rounded-control border border-line px-3.5 py-3">
           <b id={roomsTitle} className="text-body font-semibold text-ink">
             {BIT.roomsTitle}
