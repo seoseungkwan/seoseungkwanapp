@@ -9,7 +9,7 @@ const measure = (text: string, size: number) => [...text].reduce((sum, c) => sum
 const man = (n: number) => `${n}`
 const item = (id: string, over: Partial<ReportItem> = {}): ReportItem => ({ id, text: `${id} 글이에요`, refs: [], ...over })
 const body = (over: Partial<ReportBody> = {}): ReportBody => ({
-  v: 1, title: '가나정형외과 2026년 11월 경영 보고서', clinicName: '가나정형외과', month: '2026-11', audience: 'owner', madeOn: '2026-12-26', ai: false,
+  v: 1, title: '가나정형외과 2026년 11월 경영 보고서', clinicName: '가나정형외과', month: '2026-11', audience: 'internal', madeOn: '2026-12-26', ai: false,
   sections: [
     { id: 'summary', kind: 'summary', title: '핵심 요약', items: [item('요약', { sub: '덧붙임이에요', refs: ['E1', 'E2'] })] },
     { id: 'kpi', kind: 'kpi', title: '11월 숫자', items: ['매출', '내원', '신환', '재진'].map((id) => item(id, { refs: ['E1'] })) },

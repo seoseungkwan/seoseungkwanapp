@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "consult-report-all",
-  "approved_at": "2026-12-26T08:30:59Z",
+  "approved_at": "2026-12-26T11:30:35Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "7cb7f80331e8066f8dd3211b3da9a3d10ba2affd78d503852abf147b5805f360",
+  "spec_sha256": "5baa7b0d116929b2217801143d63390bac1757d3d7f972d9b2e11eff91e54a1e",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/PRD.md",
@@ -12,8 +12,6 @@
     "src/components/consulting/report/AllReports.test.tsx",
     "src/lib/consulting/reportFile.test.ts",
     "src/lib/consulting/reportFile.ts",
-    "src/lib/consulting/reportLeak.test.ts",
-    "src/lib/consulting/reportLeak.ts",
     "src/lib/consulting/reportPages.test.ts",
     "src/lib/consulting/reportPages.ts"
   ]

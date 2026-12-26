@@ -9,7 +9,6 @@
 ## 1. 셈 `src/lib/consulting/` (순수 함수)
 - `reportPages.ts`: `reportPages(body, measure) → ReportPage[]`. 쪽마다 그릴 것(글 · 선 · 네모)의 자리. 글 너비는 부르는 쪽이 준다. 낱말에서 줄을 바꾸고, 한 낱말이 칸보다 길면 글자에서 나눈다
 - `reportFile.ts`: `pdfFile({title, pages}) → Uint8Array`(쪽마다 압축한 그림 하나, A4) · `squeeze(rgba, width) → Uint8Array`(윗줄과의 차이로 바꿔 압축) · `fileNames(list)` · `zipName`
-- `reportLeak.ts`: `leakedNames(body, own, others)`. 원장님용 글에 다른 의원 이름이 있는지
 
 ## 2. 화면 `src/components/consulting/report/`
 - `AllReports.tsx`: 단추와 창. 자료는 틀(`useConsulting`)의 것을 쓰고 고치던 글은 `kept`의 `report|의원`에서 읽는다. 긴 기간은 의원마다 차례로 `needLong`으로 부른다
@@ -17,5 +16,5 @@
 - `ReportScreen.tsx`: 위 줄에 단추 하나를 더한다
 
 ## 3. 확인
-- 셈 시험(쪽 나눔 · 이름 · 섞임) + 화면 글과 견주는 시험 + 창 시험
+- 셈 시험(쪽 나눔 · 이름) + 화면 글과 견주는 시험 + 창 시험
 - 진짜 브라우저 하네스(지어낸 자료)에서 PDF를 실제로 받아 열어 본다
